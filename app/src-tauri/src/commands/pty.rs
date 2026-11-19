@@ -43,6 +43,20 @@ pub(crate) fn pty_resize(
         .map_err(|e| e.to_string())
 }
 
+/// Ask the daemon for a full redraw frame for one viewer (#808). `false`
+/// for an unknown PTY, a raw-mode PTY or an unknown viewer.
+///
+/// Deliberately sync (#171): same ordering reasoning as `pty_write`.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+pub(crate) fn pty_request_redraw(
+    id: String,
+    attach_id: u64,
+    manager: tauri::State<'_, PtyManager>,
+) -> bool {
+    manager.request_redraw(&id, attach_id)
+}
+
 /// Look for an opencode TUI among the descendants of one PTY's child and
 /// report the session id and port from its argv (#517). Unknown PTY, or
 /// none found, is `Ok(None)`. No caching: the frontend decides when to ask.

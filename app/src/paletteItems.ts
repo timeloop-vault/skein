@@ -15,6 +15,7 @@ import { harnessInput } from "./harnessInput.ts";
 import { canRestart, exitedRestartable } from "./harnessRestart.ts";
 import { mailHold } from "./mailHold.ts";
 import { hints } from "./shortcuts.ts";
+import { canRedraw, redrawTerminal } from "./terminalRedraw.ts";
 import type { Harness, Room, Theme } from "./types.ts";
 
 export interface BuildPaletteItemsParams {
@@ -189,6 +190,15 @@ export function buildPaletteItems(params: BuildPaletteItemsParams): PaletteItem[
 				if (!gate.ok) entry.hint = `unavailable — ${gate.reason}`;
 				paletteItems.push(entry);
 			}
+		}
+		// #808: frames mode only; no shortcut, palette-only.
+		if (activeHarness && canRedraw(activeHarness.id)) {
+			const id = activeHarness.id;
+			paletteItems.push({
+				id: "cmd:redraw-terminal",
+				label: "Redraw terminal",
+				invoke: () => void redrawTerminal(id),
+			});
 		}
 		if (activeHarness && hasClaudeTranscriptTail(activeHarness.kind, activeHarness.sessionId)) {
 			paletteItems.push({

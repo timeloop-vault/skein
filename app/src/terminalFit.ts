@@ -42,10 +42,18 @@ interface FitCore {
 	};
 }
 
-/** Drop-in replacement for `fit.fit()` that is clip-safe. */
-export function fitTerminal(term: Terminal, fit: FitAddon): void {
+/** The size `fitTerminal` would apply, without resizing; null when the
+ * addon cannot measure (hidden, not yet laid out). */
+export function proposeFit(term: Terminal, fit: FitAddon): { rows: number; cols: number } | null {
+	return computeFit(term, fit)?.size ?? null;
+}
+
+function computeFit(
+	term: Terminal,
+	fit: FitAddon,
+): { size: { rows: number; cols: number }; core: FitCore | undefined } | null {
 	const dims = fit.proposeDimensions();
-	if (!dims || Number.isNaN(dims.cols) || Number.isNaN(dims.rows)) return;
+	if (!dims || Number.isNaN(dims.cols) || Number.isNaN(dims.rows)) return null;
 
 	// Private field, read the same way FitAddon reads it.
 	const core = (term as unknown as { _core?: FitCore })._core;
@@ -70,8 +78,16 @@ export function fitTerminal(term: Terminal, fit: FitAddon): void {
 		if (Number.isFinite(available)) cols = clipSafeCols(cols, cellWidth, available);
 	}
 
-	if (term.rows !== dims.rows || term.cols !== cols) {
+	return { size: { rows: dims.rows, cols }, core };
+}
+
+/** Drop-in replacement for `fit.fit()` that is clip-safe. */
+export function fitTerminal(term: Terminal, fit: FitAddon): void {
+	const fitted = computeFit(term, fit);
+	if (!fitted) return;
+	const { size, core } = fitted;
+	if (term.rows !== size.rows || term.cols !== size.cols) {
 		core?._renderService?.clear?.();
-		term.resize(cols, dims.rows);
+		term.resize(size.cols, size.rows);
 	}
 }

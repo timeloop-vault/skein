@@ -311,7 +311,12 @@ will tell you:
     │   │   │                        #   (keys/clipboard/post-exit shell gate), terminalSetup.ts
     │   │   │                        #   (xterm.js Terminal + addon construction),
     │   │   │                        #   useTerminalDrop.ts + terminalDrop.ts (the file-drop
-    │   │   │                        #   overlay, asking the daemon's `insert` gate)
+    │   │   │                        #   overlay, asking the daemon's `insert` gate).
+    │   │   │                        #   In frames mode (#808) the widget follows the daemon's
+    │   │   │                        #   `grid` events and only proposes sizes, with no repaint
+    │   │   │                        #   (terminalFrames.ts, terminalFramesWiring.ts;
+    │   │   │                        #   terminalRedraw.ts = the "Redraw terminal" palette
+    │   │   │                        #   item's registry)
     │   │   ├── opencodeShellFollow.ts # Follows an opencode restarted from the post-exit
     │   │   │                        #   shell (#517): re-binds sessionId, re-points the SSE port
     │   │   ├── harnessActivity.ts   # The MIRROR of harness phase (spawning/running/idle/
@@ -730,9 +735,11 @@ will tell you:
   archived (or `harness_stop`). With no view attached output is dropped
   (no ring buffer until #584) and the daemon answers ConPTY's cursor
   query itself; a re-attached terminal starts blank and forces a repaint
-  with a one-row resize (`terminalRepaint.ts`). PTYs survive room/harness
-  tab switches: all active rooms and all their harnesses stay mounted,
-  hidden with `display:none`. PTYs die with the Skein process. Stopping a harness ends its whole
+  with a one-row resize (`terminalRepaint.ts`; in frames mode the
+  attach's first frame is the repaint, and the view passes its attach id
+  and follows `grid`, docs/skeind-terminal-design.md, "T-4 as built").
+  PTYs survive room/harness tab switches: all active rooms and all their
+  harnesses stay mounted, hidden with `display:none`. PTYs die with the Skein process. Stopping a harness ends its whole
   process tree, not just the child (#190); the limits are in `pty/tree.rs`. Since #752
   the spawn derives its argv from the record at spawn time
   (`harness_argv/spawn.rs`): `--resume`/`--session` only when a probe run

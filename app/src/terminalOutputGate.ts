@@ -39,7 +39,13 @@ export interface OutputGate {
 	 * visible pane under sustained output still refits at once. Synchronous
 	 * when nothing is buffered or in flight. */
 	whenDrained(fn: () => void): void;
-	/** Nothing buffered and no flushed slice still unparsed, so xterm's state
+	/** Run `fn` in stream order: after every chunk written before it is parsed
+	 * by the sink, before any chunk written after it is parsed. Hidden, it
+	 * queues with the buffered chunks and runs at flush in its place; visible,
+	 * it rides the sink's own write queue as an empty write whose parsed
+	 * callback is `fn`. Never runs after dispose. */
+	inOrder(fn: () => void): void;
+	/** Nothing buffered (data or queued actions) and no flushed slice still unparsed, so xterm's state
 	 * reflects every byte received. Visible pass-through writes don't count. */
 	isSettled(): boolean;
 	readonly bufferedChars: number;
@@ -71,8 +77,9 @@ export function createOutputGate(
 
 	let hidden = initiallyHidden;
 	let disposed = false;
-	let chunks: string[] = [];
+	let chunks: Array<string | (() => void)> = [];
 	let buffered = 0;
+	let queuedActions = 0;
 	let inFlight = 0;
 	let timer: unknown = null;
 	let waiters: Array<() => void> = [];
@@ -110,22 +117,60 @@ export function createOutputGate(
 		sink.write(data, onParsed);
 	};
 
+	// An action rides the sink's write queue as an empty write: xterm's
+	// WriteBuffer keeps writes and their callbacks in FIFO order, and calls a
+	// write's callback once that entry has been parsed.
+	const sendAction = (fn: () => void, counted: boolean) => {
+		const run = () => {
+			if (disposed) return;
+			try {
+				fn();
+			} catch {
+				// a throwing action must not break the stream
+			}
+		};
+		if (!counted) {
+			sink.write("", run);
+			return;
+		}
+		inFlight += 1;
+		sink.write("", () => {
+			run();
+			onParsed();
+		});
+	};
+
 	const flush = () => {
 		if (disposed) return;
 		clearTimer();
-		if (buffered === 0) return;
-		const all = chunks.join("");
+		if (chunks.length === 0) return;
+		const items = chunks;
 		chunks = [];
 		buffered = 0;
-		let start = 0;
-		while (start < all.length) {
-			let end = Math.min(start + sliceChars, all.length);
-			if (end < all.length && isHighSurrogate(all.charCodeAt(end - 1))) {
-				end -= 1;
+		queuedActions = 0;
+		let run: string[] = [];
+		const sendRun = () => {
+			const all = run.join("");
+			run = [];
+			let start = 0;
+			while (start < all.length) {
+				let end = Math.min(start + sliceChars, all.length);
+				if (end < all.length && isHighSurrogate(all.charCodeAt(end - 1))) {
+					end -= 1;
+				}
+				send(all.slice(start, end), true);
+				start = end;
 			}
-			send(all.slice(start, end), true);
-			start = end;
+		};
+		for (const item of items) {
+			if (typeof item === "string") {
+				run.push(item);
+				continue;
+			}
+			sendRun();
+			sendAction(item, true);
 		}
+		sendRun();
 	};
 
 	return {
@@ -141,6 +186,20 @@ export function createOutputGate(
 				flush();
 				return;
 			}
+			clearTimer();
+			timer = timers.setTimeout(() => {
+				timer = null;
+				flush();
+			}, idleFlushMs);
+		},
+		inOrder(fn) {
+			if (disposed) return;
+			if (!hidden) {
+				sendAction(fn, false);
+				return;
+			}
+			chunks.push(fn);
+			queuedActions += 1;
 			clearTimer();
 			timer = timers.setTimeout(() => {
 				timer = null;
@@ -163,7 +222,7 @@ export function createOutputGate(
 			waiters.push(fn);
 		},
 		isSettled() {
-			return buffered === 0 && inFlight === 0;
+			return buffered === 0 && queuedActions === 0 && inFlight === 0;
 		},
 		get bufferedChars() {
 			return buffered;
@@ -174,6 +233,7 @@ export function createOutputGate(
 			disposed = true;
 			chunks = [];
 			buffered = 0;
+			queuedActions = 0;
 			waiters = [];
 		},
 	};
