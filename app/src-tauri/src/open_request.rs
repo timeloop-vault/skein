@@ -536,5 +536,52 @@ pub fn open_request_link_schemes(app: AppHandle) -> Vec<String> {
     configured_schemes(app.config())
 }
 
+/// Resolve a link in this build's own scheme to the target
+/// [`open_request_take`] would return, without the pending slot, the
+/// window raise or the poke (#821). `None` for a link Skein does not
+/// handle and for a focus link (the window is already in front).
+fn resolve_link(
+    url: &str,
+    schemes: &[String],
+    load_rooms: impl FnOnce() -> Result<Vec<Room>, String>,
+) -> Result<Option<OpenTarget>, String> {
+    let action = Url::parse(url)
+        .ok()
+        .and_then(|parsed| link_action(&parsed, schemes));
+    match action {
+        None => {
+            tracing::warn!(%url, "open request: ignoring a link Skein does not handle");
+            Ok(None)
+        }
+        Some(LinkAction::Focus) => Ok(None),
+        Some(LinkAction::Room {
+            room_id,
+            harness_id,
+        }) => Ok(Some(OpenTarget::Jump {
+            room_id,
+            harness_id,
+        })),
+        Some(LinkAction::Open(path)) => {
+            let rooms = load_rooms()?;
+            Ok(Some(resolve(&rooms, &path)))
+        }
+    }
+}
+
+/// Resolve one of this build's own links on behalf of the webview (#821),
+/// instead of handing it to the OS opener.
+#[tauri::command]
+pub async fn open_request_resolve_link(
+    app: AppHandle,
+    db: tauri::State<'_, Arc<Database>>,
+    url: String,
+) -> Result<Option<OpenTarget>, String> {
+    let db = Arc::clone(&db);
+    let schemes = configured_schemes(app.config());
+    tauri::async_runtime::spawn_blocking(move || resolve_link(&url, &schemes, || db.all_rooms()))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests;
