@@ -12,6 +12,8 @@ import { recordSpan } from "./perfTelemetry.ts";
 import type { ScreenCell } from "./promptScreen.ts";
 import { classifyInput, echoPhase, isTerminalReply, noteInput } from "./ptyLatency.ts";
 import { fitTerminal } from "./terminalFit.ts";
+import type { FrameView } from "./terminalFrames.ts";
+import { withAttachId } from "./terminalFramesWiring.ts";
 import type { OutputGate } from "./terminalOutputGate.ts";
 import { isHostHidden } from "./terminalOutputVisibility.ts";
 import type { HarnessKind } from "./types.ts";
@@ -96,7 +98,12 @@ export function registerInputTarget(
 /** Forward terminal input to the child, and feed the activity model.
  *  Returns the `onData` disposable (the caller stops forwarding on
  *  exit); the `onKey` hook lives for the terminal's lifetime. */
-export function attachPtyInput(term: Terminal, harnessId: string, id: string): { dispose(): void } {
+export function attachPtyInput(
+	term: Terminal,
+	harnessId: string,
+	id: string,
+	attachIdRef: { current: number | null },
+): { dispose(): void } {
 	const dataDisposable = term.onData((data) => {
 		// Focus-in / focus-out escapes are sent by xterm
 		// when the child enabled DECSET 1004 (Claude Code,
@@ -130,13 +137,13 @@ export function attachPtyInput(term: Terminal, harnessId: string, id: string): {
 			data.startsWith("\x1b[200~") ||
 			isTerminalReply(data)
 		) {
-			void invoke("pty_write", { id, data });
+			void invoke("pty_write", withAttachId({ id, data }, attachIdRef.current));
 			return;
 		}
 		const t0 = performance.now();
 		noteInput(id, t0, classifyInput(data), echoPhase(harnessActivity.get(harnessId)?.phase));
 		// No rejection handler: a failed write stays an unhandled rejection.
-		void invoke("pty_write", { id, data }).then(() =>
+		void invoke("pty_write", withAttachId({ id, data }, attachIdRef.current)).then(() =>
 			recordSpan("pty.writeIpc", performance.now() - t0, "wall"),
 		);
 	});
@@ -185,14 +192,17 @@ export function attachPtyInput(term: Terminal, harnessId: string, id: string): {
 	return dataDisposable;
 }
 
-/** Observe the host and keep xterm + the PTY sized to it. */
+/** Observe the host and keep xterm + the PTY sized to it. In frames mode (#808)
+ *  the daemon owns the grid: a tick only proposes the pane's size. */
 export function observeResize(
 	term: Terminal,
 	fit: FitAddon,
 	host: HTMLDivElement,
-	ptyIdRef: { current: string | null },
+	ids: { ptyIdRef: { current: string | null }; attachIdRef: { current: number | null } },
 	gate: OutputGate,
+	frameView: FrameView,
 ): ResizeObserver {
+	const { ptyIdRef, attachIdRef } = ids;
 	// Track the dims we last sent so we can skip the
 	// pty_resize round-trip when nothing actually
 	// changed. Most ResizeObserver fires on a hidden→
@@ -214,6 +224,10 @@ export function observeResize(
 		// whatever's already in the scrollback. Skip while
 		// hidden — the next tick (visible again) refits.
 		if (isHostHidden(host)) return;
+		if (frameView.isFrames()) {
+			frameView.proposeSize();
+			return;
+		}
 		// #592: xterm's resize() is synchronous and ignores queued writes,
 		// so fit only once everything buffered while hidden has parsed at
 		// the old size.
@@ -232,7 +246,8 @@ export function observeResize(
 			if (term.rows === lastSentRows && term.cols === lastSentCols) return;
 			lastSentRows = term.rows;
 			lastSentCols = term.cols;
-			void invoke("pty_resize", { id: cur, rows: term.rows, cols: term.cols });
+			const args = { id: cur, rows: term.rows, cols: term.cols };
+			void invoke("pty_resize", withAttachId(args, attachIdRef.current));
 		});
 	});
 	resizeObserver.observe(host);

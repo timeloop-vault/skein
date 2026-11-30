@@ -1,7 +1,7 @@
 import type { FitAddon } from "@xterm/addon-fit";
 import type { Terminal } from "@xterm/xterm";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clipSafeCols, fitTerminal } from "./terminalFit.ts";
+import { clipSafeCols, fitTerminal, proposeFit } from "./terminalFit.ts";
 
 describe("clipSafeCols", () => {
 	it("drops a column at fs 12 only when the drift needs it", () => {
@@ -95,5 +95,38 @@ describe("fitTerminal", () => {
 		});
 		fitTerminal(term, fit);
 		expect(resize).not.toHaveBeenCalled();
+	});
+});
+
+describe("proposeFit", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	it("returns the size fitTerminal applies, without resizing", () => {
+		const resize = vi.fn();
+		const parent = {};
+		const term = {
+			_core: { _renderService: { dimensions: { css: { cell: { width: 7.2 } } } } },
+			element: { parentElement: parent },
+			options: { scrollback: 1000, overviewRuler: { width: 14 } },
+			rows: 24,
+			cols: 80,
+			resize,
+		} as unknown as Terminal;
+		const fit = { proposeDimensions: () => ({ cols: 275, rows: 30 }) } as unknown as FitAddon;
+		vi.stubGlobal("window", {
+			getComputedStyle: (el: unknown) => ({
+				getPropertyValue: (n: string) =>
+					el === parent ? "1994px" : n.startsWith("padding") ? "0px" : "",
+			}),
+		});
+		expect(proposeFit(term, fit)).toEqual({ rows: 30, cols: 274 });
+		expect(resize).not.toHaveBeenCalled();
+		fitTerminal(term, fit);
+		expect(resize).toHaveBeenCalledWith(274, 30);
+	});
+
+	it("is null when the addon cannot measure", () => {
+		const fit = { proposeDimensions: () => undefined } as unknown as FitAddon;
+		expect(proposeFit({} as Terminal, fit)).toBeNull();
 	});
 });

@@ -238,3 +238,78 @@ describe("createOutputGate", () => {
 		});
 	});
 });
+
+describe("OutputGate.inOrder", () => {
+	it("visible: rides the sink queue as an empty write, runs when parsed", () => {
+		const { gate, written, parsed } = setup(false);
+		const ran: string[] = [];
+		gate.write("a");
+		gate.inOrder(() => ran.push("x"));
+		gate.write("b");
+		expect(written).toEqual(["a", "", "b"]);
+		expect(ran).toEqual([]);
+		parsed[0]?.();
+		expect(ran).toEqual(["x"]);
+	});
+
+	it("hidden: runs at flush between the data before and after", () => {
+		const log: string[] = [];
+		const parsed: Array<() => void> = [];
+		const sink = {
+			write(d: string, cb?: () => void) {
+				log.push(`w:${d}`);
+				if (cb) parsed.push(cb);
+			},
+		};
+		const gate = createOutputGate(sink, true);
+		gate.write("a");
+		gate.inOrder(() => log.push("act"));
+		gate.write("b");
+		expect(gate.isSettled()).toBe(false);
+		gate.flush();
+		expect(log).toEqual(["w:a", "w:", "w:b"]);
+		for (const cb of parsed) cb();
+		expect(log).toEqual(["w:a", "w:", "w:b", "act"]);
+		expect(gate.isSettled()).toBe(true);
+	});
+
+	it("hidden: an action alone runs on the idle flush and is not lost on overflow", () => {
+		const { gate, parsed, advance } = setup(true, { idleFlushMs: 100, maxBufferedChars: 4 });
+		const ran: number[] = [];
+		gate.inOrder(() => ran.push(1));
+		advance(100);
+		parsed[0]?.();
+		expect(ran).toEqual([1]);
+		gate.inOrder(() => ran.push(2));
+		gate.write("12345");
+		expect(gate.bufferedChars).toBe(0);
+		for (const cb of parsed.splice(1)) cb();
+		expect(ran).toEqual([1, 2]);
+	});
+
+	it("whenDrained waits for a queued action", () => {
+		const { gate, parsed } = setup(true);
+		gate.inOrder(() => {});
+		let drained = false;
+		gate.whenDrained(() => {
+			drained = true;
+		});
+		expect(drained).toBe(false);
+		for (const cb of parsed) cb();
+		expect(drained).toBe(true);
+	});
+
+	it("runs nothing after dispose", () => {
+		const { gate, parsed } = setup(false);
+		let ran = false;
+		gate.inOrder(() => {
+			ran = true;
+		});
+		gate.dispose();
+		parsed[0]?.();
+		gate.inOrder(() => {
+			ran = true;
+		});
+		expect(ran).toBe(false);
+	});
+});

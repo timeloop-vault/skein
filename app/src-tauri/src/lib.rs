@@ -113,6 +113,7 @@ pub fn run() {
             commands::harness_runner::harness_session_report,
             commands::pty::pty_write,
             commands::pty::pty_resize,
+            commands::pty::pty_request_redraw,
             commands::pty::pty_scan_opencode,
             commands::spawn_env::default_shell,
             commands::spawn_env::spawn_settings_load,

@@ -28,6 +28,8 @@ import type { Terminal } from "@xterm/xterm";
 import { useEffect, useRef, useState } from "react";
 import type { ShellClaimSink } from "./opencodeShellClaim.ts";
 import { fitTerminal } from "./terminalFit.ts";
+import type { FrameView } from "./terminalFrames.ts";
+import { withAttachId } from "./terminalFramesWiring.ts";
 import type { HarnessKind, LaunchMode } from "./types.ts";
 import { OVERLAY_CLOSED_EVENT } from "./useFocusRestore.ts";
 import { useTerminalDrop } from "./useTerminalDrop.ts";
@@ -158,6 +160,9 @@ export const LiveTerminal = ({
 	// Used by the clipboard key handler — needs the PTY id at keystroke
 	// time, which the spawn .then sets later.
 	const ptyIdRef = useRef<string | null>(null);
+	// #808: this mount's attach id (rides on pty_write / pty_resize) and frame view.
+	const attachIdRef = useRef<number | null>(null);
+	const frameViewRef = useRef<FrameView | null>(null);
 	// Refs to the xterm + fit addon so the font-size effect below can
 	// retune them without re-spawning the PTY.
 	const termRef = useRef<Terminal | null>(null);
@@ -222,8 +227,10 @@ export const LiveTerminal = ({
 		containerRef,
 		spawnedRef,
 		ptyIdRef,
+		attachIdRef,
 		termRef,
 		fitRef,
+		frameViewRef,
 		hintTimerRef,
 		sessionIdRef,
 		claudeAdapterRef,
@@ -283,13 +290,21 @@ export const LiveTerminal = ({
 		if (!term || !fit) return;
 		term.options.fontSize = fontSize;
 		if (!host || host.clientWidth === 0 || host.clientHeight === 0) return;
+		// #808: frames mode never fits itself; the daemon's grid event resizes.
+		if (frameViewRef.current?.isFrames()) {
+			frameViewRef.current.proposeSize();
+			return;
+		}
 		try {
 			fitTerminal(term, fit);
 		} catch {
 			return;
 		}
 		const id = ptyIdRef.current;
-		if (id) void invoke("pty_resize", { id, rows: term.rows, cols: term.cols });
+		if (id) {
+			const args = { id, rows: term.rows, cols: term.cols };
+			void invoke("pty_resize", withAttachId(args, attachIdRef.current));
+		}
 	}, [fontSize]);
 
 	// #41: file drop onto the pane (visible only); the overlay shows the gate answer.

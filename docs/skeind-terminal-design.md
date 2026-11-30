@@ -847,10 +847,12 @@ numbered steps above; the text is authoritative (non-normative).
 ### Deviations and open points
 
 - The owner's resize is not debounced. The design proposed a short
-  trailing delay; the hub applies each size as it arrives.
+  trailing delay; the hub applies each size as it arrives. (T-4: the
+  view debounces, 80 ms, see "T-4 as built".)
 - Any resize is still a full redraw with history. The relaxation of
   cutting a frame just before the resize was not taken, and
-  `pty/redraw/encode.rs` is unchanged.
+  `pty/redraw/encode.rs` is unchanged. (T-4: still not taken, see "T-4
+  as built".)
 - The engine's damage is still not used for diffing.
 - Frames are cut under the hub's one lock, not under a shared engine
   lock plus a lock per viewer.
@@ -858,11 +860,13 @@ numbered steps above; the text is authoritative (non-normative).
   `PtyManager::request_redraw` exists. T-4 adds the command and makes
   the view pass its `attachId`: `pty_write` and `pty_resize` already
   accept an optional `attach_id`, but the webview does not send one.
+  (T-4: done, see "T-4 as built".)
 - With the flag on and before T-4, the view still does its one-row
   repaint resize and writes some pane notices locally into the widget,
   so the flag is for development only. T-5 moved the exit banner and
   the opencode server stopped line to the daemon; the others are listed
-  under "T-5 as built".
+  under "T-5 as built". (T-4: the repaint is gone in frames mode, and
+  the remaining notices are settled, see "T-4 as built".)
 - In frames mode the idle and waiting pattern matching gets its text
   per cut, not per coalesced chunk.
 
@@ -970,16 +974,18 @@ because no notice in scope appears on a running pane.
 - The #517 shell-follow hint and the #679 session notice stay React
   overlays in the view, shown only by the viewer that triggered them.
   They are not widget writes, so they do not block T-4. Moving them to
-  the daemon is open.
+  the daemon is open. (T-4: they stay, see "T-4 as built".)
 - The start-failed and unknown-agent banners stay local writes, because
   no PTY and no engine exist then. T-4 must allow or replace them.
+  (T-4: allowed, see "T-4 as built".)
 - The composer check before a send still reads the client's buffer.
 - The idle and waiting patterns still read decoded output text.
 - A Hermes pane reads its screen at every cut, with no throttle.
 - The Hermes launch poll (`ClientPhaseInput::HermesLaunchPoll
   { screen_waiting }`) still takes `screen_waiting` from the webview's own
   read of its widget. It is not daemon-authored in frames mode. Moving it
-  is open for T-4 or the flip.
+  is open for T-4 or the flip. (T-4: left for the flip, see "T-4 as
+  built".)
 - A client `screenReading` input is dropped for every kind while the PTY
   is live in frames mode, including a `null` withdrawal.
 - `TerminalMode::force_on_this_thread` is a test-only override
@@ -1001,6 +1007,133 @@ because no notice in scope appears on a running pane.
 - Tests: `cargo test -p skein-daemon frames`, and
   `pty/frames/hub_screen_tests.rs`, `hub_notice_tests.rs`,
   `pty/frames_notice_pty_tests.rs`.
+
+## T-4 as built
+
+T-4 (#808) made the view a viewer of the daemon's grid. In frames mode
+(`SKEIN_TERMINAL=frames`) the widget follows the grid the daemon sends,
+and the view only proposes a size. The view learns the mode from the
+first `grid` event on its channel, or from `terminalMode` in the ensure
+result, whichever comes first. Raw mode is unchanged, except that
+`pty_write` and `pty_resize` now carry the attach id when it is known.
+The daemon ignores it for a raw PTY.
+
+### The flow
+
+1. The view attaches through the ensure call and keeps the `attachId`
+   it gets back. Every `pty_write` from the view carries it: keystrokes
+   and pastes, and the Shift or Alt+Enter write.
+2. A `grid` event resizes the widget to the daemon's size. The resize
+   runs in stream order with the frame data, through `OutputGate.
+   inOrder`: after every chunk received before it is parsed, and before
+   any later chunk. While the pane is hidden the resize is queued with
+   the buffered chunks and runs at flush.
+3. The view never fits itself in frames mode. A ResizeObserver tick or
+   a font size change calls `proposeSize()`. It computes the size a fit
+   would give (`proposeFit`) and applies nothing.
+4. After an 80 ms trailing debounce, and only if the size differs from
+   the last one sent, the view sends `pty_resize` with its attach id.
+5. If this viewer is the size owner, the daemon applies the size and
+   sends `grid` and a full redraw back (step 2). A proposal from a
+   viewer that is not the owner is only recorded.
+6. Input makes the viewer the owner, and its last proposed size is
+   applied.
+7. The one command-palette item "Redraw terminal" calls
+   `pty_request_redraw`, and the daemon sends that viewer a full redraw.
+
+```mermaid
+flowchart LR
+    V["View: widget"] -->|"1 ensure, attach id"| D["Daemon: FrameHub"]
+    V -->|"1 pty_write with attach id"| D
+    D -->|"2 grid event, frames"| G["OutputGate inOrder"]
+    G -->|"2 resize in stream order"| V
+    X["Resize tick, font size"] -->|"3 proposeSize"| V
+    V -->|"4 pty_resize, 80 ms debounce"| D
+    D -->|"5 grid, full redraw, owner only"| G
+    V -->|"6 input makes owner"| D
+    P["Palette: Redraw terminal"] -->|"7 pty_request_redraw"| D
+```
+
+Figure 7: the T-4 view as a viewer of the daemon's grid. Renders the
+numbered steps above; the text is authoritative (non-normative).
+
+### Rules, as built
+
+- The widget follows the daemon's grid. The view only proposes.
+- A `grid` event below the engine minimum (1 row, 2 columns) is
+  ignored. One equal to the widget's size does nothing.
+- The resize is an empty xterm write whose parsed callback runs the
+  action, so it lands after the data written before it.
+- A proposal is skipped when the pane cannot be measured, and when it
+  equals the last size sent. The first "last size" is the one the attach
+  call sent.
+- A viewer that is not the owner keeps the shared grid. Its widget is
+  clipped, or leaves blank space in its pane. No letterbox styling or
+  scrollbars were added.
+- In frames mode the view does not do the one-row repaint
+  (`repaintPty` in `terminalRepaint.ts`; it stays for raw mode until
+  T-6). The attach's first frame is the repaint.
+- In frames mode the view does not forward the early cursor reply that
+  it buffered during spawn. The engine answers queries.
+- A raw PTY never gets a `grid` event, so the view never leaves raw
+  behaviour there: it fits itself and sends `pty_resize` as before.
+- The "Redraw terminal" item is listed only for a terminal in frames
+  mode, and has no keyboard shortcut. The command is
+  `pty_request_redraw(id, attachId)`, and it answers `bool`.
+
+### Deviations and open points
+
+- The debounce is in the view (80 ms trailing), not in the hub. The
+  daemon still applies each size it receives. A second kind of client
+  needs its own debounce, or the hub gets one.
+- A resize is still a full redraw with history. `pty/redraw/encode.rs`
+  is not relaxed. Not taken in T-4: with the debounce a drag is one
+  redraw, and the relaxation changes the encoder, which the frames gate
+  pins.
+- The #517 shell-follow hint and the #679 session notice stay React
+  overlays, shown only by the viewer that triggered them. They are not
+  widget writes. Open, not planned for T-6.
+- The start-failed banner and the unknown-agent lines stay local widget
+  writes. That is allowed: no PTY and no engine exist then, so there is
+  no daemon screen to differ from, and the widget is disposed at the
+  next mount (`useTerminalSpawn.ts` makes one `startPty` call per mount
+  and calls `term.dispose()` in its cleanup).
+- The Hermes launch poll still takes `screen_waiting` from the
+  webview's read of its widget. In frames mode the widget holds the
+  daemon's screen, so the reading is the same. Moving it is for the flip
+  (T-6), with the other client screen reads.
+- The webview still sends `screenReading`. The daemon drops it in frames
+  mode, as in T-5.
+- The hidden-pane output gate is unchanged: frames are buffered while
+  the pane is hidden, not dropped and re-requested.
+- xterm.js replies to queries are not expected in frames mode, because
+  frames carry no queries. The forwarding code is unchanged.
+- A second viewer of one harness cannot be opened from the desktop app
+  today. `HarnessColumn.tsx` mounts one `HarnessPaneBody`, and so one
+  `LiveTerminal`, per harness, and the control center pop-out has no
+  terminal. The multi-viewer rules are covered by the daemon's hub
+  tests, not by a live check.
+
+### Where it is
+
+- `app/src/terminalFrames.ts`: `createFrameView` (`onGrid`,
+  `proposeSize`, `requestRedraw`, the debounce).
+- `app/src/terminalFramesWiring.ts`: `withAttachId`,
+  `createViewFrames`, `afterEnsure`. `app/src/terminalSpawnParams.ts`
+  holds the spawn parameters.
+- `app/src/terminalOutputGate.ts`: `inOrder`.
+  `app/src/terminalFit.ts`: `proposeFit`.
+  `app/src/terminalRedraw.ts`: the per-harness registry behind the
+  palette item.
+- The wiring in `useTerminalSpawn.ts`, `terminalSpawnInput.ts`
+  (`attachPtyInput`, `observeResize`), `terminalInteractions.ts` and
+  `LiveTerminal.tsx` (the font size effect).
+- `app/src-tauri/src/commands/pty.rs`: `pty_request_redraw`, over
+  `PtyManager::request_redraw`. The `attach_id` argument of `pty_write`
+  and `pty_resize` was already there.
+- Tests: `terminalFrames.test.ts`, `terminalFramesWiring.test.ts`,
+  `terminalOutputGate.xterm.test.ts`, `terminalOutputGate.test.ts` and
+  `terminalFit.test.ts`. Run them with `cd app && npm test`.
 
 ## Slices
 

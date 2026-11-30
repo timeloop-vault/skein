@@ -20,6 +20,7 @@ import {
 	isNoTextClipboardError,
 	pasteFailureHint,
 } from "./terminalClipboard.ts";
+import { withAttachId } from "./terminalFramesWiring.ts";
 
 /// This platform, as far as the copy/paste key matrix cares — see
 /// `terminalClipboard.ts`. Computed once; `navigator.platform` doesn't
@@ -51,6 +52,8 @@ export interface TerminalInteractionsDeps {
 	defaultShellRef: { current: string[] };
 	onShellRequestRef: { current: (argv: string[]) => void };
 	ptyIdRef: { current: string | null };
+	/// #808: the attach id for `pty_write` (omitted while unknown).
+	attachIdRef: { current: number | null };
 	setHint: (hint: string | null) => void;
 	hintTimerRef: { current: ReturnType<typeof setTimeout> | null };
 	copyOnSelectRef: { current: boolean };
@@ -73,6 +76,7 @@ export function attachTerminalInteractions(
 		defaultShellRef,
 		onShellRequestRef,
 		ptyIdRef,
+		attachIdRef,
 		setHint,
 		hintTimerRef,
 		copyOnSelectRef,
@@ -269,7 +273,7 @@ export function attachTerminalInteractions(
 		if (e.key === "Enter" && (e.shiftKey || e.altKey) && !e.ctrlKey && !e.metaKey) {
 			e.preventDefault();
 			const id = ptyIdRef.current;
-			if (id) void invoke("pty_write", { id, data: "\x1b\r" });
+			if (id) void invoke("pty_write", withAttachId({ id, data: "\x1b\r" }, attachIdRef.current));
 			// #383: this write goes straight to the PTY, never through
 			// `onKey`, so it's the only place this inserted newline is
 			// visible to the composer-draft inference.
