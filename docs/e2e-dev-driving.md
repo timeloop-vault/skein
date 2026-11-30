@@ -11,9 +11,17 @@ Verified end to end on 2026-10-10.
 - Dev's vite port 1420 is `strictPort` and may belong to another
   worktree.
 
-So run an isolated profile. From `app/`:
+So run an isolated profile. From `app/` in PowerShell:
 
-    npm run tauri:dev -- --config <scratch>/e2e.conf.json
+    npm run tauri:dev '--' --config <scratch>\e2e.conf.json
+
+- Quote the `--`. In Windows PowerShell `npm` resolves to the
+  `npm.ps1` shim, and with a bare `--` both it and `--config` are
+  lost before `tauri dev` sees them: the override is silently dropped
+  and the default dev profile starts. `npm.cmd run tauri:dev -- --config …`
+  and `cmd /c "npm run tauri:dev -- --config …"` also work;
+  `npm run tauri:dev --% -- --config …` does not.
+- From Git Bash or cmd the bare `--` is fine.
 
 The override file is **untracked**, kept in a scratch dir, never
 committed. The window object is copied from `app/src-tauri/tauri.conf.json`:
@@ -44,6 +52,27 @@ committed. The window object is copied from `app/src-tauri/tauri.conf.json`:
   `--disable-features`.
 - The `--config` file overrides `tauri.conf.json`; the window array is
   replaced, not patched, so it must be complete.
+
+### Frames mode (`SKEIN_TERMINAL=frames`)
+
+The daemon reads `SKEIN_TERMINAL` once at start; unset is the raw
+path. Set it in the same PowerShell, then launch as above:
+
+    $env:SKEIN_TERMINAL = "frames"
+    npm run tauri:dev '--' --config <scratch>\e2e.conf.json
+
+What to try:
+
+- Each kind: Claude Code, a plain shell, opencode, Hermes.
+- Resize by the window and by the splitter.
+- Switch room and harness tabs and come back.
+- Command palette → "Redraw terminal" (listed only in frames mode).
+- Exit a harness, then Enter for the post-exit shell.
+- Font size with Alt+= / Alt+-.
+
+Design and rules: `docs/skeind-terminal-design.md`, "T-3 as built",
+"T-5 as built" and "T-4 as built". `Remove-Item Env:SKEIN_TERMINAL`
+goes back to the raw path for the next launch.
 
 ## 2. Drive the UI over CDP
 
