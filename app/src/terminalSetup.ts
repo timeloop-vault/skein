@@ -11,6 +11,7 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import type { HarnessCapabilities } from "./data.tsx";
+import { linkOpener, openOwnLink } from "./ownLinkOpen.ts";
 import { isMac } from "./shortcuts.ts";
 import { fitTerminal } from "./terminalFit.ts";
 import {
@@ -128,7 +129,8 @@ export function createXterm(
 	//
 	// #813: this build's own `skein://` links are always Skein's to open
 	// (modifier click, or a plain click while tracking is on); see
-	// terminalLinks.ts.
+	// terminalLinks.ts. #821: Skein opens them in-app (resolved by Rust,
+	// acted on by the deep-link code), with no OS round trip.
 	void loadOwnLinkSchemes();
 	const isModifierClick = (event: MouseEvent) => (isMac ? event.metaKey : event.ctrlKey);
 	const handleUriClick = (event: MouseEvent, uri: string) => {
@@ -146,6 +148,11 @@ export function createXterm(
 		event.preventDefault();
 		if (!hostOpens) {
 			console.debug("[skein] deferring link open to CLI:", uri);
+			return;
+		}
+		if (linkOpener(uri, ownLinkSchemes()) === "skein") {
+			console.info("[skein] opening own link in-app:", uri);
+			void openOwnLink(uri);
 			return;
 		}
 		console.info("[skein] openUrl:", uri);

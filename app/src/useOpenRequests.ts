@@ -22,6 +22,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { confirmDialog } from "./confirmDialog.ts";
 import { decideOpen, linkNoticeToast, type OpenTarget } from "./openRequest.ts";
 import { type JumpDeps, jumpToRoom } from "./osNotifyClick.ts";
+import { setOpenTargetHandler } from "./ownLinkOpen.ts";
 import type { NewToast } from "./toastStack.ts";
 import type { Room } from "./types.ts";
 
@@ -47,48 +48,63 @@ export function useOpenRequests(
 	const openNewRoomAtRef = useRef(openNewRoomAt);
 	openNewRoomAtRef.current = openNewRoomAt;
 
+	// The ONE place a resolved target is acted on: the deep-link drain
+	// below and a clicked own-scheme terminal link (#821, ownLinkOpen.ts).
 	// biome-ignore lint/correctness/useExhaustiveDependencies: roomsRef/activeRoomIdRef/unarchiveRoomRef come from useRoomsStore (#19) — refs, stable across renders, but biome can't prove that through a destructured custom-hook return.
+	const actOnOpenTarget = useCallback(async (target: OpenTarget) => {
+		const action = decideOpen(target, roomsRef.current, activeRoomIdRef.current || null);
+		switch (action.kind) {
+			case "focus":
+				await unarchiveRoomRef.current(action.roomId);
+				return;
+			case "jump": {
+				const room = roomsRef.current.find((r) => r.id === action.roomId);
+				// A room link: the same jump an OS-notification click makes.
+				if (action.notice !== "roomGone") jumpToRoom(jumpDepsRef.current, action);
+				if (action.notice !== null) {
+					pushToastRef.current(linkNoticeToast(action.notice, room, Date.now(), Math.random()));
+				}
+				return;
+			}
+			case "newRoom":
+				openNewRoomAtRef.current(action.folder);
+				return;
+			case "missing": {
+				// The `skein` command checks the path itself, so this is
+				// a hand-made link. Say so rather than raising the window
+				// onto nothing, and offer the next best thing.
+				const pick = await confirmDialog({
+					title: "Can't open that folder",
+					message: `${action.path} doesn't exist.`,
+					confirmLabel: "New room…",
+					cancelLabel: "Close",
+				});
+				if (pick) await openNewRoomRef.current();
+				return;
+			}
+		}
+	}, []);
+
+	// biome-ignore lint/correctness/useExhaustiveDependencies: loadedRef comes from useRoomsStore (#19), a stable ref.
+	useEffect(() => {
+		setOpenTargetHandler((target) => {
+			if (!loadedRef.current) {
+				console.warn("[skein] rooms not loaded yet; ignoring a clicked link");
+				return Promise.resolve();
+			}
+			return actOnOpenTarget(target);
+		});
+		return () => setOpenTargetHandler(null);
+	}, [actOnOpenTarget]);
+
 	const drain = useCallback(() => {
 		invoke<OpenTarget | null>("open_request_take")
-			.then(async (target) => {
-				if (!target) return;
-				const action = decideOpen(target, roomsRef.current, activeRoomIdRef.current || null);
-				switch (action.kind) {
-					case "focus":
-						await unarchiveRoomRef.current(action.roomId);
-						return;
-					case "jump": {
-						const room = roomsRef.current.find((r) => r.id === action.roomId);
-						// A room link: the same jump an OS-notification click makes.
-						if (action.notice !== "roomGone") jumpToRoom(jumpDepsRef.current, action);
-						if (action.notice !== null) {
-							pushToastRef.current(linkNoticeToast(action.notice, room, Date.now(), Math.random()));
-						}
-						return;
-					}
-					case "newRoom":
-						openNewRoomAtRef.current(action.folder);
-						return;
-					case "missing": {
-						// The `skein` command checks the path itself, so this is
-						// a hand-made link. Say so rather than raising the window
-						// onto nothing, and offer the next best thing.
-						const pick = await confirmDialog({
-							title: "Can't open that folder",
-							message: `${action.path} doesn't exist.`,
-							confirmLabel: "New room…",
-							cancelLabel: "Close",
-						});
-						if (pick) await openNewRoomRef.current();
-						return;
-					}
-				}
-			})
+			.then((target) => (target ? actOnOpenTarget(target) : undefined))
 			.catch((err: unknown) => {
 				const msg = err instanceof Error ? err.message : String(err);
 				console.warn("[skein] open_request_take failed:", msg);
 			});
-	}, []);
+	}, [actOnOpenTarget]);
 
 	// Before hydrate, ignore the poke: matching against the still-empty
 	// boot-time rooms list would open New room for a folder that has a

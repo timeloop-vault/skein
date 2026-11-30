@@ -16,6 +16,8 @@
 //   Claude Code doesn't, so Skein always owns it: it opens on a modifier
 //   click, and also on a plain click while mouse tracking is on (a plain
 //   click then never starts a selection, so nothing else would use it).
+//   Since #821 Skein opens such a link in-app (ownLinkOpen.ts: Rust
+//   resolves it, the deep-link code acts on it), no OS round trip.
 //   On Linux a CLI that opens clicked links (Claude Code) also gets the
 //   plain click and may open the same link too; opening a room twice is
 //   idempotent, so this is accepted.

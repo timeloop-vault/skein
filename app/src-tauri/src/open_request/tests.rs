@@ -468,3 +468,64 @@ fn take_and_resolve_survives_a_failed_load() {
     // Do not leak this static's state into any other test.
     *PENDING.lock() = None;
 }
+
+fn must_not_load() -> Result<Vec<Room>, String> {
+    Err("must not load".to_owned())
+}
+
+#[test]
+fn resolve_link_jumps_to_a_room_without_loading_rooms() {
+    let schemes = vec!["skein-dev".to_owned()];
+    assert_eq!(
+        resolve_link("skein-dev://room/r1", &schemes, must_not_load),
+        Ok(Some(OpenTarget::Jump {
+            room_id: "r1".to_owned(),
+            harness_id: None,
+        }))
+    );
+    assert_eq!(
+        resolve_link("skein-dev://room/r1?harness=h1", &schemes, must_not_load),
+        Ok(Some(OpenTarget::Jump {
+            room_id: "r1".to_owned(),
+            harness_id: Some("h1".to_owned()),
+        }))
+    );
+}
+
+#[test]
+fn resolve_link_ignores_what_skein_does_not_handle() {
+    let schemes = vec!["skein-dev".to_owned()];
+    for link in [
+        "skein-dev://room/a%20b",
+        "skein://room/r1",
+        "not a url",
+        "skein-dev://open",
+        "skein-dev://close?path=%2Fx",
+    ] {
+        assert_eq!(
+            resolve_link(link, &schemes, must_not_load),
+            Ok(None),
+            "{link}"
+        );
+    }
+}
+
+#[test]
+fn resolve_link_resolves_an_open_path_against_the_rooms() {
+    let schemes = vec!["skein-dev".to_owned()];
+    let tmp = tempfile::TempDir::new().unwrap();
+    let path = tmp.path().to_path_buf();
+    let mut link = Url::parse("skein-dev://open").unwrap();
+    link.query_pairs_mut()
+        .append_pair("path", &path.to_string_lossy());
+    let rooms = vec![room("r1", &path.to_string_lossy(), None)];
+    let want = resolve(&rooms, &path);
+    assert_eq!(
+        resolve_link(link.as_str(), &schemes, || Ok(rooms.clone())),
+        Ok(Some(want))
+    );
+    assert_eq!(
+        resolve_link(link.as_str(), &schemes, || Err("db locked".to_owned())),
+        Err("db locked".to_owned())
+    );
+}
