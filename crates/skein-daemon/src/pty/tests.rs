@@ -207,6 +207,7 @@ fn capture_pty(cmd: &[String], settings: &SpawnSettings) -> String {
                 PtyEvent::Exit { .. } => {
                     let _ = done_tx.send(());
                 }
+                PtyEvent::Grid { .. } => {}
             },
         )
         .expect("spawn");
