@@ -104,7 +104,7 @@ export const ContextLimitsEditor = ({
 
 	return (
 		<div className="sk-field">
-			<span className="sk-label">Context limit per agent</span>
+			<span className="sk-cl-heading">Context limit per agent</span>
 			<div className="sk-help">
 				First matching pattern wins. Agents with no match use the default limit above. A pattern is
 				the agent's name; <code>*</code> matches any run of characters and <code>?</code> one
