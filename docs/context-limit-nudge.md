@@ -2,27 +2,62 @@
 
 When a harness's context grows past a limit the user set, Skein pastes
 one short message into that harness at its next stopping point. The
-message tells the agent to tell the user that it is time to hand over or
-start a fresh session. Skein does nothing else: no compaction, no
-restart, no handover.
+message states facts only: the context size and the limit. What the agent
+does about it is up to its own role prompt. Skein does nothing else: no
+compaction, no restart, no handover.
 
 ## Configuration
 
-Both live in Settings, and both are saved in `settings.json`
+All of it lives in Settings and is saved in `settings.json`
 (`SpawnSettings`, `crates/skein-daemon/src/spawn_settings.rs`).
 
-- **The limit**: `contextThreshold`, in tokens, set in the Agents
-  section. Unset means off, and then no harness is ever nudged. While it
-  is unset the marks still follow the newest row, armed, so a limit set
-  later judges only rows that land after it.
+- **The default limit**: `contextThreshold`, in tokens, set in the Agents
+  section. Unset means off for every harness that no rule below matches.
+  While no limit applies to a harness the marks still follow the newest
+  row, armed, so a limit set later judges only rows that land after it.
+- **Per-agent limits**: `contextLimits`, an ordered list of
+  `{pattern, limit, body?}`, edited under the default limit in the Agents
+  section (`app/src/ContextLimitsEditor.tsx`, "Save limits"; a row that is
+  invalid blocks the save).
+  - `pattern` is a glob on the harness's agent name (`Harness.agent`):
+    `*` is any run of characters, `?` is one character. It is
+    case-sensitive and must match the whole name. A blank pattern never
+    matches.
+  - `limit` is in tokens and applies even when the default limit is unset.
+  - `body` is optional text for this rule only.
 - **The nudge**: `contextNudge { enabled, body }`, set in the Nudges
-  section (`app/src/ContextNudgeRow.tsx`). It is on by default. A blank
-  `body` means the default text. `{tokens}` and `{limit}` in the body
-  become plain integers.
+  section (`app/src/ContextNudgeRow.tsx`). It is on by default, and the
+  switch is global: it covers every rule. A blank `body` means the
+  default text.
 
-The agent can also read the same two numbers itself with the
-`context_status` verb, see [agent-api.md](agent-api.md#context_status).
-That verb sends nothing.
+The text may use three placeholders: `{tokens}` and `{limit}` become plain
+integers, and `{agent}` becomes the agent name, or `this harness` when
+there is none. The default text is:
+
+> Your context is at {tokens} tokens, over the limit of {limit} set in
+> Skein for {agent}.
+
+The text that is sent comes from the first of these that is not blank:
+
+1. The matching rule's `body`.
+2. The global `contextNudge.body`. A saved body equal to the old default
+   text (the one that asked the agent to tell the user to hand over) is
+   treated as unset.
+3. The default text.
+
+The agent can also read the limit that applies to it, and which pattern
+chose it, with the `context_status` verb, see
+[agent-api.md](agent-api.md#context_status). That verb sends nothing.
+
+## Which limit applies
+
+Resolved for each check (`ContextSettings::resolved`,
+`prompt_delivery/env.rs`, over `context_limits.rs`):
+
+1. A harness with an agent is matched against `contextLimits` in order.
+   The first matching pattern wins, and its limit and text are used.
+2. No match, or no agent: the default limit `contextThreshold` applies.
+   If that is unset too, the harness has no limit.
 
 ## Rules
 
@@ -50,17 +85,24 @@ That verb sends nothing.
    is due again at the next stopping point.
 9. Mail goes first. The check runs after the mail layer for the same
    transition.
-10. Hermes reports no context size, so it never gets a nudge.
+10. A change of limit (a rule edit, a default edit, or the harness's agent
+    changing) does not re-judge anything. The mark is per harness, not per
+    limit. The next `turn_cost` row is judged against the limit then in
+    effect. So a lowered limit nudges at the next row over it if the
+    harness is armed, and a raised limit re-arms the harness at the next
+    row below it.
+11. Hermes reports no context size, so it never gets a nudge.
 
 ## Flow
 
-Renders the sections above and `prompt_delivery/context_nudge.rs` and
-`context_flow.rs`. Non-normative: the text is authoritative.
+Renders the sections above and `prompt_delivery/context_nudge.rs`,
+`context_flow.rs` and `context_limits.rs`. Non-normative: the text is authoritative.
 
 ```mermaid
 flowchart TD
     A["Turn ends"] --> B["New turn_cost row"]
-    B --> C{"Decide"}
+    B --> R["Resolve the limit: agent, first matching pattern, else default"]
+    R --> C{"Decide"}
     C -->|"below limit"| D["Store mark armed"]
     C -->|"over and armed"| E["Due"]
     C -->|"over and not armed"| F["Store mark not armed, no nudge"]
@@ -78,7 +120,9 @@ flowchart TD
 ```
 
 1. The harness ends a turn and the daemon records a `turn_cost` row.
-2. `decide` compares the newest row with the stored mark and the limit.
+2. The harness's limit is resolved: its agent against `contextLimits`,
+   first match wins, else the default. `decide` then compares the newest
+   row with the stored mark and that limit.
 3. Below the limit, the mark is stored as armed. Over the limit and
    armed, a nudge is due. Over the limit and not armed, the mark is
    stored and nothing is sent.
@@ -115,14 +159,19 @@ after the mail layer.
 
 All under `crates/skein-daemon/src/`:
 
-- `prompt_delivery/context_nudge.rs`: `DEFAULT_BODY`, `render`, and the
-  pure `decide`.
+- `prompt_delivery/context_nudge.rs`: `DEFAULT_BODY`, `render` (with the
+  `{agent}` placeholder), and the pure `decide`.
 - `prompt_delivery/context_flow.rs`: `ContextFlow`, the layer in
   `DeliveryCore` that checks on transitions, sends through the `Sender`
   and runs the rechecks.
 - `db/context_nudge.rs`: the `context_nudge_marks` table.
-- `spawn_settings.rs`: `context_threshold` and `context_nudge`.
+- `context_limits.rs`: the pattern rules, the glob match and the
+  first-match lookup.
+- `spawn_settings.rs`: `context_threshold`, `context_limits` and
+  `context_nudge`.
 - `agent_api/verbs/context_status.rs`: the read-only verb.
 
-The Settings row is `app/src/ContextNudgeRow.tsx`, mounted in
-`app/src/NudgesPanel.tsx`.
+The nudge row is `app/src/ContextNudgeRow.tsx`, mounted in
+`app/src/NudgesPanel.tsx`. The per-agent list is
+`app/src/ContextLimitsEditor.tsx`, with the matching and validation in
+`app/src/contextLimits.ts` and the store in `app/src/contextLimitsStore.ts`.

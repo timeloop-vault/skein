@@ -171,13 +171,19 @@ impl DeliveryEnv for DaemonEnv {
         }
     }
 
-    fn context_settings(&self) -> ContextSettings {
+    fn context_settings(&self, harness_id: &str) -> ContextSettings {
         let s = self.spawn_env.snapshot();
-        ContextSettings {
-            limit: s.context_threshold,
-            enabled: s.context_nudge.enabled,
-            body: s.context_nudge.body,
-        }
+        let agent = self
+            .store
+            .find_harness(harness_id)
+            .and_then(|(_, h)| h.agent);
+        ContextSettings::resolved(
+            agent.as_deref(),
+            &s.context_limits,
+            s.context_threshold,
+            s.context_nudge.enabled,
+            s.context_nudge.body.as_deref(),
+        )
     }
 
     fn newest_context(&self, harness_id: &str) -> Result<Option<(i64, u64)>, String> {

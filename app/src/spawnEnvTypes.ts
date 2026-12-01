@@ -5,6 +5,10 @@
 // spawn time and kicks off the shell probe during setup(), before a
 // webview exists to be asked. See the module doc comment for why.
 
+import type { ContextLimitRule } from "./contextLimits.ts";
+
+export type { ContextLimitRule };
+
 /** How hard Skein works to reproduce the user's interactive environment. */
 export type CaptureMode = "login-interactive" | "login" | "none";
 
@@ -71,6 +75,9 @@ export interface SpawnSettings {
 	/** The daemon's context-limit nudge (#689). Absent = `{ enabled: true,
 	 *  body: null }`; a null body is the default text. */
 	contextNudge?: { enabled: boolean; body: string | null };
+	/** Per-agent context limits (#843); first matching pattern wins, no match
+	 *  uses `contextThreshold`. Absent = none. */
+	contextLimits?: ContextLimitRule[] | null;
 }
 
 export interface SpawnSettingsPayload {

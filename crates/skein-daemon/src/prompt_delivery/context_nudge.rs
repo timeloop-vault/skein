@@ -3,17 +3,38 @@
 //! size, calls `decide`, and stores the returned mark itself.
 
 /// The text sent when the user set none.
-pub const DEFAULT_BODY: &str = "Your context is at {tokens} tokens, over the limit of {limit} set in Skein. Tell the user it is time to hand over or start a fresh session. Do not compact or restart on your own.";
+pub const DEFAULT_BODY: &str =
+    "Your context is at {tokens} tokens, over the limit of {limit} set in Skein for {agent}.";
 
-/// The nudge text. A `None` or blank `body` means `DEFAULT_BODY`; every
-/// `{tokens}` and `{limit}` becomes a plain decimal integer.
+/// The text before #843. A stored body equal to it was never a custom
+/// choice (the UI used to save the default), so it reads as no body.
+pub const LEGACY_DEFAULT_BODY: &str = "Your context is at {tokens} tokens, over the limit of {limit} set in Skein. Tell the user it is time to hand over or start a fresh session. Do not compact or restart on your own.";
+
+/// What `{agent}` becomes when the harness has no agent.
+pub const NO_AGENT_LABEL: &str = "this harness";
+
+/// The nudge text. A `None`, blank or legacy-default `body` means
+/// `DEFAULT_BODY`; `{tokens}` and `{limit}` become plain decimal integers
+/// and `{agent}` the agent name (or `NO_AGENT_LABEL`).
 #[must_use]
-pub fn render(body: Option<&str>, tokens: u64, limit: u64) -> String {
+pub fn render(body: Option<&str>, tokens: u64, limit: u64, agent: Option<&str>) -> String {
     let body = body
-        .filter(|b| !b.trim().is_empty())
+        .filter(|b| !b.trim().is_empty() && b.trim() != LEGACY_DEFAULT_BODY)
         .unwrap_or(DEFAULT_BODY);
+    let agent = agent
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+        .unwrap_or(NO_AGENT_LABEL);
     body.replace("{tokens}", &tokens.to_string())
         .replace("{limit}", &limit.to_string())
+        .replace("{agent}", agent)
+}
+
+/// A non-blank per-agent rule body wins over the global one; `render`
+/// handles a blank or legacy result.
+#[must_use]
+pub fn pick_body<'a>(rule_body: Option<&'a str>, global_body: Option<&'a str>) -> Option<&'a str> {
+    rule_body.filter(|b| !b.trim().is_empty()).or(global_body)
 }
 
 /// What the last check recorded for one harness.

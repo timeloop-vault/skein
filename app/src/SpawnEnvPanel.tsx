@@ -13,6 +13,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getContextLimits } from "./contextLimitsStore.ts";
 import { getContextNudge } from "./contextNudgeStore.ts";
 import { getContextThreshold } from "./contextThresholdStore.ts";
 import { EnvProfilesPanel } from "./EnvProfilesPanel.tsx";
@@ -54,12 +55,13 @@ interface SpawnEnvPanelProps {
 // Settings saved by other sections (the threshold, #368; the context nudge,
 // #689): when only those moved, the draft keeps its unsaved edits.
 const withoutOtherSections = (s: SpawnSettings): string =>
-	JSON.stringify({ ...s, contextThreshold: null, contextNudge: null });
+	JSON.stringify({ ...s, contextThreshold: null, contextNudge: null, contextLimits: null });
+
+const otherSections = (s: SpawnSettings): string =>
+	JSON.stringify([s.contextThreshold ?? null, s.contextNudge ?? null, s.contextLimits ?? null]);
 
 const onlyOtherSectionsChanged = (a: SpawnSettings, b: SpawnSettings): boolean =>
-	JSON.stringify([a.contextThreshold ?? null, a.contextNudge ?? null]) !==
-		JSON.stringify([b.contextThreshold ?? null, b.contextNudge ?? null]) &&
-	withoutOtherSections(a) === withoutOtherSections(b);
+	otherSections(a) !== otherSections(b) && withoutOtherSections(a) === withoutOtherSections(b);
 
 export const SpawnEnvPanel = ({ settings, degraded, settingsPath, onSave }: SpawnEnvPanelProps) => {
 	const [draft, setDraft] = useState<SpawnSettings | null>(settings);
@@ -98,6 +100,7 @@ export const SpawnEnvPanel = ({ settings, degraded, settingsPath, onSave }: Spaw
 							...d,
 							contextThreshold: settings.contextThreshold ?? null,
 							...(settings.contextNudge ? { contextNudge: settings.contextNudge } : {}),
+							contextLimits: settings.contextLimits ?? null,
 						}
 					: d,
 			);
@@ -189,6 +192,7 @@ export const SpawnEnvPanel = ({ settings, degraded, settingsPath, onSave }: Spaw
 					// never the draft's possibly older copy.
 					contextThreshold: getContextThreshold(),
 					contextNudge: getContextNudge(),
+					contextLimits: getContextLimits(),
 				});
 				recordSavedRenames(applied);
 			});

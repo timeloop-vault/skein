@@ -77,7 +77,7 @@ impl ContextFlow {
         let (Ok(mark), Ok(newest)) = (env.context_mark(id), env.newest_context(id)) else {
             return;
         };
-        let limit = env.context_settings().limit;
+        let limit = env.context_settings(id).limit;
         match (mark, newest) {
             (None, _) => {
                 if let Decision::Store(m) = decide(None, newest, limit) {
@@ -245,7 +245,7 @@ fn check(
     now_ms: i64,
     sent: &mut BTreeMap<String, Mark>,
 ) -> Outcome {
-    let settings = env.context_settings();
+    let settings = env.context_settings(id);
     let (mark, newest) = match (env.context_mark(id), env.newest_context(id)) {
         (Ok(mark), Ok(newest)) => (mark, newest),
         (Err(e), _) | (_, Err(e)) => {
@@ -270,7 +270,12 @@ fn check(
                 persist(env, id, after);
                 return Outcome::Settled;
             }
-            let body = render(settings.body.as_deref(), tokens, limit);
+            let body = render(
+                settings.body.as_deref(),
+                tokens,
+                limit,
+                settings.agent.as_deref(),
+            );
             let opts = SendOpts {
                 automatic: true,
                 released_by_user: false,

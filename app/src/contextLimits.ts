@@ -1,0 +1,57 @@
+// Per-agent context limits (#843): pure matching and validation. Mirrors the
+// daemon's rule: `*` any run, `?` one char, case-sensitive, first match wins.
+
+export interface ContextLimitRule {
+	pattern: string;
+	limit: number;
+	/** Custom nudge text for this rule; omitted = the global nudge text. */
+	body?: string;
+}
+
+/** Glob match of a whole name. A blank pattern never matches. */
+export function globMatch(pattern: string, name: string): boolean {
+	if (pattern === "") return false;
+	const p = Array.from(pattern);
+	const n = Array.from(name);
+	let pi = 0;
+	let ni = 0;
+	let star = -1;
+	let mark = 0;
+	while (ni < n.length) {
+		if (pi < p.length && (p[pi] === "?" || p[pi] === n[ni])) {
+			pi++;
+			ni++;
+		} else if (pi < p.length && p[pi] === "*") {
+			star = pi++;
+			mark = ni;
+		} else if (star >= 0) {
+			pi = star + 1;
+			ni = ++mark;
+		} else {
+			return false;
+		}
+	}
+	while (pi < p.length && p[pi] === "*") pi++;
+	return pi === p.length;
+}
+
+/** Why a row cannot be saved, or null. `limit` is what the limit text parsed
+ *  to: a count, null (empty) or "invalid". */
+export function ruleError(rule: {
+	pattern: string;
+	limit: number | null | "invalid";
+}): string | null {
+	if (rule.pattern.trim() === "") return "Enter an agent pattern.";
+	if (rule.limit === null) return "Enter a limit.";
+	if (rule.limit === "invalid" || !Number.isSafeInteger(rule.limit) || rule.limit <= 0) {
+		return "Limit must be a whole count above 0, like 150000 or 150k.";
+	}
+	return null;
+}
+
+/** The rule as saved: trimmed pattern, `body` omitted when blank. */
+export function toRule(pattern: string, limit: number, body: string): ContextLimitRule {
+	const rule: ContextLimitRule = { pattern: pattern.trim(), limit };
+	if (body.trim() !== "") rule.body = body;
+	return rule;
+}

@@ -1,9 +1,10 @@
 //! Every fact the send machine reads and every effect it has, behind one
 //! trait: tests fake it, the delivery driver implements it.
 
-use super::context_nudge::Mark;
+use super::context_nudge::{Mark, pick_body};
 use super::facts::GateFacts;
 pub use super::shared::MailFacts;
+use crate::context_limits::{ContextLimitRule, resolve};
 
 /// The client's last reported composer draft (TS `checkDraft`'s input,
 /// already judged by the client).
@@ -26,14 +27,40 @@ pub struct UnreadMail {
     pub from: Vec<String>,
 }
 
-/// The user's context-limit settings (#689), read live on every check.
+/// The context-limit settings that apply to one harness (#689, #843),
+/// read live on every check.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ContextSettings {
-    /// The limit in tokens; `None` = off.
+    /// The limit in tokens that applies to this harness; `None` = off.
     pub limit: Option<u64>,
     pub enabled: bool,
+    /// The picked nudge text (the matching rule's, else the global one);
     /// `None` = the built-in text.
     pub body: Option<String>,
+    /// The harness's agent, named in the nudge.
+    pub agent: Option<String>,
+}
+
+impl ContextSettings {
+    /// The settings for a harness running `agent`: the first rule matching
+    /// it sets the limit (and the body, when it has one), else the global
+    /// threshold and body apply.
+    #[must_use]
+    pub fn resolved(
+        agent: Option<&str>,
+        rules: &[ContextLimitRule],
+        threshold: Option<u64>,
+        enabled: bool,
+        global_body: Option<&str>,
+    ) -> Self {
+        let applied = resolve(agent, rules, threshold);
+        Self {
+            limit: applied.limit,
+            enabled,
+            body: pick_body(applied.body.as_deref(), global_body).map(str::to_owned),
+            agent: agent.map(str::to_owned),
+        }
+    }
 }
 
 pub trait DeliveryEnv {
@@ -66,8 +93,8 @@ pub trait DeliveryEnv {
     /// part B): the time of the last nudge pasted and the refusal that
     /// holds pending mail. All-`None` means the worker forgot the harness.
     fn publish_mail_facts(&mut self, harness_id: &str, facts: MailFacts);
-    /// The context-limit settings, read live.
-    fn context_settings(&self) -> ContextSettings;
+    /// The context-limit settings that apply to this harness, read live.
+    fn context_settings(&self, harness_id: &str) -> ContextSettings;
     /// The newest `(context row id, context tokens)` of the harness.
     /// `Ok(None)`: no row, or a kind without a context size.
     ///

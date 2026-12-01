@@ -5,6 +5,9 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 
+use crate::context_limits::ContextLimitRule;
+use crate::spawn_settings::SpawnSettings;
+
 use super::groups::{ToolGroup, ToolGroups};
 use super::http_route_tests::serve_fixture;
 use super::mcp;
@@ -32,9 +35,72 @@ fn two_rooms(with_cost: bool) -> Fixture {
     f
 }
 
+fn settings(threshold: Option<u64>) -> SpawnSettings {
+    SpawnSettings {
+        context_threshold: threshold,
+        ..SpawnSettings::default()
+    }
+}
+
+fn with_rule(threshold: Option<u64>, pattern: &str, limit: u64) -> SpawnSettings {
+    SpawnSettings {
+        context_limits: vec![ContextLimitRule {
+            pattern: pattern.into(),
+            limit,
+            body: None,
+        }],
+        ..settings(threshold)
+    }
+}
+
+/// `h1` runs `agent`; it has a turn cost row.
+fn h1_with_agent(agent: &str) -> Fixture {
+    let f = fixture();
+    let mut h = harness("h1", "claude", "main");
+    h.agent = Some(agent.into());
+    save(&f.db, &[room("r1", vec![h])]);
+    f.db.record_harness_action(
+        "h1",
+        "r1",
+        5,
+        "turn_cost",
+        CLAUDE_USAGE,
+        None,
+        Some("claude"),
+    )
+    .unwrap();
+    f
+}
+
+#[test]
+fn a_matching_pattern_sets_the_limit_and_says_so() {
+    let f = h1_with_agent("director-1");
+    let caller = caller_for(&f.db, "r1", Some("h1"));
+    let out = verbs::context_status(&f.db, &caller, &with_rule(Some(1_000_000), "director-*", 1))
+        .unwrap();
+    assert_eq!(out.limit, Some(1));
+    assert_eq!(out.agent.as_deref(), Some("director-1"));
+    assert_eq!(out.limit_source, "pattern");
+    assert_eq!(out.matched_pattern.as_deref(), Some("director-*"));
+    assert!(out.over_limit);
+}
+
+#[test]
+fn no_matching_pattern_reports_the_default() {
+    let f = h1_with_agent("builder");
+    let caller = caller_for(&f.db, "r1", Some("h1"));
+    let out = verbs::context_status(&f.db, &caller, &with_rule(Some(1_000_000), "director-*", 1))
+        .unwrap();
+    assert_eq!(out.limit, Some(1_000_000));
+    assert_eq!(out.agent.as_deref(), Some("builder"));
+    assert_eq!(out.limit_source, "default");
+    assert_eq!(out.matched_pattern, None);
+    assert!(!out.over_limit);
+}
+
 fn tokens_of_h1(f: &Fixture) -> u64 {
     let caller = caller_for(&f.db, "r1", Some("h1"));
-    verbs::context_status(&f.db, &caller, None)
+    verbs::context_status(&f.db, &caller, &settings(None))
         .unwrap()
         .context_tokens
         .expect("a turn_cost row exists")
@@ -46,7 +112,7 @@ fn returns_own_tokens_and_the_limit() {
     let tokens = tokens_of_h1(&f);
     assert!(tokens > 0);
     let caller = caller_for(&f.db, "r1", Some("h1"));
-    let out = verbs::context_status(&f.db, &caller, Some(tokens + 1)).unwrap();
+    let out = verbs::context_status(&f.db, &caller, &settings(Some(tokens + 1))).unwrap();
     assert_eq!(out.harness_id, "h1");
     assert_eq!(out.context_tokens, Some(tokens));
     assert_eq!(out.limit, Some(tokens + 1));
@@ -57,6 +123,9 @@ fn returns_own_tokens_and_the_limit() {
             "harness_id": "h1",
             "context_tokens": tokens,
             "limit": tokens + 1,
+            "agent": null,
+            "limit_source": "default",
+            "matched_pattern": null,
             "over_limit": false,
         })
     );
@@ -66,7 +135,7 @@ fn returns_own_tokens_and_the_limit() {
 fn limit_is_null_when_unset_and_never_over() {
     let f = two_rooms(true);
     let caller = caller_for(&f.db, "r1", Some("h1"));
-    let out = verbs::context_status(&f.db, &caller, None).unwrap();
+    let out = verbs::context_status(&f.db, &caller, &settings(None)).unwrap();
     assert_eq!(out.limit, None);
     assert!(!out.over_limit);
     assert!(serde_json::to_value(&out).unwrap()["limit"].is_null());
@@ -76,7 +145,7 @@ fn limit_is_null_when_unset_and_never_over() {
 fn tokens_are_null_without_a_turn_cost_row() {
     let f = two_rooms(false);
     let caller = caller_for(&f.db, "r1", Some("h1"));
-    let out = verbs::context_status(&f.db, &caller, Some(1)).unwrap();
+    let out = verbs::context_status(&f.db, &caller, &settings(Some(1))).unwrap();
     assert_eq!(out.context_tokens, None);
     assert!(!out.over_limit, "no tokens is never over a limit");
     assert!(serde_json::to_value(&out).unwrap()["context_tokens"].is_null());
@@ -88,7 +157,7 @@ fn over_limit_flips_exactly_at_the_limit() {
     let tokens = tokens_of_h1(&f);
     let caller = caller_for(&f.db, "r1", Some("h1"));
     let at = |limit| {
-        verbs::context_status(&f.db, &caller, Some(limit))
+        verbs::context_status(&f.db, &caller, &settings(Some(limit)))
             .unwrap()
             .over_limit
     };
@@ -101,7 +170,7 @@ fn over_limit_flips_exactly_at_the_limit() {
 fn a_missing_harness_header_is_refused() {
     let f = two_rooms(true);
     let caller = caller_for(&f.db, "r1", None);
-    let err = verbs::context_status(&f.db, &caller, Some(1)).unwrap_err();
+    let err = verbs::context_status(&f.db, &caller, &settings(Some(1))).unwrap_err();
     assert!(matches!(err, VerbError::Refused(_)), "{err:?}");
     assert_eq!(err.status(), 403);
 }
@@ -111,7 +180,7 @@ fn another_rooms_harness_is_refused_and_leaks_nothing() {
     let f = two_rooms(true);
     // r1's token, claiming to be r2's harness (which has a cost row).
     let caller = caller_for(&f.db, "r1", Some("h2"));
-    let err = verbs::context_status(&f.db, &caller, Some(1)).unwrap_err();
+    let err = verbs::context_status(&f.db, &caller, &settings(Some(1))).unwrap_err();
     assert!(matches!(err, VerbError::NotFound(_)), "{err:?}");
     assert_eq!(err.status(), 404);
     let msg = err.message();
@@ -121,7 +190,7 @@ fn another_rooms_harness_is_refused_and_leaks_nothing() {
     );
     // An id that exists nowhere reads exactly the same.
     let ghost = caller_for(&f.db, "r1", Some("nope"));
-    let err2 = verbs::context_status(&f.db, &ghost, Some(1)).unwrap_err();
+    let err2 = verbs::context_status(&f.db, &ghost, &settings(Some(1))).unwrap_err();
     assert_eq!(err2, err);
 }
 

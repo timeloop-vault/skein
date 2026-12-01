@@ -637,7 +637,7 @@ will tell you:
     │   │                            #   the #52 review decisions — see Roadmap above
     │   ├── agent-api.md             # The #213 agent API: verbs, headers, error codes, and
     │   │                            #   how #215 gets it in front of each harness
-    │   ├── context-limit-nudge.md   # The context-limit nudge (#689): rules, rechecks, flow
+    │   ├── context-limit-nudge.md   # The context-limit nudge (#689): rules, per-agent limits (#843), rechecks, flow
     │   ├── backlog.md               # Parked ideas (read before adding to any plan)
     │   ├── remote-harness.md        # The `remote` harness kind (#568): ssh + tmux, no daemon;
     │   │                            #   what works, what is lost. Argv builder: harness_argv/remote.rs in skein-daemon (#730)
@@ -1164,7 +1164,8 @@ will tell you:
   decision (D9, as corrected). The design-pane verbs (#512, #552) ride
   the same server and drive only the caller's own room's design
   harnesses. `context_status` (#689, Directory group) reports the
-  calling harness's own context size and the user's limit, and sends
+  calling harness's own context size and the limit that applies to its
+  agent (per-agent `contextLimits` patterns, else the default), and sends
   nothing. `list_rooms`, `get_room`, `list_harnesses` and `create_room`
   return a clickable `url` per room and harness (`agent_api/links.rs`, #812), in the build's own
   deep-link scheme; absent when the build has none. Full contract:

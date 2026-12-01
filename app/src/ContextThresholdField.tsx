@@ -59,7 +59,7 @@ export const ContextThresholdField = ({
 
 	return (
 		<div className="sk-field">
-			<label htmlFor="sk-context-threshold">Mark harness context above</label>
+			<label htmlFor="sk-context-threshold">Mark harness context above (default limit)</label>
 			<div className="sk-help">
 				Marks a harness tab (and its room tab) amber when the harness's latest-turn context is above
 				this; nothing else happens. Empty is off.
