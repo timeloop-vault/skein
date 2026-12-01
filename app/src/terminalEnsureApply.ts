@@ -15,20 +15,22 @@ export interface ApplyEnsure {
 	spawnStartedAt: number;
 }
 
-/** Hands the daemon's answer to the view-side stores. Only a process this call
- *  started gets "a fresh process" bookkeeping; a re-attach to a running one
- *  keeps every transcript row as its own (spawnedAt 0). Returns what the
- *  adapters need. */
+/** Hands the daemon's answer to the view-side stores. The spawn time is the
+ *  daemon's `spawnedAtMs` whether or not this call started the process (#848:
+ *  a restart is carried out by the daemon's reconcile, so the remounted view
+ *  only attaches, yet rows older than the spawn are not the new process's).
+ *  Without it: a started process uses the time taken before the call, a
+ *  re-attach keeps every row as its own (0). Only a process this call started
+ *  voids the startup adoption. Returns what the adapters need. */
 export function applyEnsureResult(a: ApplyEnsure): {
 	sidecarGeneration: number | undefined;
 	port: number | undefined;
 } {
 	const { result, harnessId } = a;
+	const fallback = result.started ? a.spawnStartedAt : 0;
+	claudeVersionStore.markSpawned(harnessId, result.spawnedAtMs ?? fallback); // #491, #848
 	if (result.started) {
-		claudeVersionStore.markSpawned(harnessId, a.spawnStartedAt); // #491
 		startupAdoption.forget(harnessId); // #539: a new process voids the old one's candidates
-	} else {
-		claudeVersionStore.markSpawned(harnessId, 0);
 	}
 	// #755: the daemon already wrote the session id and the opencode version
 	// into the record at spawn, so nothing is written back from the result.

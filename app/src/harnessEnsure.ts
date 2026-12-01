@@ -38,6 +38,9 @@ export interface EnsureResult {
 	/** #754: the port the daemon picked for this spawn of an opencode v1 harness;
 	 *  null/absent otherwise (other kinds, shell launch, v2, failed pick). */
 	opencodePort?: number | null;
+	/** #848: epoch ms taken just before the daemon spawned this process; the
+	 *  same value on every later ensure of it. Absent from older daemons. */
+	spawnedAtMs?: number | null;
 	opencodeVersion: OpencodeVersion | null;
 	sessionId: string | null;
 	/** #679: the stored session id was dropped (not resumed). */

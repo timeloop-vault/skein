@@ -37,6 +37,7 @@ mod record_race;
 mod refusals;
 mod run_shell;
 mod shell_tail;
+mod spawned_at;
 mod stops;
 
 /// Keeps every event emitted, oldest first, as (name, JSON payload).

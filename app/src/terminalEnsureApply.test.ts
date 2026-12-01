@@ -52,6 +52,12 @@ describe("applyEnsureResult", () => {
 		expect(m.adoptionForget).not.toHaveBeenCalled();
 	});
 
+	it("uses the daemon's spawnedAtMs even when this call only attached (#848)", () => {
+		applyEnsureResult(apply({ result: result({ started: false, spawnedAtMs: 5000 }) }));
+		expect(m.markSpawned).toHaveBeenCalledWith("h1", 5000);
+		expect(m.adoptionForget).not.toHaveBeenCalled();
+	});
+
 	it("writes nothing back from the result: the daemon recorded the session and version (#755)", () => {
 		const out = applyEnsureResult(
 			apply({

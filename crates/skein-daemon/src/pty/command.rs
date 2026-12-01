@@ -56,6 +56,11 @@ pub struct PtySpawnResult {
     /// Set by the runner, never by [`pty_spawn_with_sink`].
     #[serde(default)]
     pub opencode_port: Option<u16>,
+    /// Epoch ms taken just before this process was spawned (#848), so a view
+    /// attaching to an already-running process can tell which transcript rows
+    /// predate it. Set by the runner, never by [`pty_spawn_with_sink`].
+    #[serde(default)]
+    pub spawned_at_ms: Option<u64>,
     /// The record's stored session id was not used (#679): the runner must
     /// not keep it. `session_id` is then the fresh one (v2) or `None` (v1).
     #[serde(default)]
@@ -276,6 +281,7 @@ pub fn pty_spawn_with_sink(
         opencode_version,
         session_id: sidecar_session_id,
         opencode_port: None,
+        spawned_at_ms: None,
         session_dropped,
         session_notice,
         terminal_mode: deps.manager.terminal_mode(),
@@ -330,6 +336,7 @@ mod tests {
             }),
             session_id: None,
             opencode_port: Some(4096),
+            spawned_at_ms: Some(1_700_000_000_000),
             session_dropped: true,
             session_notice: Some(super::SessionNotice {
                 kind: super::super::opencode_prepare::SessionNoticeKind::V1SessionUnderV2,
@@ -350,6 +357,7 @@ mod tests {
                 "opencodeVersion": {"major": 2, "version": "2.2.0"},
                 "sessionId": null,
                 "opencodePort": 4096,
+                "spawnedAtMs": 1_700_000_000_000_u64,
                 "sessionDropped": true,
                 "sessionNotice": {"kind": "v1SessionUnderV2", "sessionId": "ses_old"},
                 "terminalMode": "raw"

@@ -123,6 +123,7 @@ fn spawn_result(version: Option<OpencodeVersionDto>) -> PtySpawnResult {
         opencode_version: version,
         session_id: None,
         opencode_port: None,
+        spawned_at_ms: None,
         session_dropped: false,
         session_notice: None,
         terminal_mode: crate::pty::TerminalMode::Raw,
