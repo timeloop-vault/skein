@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::rooms::{Harness, Room};
+use crate::rooms::{DesiredRun, Harness, Room};
 
 /// Who closed a room, as the caller names it. The daemon adds the time.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -63,11 +63,18 @@ pub enum RoomCommand {
         harness_id: String,
     },
     /// The record half of "Restart harness": back to the tool. Clears
-    /// `launch` and `shell_claim`; nothing changes (no touch) if both were
-    /// already clear.
+    /// `launch` and `shell_claim`, bumps `restart_gen` by one and resets
+    /// `desired_run` to running (#759). Always a change.
     RestartHarness {
         room_id: String,
         harness_id: String,
+    },
+    /// Sets the harness's desired run state (#759). Refused `unknown_room` /
+    /// `absent` like the other harness intents.
+    SetHarnessRun {
+        room_id: String,
+        harness_id: String,
+        run: DesiredRun,
     },
     /// `None` = the tool's own default. Takes effect at the next spawn.
     SetHarnessAgent {

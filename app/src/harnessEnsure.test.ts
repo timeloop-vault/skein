@@ -15,7 +15,6 @@ import {
 	type EnsureResult,
 	ensureRunning,
 } from "./harnessEnsure.ts";
-import { resetMounts, restartFor } from "./harnessMounts.ts";
 
 const args = {
 	roomId: "r1",
@@ -23,8 +22,6 @@ const args = {
 	rows: 24,
 	cols: 80,
 	envProfile: undefined,
-	restart: true,
-	mountKey: "k1",
 	expectCmd: ["claude", "--x"],
 	expectLaunch: { mode: "tool" },
 	onEvent: {},
@@ -65,7 +62,6 @@ describe("ensureRunning", () => {
 			rows: 24,
 			cols: 80,
 			envProfile: null,
-			restart: true,
 			expectCmd: ["claude", "--x"],
 			expectLaunch: { mode: "tool" },
 			onEvent: args.onEvent,
@@ -135,53 +131,17 @@ describe("ensureRunning", () => {
 		expect(d.call).not.toHaveBeenCalled();
 	});
 
-	it("commits the mount key only once the daemon has acted on the call", async () => {
-		resetMounts();
-		const cancelled = deps({ isCancelled: vi.fn(() => true) });
-		await ensureRunning(args, cancelled);
-		expect(restartFor("h1", "k2")).toBe(false); // nothing was committed
-		const order: string[] = [];
-		const d = deps({
-			call: vi.fn(async () => {
-				order.push(restartFor("h1", "k2") ? "committed" : "not-committed");
-				return ok;
-			}),
-		});
-		await ensureRunning(args, d);
-		expect(order).toEqual(["not-committed"]); // not yet, during the invoke
-		expect(restartFor("h1", "k2")).toBe(true); // k1 committed after success
-		expect(restartFor("h1", "k1")).toBe(false);
+	it("sends no restart flag: a restart is the record's, not the call's (#759)", async () => {
+		const call = vi.fn(async (_a: Record<string, unknown>) => ok);
+		await ensureRunning(args, deps({ call }));
+		const sent = call.mock.calls[0]?.[0] as Record<string, unknown>;
+		expect(sent).not.toHaveProperty("restart");
 	});
 
-	it("leaves the key uncommitted when every attempt is refused with stale_record", async () => {
-		resetMounts();
-		await ensureRunning(args, deps()); // commit "k0"-like baseline: k1
-		const again = { ...args, mountKey: "k2", restart: true } as EnsureArgs;
-		const call = vi.fn().mockRejectedValue("stale_record: x");
-		await expect(ensureRunning(again, deps({ call }))).rejects.toThrow();
-		expect(restartFor("h1", "k2")).toBe(true); // still asks for a restart
-	});
-
-	it("commits the key on spawn_failed", async () => {
-		resetMounts();
-		await ensureRunning(args, deps());
-		const again = { ...args, mountKey: "k2" } as EnsureArgs;
-		const call = vi.fn().mockRejectedValue("spawn_failed: boom");
-		await expect(ensureRunning(again, deps({ call }))).rejects.toThrow();
-		expect(restartFor("h1", "k2")).toBe(false);
-	});
-
-	it("commits the key when the result arrives after the effect was cancelled", async () => {
-		resetMounts();
-		await ensureRunning(args, deps());
-		const again = { ...args, mountKey: "k2" } as EnsureArgs;
-		let cancelled = false;
-		const call = vi.fn(async () => {
-			cancelled = true;
-			return ok;
-		});
-		await ensureRunning(again, deps({ call, isCancelled: () => cancelled }));
-		expect(restartFor("h1", "k2")).toBe(false);
+	it("passes a `stopped` refusal through without retrying", async () => {
+		const call = vi.fn().mockRejectedValue("stopped: the harness is set to stay stopped");
+		await expect(ensureRunning(args, deps({ call }))).rejects.toThrow("stopped:");
+		expect(call).toHaveBeenCalledTimes(1);
 	});
 
 	it("returns null without calling again when cancelled during the backoff", async () => {

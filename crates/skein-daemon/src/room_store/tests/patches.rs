@@ -151,7 +151,13 @@ fn patch_harness_null_clears_an_optional_field() {
 
 #[test]
 fn patch_harness_refuses_each_owned_key_and_changes_nothing() {
-    for key in ["id", "sessionId", "opencodeVersion"] {
+    for key in [
+        "id",
+        "sessionId",
+        "opencodeVersion",
+        "desiredRun",
+        "restartGen",
+    ] {
         let f = fixture();
         let before = json_of(&f.stored_room("r1"));
         let out = f.execute(

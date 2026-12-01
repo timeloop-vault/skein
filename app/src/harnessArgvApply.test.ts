@@ -25,14 +25,14 @@ const r = (harnesses: Harness[], over: Partial<Room> = {}): Room => ({
 
 describe("applyResumedHarness", () => {
 	it("takes cmd, launch and shellClaim only, never sessionId (#755)", () => {
-		const mine = h({ cmd: ["old"], sessionId: "old", name: "mine", model: "m", spawnGen: 3 });
+		const mine = h({ cmd: ["old"], sessionId: "old", name: "mine", model: "m", restartGen: 3 });
 		const back = h({
 			cmd: ["claude", "--resume", "s"],
 			sessionId: "s",
 			shellClaim: { sessionId: "s" },
 			name: "daemon-name",
 			model: "x",
-			spawnGen: 9,
+			restartGen: 9,
 		});
 		const out = applyResumedHarness(mine, back);
 		expect(out).toMatchObject({
@@ -41,7 +41,7 @@ describe("applyResumedHarness", () => {
 			shellClaim: { sessionId: "s" },
 			name: "mine",
 			model: "m",
-			spawnGen: 3,
+			restartGen: 3,
 		});
 	});
 

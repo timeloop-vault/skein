@@ -81,6 +81,37 @@ pub struct Harness {
     /// kind's program.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub launch: Option<LaunchMode>,
+    /// Whether the daemon should keep this harness running (#759). Absent
+    /// means running. Daemon-owned: written only by intents
+    /// (`SetHarnessRun`, `RestartHarness`), never by a client put or patch.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub desired_run: Option<DesiredRun>,
+    /// Restart generation (#759): bumped by each `RestartHarness`. Absent
+    /// means 0. Daemon-owned: written only by intents.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub restart_gen: Option<u64>,
+}
+
+impl Harness {
+    /// True unless the record asks for the harness to stay stopped.
+    #[must_use]
+    pub fn wants_run(&self) -> bool {
+        self.desired_run != Some(DesiredRun::Stopped)
+    }
+
+    /// The restart generation, 0 when absent.
+    #[must_use]
+    pub fn restart_generation(&self) -> u64 {
+        self.restart_gen.unwrap_or(0)
+    }
+}
+
+/// Whether a harness should be running (#759). JSON: `"running"` / `"stopped"`.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum DesiredRun {
+    Running,
+    Stopped,
 }
 
 /// What a harness runs: its tool, or the shell the user fell back to (#752).

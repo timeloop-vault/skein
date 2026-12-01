@@ -218,15 +218,6 @@ describe("repointRoom", () => {
 		expect(r.cwd).toBe("/old");
 	});
 
-	it("bumps spawnGen so LiveTerminal remounts even if the argv is unchanged", async () => {
-		const r = room({
-			cwd: "/old",
-			harnesses: [harness({ id: "h1", cwd: "/old", cmd: ["claude"], spawnGen: 2 })],
-		});
-		const { room: next } = await repointRoom(r, "/new", fake().freshCmd);
-		expect(next.harnesses[0]?.spawnGen).toBe(3);
-	});
-
 	it("clears a shell launch mode: the fresh cmd brings the tool back (#752)", async () => {
 		const r = room({
 			cwd: "/old",
@@ -254,7 +245,6 @@ describe("repointRoom", () => {
 		expect(f.calls).toHaveLength(0);
 		expect(h?.cwd).toBe("/new");
 		expect(h?.cmd).toEqual(["bash", "-l"]);
-		expect(h?.spawnGen).toBe(1);
 	});
 
 	it("leaves a cmd-less harness (files) alone besides moving its cwd", async () => {

@@ -20,7 +20,8 @@ pub(super) fn room_key_eq(a: &Room, b: &Room) -> bool {
 }
 
 /// Harness structural key: id, kind, name, agent, cwd, remote, sessionId,
-/// launch (#752: the spawn reads it), createdBy.
+/// launch (#752: the spawn reads it), desiredRun and restartGen (#759: the
+/// runner reconciles on them), createdBy.
 pub(super) fn harness_key_eq(a: &Harness, b: &Harness) -> bool {
     a.id == b.id
         && a.kind == b.kind
@@ -30,5 +31,7 @@ pub(super) fn harness_key_eq(a: &Harness, b: &Harness) -> bool {
         && a.remote == b.remote
         && a.session_id == b.session_id
         && a.launch == b.launch
+        && a.desired_run == b.desired_run
+        && a.restart_gen == b.restart_gen
         && a.created_by == b.created_by
 }

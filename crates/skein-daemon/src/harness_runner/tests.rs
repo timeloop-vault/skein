@@ -25,8 +25,10 @@ use crate::transport::InProcessTransport;
 
 mod acceptance;
 mod client_input;
+mod daemon_start;
 mod derived;
 mod derived_boot;
+mod desired;
 mod hermes_work;
 mod lifecycle;
 mod opencode_port;
@@ -178,7 +180,7 @@ fn room(id: &str, cwd: &Path, harnesses: Vec<Harness>) -> Room {
 }
 
 struct Fx {
-    _dir: TempDir,
+    dir: TempDir,
     daemon: Daemon,
     /// The room folder every test room points at.
     work: PathBuf,
@@ -191,7 +193,18 @@ impl Fx {
     /// A daemon built the way the app builds one (`Daemon::build` over an
     /// `InProcessTransport` of no-op seams), with an empty, loaded store.
     fn new() -> Self {
-        let dir = TempDir::new().unwrap();
+        Self::build(TempDir::new().unwrap(), true)
+    }
+
+    /// Drop this daemon and build a fresh one over the same data dir, with
+    /// the room store never loaded: a cold start over the stored rows.
+    fn restarted(mut self) -> Self {
+        let dir = std::mem::replace(&mut self.dir, TempDir::new().unwrap());
+        drop(self);
+        Self::build(dir, false)
+    }
+
+    fn build(dir: TempDir, load: bool) -> Self {
         let work = dir.path().join("work");
         let home = dir.path().join("home");
         std::fs::create_dir_all(&work).unwrap();
@@ -216,9 +229,14 @@ impl Fx {
         )
         .unwrap();
         daemon.claude.set_home_for_test(home.clone());
-        crate::rooms::load_rooms(&daemon.db, &daemon.rooms).unwrap();
+        // The existing tests drive spawns themselves; the worker's own starts
+        // would race them (#759). `reconcile_now` still starts.
+        daemon.harness_runner.pause_worker(true);
+        if load {
+            crate::rooms::load_rooms(&daemon.db, &daemon.rooms).unwrap();
+        }
         Self {
-            _dir: dir,
+            dir,
             daemon,
             work,
             home,

@@ -283,7 +283,7 @@ This is where the 1:1 port is simply the right design.
   restart/unarchive/create path, and Enter-for-shell
   (`app/src/useHarnessActions.ts:225-235`).
 - c2/c1, med: the daemon computes argv but does not commit it.
-  `harness_resume_cmd` and `rooms_resume_cmds` take a `Harness` or
+  `harness_resume_cmd` (2026-12-01: removed by #759) and `rooms_resume_cmds` take a `Harness` or
   `Room` sent by the client (`harness_argv/plan.rs:156-210`) although
   the daemon holds the authoritative store. The Tauri wrappers take the
   input struct straight from the invoke
@@ -381,6 +381,9 @@ rework with #584.
   infers from its own mount-key map, and the key includes cmd
   (`app/src/harnessMounts.ts:19`, `app/src/HarnessPaneBody.tsx:68`).
   When one client changes cmd, every client sends restart.
+  (2026-12-01: this and the previous finding, "the record does not hold
+  desired state", are addressed by #759, see skeind-p2-design.md "Desired
+  run state and two-way reconcile (#759)".)
 - c5, low now: resize has no owner. Each attach does a one-row resize to
   force a repaint (`app/src/terminalRepaint.ts:29-34,48`,
   `app/src-tauri/src/commands/pty.rs:33`).

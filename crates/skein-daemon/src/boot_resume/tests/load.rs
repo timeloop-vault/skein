@@ -290,3 +290,39 @@ fn a_concurrent_load_waits_for_the_preparation_and_returns_prepared_rows() {
     assert_eq!(b_probes.load(Ordering::SeqCst), 0, "B must not prepare");
     assert_eq!(probes.load(Ordering::SeqCst), 1, "one preparation");
 }
+
+#[test]
+fn a_load_requests_the_start_only_once_the_preparation_is_done() {
+    let (_dir, db, store) = setup();
+    // As in the retry test: the migration of "m" is structural, so its edit
+    // fails while the table is broken, and the preparation with it.
+    let mut seed = hooked_room();
+    seed[0].harnesses.remove(0);
+    let mut m = harness("m", "claude", Some("m-sid"), &["pwsh.exe"], &json!({}));
+    m.launch = None;
+    seed[0].harnesses.push(m);
+    db.write_room_rows(&seed, &[], None).unwrap();
+    let mut boot = BootResume::detached();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    boot.ready = Arc::new(move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+    });
+    let broken = Arc::clone(&db);
+    boot.busy = Arc::new(move |_| {
+        crate::db::test_support::break_room_writes(&broken);
+        false
+    });
+
+    boot.load_rooms_with(&db, &store, no_probe).unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 0, "a failed preparation");
+
+    crate::db::test_support::repair_room_writes(&db);
+    db.write_room_rows(&seed, &[], None).unwrap();
+    boot.busy = Arc::new(|_| false);
+    boot.load_rooms_with(&db, &store, no_probe).unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "the retry prepared");
+
+    boot.load_rooms_with(&db, &store, no_probe).unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 2, "later loads poke again");
+}

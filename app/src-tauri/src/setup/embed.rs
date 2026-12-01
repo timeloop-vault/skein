@@ -46,6 +46,7 @@ pub(super) fn daemon(
         transport,
     )?;
 
+    let start_rooms = d.rooms_starter();
     app.manage(d.harness_config);
     app.manage(d.rooms);
     app.manage(d.boot_resume);
@@ -84,5 +85,15 @@ pub(super) fn daemon(
     app.manage(d.preview_endpoint);
 
     app.manage(d.db);
+
+    // #759: launching continues where it left off. Load and prepare the rooms
+    // and let the daemon start every open room's harnesses without waiting for
+    // a view. Off the setup thread (the load probes sessions); a failure is
+    // not fatal, the webview's own load and retry card still apply.
+    tauri::async_runtime::spawn_blocking(move || {
+        if let Err(e) = start_rooms() {
+            tracing::warn!(error = %e, "daemon start: loading the rooms failed");
+        }
+    });
     Ok(())
 }

@@ -8,7 +8,7 @@ import type { useHarnessNotifications } from "./useHarnessNotifications.ts";
 type PushToast = ReturnType<typeof useHarnessNotifications>["pushToast"];
 
 // #615: the Actions menu's per-harness env profile. Persisted with the rooms
-// blob and read at spawn time only, so there is no spawnGen bump — a running
+// blob and read at spawn time only, so nothing restarts — a running
 // harness keeps its env until restarted, and the toast says so. `undefined`
 // removes the key (follow the global profile).
 export function useHarnessEnvProfile(

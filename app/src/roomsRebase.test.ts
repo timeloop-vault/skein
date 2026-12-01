@@ -200,20 +200,30 @@ describe("rebaseRemote: clears, concurrent edits and local-only keys", () => {
 		expect(diffRooms(out.baseline, out.local)).toEqual([]);
 	});
 
-	it("spawnGen differing from the baseline is no pending edit and keeps the local value", () => {
-		const base = [room("a", [harness("h1", { spawnGen: 0 })])];
-		const local = [room("a", [harness("h1", { spawnGen: 3 })])];
-		const out = rebaseRemote(base, local, [put(room("a", [harness("h1", { name: "new" })]))]);
+	it("restartGen / desiredRun take the daemon's value and are no pending edit (#759)", () => {
+		const base = [room("a", [harness("h1", { restartGen: 1 })])];
+		const local = [room("a", [harness("h1", { restartGen: 0, desiredRun: "stopped" })])];
+		const remote = room("a", [harness("h1", { restartGen: 2, name: "new" })]);
+		const out = rebaseRemote(base, local, [put(remote)]);
+		expect(hfield(out.local[0], "restartGen")).toBe(2);
+		expect(hfield(out.local[0], "desiredRun")).toBeUndefined();
 		expect(hfield(out.local[0], "name")).toBe("new");
-		expect(hfield(out.local[0], "spawnGen")).toBe(3);
 		expect(diffRooms(out.baseline, out.local)).toEqual([]);
 	});
 
-	it("keeps local identity when only spawnGen differs from the remote", () => {
-		const base = [room("a", [harness("h1", { spawnGen: 0 })])];
-		const local = [room("a", [harness("h1", { spawnGen: 3 })])];
-		const out = rebaseRemote(base, local, [put(room("a"))]);
-		expect(out.local).toBe(local);
+	it("a restart (launch and shellClaim cleared, restartGen bumped) reaches a synced client (#759)", () => {
+		const shell = {
+			launch: { mode: "shell", argv: ["sh"] },
+			shellClaim: { sessionId: "s" },
+		} as const;
+		const synced = [room("a", [harness("h1", { ...shell })])];
+		const remote = room("a", [harness("h1", { restartGen: 1 })]);
+		const out = rebaseRemote(synced, synced, [put(remote)]);
+		const h = out.local[0]?.harnesses[0];
+		expect(h?.restartGen).toBe(1);
+		expect(h).not.toHaveProperty("launch");
+		expect(h).not.toHaveProperty("shellClaim");
+		// The next diff sends nothing: the old launch is not written back.
 		expect(diffRooms(out.baseline, out.local)).toEqual([]);
 	});
 });
@@ -346,14 +356,6 @@ describe("rebaseRemote: daemon-owned harness keys (#755)", () => {
 		const h = out.local[0]?.harnesses[0] as unknown as Record<string, unknown>;
 		expect("sessionId" in h).toBe(false);
 		expect("opencodeVersion" in h).toBe(false);
-	});
-
-	it("local-only spawnGen is still kept", () => {
-		const base = [room("a", [harness("h1", { sessionId: "s" })])];
-		const local = [room("a", [harness("h1", { sessionId: "s", spawnGen: 2 })])];
-		const out = rebaseRemote(base, local, [put(room("a", [harness("h1", { sessionId: "t" })]))]);
-		expect(hfield(out.local[0], "sessionId")).toBe("t");
-		expect(hfield(out.local[0], "spawnGen")).toBe(2);
 	});
 
 	it("a non-owned key edited on both sides still lets local win", () => {

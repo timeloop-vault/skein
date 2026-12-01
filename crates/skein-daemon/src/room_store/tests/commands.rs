@@ -3,7 +3,7 @@
 //! `revision.rs`.
 
 use skein_proto::room_commands::{ClosedByRef, RoomCommand as C};
-use skein_proto::rooms::{Harness, LaunchMode, Room, ShellClaim};
+use skein_proto::rooms::{DesiredRun, Harness, LaunchMode, Room, ShellClaim};
 
 use super::{Fixture, harness, ids, refusals, room, room_with};
 
@@ -372,17 +372,71 @@ fn restart_harness_clears_launch_and_shell_claim_only() {
 }
 
 #[test]
-fn restart_harness_on_a_clean_record_changes_nothing() {
+fn restart_harness_bumps_the_generation_each_time_and_resets_to_running() {
+    let mut r1 = room_with("r1", &["h1"]);
+    r1.harnesses[0].desired_run = Some(DesiredRun::Stopped);
+    let f = Fixture::with_rooms(&[r1]);
+    let restart = || C::RestartHarness {
+        room_id: "r1".into(),
+        harness_id: "h1".into(),
+    };
+    assert_eq!(h_of(&f, "r1", "h1").restart_generation(), 0);
+    f.execute("a", vec![restart()]);
+    let h = h_of(&f, "r1", "h1");
+    assert_eq!((h.restart_gen, h.desired_run), (Some(1), None));
+    assert_eq!(f.stored_room("r1").revision, 1, "one bump");
+    f.execute("a", vec![restart()]);
+    assert_eq!(h_of(&f, "r1", "h1").restart_generation(), 2);
+    assert_eq!(f.stored_room("r1").revision, 2);
+}
+
+#[test]
+fn set_harness_run_stops_then_runs_and_refuses_unknown() {
     let f = Fixture::with_rooms(&[room_with("r1", &["h1"])]);
-    let out = f.execute(
+    let set = |h: &str, run| C::SetHarnessRun {
+        room_id: "r1".into(),
+        harness_id: h.into(),
+        run,
+    };
+    f.execute("a", vec![set("h1", DesiredRun::Stopped)]);
+    let h = h_of(&f, "r1", "h1");
+    assert_eq!(h.desired_run, Some(DesiredRun::Stopped));
+    assert!(!h.wants_run());
+    f.execute("a", vec![set("h1", DesiredRun::Running)]);
+    let h = h_of(&f, "r1", "h1");
+    assert_eq!(h.desired_run, None, "running is stored as absent");
+    assert!(h.wants_run());
+    let out = f.execute("a", vec![set("ghost", DesiredRun::Stopped)]);
+    assert_eq!(refusals(&out), [(0, "unknown_harness")]);
+}
+
+#[test]
+fn a_restart_generation_change_is_structural() {
+    let a = harness("h1");
+    let mut b = a.clone();
+    b.restart_gen = Some(1);
+    assert!(!crate::room_store::structural::harness_key_eq(&a, &b));
+    let mut c = a.clone();
+    c.desired_run = Some(DesiredRun::Stopped);
+    assert!(!crate::room_store::structural::harness_key_eq(&a, &c));
+}
+
+#[test]
+fn a_new_harness_cannot_arrive_stopped_or_with_a_generation() {
+    let f = Fixture::with_rooms(&[room_with("r1", &["h1"])]);
+    let mut h2 = harness("h2");
+    h2.desired_run = Some(DesiredRun::Stopped);
+    h2.restart_gen = Some(7);
+    f.execute(
         "a",
-        vec![C::RestartHarness {
+        vec![C::AddHarness {
             room_id: "r1".into(),
-            harness_id: "h1".into(),
+            harness: h2,
+            activate: false,
         }],
     );
-    assert_eq!(out.refused.len() + out.revisions.len(), 0);
-    assert!(f.events().is_empty());
+    let h = h_of(&f, "r1", "h2");
+    assert_eq!((h.desired_run, h.restart_gen), (None, None));
 }
 
 #[test]

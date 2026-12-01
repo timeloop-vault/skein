@@ -7,7 +7,6 @@ import {
 	resolveAgentName,
 	withHarnessName,
 	withoutShellClaim,
-	withRespawnedCmd,
 	withShellClaim,
 	withShellLaunch,
 } from "./harnessCreation.ts";
@@ -117,23 +116,7 @@ describe("shell claim helpers (#520)", () => {
 		expect(withoutShellClaim(out, "nope", "h1")).toBe(out);
 	});
 
-	it("withRespawnedCmd replaces cmd, bumps spawnGen and drops the claim", () => {
-		const claimed = withShellClaim([shellRoom()], "s1", "h1", "new");
-		const out = withRespawnedCmd(claimed, "s1", "h1", ["claude"]);
-		expect(h0(out)).not.toHaveProperty("shellClaim");
-		expect(h0(out)).toMatchObject({ cmd: ["claude"], sessionId: "old", spawnGen: 1 });
-		const keep = withRespawnedCmd(claimed, "s1", "h1", SHELL);
-		expect(h0(keep)?.sessionId).toBe("old");
-		expect(h0(keep)?.spawnGen).toBe(1);
-	});
-
-	it("withRespawnedCmd clears the shell launch mode (#752)", () => {
-		const shelled = withShellLaunch([shellRoom()], "s1", "h1", SHELL);
-		expect(h0(shelled)?.launch).toBeDefined();
-		expect(h0(withRespawnedCmd(shelled, "s1", "h1", ["claude"]))).not.toHaveProperty("launch");
-	});
-
-	it("withShellLaunch sets the launch mode, keeps cmd and sessionId, drops the claim, bumps spawnGen", () => {
+	it("withShellLaunch sets the launch mode, keeps cmd and sessionId, drops the claim and touches no restart counter", () => {
 		const claimed = withShellClaim([shellRoom()], "s1", "h1", "new");
 		const before = h0(claimed);
 		const out = withShellLaunch(claimed, "s1", "h1", SHELL);
@@ -141,8 +124,7 @@ describe("shell claim helpers (#520)", () => {
 		expect(h0(out)?.launch).toEqual({ mode: "shell", argv: SHELL });
 		expect(h0(out)?.cmd).toEqual(before?.cmd);
 		expect(h0(out)?.sessionId).toBe("old");
-		expect(h0(out)?.spawnGen).toBe(1);
-		expect(h0(withShellLaunch(out, "s1", "h1", SHELL))?.spawnGen).toBe(2);
+		expect(h0(out)).not.toHaveProperty("restartGen");
 	});
 });
 

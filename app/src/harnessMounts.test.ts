@@ -1,77 +1,45 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { commitMount, mountKeyFor, resetMounts, restartFor } from "./harnessMounts.ts";
+import { describe, expect, it } from "vitest";
+import { mountKeyFor } from "./harnessMounts.ts";
+import type { Harness, LaunchMode } from "./types.ts";
 
-describe("mountKeyFor", () => {
-	const tool = ["claude", "--x"];
-	const shell = ["/bin/zsh", "-l"];
+type Rec = Pick<Harness, "id" | "restartGen" | "launch">;
+const shell = (argv: string[]): LaunchMode => ({ mode: "shell", argv });
 
-	it("tool -> shell -> tool: the ends match only when spawnGen matches", () => {
-		const first = mountKeyFor("h1", 0, tool);
-		const mid = mountKeyFor("h1", 1, shell);
-		expect(new Set([first, mid, mountKeyFor("h1", 2, tool)]).size).toBe(3);
-		expect(mountKeyFor("h1", 0, tool)).toBe(first);
-		expect(mountKeyFor("h1", 2, tool)).not.toBe(first);
+describe("mountKeyFor (#759)", () => {
+	it("depends on restartGen", () => {
+		const a: Rec = { id: "h1", restartGen: 0 };
+		expect(mountKeyFor({ id: "h1", restartGen: 1 })).not.toBe(mountKeyFor(a));
+		expect(mountKeyFor({ id: "h1", restartGen: 1 })).toBe(mountKeyFor({ id: "h1", restartGen: 1 }));
 	});
 
-	it("a launch change alone (same spawnGen) changes the key", () => {
-		expect(mountKeyFor("h1", 1, shell)).not.toBe(mountKeyFor("h1", 1, tool));
+	it("treats an absent restartGen as 0 and differs per harness", () => {
+		expect(mountKeyFor({ id: "h1" })).toBe(mountKeyFor({ id: "h1", restartGen: 0 }));
+		expect(mountKeyFor({ id: "h2" })).not.toBe(mountKeyFor({ id: "h1" }));
 	});
 
-	it("treats an absent spawnGen as 0 and differs per harness", () => {
-		expect(mountKeyFor("h1", undefined, tool)).toBe(mountKeyFor("h1", 0, tool));
-		expect(mountKeyFor("h2", 0, tool)).not.toBe(mountKeyFor("h1", 0, tool));
-	});
-});
-
-describe("restartFor / commitMount", () => {
-	beforeEach(resetMounts);
-
-	it("is not a restart on the first mount", () => {
-		expect(restartFor("h1", "k1")).toBe(false);
+	it("depends on the launch mode and the shell's argv", () => {
+		const tool = mountKeyFor({ id: "h1" });
+		expect(mountKeyFor({ id: "h1", launch: { mode: "tool" } })).toBe(tool);
+		expect(mountKeyFor({ id: "h1", launch: shell(["bash"]) })).not.toBe(tool);
+		expect(mountKeyFor({ id: "h1", launch: shell(["zsh"]) })).not.toBe(
+			mountKeyFor({ id: "h1", launch: shell(["bash"]) }),
+		);
 	});
 
-	it("reading the flag does not record the key", () => {
-		restartFor("h1", "k1");
-		commitMount("h1", "k1");
-		expect(restartFor("h1", "k2")).toBe(true);
-		expect(restartFor("h1", "k2")).toBe(true);
+	it("does not depend on the stored cmd (or anything else on the record)", () => {
+		const base = { id: "h1", restartGen: 2 };
+		const withCmd = { ...base, cmd: ["claude", "--resume", "x"], sessionId: "x" };
+		const other = { ...base, cmd: ["claude", "--session-id", "y"], sessionId: "y" };
+		expect(mountKeyFor(withCmd)).toBe(mountKeyFor(other));
+		expect(mountKeyFor(withCmd)).toBe(mountKeyFor(base));
 	});
 
-	it("is not a restart on a re-mount with the same key", () => {
-		commitMount("h1", "k1");
-		expect(restartFor("h1", "k1")).toBe(false);
-		expect(restartFor("h1", "k1")).toBe(false);
-	});
-
-	it("is a restart when the committed key changes, once per change", () => {
-		commitMount("h1", "k1");
-		expect(restartFor("h1", "k2")).toBe(true);
-		commitMount("h1", "k2");
-		expect(restartFor("h1", "k2")).toBe(false);
-		expect(restartFor("h1", "k1")).toBe(true);
-	});
-
-	it("a cancelled mount, then a mount with the same key, still restarts", () => {
-		commitMount("h1", "k1");
-		// StrictMode run 1: flag computed, cancelled before the ensure call.
-		expect(restartFor("h1", "k2")).toBe(true);
-		// Run 2 with the same key must still see the restart.
-		expect(restartFor("h1", "k2")).toBe(true);
-		commitMount("h1", "k2"); // the call is dispatched
-		expect(restartFor("h1", "k2")).toBe(false);
-	});
-
-	it("tracks harnesses independently", () => {
-		commitMount("h1", "k1");
-		expect(restartFor("h2", "other")).toBe(false);
-		expect(restartFor("h1", "k2")).toBe(true);
-		commitMount("h2", "other");
-		expect(restartFor("h2", "other")).toBe(false);
-	});
-
-	it("resetMounts forgets everything (a page reload starts empty)", () => {
-		commitMount("h1", "k1");
-		resetMounts();
-		expect(restartFor("h1", "k2")).toBe(false);
+	it("tool -> shell -> restart: every step is a distinct key", () => {
+		const keys = [
+			mountKeyFor({ id: "h1" }),
+			mountKeyFor({ id: "h1", launch: shell(["sh"]) }),
+			mountKeyFor({ id: "h1", restartGen: 1 }),
+		];
+		expect(new Set(keys).size).toBe(3);
 	});
 });

@@ -8,9 +8,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 use skein_proto::room_commands::RoomCommand;
-use skein_proto::rooms::{ClosedBy, Harness, Room};
+use skein_proto::rooms::{ClosedBy, DesiredRun, Harness, Room};
 
-use super::apply::{Applied, find, reorder};
+use super::apply::{Applied, clear_daemon_owned, find, reorder};
 use super::structural::{harness_key_eq, room_key_eq};
 
 /// Per-batch inputs, read once before the batch runs.
@@ -32,7 +32,14 @@ const OWNED_ROOM_KEYS: [&str; 3] = ["id", "harnesses", "revision"];
 /// Harness keys a patch may not set: the daemon owns `sessionId` and
 /// `opencodeVersion` (#755), and a running process must not disagree with
 /// its record about `kind`.
-const OWNED_HARNESS_KEYS: [&str; 4] = ["id", "kind", "sessionId", "opencodeVersion"];
+const OWNED_HARNESS_KEYS: [&str; 6] = [
+    "id",
+    "kind",
+    "sessionId",
+    "opencodeVersion",
+    "desiredRun",
+    "restartGen",
+];
 
 // Every wire name of the record, the one list a patch key is checked against.
 // Optional fields are left out of a serialized record when unset, so neither
@@ -83,6 +90,8 @@ pub(super) const HARNESS_KEYS: &[&str] = &[
     "hermesProfile",
     "opencodeVersion",
     "launch",
+    "desiredRun",
+    "restartGen",
 ];
 
 /// Apply `cmd` to `rooms`. `Err` carries the refusal reason.
@@ -101,6 +110,7 @@ pub(super) fn execute_one(
                 return Err("exists");
             }
             room.revision = 0; // the store owns it
+            room.harnesses.iter_mut().for_each(clear_daemon_owned);
             let id = room.id.clone();
             rooms.push(room);
             Ok(Applied {
@@ -157,6 +167,7 @@ fn room_id(cmd: &RoomCommand) -> &str {
         | RoomCommand::AddHarness { room_id, .. }
         | RoomCommand::CloseHarness { room_id, .. }
         | RoomCommand::RestartHarness { room_id, .. }
+        | RoomCommand::SetHarnessRun { room_id, .. }
         | RoomCommand::SetHarnessAgent { room_id, .. }
         | RoomCommand::ReorderHarnesses { room_id, .. }
         | RoomCommand::PatchRoom { room_id, .. }
@@ -194,6 +205,8 @@ fn edit_room(room: &mut Room, cmd: RoomCommand, ctx: &Ctx) -> Result<(), &'stati
             if room.harnesses.iter().any(|h| h.id == harness.id) {
                 return Err("exists");
             }
+            let mut harness = harness;
+            clear_daemon_owned(&mut harness);
             if activate {
                 room.active_harness_id.clone_from(&harness.id);
             }
@@ -216,6 +229,16 @@ fn edit_room(room: &mut Room, cmd: RoomCommand, ctx: &Ctx) -> Result<(), &'stati
             let h = harness_mut(room, &harness_id)?;
             h.launch = None;
             h.shell_claim = None;
+            h.restart_gen = Some(h.restart_generation() + 1);
+            h.desired_run = None;
+        }
+        RoomCommand::SetHarnessRun {
+            harness_id, run, ..
+        } => {
+            harness_mut(room, &harness_id)?.desired_run = match run {
+                DesiredRun::Running => None,
+                DesiredRun::Stopped => Some(DesiredRun::Stopped),
+            };
         }
         RoomCommand::SetHarnessAgent {
             harness_id, agent, ..

@@ -58,6 +58,10 @@ pub struct BootResume {
     /// Does the harness have a process, or one starting, right now? A retried
     /// preparation must not rewrite a harness that is up.
     busy: Arc<dyn Fn(&str) -> bool + Send + Sync>,
+    /// Called after every load that leaves the preparation done (#759): the
+    /// runner's `request_reconcile`, which only pokes its worker, so the
+    /// load never waits for a spawn. Called with the barrier held.
+    ready: Arc<dyn Fn() + Send + Sync>,
 }
 
 /// The real "does this harness's session still exist" probe, shared by the
@@ -211,11 +215,13 @@ impl BootResume {
     pub fn new(
         spawn_env: Arc<SpawnEnvState>,
         busy: Arc<dyn Fn(&str) -> bool + Send + Sync>,
+        ready: Arc<dyn Fn() + Send + Sync>,
     ) -> Self {
         Self {
             done: Mutex::new(false),
             spawn_env: Some(spawn_env),
             busy,
+            ready,
         }
     }
 
@@ -225,7 +231,20 @@ impl BootResume {
             done: Mutex::new(false),
             spawn_env: None,
             busy: Arc::new(|_| false),
+            ready: Arc::new(|| {}),
         }
+    }
+
+    /// Start with no client (#759): the load and preparation a client's
+    /// `db_load_rooms` runs, result dropped. Once the preparation is done the
+    /// runner's worker starts every open room's harnesses. Safe before, after
+    /// or beside a client's load: both go through the same barrier, which
+    /// serialises them, and a harness is started at most once per record spec.
+    ///
+    /// # Errors
+    /// The underlying load failed.
+    pub fn start_rooms(&self, db: &Arc<Database>, store: &RoomStore) -> Result<(), String> {
+        self.load_rooms(db, store).map(|_| ())
     }
 
     /// The real probe. Runs on a blocking thread (the load is), so the async
@@ -268,6 +287,12 @@ impl BootResume {
                     tracing::error!(error = %e, "boot resume: preparation failed; rooms left unprepared");
                 }
             }
+        }
+        // A failed preparation starts nothing; the next load retries it. The
+        // poke is cheap and the worker's pass is a no-op for what it has
+        // already applied, so every later load may repeat it.
+        if *done {
+            (self.ready)();
         }
         Ok(outcome)
     }
