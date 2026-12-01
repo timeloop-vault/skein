@@ -350,6 +350,33 @@ fn local_command_rows_after_end_turn_keep_awaiting_prompt_on_attach() {
     ));
 }
 
+// #831 — the `/login` shape on Claude Code 2.1.312+: three plain `user`
+// rows, no `system/local_command` row, no `origin` on the invocation row.
+const LG_CAVEAT: &str = r#"{"parentUuid":"p0","isSidechain":false,"type":"user","message":{"role":"user","content":"<local-command-caveat>The command below was run directly in Claude Code, not sent to you as a request, and its output goes straight to the user. It's recorded here as context for later messages.</local-command-caveat>"},"isMeta":true,"uuid":"g1","timestamp":"2026-01-01T00:00:05.000Z","sessionId":"sess"}"#;
+
+const LG_NAME: &str = r#"{"parentUuid":"g1","isSidechain":false,"type":"user","message":{"role":"user","content":"<command-name>/login</command-name>\n            <command-message>login</command-message>\n            <command-args></command-args>"},"uuid":"g2","timestamp":"2026-01-01T00:00:05.000Z","sessionId":"sess"}"#;
+
+const LG_STDOUT: &str = r#"{"parentUuid":"g2","isSidechain":false,"type":"user","message":{"role":"user","content":"<local-command-stdout>Login successful</local-command-stdout>"},"uuid":"g3","timestamp":"2026-01-01T00:00:05.000Z","sessionId":"sess"}"#;
+
+#[test]
+fn login_burst_after_end_turn_produces_no_events_live() {
+    let mut in_turn = false;
+    let mut tracker = LocalCommandTracker::default();
+    let first = lc_feed(&[LC_END], &mut in_turn, &mut tracker);
+    assert!(matches!(first.as_slice(), [ClaudeEvent::AwaitingPrompt]));
+    let events = lc_feed(&[LG_CAVEAT, LG_NAME, LG_STDOUT], &mut in_turn, &mut tracker);
+    assert!(events.is_empty(), "got {events:?}");
+}
+
+#[test]
+fn login_burst_after_end_turn_keeps_awaiting_prompt_on_attach() {
+    let log = format!("{LC_END}\n{LG_CAVEAT}\n{LG_NAME}\n{LG_STDOUT}\n");
+    assert!(matches!(
+        determine_initial_state(&log),
+        Some(ClaudeEvent::AwaitingPrompt)
+    ));
+}
+
 #[test]
 fn custom_slash_command_still_starts_a_turn() {
     let mut in_turn = false;
