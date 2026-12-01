@@ -34,6 +34,19 @@ describe("claudeVersionStore", () => {
 		expect(s.notice("h")).toBeNull();
 	});
 
+	it("a restart carried out by the daemon drops the re-seeded old row (#848)", () => {
+		const T = 10_000;
+		s.setInstalled("2.1.334");
+		s.markSpawned("h", 0);
+		s.recordRunning("h", "2.1.333", 1);
+		expect(s.notice("h")).toEqual({ running: "2.1.333", installed: "2.1.334" });
+		s.markSpawned("h", T); // the remounted view learns the daemon's spawn time
+		s.recordRunning("h", "2.1.333", T - 1); // the old row, re-seeded at attach
+		expect(s.notice("h")).toBeNull();
+		s.recordRunning("h", "2.1.334", T + 1);
+		expect(s.notice("h")).toBeNull(); // running 2.1.334 is current: no badge
+	});
+
 	it("notifies subscribers and forget drops state", () => {
 		let n = 0;
 		const off = s.subscribe(() => n++);

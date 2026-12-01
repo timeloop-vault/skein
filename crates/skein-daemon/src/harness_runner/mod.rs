@@ -489,10 +489,14 @@ impl HarnessRunner {
             kind,
             plan.cmd.first().map_or("child", String::as_str),
         );
+        // #848: taken before the spawn, so a transcript row the new process
+        // writes is never older than this.
+        let spawned_at_ms = crate::review::now_ms();
         let spawn = match self.spawn(req, &room_id, &plan, sink, &observer) {
             Ok(spawn) => PtySpawnResult {
                 // A v2 spawn runs a sidecar on its own port: none to report.
                 opencode_port: reported_port(spawn.sidecar_generation, plan.opencode_port),
+                spawned_at_ms: u64::try_from(spawned_at_ms).ok(),
                 ..spawn
             },
             Err(e) => {
