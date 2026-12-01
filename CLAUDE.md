@@ -64,7 +64,9 @@ will tell you:
 - **Biome** lint + format (frontend), **clippy pedantic** `-D warnings`
   (Rust)
 - Pre-commit hook in `.githooks/pre-commit` (activate:
-  `git config core.hooksPath .githooks`) runs, in order: a warn-only
+  `git config core.hooksPath .githooks`) runs, in order: an `npm ci` in
+  `app/` when `node_modules` is missing or older than `package-lock.json`
+  (#834, so a fresh worktree needs no manual install), a warn-only
   file-size check (#452), cargo fmt, clippy, and tests for BOTH the
   workspace and `app/src-tauri`
   (excluded from the workspace — `cargo test --workspace` does NOT
