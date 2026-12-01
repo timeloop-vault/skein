@@ -5,9 +5,8 @@ use std::path::Path;
 
 use skein_proto::rooms::{Harness, Room};
 
-use crate::boot_resume::session_survives;
 use crate::git::{IdentityCheck, check_identity};
-use crate::harness_argv::{SpawnArgv, shell_argv, spawn_argv, uuid_session_id};
+use crate::harness_argv::{ProbeAnswer, SpawnArgv, shell_argv, spawn_argv, uuid_session_id};
 use crate::harness_kind::HarnessKind;
 
 /// Why a harness was not spawned. The `code` strings are a wire contract.
@@ -115,6 +114,25 @@ pub(super) fn wanted(rooms: &[Room], harness_id: &str) -> bool {
 /// Picks a free local port for an opencode v1 spawn (#754).
 pub type PortPicker = std::sync::Arc<dyn Fn() -> Result<u16, String> + Send + Sync>;
 
+/// The spawn's reading of the session probe (#846): a failed probe is
+/// `Unknown`, never "exists", so a spawn can't emit a resume flag it has no
+/// proof for.
+fn spawn_probe(h: &Harness, probe: &dyn Fn(&Harness) -> Result<bool, String>) -> ProbeAnswer {
+    match probe(h) {
+        Ok(true) => ProbeAnswer::Exists,
+        Ok(false) => ProbeAnswer::Missing,
+        Err(e) => {
+            tracing::warn!(
+                harness = %h.id,
+                kind = %h.kind,
+                error = %e,
+                "harness spawn: session probe failed; will not resume"
+            );
+            ProbeAnswer::Unknown
+        }
+    }
+}
+
 /// Whether this spawn gets a `--port` of the runner's own picking: an
 /// opencode harness in tool mode. The stored `opencode_version` is only the
 /// last spawn's result, so it does not decide; a v2 spawn runs a sidecar and
@@ -200,7 +218,7 @@ impl SpawnPlan {
         let SpawnArgv { cmd, session_id } = spawn_argv(
             harness,
             kind,
-            || session_survives(harness, &probe),
+            || spawn_probe(harness, &probe),
             opencode_port,
             uuid_session_id,
         )

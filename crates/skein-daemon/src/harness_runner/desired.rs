@@ -238,13 +238,17 @@ impl HarnessRunner {
     }
 
     /// The `skein-runner-reconcile` worker: one pass per (coalesced) poke.
-    /// Holds the runner weakly and ends when it is dropped.
-    pub(super) fn spawn_worker(self: &Arc<Self>) {
+    /// Holds the runner weakly and ends when it is dropped. Runs with
+    /// `runtime` entered (#846).
+    pub(super) fn spawn_worker(self: &Arc<Self>, runtime: tokio::runtime::Handle) {
         let weak: Weak<Self> = Arc::downgrade(self);
         let poke = Arc::clone(&self.poke);
         let spawned = std::thread::Builder::new()
             .name("skein-runner-reconcile".to_owned())
             .spawn(move || {
+                // #846: a plain thread has no runtime, and the probes and
+                // adapter attaches the start path calls need one.
+                let _entered = runtime.enter();
                 while poke.wait() {
                     let Some(runner) = weak.upgrade() else { break };
                     #[cfg(test)]

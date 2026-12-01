@@ -3,7 +3,7 @@ use std::cell::Cell;
 use skein_proto::harness_kind::HarnessKind;
 use skein_proto::rooms::{Harness, LaunchMode, RemoteSpec};
 
-use super::spawn::{SpawnArgv, spawn_argv};
+use super::spawn::{ProbeAnswer, SpawnArgv, spawn_argv};
 use super::test_util::{SID, harness, sv, with};
 use super::{CmdParams, cmd_for_kind, remote_argv};
 
@@ -19,13 +19,48 @@ type OpencodeCase<'a> = (
 const NEW: &str = "11111111-2222-3333-4444-555555555555";
 
 fn run(h: &Harness, kind: &str, exists: bool, port: Option<u16>) -> Option<SpawnArgv> {
+    let probe = if exists {
+        ProbeAnswer::Exists
+    } else {
+        ProbeAnswer::Missing
+    };
+    run_probe(h, kind, probe, port)
+}
+
+fn run_probe(h: &Harness, kind: &str, probe: ProbeAnswer, port: Option<u16>) -> Option<SpawnArgv> {
     spawn_argv(
         h,
         HarnessKind::from_name(kind).unwrap(),
-        || exists,
+        || probe,
         port,
         || NEW.to_owned(),
     )
+}
+
+/// #846: a probe that could not run must never produce a resume flag.
+#[test]
+fn unknown_probe_never_resumes() {
+    let h = with("claude", &["claude"], Some(SID));
+    assert_eq!(
+        run_probe(&h, "claude", ProbeAnswer::Unknown, None),
+        out(&["claude", "--session-id", SID], Some(SID))
+    );
+    let h = with("opencode", &["opencode"], Some("ses_1"));
+    assert_eq!(
+        run_probe(&h, "opencode", ProbeAnswer::Unknown, Some(4100)),
+        out(
+            &["opencode", "--port", "4100", "--hostname", "127.0.0.1"],
+            Some("ses_1")
+        )
+    );
+    let h = Harness {
+        hermes_profile: Some("skein".to_owned()),
+        ..with("hermes", &["hermes"], Some("h_1"))
+    };
+    assert_eq!(
+        run_probe(&h, "hermes", ProbeAnswer::Unknown, None),
+        out(&["hermes", "--tui", "-p", "skein"], Some("h_1"))
+    );
 }
 
 #[allow(clippy::unnecessary_wraps)]
@@ -153,7 +188,7 @@ fn claude_does_not_probe_without_an_id_and_does_not_mint_with_one() {
         HarnessKind::Claude,
         || {
             probes.set(probes.get() + 1);
-            true
+            ProbeAnswer::Exists
         },
         None,
         || panic!("must not mint"),

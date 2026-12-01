@@ -79,6 +79,7 @@ pub(super) fn build_daemon(dir: &std::path::Path) -> Daemon {
             client: client.clone(),
             capture: client,
         },
+        crate::daemon::test_runtime(),
     )
     .unwrap();
     crate::rooms::load_rooms(&daemon.db, &daemon.rooms).unwrap();

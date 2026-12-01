@@ -67,7 +67,7 @@ pub use resume::{
 };
 use skein_proto::harness_kind::HarnessKind;
 use skein_proto::rooms::RemoteSpec;
-pub use spawn::{SpawnArgv, spawn_argv};
+pub use spawn::{ProbeAnswer, SpawnArgv, spawn_argv};
 
 /// Skein's own Hermes profile (#626); the default for new Hermes harnesses.
 pub const SKEIN_HERMES_PROFILE: &str = "skein";

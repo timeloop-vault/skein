@@ -651,8 +651,11 @@ impl HarnessRunner {
     /// start the reconcile worker. The observer holds a weak reference: the
     /// store must not keep the runner alive, nor the runner (which holds the
     /// store) the other way round.
-    pub fn observe_store(self: &Arc<Self>) {
-        self.spawn_worker();
+    ///
+    /// `runtime` is entered by the worker thread for its whole life (#846):
+    /// the spawn path's probes and adapter attaches need an ambient runtime.
+    pub fn observe_store(self: &Arc<Self>, runtime: tokio::runtime::Handle) {
+        self.spawn_worker(runtime);
         let weak = Arc::downgrade(self);
         self.store.observe(move |rooms| {
             if let Some(runner) = weak.upgrade() {
