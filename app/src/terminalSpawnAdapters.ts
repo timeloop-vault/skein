@@ -25,9 +25,12 @@ export interface AdapterAttach {
 	sessionId: string | undefined;
 	/** #763: the pane runs its tool; false = unclaimed post-exit shell. */
 	runsTool: boolean;
-	/** #731: the daemon started the process for this mount (`started`); false
-	 *  = re-attached to a running one, which may genuinely be mid-turn (#336). */
+	/** #851: first view attach of this process (by `spawnedAtMs`, not
+	 *  `started`); false = re-attached to one already seen, which may genuinely
+	 *  be mid-turn (#336). */
 	freshProcess: boolean;
+	/** The process's spawn time (the daemon's, else taken before the call). */
+	spawnedAtMs: number;
 	opencodePort: number | undefined;
 	/** #677: opencode v2 sidecar generation; set = v2 SSE adapter. */
 	opencodeSidecarGeneration?: number | undefined;
@@ -102,7 +105,7 @@ export function attachAdapters(a: AdapterAttach): (() => void) | null {
 			: startHermesCapture({
 					harnessId,
 					cwd,
-					spawnedAtMs: Date.now(),
+					spawnedAtMs: a.spawnedAtMs,
 					profile: a.hermesProfile ?? null,
 					onCapture: (id) => a.onSessionCaptured?.(id),
 				});

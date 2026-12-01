@@ -55,7 +55,7 @@ describe("showSessionNotice", () => {
 		vi.spyOn(console, "warn").mockImplementation(() => {});
 		const setHint = vi.fn();
 		const hintTimerRef = { current: null as ReturnType<typeof setTimeout> | null };
-		expect(showSessionNotice(result({}), { setHint, hintTimerRef })).toBe(true);
+		expect(showSessionNotice(result({}), true, { setHint, hintTimerRef })).toBe(true);
 		expect(setHint).toHaveBeenLastCalledWith(expect.stringContaining("ses_old"));
 		vi.advanceTimersByTime(SESSION_NOTICE_HINT_MS - 1);
 		expect(setHint).toHaveBeenCalledTimes(1);
@@ -64,8 +64,16 @@ describe("showSessionNotice", () => {
 	});
 	it("says nothing for a re-attach or a result without a notice", () => {
 		const sink = { setHint: vi.fn(), hintTimerRef: { current: null } };
-		expect(showSessionNotice(result({ started: false }), sink)).toBe(false);
-		expect(showSessionNotice(result({ sessionNotice: null }), sink)).toBe(false);
+		expect(showSessionNotice(result({}), false, sink)).toBe(false);
+		expect(showSessionNotice(result({ sessionNotice: null }), true, sink)).toBe(false);
 		expect(sink.setHint).not.toHaveBeenCalled();
+	});
+	it("gates on freshness, not on started (#851)", () => {
+		vi.useFakeTimers();
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		const sink = { setHint: vi.fn(), hintTimerRef: { current: null } };
+		expect(showSessionNotice(result({ started: false, spawnedAtMs: 5 }), true, sink)).toBe(true);
+		expect(sink.setHint).toHaveBeenCalledTimes(1);
+		expect(showSessionNotice(result({ started: true }), false, sink)).toBe(false);
 	});
 });

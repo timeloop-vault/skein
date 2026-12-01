@@ -27,11 +27,17 @@ export interface NoticeHintSink {
 	hintTimerRef: { current: ReturnType<typeof setTimeout> | null };
 }
 
-/** Shows the notice for a result that started a process; a re-attach to a
- *  running one reports nothing. Returns whether a hint was shown. */
-export function showSessionNotice(result: EnsureResult, sink: NoticeHintSink): boolean {
+/** Shows the notice once per process: `fresh` is the view's first attach of it
+ *  (#851, `isNewProcess`; the daemon usually spawned it, so `started` says
+ *  nothing); a later attach to the same process reports nothing. Returns
+ *  whether a hint was shown. */
+export function showSessionNotice(
+	result: EnsureResult,
+	fresh: boolean,
+	sink: NoticeHintSink,
+): boolean {
 	const notice = result.sessionNotice;
-	if (!result.started || !notice) return false;
+	if (!fresh || !notice) return false;
 	const text = sessionNoticeHint(notice, result.opencodeVersion);
 	console.warn(`[skein] ${text}`);
 	if (sink.hintTimerRef.current) clearTimeout(sink.hintTimerRef.current);

@@ -10,6 +10,7 @@ vi.mock("./startupAdoption.ts", () => ({ startupAdoption: { forget: m.adoptionFo
 vi.mock("./shellClaim.ts", () => ({ shellClaim: { forget: m.shellForget } }));
 
 import type { EnsureResult } from "./harnessEnsure.ts";
+import { resetProcessFreshness } from "./processFreshness.ts";
 import { spawnedProfile } from "./spawnedEnvProfile.ts";
 import { type ApplyEnsure, applyEnsureResult, forgetViewState } from "./terminalEnsureApply.ts";
 
@@ -36,6 +37,7 @@ const apply = (over: Partial<ApplyEnsure> = {}): ApplyEnsure => ({
 
 beforeEach(() => {
 	for (const f of Object.values(m)) f.mockReset();
+	resetProcessFreshness();
 });
 
 describe("applyEnsureResult", () => {
@@ -58,13 +60,36 @@ describe("applyEnsureResult", () => {
 		expect(m.adoptionForget).not.toHaveBeenCalled();
 	});
 
+	it("a daemon-spawned process (started: false, newer spawnedAtMs) is fresh (#851)", () => {
+		const out = applyEnsureResult(apply({ result: result({ started: false, spawnedAtMs: 5000 }) }));
+		expect(out.freshProcess).toBe(true);
+		expect(out.spawnedAtMs).toBe(5000);
+	});
+
+	it("a second ensure with the same spawnedAtMs is not fresh (#851)", () => {
+		const r = result({ started: false, spawnedAtMs: 5000 });
+		applyEnsureResult(apply({ result: r }));
+		expect(applyEnsureResult(apply({ result: r })).freshProcess).toBe(false);
+		const restarted = result({ started: false, spawnedAtMs: 6000 });
+		expect(applyEnsureResult(apply({ result: restarted })).freshProcess).toBe(true);
+	});
+
+	it("without spawnedAtMs it falls back to started and the pre-call time (#851)", () => {
+		const started = applyEnsureResult(apply());
+		expect(started.freshProcess).toBe(true);
+		expect(started.spawnedAtMs).toBe(1234);
+		expect(applyEnsureResult(apply({ result: result({ started: false }) })).freshProcess).toBe(
+			false,
+		);
+	});
+
 	it("writes nothing back from the result: the daemon recorded the session and version (#755)", () => {
 		const out = applyEnsureResult(
 			apply({
 				result: result({ sessionId: "s1", opencodeVersion: "v2" as never, opencodePort: 4001 }),
 			}),
 		);
-		expect(out).toEqual({ sidecarGeneration: undefined, port: 4001 });
+		expect(out).toMatchObject({ sidecarGeneration: undefined, port: 4001 });
 	});
 
 	it("takes the port from the ensure result's opencodePort (#754)", () => {
@@ -83,7 +108,7 @@ describe("applyEnsureResult", () => {
 		const out = applyEnsureResult(
 			apply({ result: result({ sidecarGeneration: 3, opencodePort: 4001 }) }),
 		);
-		expect(out).toEqual({ sidecarGeneration: 3, port: undefined });
+		expect(out).toMatchObject({ sidecarGeneration: 3, port: undefined });
 	});
 });
 

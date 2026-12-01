@@ -14,6 +14,7 @@ vi.mock("./hermesCapture.ts", () => ({
 }));
 
 import { attachClaudeEvents, attachOpencodeEvents } from "./harnessEvents.ts";
+import { startHermesCapture } from "./hermesCapture.ts";
 import { spawnOutcome } from "./ptySpawnOutcome.ts";
 import { type AdapterAttach, attachAdapters } from "./terminalSpawnAdapters.ts";
 
@@ -26,6 +27,7 @@ const attach = (over: Partial<AdapterAttach>): AdapterAttach => ({
 	sessionId: undefined,
 	runsTool: true,
 	freshProcess: true,
+	spawnedAtMs: 777,
 	opencodePort: undefined,
 	onSessionCaptured: undefined,
 	onSessionFollowed: undefined,
@@ -69,6 +71,13 @@ describe("attachAdapters for Hermes", () => {
 		expect(attachHermesEvents).toHaveBeenCalledOnce();
 		expect(attachHermesEvents).toHaveBeenCalledWith(
 			expect.objectContaining({ harnessId: "h", roomId: "r", hermesProfile: "p" }),
+		);
+	});
+
+	it("starts capture from the daemon's spawn time, not now (#851)", () => {
+		attachAdapters(attach({ spawnedAtMs: 4242 }));
+		expect(startHermesCapture).toHaveBeenLastCalledWith(
+			expect.objectContaining({ spawnedAtMs: 4242 }),
 		);
 	});
 
