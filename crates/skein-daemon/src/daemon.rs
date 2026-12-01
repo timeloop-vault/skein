@@ -376,6 +376,9 @@ impl Daemon {
     /// stale-token revocation, managers), then the agent API listener and
     /// state, then the design preview listener and state.
     ///
+    /// `runtime` is the Tokio runtime the daemon's own worker threads enter
+    /// (#846): the caller of `build` is not on one (Tauri's setup thread).
+    ///
     /// # Errors
     /// The database cannot be opened. A failed bind is not an error: it is
     /// recorded in the endpoint and logged.
@@ -385,6 +388,7 @@ impl Daemon {
         identifier: String,
         link_scheme: Option<String>,
         transport: InProcessTransport,
+        runtime: tokio::runtime::Handle,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let InProcessTransport {
             events: raw_events,
@@ -495,7 +499,7 @@ impl Daemon {
             session_probe: None,
             port_picker: None,
         }));
-        harness_runner.observe_store();
+        harness_runner.observe_store(runtime);
         let delivery = start_delivery(
             &rooms,
             &phase,
@@ -561,6 +565,22 @@ impl Daemon {
             preview_server,
         })
     }
+}
+
+/// Test-only: a process-wide runtime to hand `Daemon::build`, as the app
+/// hands Tauri's. The test thread itself is on none (#846).
+#[cfg(test)]
+pub(crate) fn test_runtime() -> tokio::runtime::Handle {
+    static RT: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+    RT.get_or_init(|| {
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .expect("test runtime")
+    })
+    .handle()
+    .clone()
 }
 
 #[cfg(test)]

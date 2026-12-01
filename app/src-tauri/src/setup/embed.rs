@@ -38,12 +38,15 @@ pub(super) fn daemon(
     let link_scheme = crate::open_request::configured_schemes(app.config())
         .into_iter()
         .next();
+    // #846: setup runs on no runtime; the daemon's worker threads enter Tauri's.
+    let tauri::async_runtime::RuntimeHandle::Tokio(runtime) = tauri::async_runtime::handle();
     let d = Daemon::build(
         paths,
         spawn_env,
         app.config().identifier.clone(),
         link_scheme,
         transport,
+        runtime,
     )?;
 
     let start_rooms = d.rooms_starter();

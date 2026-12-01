@@ -90,6 +90,7 @@ fn an_event_from_a_daemon_built_component_arrives_stamped() {
             client: client.clone(),
             capture: client,
         },
+        super::test_runtime(),
     )
     .unwrap();
     crate::rooms::load_rooms(&daemon.db, &daemon.rooms).unwrap();

@@ -226,6 +226,7 @@ impl Fx {
                 client: client.clone(),
                 capture: client,
             },
+            crate::daemon::test_runtime(),
         )
         .unwrap();
         daemon.claude.set_home_for_test(home.clone());

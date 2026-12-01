@@ -67,7 +67,8 @@ pub struct BootResume {
 /// The real "does this harness's session still exist" probe, shared by the
 /// boot check and the runner's spawn-time derivation (#752). Runs on a
 /// blocking thread, so the async probes are driven with the ambient runtime
-/// handle; with none, the probe errors (and the caller keeps the id). Hermes
+/// handle; with none, the probe errors (the boot check keeps the id; the
+/// spawn treats it as unknown and never resumes, #846). Hermes
 /// without a `spawn_env` reads as "can't tell" (`Ok(true)`).
 ///
 /// # Errors

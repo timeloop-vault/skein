@@ -99,7 +99,8 @@ fn a_claude_record_resumes_with_or_without_boot_preparation() {
 }
 
 #[test]
-fn a_probe_error_keeps_the_id_and_writes_nothing_back() {
+fn a_probe_error_keeps_the_id_but_never_resumes_it() {
+    // #846: --resume on an id that was never written exits 1.
     let fx = fx_with(harness(
         "h1",
         "claude",
@@ -114,7 +115,7 @@ fn a_probe_error_keeps_the_id_and_writes_nothing_back() {
     fx.ensure(false, None).unwrap();
     assert_eq!(
         fx.runner().spawned_argv(),
-        vec![sv(&["claude", "--resume", SID])]
+        vec![sv(&["claude", "--session-id", SID])]
     );
     assert_eq!(as_json(&stored(&fx)), before);
 }

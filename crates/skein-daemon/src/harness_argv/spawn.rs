@@ -23,18 +23,57 @@ fn non_empty(cmd: &[String]) -> Option<Vec<String>> {
     cmd.first().filter(|s| !s.is_empty()).map(|_| cmd.to_vec())
 }
 
+/// The answer of the spawn-time session probe (#846). A probe that could not
+/// run is `Unknown`, which is not `Exists`: a resume flag is emitted only for
+/// a session proven to exist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProbeAnswer {
+    /// The tool's own store has the session.
+    Exists,
+    /// The store was read and the session is not in it.
+    Missing,
+    /// The probe failed (no runtime, unreadable store): nothing is known.
+    Unknown,
+}
+
+/// opencode/Hermes: `(id to pass as the resume flag, id the record keeps)`.
+/// Only `Exists` resumes; `Missing` drops the stale id; `Unknown` starts fresh
+/// but keeps the stored id, since a failed probe is no proof it is stale.
+fn resume_and_kept(
+    live_sid: Option<&str>,
+    session_exists: impl FnOnce() -> ProbeAnswer,
+) -> (Option<String>, Option<String>) {
+    let Some(sid) = live_sid else {
+        return (None, None);
+    };
+    match session_exists() {
+        ProbeAnswer::Exists => (Some(sid.to_owned()), Some(sid.to_owned())),
+        ProbeAnswer::Missing => (None, None),
+        // Until session capture (`harness_session_report`) replaces it, the
+        // record names a session the fresh process isn't using.
+        ProbeAnswer::Unknown => (None, Some(sid.to_owned())),
+    }
+}
+
 /// Derive the spawn argv for `h`, or `None` when there is nothing to spawn
 /// (the caller refuses with "no cmd").
 ///
 /// `session_exists` is called at most once, and only when a non-blank
 /// session id is stored and the kind is Claude, opencode or Hermes.
-/// opencode and Hermes without a live session start fresh: never
-/// `--continue`, which can open another harness's conversation.
+/// Claude gets `--resume` only on `Exists`; `Missing` and `Unknown` both pass
+/// `--session-id` with the stored id, because a wrong guess there at worst
+/// refuses an id that is in use, while `--resume` on an id that was never
+/// written always exits. opencode and Hermes resume only on `Exists`;
+/// `Missing` and `Unknown` start fresh (`Missing` drops the stored id,
+/// `Unknown` keeps it in the record).
+///
+/// No kind ever gets `--continue`, which can open another harness's
+/// conversation.
 #[must_use]
 pub fn spawn_argv(
     h: &Harness,
     kind: HarnessKind,
-    session_exists: impl FnOnce() -> bool,
+    session_exists: impl FnOnce() -> ProbeAnswer,
     opencode_port: Option<u16>,
     mint_session_id: impl FnOnce() -> String,
 ) -> Option<SpawnArgv> {
@@ -50,8 +89,11 @@ pub fn spawn_argv(
         HarnessKind::Claude => {
             let (flag, sid) = match live_sid {
                 None => ("--session-id", mint_session_id()),
-                Some(sid) if session_exists() => ("--resume", sid.to_owned()),
-                // No transcript: the pre-allocated id is still free.
+                Some(sid) if session_exists() == ProbeAnswer::Exists => {
+                    ("--resume", sid.to_owned())
+                }
+                // No transcript, or the probe could not tell: the
+                // pre-allocated id is assumed free.
                 Some(sid) => ("--session-id", sid.to_owned()),
             };
             let cmd = with_agent(
@@ -68,26 +110,26 @@ pub fn spawn_argv(
             if let Some(port) = opencode_port {
                 cmd.extend(opencode_port_args(port));
             }
-            let sid = live_sid.filter(|_| session_exists()).map(str::to_owned);
-            if let Some(sid) = &sid {
+            let (resume, kept) = resume_and_kept(live_sid, session_exists);
+            if let Some(sid) = resume {
                 cmd.push("--session".to_owned());
-                cmd.push(sid.clone());
+                cmd.push(sid);
             }
             Some(SpawnArgv {
                 cmd: with_agent(cmd, h.agent.as_deref()),
-                session_id: sid,
+                session_id: kept,
             })
         }
         HarnessKind::Hermes => {
             let mut cmd = hermes_base(h.hermes_profile.as_deref());
-            let sid = live_sid.filter(|_| session_exists()).map(str::to_owned);
-            if let Some(sid) = &sid {
+            let (resume, kept) = resume_and_kept(live_sid, session_exists);
+            if let Some(sid) = resume {
                 cmd.push("--resume".to_owned());
-                cmd.push(sid.clone());
+                cmd.push(sid);
             }
             Some(SpawnArgv {
                 cmd,
-                session_id: sid,
+                session_id: kept,
             })
         }
         HarnessKind::Remote => {

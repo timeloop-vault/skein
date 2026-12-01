@@ -211,3 +211,47 @@ fn a_restart_of_a_running_harness_whose_agent_vanished_still_replaces_the_proces
     assert_eq!(fx.runner().pty_id("h1"), Some(second));
     assert_eq!(fx.runner().spawned_argv().len(), 2);
 }
+
+#[test]
+fn the_reconcile_worker_runs_with_a_runtime_so_a_new_claude_harness_gets_session_id() {
+    // #846: the worker is a plain thread. A probe that, like the real one,
+    // errors without an ambient runtime must be answered there, and a
+    // pre-allocated id with no transcript must not be resumed.
+    let fx = Fx::new();
+    fx.runner().set_stand_in(shell_cmd());
+    let seen: Arc<std::sync::Mutex<Option<bool>>> = Arc::new(std::sync::Mutex::new(None));
+    let rec = Arc::clone(&seen);
+    fx.runner().set_session_probe(Arc::new(move |_| {
+        let has = tokio::runtime::Handle::try_current().is_ok();
+        *rec.lock().unwrap() = Some(has);
+        if has {
+            Ok(false)
+        } else {
+            Err("no runtime".to_owned())
+        }
+    }));
+    assert!(
+        tokio::runtime::Handle::try_current().is_err(),
+        "the test thread is on no runtime, like the worker's would be"
+    );
+    let h = harness(
+        "h1",
+        "claude",
+        Some(vec!["claude".to_owned()]),
+        Some(EXISTING),
+    );
+    fx.create(room("r1", &fx.work, vec![h]));
+    fx.runner().pause_worker(false);
+    fx.daemon.start_rooms().unwrap();
+
+    assert!(wait_until(|| running(&fx, "h1")), "the worker starts it");
+    let argv = fx.runner().spawned_argv();
+    assert_eq!(argv.len(), 1, "{argv:?}");
+    assert_eq!(
+        *seen.lock().unwrap(),
+        Some(true),
+        "the probe ran on the worker and saw a runtime"
+    );
+    assert!(argv[0].iter().any(|p| p == "--session-id"), "{argv:?}");
+    assert!(!argv[0].iter().any(|p| p == "--resume"), "{argv:?}");
+}
