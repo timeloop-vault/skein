@@ -37,11 +37,33 @@
 //! as running anyway. A false prompt leaves the harness `running` forever and
 //! holds its mail. So every ambiguous case resolves to "not a local command".
 //!
+//! # The plain `user` row shape (#831)
+//!
+//! On 2.1.312–2.1.333, `/login`, `/mcp` and `/exit` write no `system` row at
+//! all. When the command returns, three `user` rows land together: an `isMeta`
+//! `<local-command-caveat>` row, a non-meta `<command-name>/login</command-name>
+//! …` invocation row, and a non-meta `<local-command-stdout>` row. The
+//! invocation row carries no `origin`, no `promptSource` and no
+//! `permissionMode`. In a survey of 532 main transcripts, 17 `<command-name>`
+//! rows sat directly after a caveat row, none had an `origin`, all were
+//! followed by a stdout row, and none started a turn. The one that did start
+//! a turn (`/loop`, a custom command) had no caveat before it and
+//! `origin.kind: "human"`.
+//!
+//! So the tracker also remembers a caveat row. While that is set, a non-meta
+//! user row starting `<command-name>` or `<command-message>` whose
+//! `origin.kind` is not `"human"` is the command's invocation and counts as
+//! output. The invocation row, a stdout row, a `system/local_command` row, a
+//! tool result, an assistant row or any other user row ends that memory.
+//! Other row types (attachment, other system rows) leave it alone, because
+//! they can sit inside a burst.
+//!
 //! # Known limit
 //!
 //! Builds before 2.1.270 recorded a local command as a non-meta user row
-//! `<command-name>/model</command-name>…`, indistinguishable by shape from a
-//! custom command's invocation row. Those are left alone.
+//! `<command-name>/model</command-name>…` with no caveat before it,
+//! indistinguishable by shape from a custom command's invocation row. A
+//! `<command-name>` user row with no caveat before it is left alone.
 //!
 //! # Scope
 //!
@@ -54,6 +76,8 @@ use serde_json::Value;
 #[derive(Debug, Clone, Default)]
 pub struct LocalCommandTracker {
     armed: bool,
+    /// A `<local-command-caveat>` row was seen with nothing real since.
+    after_caveat: bool,
 }
 
 impl LocalCommandTracker {
@@ -70,6 +94,7 @@ impl LocalCommandTracker {
             Some("system") => {
                 if row.get("subtype").and_then(Value::as_str) == Some("local_command") {
                     self.armed = true;
+                    self.after_caveat = false;
                     return true;
                 }
                 false
@@ -77,6 +102,7 @@ impl LocalCommandTracker {
             Some("user") => self.observe_user(row),
             Some("assistant") => {
                 self.armed = false;
+                self.after_caveat = false;
                 false
             }
             _ => false,
@@ -86,11 +112,16 @@ impl LocalCommandTracker {
     fn observe_user(&mut self, row: &Value) -> bool {
         if row.get("toolUseResult").is_some() || has_tool_result(row) {
             self.armed = false;
+            self.after_caveat = false;
             return false;
         }
-        if first_text(row).is_some_and(|t| {
-            t.starts_with("<local-command-stdout>") || t.starts_with("<local-command-caveat>")
-        }) {
+        let text = first_text(row);
+        if text.is_some_and(|t| t.starts_with("<local-command-caveat>")) {
+            self.after_caveat = true;
+            return true;
+        }
+        if text.is_some_and(|t| t.starts_with("<local-command-stdout>")) {
+            self.after_caveat = false;
             return true;
         }
         let meta = row.get("isMeta").and_then(Value::as_bool) == Some(true);
@@ -101,9 +132,24 @@ impl LocalCommandTracker {
         if self.armed && meta && !peer && !is_compaction(row) {
             return true;
         }
+        if self.after_caveat && !meta && text.is_some_and(is_invocation) && !human_origin(row) {
+            self.after_caveat = false;
+            return true;
+        }
         self.armed = false;
+        self.after_caveat = false;
         false
     }
+}
+
+/// The `<command-name>` / `<command-message>` invocation text of a slash command.
+fn is_invocation(text: &str) -> bool {
+    let t = text.trim_start();
+    t.starts_with("<command-name>") || t.starts_with("<command-message>")
+}
+
+fn human_origin(row: &Value) -> bool {
+    row.pointer("/origin/kind").and_then(Value::as_str) == Some("human")
 }
 
 /// A compaction summary or continuation row: `isMeta`, yet it starts a real
@@ -256,11 +302,105 @@ mod tests {
         assert!(!t.is_armed());
     }
 
+    fn caveat() -> Value {
+        user(
+            "<local-command-caveat>The command below was run directly</local-command-caveat>",
+            true,
+        )
+    }
+    fn invocation(origin: Option<&str>) -> Value {
+        let mut row = user(
+            "<command-name>/login</command-name>
+   <command-message>login</command-message>",
+            false,
+        );
+        if let Some(kind) = origin {
+            row["origin"] = json!({"kind": kind});
+        }
+        row
+    }
+
+    #[test]
+    fn login_burst_is_all_output_then_prompt_is_a_turn() {
+        let mut t = LocalCommandTracker::default();
+        assert!(t.observe(&caveat()));
+        assert!(t.observe(&invocation(None)));
+        assert!(t.observe(&user(
+            "<local-command-stdout>Login successful</local-command-stdout>",
+            false
+        )));
+        assert!(!t.observe(&user("a real prompt", false)));
+    }
+
+    #[test]
+    fn invocation_after_caveat_with_human_origin_is_a_turn_start() {
+        let mut t = LocalCommandTracker::default();
+        assert!(t.observe(&caveat()));
+        assert!(!t.observe(&invocation(Some("human"))));
+    }
+
+    #[test]
+    fn invocation_after_caveat_and_assistant_is_a_turn_start() {
+        let mut t = LocalCommandTracker::default();
+        assert!(t.observe(&caveat()));
+        assert!(!t.observe(&assistant()));
+        assert!(!t.observe(&invocation(None)));
+    }
+
+    #[test]
+    fn invocation_without_caveat_is_a_turn_start() {
+        let mut t = LocalCommandTracker::default();
+        assert!(!t.observe(&invocation(None)));
+    }
+
+    #[test]
+    fn invocation_is_output_only_once_per_caveat() {
+        let mut t = LocalCommandTracker::default();
+        assert!(t.observe(&caveat()));
+        assert!(t.observe(&invocation(None)));
+        assert!(!t.observe(&invocation(None)));
+    }
+
     #[test]
     fn assistant_disarms() {
         let mut t = LocalCommandTracker::default();
         t.observe(&sys("local_command"));
         assert!(!t.observe(&assistant()));
         assert!(!t.observe(&user("late meta", true)));
+    }
+
+    #[test]
+    fn stdout_row_closes_the_caveat_burst() {
+        let mut t = LocalCommandTracker::default();
+        assert!(t.observe(&caveat()));
+        assert!(t.observe(&user(
+            "<local-command-stdout>x</local-command-stdout>",
+            false
+        )));
+        assert!(!t.observe(&invocation(None)));
+    }
+
+    #[test]
+    fn local_command_system_row_closes_the_caveat_burst() {
+        let mut t = LocalCommandTracker::default();
+        assert!(t.observe(&caveat()));
+        assert!(t.observe(&sys("local_command")));
+        assert!(!t.observe(&invocation(None)));
+    }
+
+    #[test]
+    fn rows_that_can_sit_inside_a_burst_keep_the_caveat() {
+        let mut t = LocalCommandTracker::default();
+        assert!(t.observe(&caveat()));
+        t.observe(&sys("turn_duration"));
+        t.observe(&json!({"type": "attachment"}));
+        assert!(t.observe(&invocation(None)));
+    }
+
+    #[test]
+    fn command_message_row_after_caveat_is_output() {
+        let mut t = LocalCommandTracker::default();
+        assert!(t.observe(&caveat()));
+        assert!(t.observe(&user("<command-message>login</command-message>", false)));
     }
 }
