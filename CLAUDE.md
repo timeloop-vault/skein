@@ -166,7 +166,12 @@ will tell you:
     │                                #   #731 added harness_runner/ (HarnessRunner:
     │                                #   ensure_running spawns from the stored record and
     │                                #   attaches the adapters, stop_harness, detach_view,
-    │                                #   reconcile on RoomStore::observe), boot_resume (the
+    │                                #   reconcile on RoomStore::observe; #759 desired.rs: RunSpec,
+    │                                #   the applied map, a two-way reconcile whose starts run on
+    │                                #   the `skein-runner-reconcile` worker, and
+    │                                #   `Daemon::start_rooms` (load + boot preparation, then
+    │                                #   the worker starts open rooms' wanted harnesses at
+    │                                #   daemon start), boot_resume (the
     │                                #   retryable boot preparation, #753: launch, shell claim,
     │                                #   legacy opencode cmd cleanup, #754; spawns nothing; plan.rs, #755, applies
     │                                #   it as per-harness edits)
@@ -304,7 +309,8 @@ will tell you:
     │   │   │                        #   StatusBar.tsx, AppOverlays.tsx,
     │   │   │                        #   AppChrome.tsx, notifications.tsx
     │   │   ├── LiveTerminal.tsx     # xterm.js ↔ PTY binding; asks the daemon to ensure the
-    │   │   │                        #   harness runs on (cmd, spawnGen) mountKey and detaches on
+    │   │   │                        #   harness runs on the record's mount key (id + restartGen
+    │   │   │                        #   + launch mode, `mountKeyFor`, #759) and detaches on
     │   │   │                        #   unmount (#731, never kills); attaches the L2c event
     │   │   │                        #   adapters. Split (#19)
     │   │   │                        #   into useTerminalSpawn.ts (the mount effect — PTY
@@ -393,7 +399,12 @@ will tell you:
     │   │   │                        #   skein://delivery-seam; mailHeldMirror.ts mirrors
     │   │   │                        #   skein://mail-held; useMailDisplay.ts is the display
     │   │   │                        #   half of the old useMailDelivery
-    │   │   ├── types.ts             # Room / Harness / Status vocabulary
+    │   │   ├── types.ts             # Room / Harness / Status vocabulary; re-exports
+    │   │   │                        #   harnessTypes.ts (Harness record), roomTypes.ts (Room,
+    │   │   │                        #   RepoIdentity) and spawnEnvTypes.ts (mirrors
+    │   │   │                        #   spawn_settings.rs), #759 split
+    │   │   ├── roomCommands.ts      # Typed wrapper over `rooms_execute` for the intent
+    │   │   │                        #   commands (restart, ...), #759
     │   │   ├── roomGroups.ts        # Pure room-group model (#76), a two-level strip: group
     │   │   │                        #   key = normalized Room.repoRoot, the main checkout;
     │   │   │                        #   the main room leads. buildStrip → top-level
@@ -677,17 +688,24 @@ will tell you:
   `PutHarness` for an existing harness keeps the stored values, and the
   client reports what it observed through `harness_session_report`
   (capture / replace / clear, origin `daemon-session`), seeing the result
-  on `rooms-changed`. `cmd`, `launch` and `shellClaim` are still
-  written by the webview through `PutHarness` (#754; the daemon has
-  `run_shell` on ensure and the `RestartHarness` command for `launch` and
-  `shellClaim`; the client moves in #758). **Per-room revision and
+  on `rooms-changed`. `Harness.desiredRun` (`running`|`stopped`, absent
+  = running) and `restartGen` (absent = 0) are daemon-owned too (#759):
+  `PutHarness` keeps the stored values, `PatchHarness` refuses them, and
+  both are in the structural key; only `RestartHarness` (bumps
+  `restartGen`, clears `launch` and `shellClaim`, sets running) and
+  `SetHarnessRun` write them. `cmd`, `launch` and `shellClaim` are still
+  written by the webview through `PutHarness` (#754; Enter on an exited
+  pane sets `launch`; the daemon has `run_shell` on ensure, and since
+  #759 Restart harness is its `RestartHarness` intent, which clears
+  `launch` and `shellClaim`; the client moves in #758). **Per-room revision and
   intent commands (#756):** `Room.revision` is daemon-owned: every write
   path (`apply`, `execute`, `edit_harness(es)`) bumps it once per touched
   room, a client value is ignored (`DAEMON_OWNED_ROOM_KEYS` in the diff
   and the rebase), and a new room starts at 1. `rooms_execute` /
   `RoomStore::execute` take `RoomCommand`s (rename, archive, add/close
-  harness, patches, ...); `PatchRoom`/`PatchHarness` are refused, never
-  merged, on a stale `expectedRevision`; other intents carry none. The
+  harness, `RestartHarness`, `SetHarnessRun`, patches, ...);
+  `PatchRoom`/`PatchHarness` are refused, never merged, on a stale
+  `expectedRevision`; other intents carry none. The
   four agent verbs write through them; the webview still syncs through
   `rooms_apply` until #758. See docs/skeind-p2-design.md.
   **Event seq (#757):** `rooms-changed` carries the per-daemon event seq,
@@ -739,9 +757,10 @@ will tell you:
   streams over a per-attach `tauri::ipc::Channel<PtyEvent>` — a tagged
   enum `{kind:"data",chunk}` / `{kind:"exit",code}` — that is the PTY's
   replaceable sink. Unmounting a view calls `harness_detach` and never
-  kills; a harness stops when its record is removed or its room is
-  archived (or `harness_stop`). With no view attached output is dropped
-  (no ring buffer until #584) and the daemon answers ConPTY's cursor
+  kills; a harness stops when its record is removed, its room is
+  archived, or its `desiredRun` is stopped (or `harness_stop`). With no
+  view attached output is dropped (no ring buffer until #584) and the
+  daemon answers ConPTY's cursor
   query itself; a re-attached terminal starts blank and forces a repaint
   with a one-row resize (`terminalRepaint.ts`; in frames mode the
   attach's first frame is the repaint, and the view passes its attach id
@@ -775,8 +794,15 @@ will tell you:
   since #755), so boot no longer
   drops them, mints Claude ids or writes resume forms. It saves under
   origin `daemon-boot`, per harness under the store lock and skipping a
-  record that changed since its snapshot (#755), and spawns nothing — a harness starts on its first
-  request. The frontend takes the port from the ensure result
+  record that changed since its snapshot (#755). Boot preparation itself
+  spawns nothing; since #759 the reconcile is two-way
+  (`harness_runner/desired.rs`): at daemon start (no client needed,
+  `Daemon::start_rooms`) and after later loads the daemon starts each open
+  room's harnesses whose record wants them running, at 24x80 until a view
+  attaches, and restarts one whose `restartGen` or launch mode changed
+  (Restart harness is the `RestartHarness` intent). See
+  docs/skeind-p2-design.md, "Desired run state and two-way reconcile
+  (#759)". The frontend takes the port from the ensure result
   (`EnsureResult.opencodePort`). Reopening an archived room runs the resume
   rewrite (#153) through `rooms_resume_cmds` (#730), merged back by id
   (`harnessArgvApply.ts`). See docs/skeind-p2-design.md, "Slice 3" and "Opencode port at spawn (#754)".
