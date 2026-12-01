@@ -64,7 +64,9 @@ will tell you:
 - **Biome** lint + format (frontend), **clippy pedantic** `-D warnings`
   (Rust)
 - Pre-commit hook in `.githooks/pre-commit` (activate:
-  `git config core.hooksPath .githooks`) runs, in order: a warn-only
+  `git config core.hooksPath .githooks`) runs, in order: an `npm ci` in
+  `app/` when `node_modules` is missing or older than `package-lock.json`
+  (#834, so a fresh worktree needs no manual install), a warn-only
   file-size check (#452), cargo fmt, clippy, and tests for BOTH the
   workspace and `app/src-tauri`
   (excluded from the workspace — `cargo test --workspace` does NOT
@@ -868,6 +870,13 @@ will tell you:
   and its mail keeps flowing; `LocalCommandTracker` in
   `crates/skein-harness` decides it by position, because peer and
   subagent hand-back messages are `isMeta` too and do start turns.
+  Since #831, Claude Code 2.1.312–2.1.333 records `/login`, `/mcp` and
+  `/exit` as plain user rows only (an `isMeta` `<local-command-caveat>`
+  row, a `<command-name>` invocation row, a `<local-command-stdout>` row)
+  with no `system`/`local_command` row; the tracker treats the invocation
+  as output by its position right after the caveat, unless its
+  `origin.kind` is `"human"`, and a `<command-name>` row with no caveat
+  before it still starts a turn.
   **End-of-turn deferral (#277, epic #298):** a main session ending its
   turn while `subagents.workingCount` is non-zero does not move to
   `waiting` — that phase means "your turn", and it was a lie while

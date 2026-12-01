@@ -190,9 +190,12 @@ across model switches for free.
 
 ## The Pre-commit Gate
 
-`.githooks/pre-commit` runs, in order: cargo fmt (both manifests),
-clippy `-D warnings` (both), `cargo test` (both), tsc, biome. Activate
-with `git config core.hooksPath .githooks`.
+`.githooks/pre-commit` runs, in order: `npm ci` in `app/` when
+`node_modules` is missing or older than `package-lock.json` (#834, so a
+fresh worktree needs no manual install), cargo fmt (both manifests),
+clippy `-D warnings` (both), `cargo test` (both), tsc, vitest, biome
+(the three through `npx --no-install`). Activate with
+`git config core.hooksPath .githooks`.
 
 Two traps worth knowing before you debug a failure:
 
@@ -205,7 +208,7 @@ Two traps worth knowing before you debug a failure:
 If the hook fails on something you didn't touch, check whether `main`
 itself is red before working around it — that has happened (#200), and
 the fix is a separate commit, not `--no-verify`. Never use `--no-verify`
-to get past a gate; it skips all five checks, not the one that failed.
+to get past a gate; it skips the whole gate, not the one check that failed.
 
 ## Safe Git Commands
 

@@ -5,6 +5,32 @@ set -e
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 
+# A fresh worktree (every Skein room) has no app/node_modules, and the tsc
+# step below would only find out after minutes of cargo work (#834). Install
+# up front when node_modules is missing or older than package-lock.json; npm
+# writes node_modules/.package-lock.json on every install, so it is the marker
+# (npm 7+; npm 6 writes none and would reinstall on every commit).
+echo "=== pre-commit: frontend dependencies ==="
+lock="$REPO_ROOT/app/package-lock.json"
+marker="$REPO_ROOT/app/node_modules/.package-lock.json"
+reason=""
+if [ ! -d "$REPO_ROOT/app/node_modules" ]; then
+    reason="app/node_modules is missing"
+elif [ ! -f "$marker" ]; then
+    reason="app/node_modules has no .package-lock.json marker"
+elif [ "$lock" -nt "$marker" ]; then
+    reason="app/package-lock.json is newer than app/node_modules"
+fi
+if [ -n "$reason" ]; then
+    echo "$reason: running npm ci in app/"
+    (cd "$REPO_ROOT/app" && npm ci --prefer-offline --no-audit --no-fund) 2>&1 || {
+        echo "ERROR: npm ci failed in app/. Fix it (cd app && npm ci) and commit again."
+        exit 1
+    }
+else
+    echo "up to date"
+fi
+
 echo "=== pre-commit: file size (warn only, #452) ==="
 sh "$REPO_ROOT/.githooks/size-check" || true
 
@@ -75,7 +101,7 @@ cargo test --manifest-path "$REPO_ROOT/app/src-tauri/Cargo.toml" 2>&1 || {
 
 echo "=== pre-commit: tsc ==="
 cd "$REPO_ROOT/app"
-npx tsc --noEmit 2>&1 || {
+npx --no-install tsc --noEmit 2>&1 || {
     echo "ERROR: TypeScript type errors. Fix them before committing."
     exit 1
 }
@@ -83,13 +109,13 @@ npx tsc --noEmit 2>&1 || {
 echo "=== pre-commit: vitest ==="
 # Frontend unit tests (#169). The frontend is where nearly every shipped
 # regression has lived, and it had no gate at all until now.
-npx vitest run 2>&1 || {
+npx --no-install vitest run 2>&1 || {
     echo "ERROR: frontend tests failed. Fix them before committing."
     exit 1
 }
 
 echo "=== pre-commit: biome ==="
-npx biome check . 2>&1 || {
+npx --no-install biome check . 2>&1 || {
     echo "ERROR: Biome errors. Run 'npx biome check --write --unsafe .' in app/ and re-stage."
     exit 1
 }
