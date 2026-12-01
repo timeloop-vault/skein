@@ -317,6 +317,10 @@ will tell you:
     │   │   │                        #   (terminalFrames.ts, terminalFramesWiring.ts;
     │   │   │                        #   terminalRedraw.ts = the "Redraw terminal" palette
     │   │   │                        #   item's registry)
+    │   │   │                        #   A click on this build's own skein:// link in the terminal is resolved
+    │   │   │                        #   in-app (ownLinkOpen.ts, #821) and handled like the OS deep link.
+    │   │   │                        #   emulatorGate/ is the test-only replay gate (#793): recorded PTY output
+    │   │   │                        #   replayed through a headless xterm, raw and frames paths compared.
     │   │   ├── opencodeShellFollow.ts # Follows an opencode restarted from the post-exit
     │   │   │                        #   shell (#517): re-binds sessionId, re-points the SSE port
     │   │   ├── harnessActivity.ts   # The MIRROR of harness phase (spawning/running/idle/
@@ -533,7 +537,9 @@ will tell you:
     │       │                        #   session-existence probes, which live in skein-daemon
     │       │                        #   (as does profile_db, since #581)
     │       ├── src/open_request.rs  # Opening a folder from outside Skein (#255): argv / link
-    │       │                        #   parsing, the pending slot, and path → room resolution
+    │       │                        #   parsing, the pending slot, and path → room resolution;
+    │       │                        #   also `<scheme>://room/<id>[?harness=<id>]` links (#812), and
+    │       │                        #   `open_request_resolve_link` (#821) resolving one clicked in a terminal
     │       ├── src/cli_shim.rs      # The `skein` sh script Settings installs in ~/.local/bin
     │       ├── src/review.rs        # Moved to crates/skein-daemon (#581) with review/discovery.rs;
     │       │                        #   the app keeps review.rs (re-export) + review/commands.rs
@@ -1124,7 +1130,10 @@ will tell you:
   the same server and drive only the caller's own room's design
   harnesses. `context_status` (#689, Directory group) reports the
   calling harness's own context size and the user's limit, and sends
-  nothing. Full contract: `docs/agent-api.md`.
+  nothing. `list_rooms`, `get_room`, `list_harnesses` and `create_room`
+  return a clickable `url` per room and harness (`agent_api/links.rs`, #812), in the build's own
+  deep-link scheme; absent when the build has none. Full contract:
+  `docs/agent-api.md`.
 - **Harness config injection** (#215, epic #52 E): the variables above
   are useless until the CLI knows there is a server at that address, so
   the spawn (`ensure_running`, #731) also appends `--plugin-dir <resources>/harness-config/`
@@ -1225,7 +1234,11 @@ will tell you:
   beats an archived one, a room *under* the path never counts. The
   frontend keeps you in the room you are in if it is one of the equal
   owners, otherwise focuses/reopens via `unarchiveRoom`, or opens New
-  room seeded with the enclosing checkout. Single instance matters
+  room seeded with the enclosing checkout. A `skein://room/<id>[?harness=<id>]`
+  link (#812) jumps to that room and harness like a notification click, with
+  a notice when either is gone; one clicked inside a harness terminal is
+  resolved in-app through `open_request_resolve_link` instead of the OS
+  opener (#821). Single instance matters
   beyond this: two Skeins on one `skein.db` each hold their own
   `RoomStore` and overwrite each other's rows without seeing the other's
   changes, and revoke each other's agent
@@ -1330,9 +1343,9 @@ the agent API from a shell harness); macOS isn't covered yet.
   their refactor issue (#453–#462) and warn only if they grow. A
   refactor PR deletes its entry.
 - **Tests live with the code that owns them.**
-  `crates/skein-git/tests/` has 46 integration tests against tempfile
-  repos; `crates/skein-harness` has ~25 in-module tests;
-  `crates/skein-review` has 45; `crates/skein-daemon` has 2,366
+  `crates/skein-git/tests/` has ~90 integration tests against tempfile
+  repos; `crates/skein-harness` has ~250 in-module tests;
+  `crates/skein-review` has ~50; `crates/skein-daemon` has ~2,700
   in-module tests on Windows (db persistence, spawn-env merging, resume
   probes, harness JSONL/SSE parsers, pty, the agent API, …); `crates/skein-proto` has 24 (harness_kind, the room wire types);
   `app/src-tauri` has ~70 in-module unit tests that run on Windows
