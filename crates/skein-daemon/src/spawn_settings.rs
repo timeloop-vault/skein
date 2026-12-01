@@ -129,6 +129,10 @@ pub struct SpawnSettings {
     /// The nudge sent to a harness whose context crosses the threshold
     /// above (#689).
     pub context_nudge: ContextNudgeSettings,
+    /// Per-agent context limits (#843): the first rule whose pattern
+    /// matches the harness's agent wins over `context_threshold`.
+    #[serde(default)]
+    pub context_limits: Vec<crate::context_limits::ContextLimitRule>,
     /// Per-kind default agent for `--agent` (#730), keyed by harness
     /// kind. `None` = never imported from the old frontend pref; `Some`
     /// (even empty) = the daemon owns it. A wholesale settings save that
@@ -156,6 +160,7 @@ impl Default for SpawnSettings {
             lower_harness_priority: true,
             context_threshold: None,
             context_nudge: ContextNudgeSettings::default(),
+            context_limits: Vec::new(),
             default_agents: None,
         }
     }
@@ -630,6 +635,27 @@ mod tests {
             loaded.context_nudge.body.as_deref(),
             Some("hand over at {tokens}")
         );
+    }
+
+    #[test]
+    fn context_limits_default_empty_and_round_trip() {
+        let old: SpawnSettings =
+            serde_json::from_str(r#"{"contextThreshold":100}"#).expect("old file parses");
+        assert_eq!(old.context_limits.len(), 0);
+        assert_eq!(old.context_threshold, Some(100));
+        let dir = tempfile::tempdir().expect("tempdir");
+        let settings = SpawnSettings {
+            context_limits: vec![crate::context_limits::ContextLimitRule {
+                pattern: "director-*".to_owned(),
+                limit: 300_000,
+                body: Some("wrap up".to_owned()),
+            }],
+            ..SpawnSettings::default()
+        };
+        save(dir.path(), &settings).expect("save");
+        let (loaded, degraded) = load(dir.path());
+        assert!(degraded.is_none());
+        assert_eq!(loaded.context_limits, settings.context_limits);
     }
 
     #[test]

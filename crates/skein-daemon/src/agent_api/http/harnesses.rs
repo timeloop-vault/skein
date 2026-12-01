@@ -82,8 +82,7 @@ pub(super) async fn api_context_status(
     headers: HeaderMap,
 ) -> Response {
     with_caller(&state, &headers, Notify::Never, |caller| {
-        verbs::context_status(&state.db, caller, state.spawn_settings().context_threshold)
-            .and_then(json_of)
+        verbs::context_status(&state.db, caller, &state.spawn_settings()).and_then(json_of)
     })
 }
 

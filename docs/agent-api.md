@@ -1255,12 +1255,19 @@ link to that harness (see "Room and harness links").
 ### `context_status`
 
 No arguments (`GET /api/context`). Returns `{ harness_id,
-context_tokens, limit, over_limit }` for the **calling** harness only:
+context_tokens, limit, agent, limit_source, matched_pattern, over_limit }`
+for the **calling** harness only:
 `context_tokens` is the latest turn's context size (`harness_log::
 context_sizes`), `null` when the harness has no `turn_cost` row yet or
-its kind reports none (Hermes); `limit` is the user's `contextThreshold`
-from Settings, `null` when unset; `over_limit` is true only when both
-are present and `context_tokens >= limit`. Unlike the rest of the
+its kind reports none (Hermes); `limit` is the limit that applies to
+this harness: the first per-agent rule in Settings (`contextLimits`)
+whose pattern matches the harness's agent, else the global
+`contextThreshold`; `null` when neither is set. `agent` is the
+harness's agent, `null` when it has none. `limit_source` is `"pattern"`
+when a rule set the limit and `"default"` otherwise, and
+`matched_pattern` is that rule's glob (`null` for `"default"`).
+`over_limit` is true only when both are present and
+`context_tokens >= limit`. Unlike the rest of the
 directory group it is not cross-room: it needs `X-Skein-Harness`
 (refused, 403, without it), and a harness id that is not in the token's
 own room is a 404, so the verb cannot be used to read another harness's

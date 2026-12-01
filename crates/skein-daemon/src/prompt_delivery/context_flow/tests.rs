@@ -3,6 +3,7 @@
 
 #![allow(clippy::assert_is_empty)]
 
+use crate::context_limits::ContextLimitRule;
 use crate::harness_phase::ActivityPhase;
 use crate::prompt_delivery::context_nudge::{Mark, render};
 use crate::prompt_delivery::core::{DeliveryCore, DeliveryEvent};
@@ -32,7 +33,7 @@ fn setup() -> (DeliveryCore, Fake) {
 }
 
 fn body(tokens: u64) -> Vec<u8> {
-    render(None, tokens, LIMIT).into_bytes()
+    render(None, tokens, LIMIT, None).into_bytes()
 }
 
 fn waiting(c: &mut DeliveryCore, e: &mut Fake, ms: i64) {
@@ -389,6 +390,83 @@ fn releasing_a_draft_after_the_window_rechecks() {
     );
     assert_eq!(pastes(&e, &body(150)), 1);
     assert_eq!(e.mark, Some(mark(Some(2), false)));
+}
+
+/// Global limit 1000, a `director-*` rule at 100 (optionally with a body),
+/// and `h1` running `agent`.
+fn per_agent(agent: Option<&str>, rule_body: Option<&str>) -> (DeliveryCore, Fake) {
+    let (c, mut e) = setup();
+    e.context.limit = Some(1_000);
+    e.rules = vec![ContextLimitRule {
+        pattern: "director-*".into(),
+        limit: LIMIT,
+        body: rule_body.map(str::to_owned),
+    }];
+    if let Some(a) = agent {
+        e.agents.insert(ID.into(), a.into());
+    }
+    (c, e)
+}
+
+#[test]
+fn a_matching_agent_is_nudged_at_its_own_limit_and_named() {
+    let (mut c, mut e) = per_agent(Some("director-1"), None);
+    turn(&mut c, &mut e, (2, 120), 0);
+    let text = render(None, 120, LIMIT, Some("director-1"));
+    assert!(text.contains("director-1"));
+    assert_eq!(pastes(&e, text.as_bytes()), 1);
+}
+
+#[test]
+fn a_harness_without_an_agent_uses_the_global_limit() {
+    let (mut c, mut e) = per_agent(None, None);
+    turn(&mut c, &mut e, (2, 120), 0);
+    assert!(e.writes.is_empty());
+    assert_eq!(e.mark, Some(mark(Some(2), true)));
+    turn(&mut c, &mut e, (3, 1_200), 5_000);
+    let text = render(None, 1_200, 1_000, None);
+    assert!(text.contains("this harness"));
+    assert_eq!(pastes(&e, text.as_bytes()), 1);
+}
+
+#[test]
+fn a_non_matching_agent_uses_the_global_limit() {
+    let (mut c, mut e) = per_agent(Some("builder"), None);
+    turn(&mut c, &mut e, (2, 120), 0);
+    assert!(e.writes.is_empty());
+}
+
+#[test]
+fn a_rule_body_is_used_for_its_agent_over_the_global_body() {
+    let (mut c, mut e) = per_agent(Some("director-1"), Some("{agent}: {tokens}/{limit}"));
+    e.context.body = Some("global {tokens}".into());
+    turn(&mut c, &mut e, (2, 120), 0);
+    assert_eq!(pastes(&e, b"director-1: 120/100"), 1);
+}
+
+#[test]
+fn a_blank_rule_body_falls_back_to_the_global_body() {
+    let (mut c, mut e) = per_agent(Some("director-1"), Some("  "));
+    e.context.body = Some("global {tokens}".into());
+    turn(&mut c, &mut e, (2, 120), 0);
+    assert_eq!(pastes(&e, b"global 120"), 1);
+}
+
+#[test]
+fn the_crossing_rule_holds_under_a_per_agent_limit() {
+    let (mut c, mut e) = per_agent(Some("director-1"), None);
+    turn(&mut c, &mut e, (2, 80), 0);
+    assert!(e.writes.is_empty());
+    assert_eq!(e.mark, Some(mark(Some(2), true)));
+    turn(&mut c, &mut e, (3, 120), 5_000);
+    assert_eq!(e.writes.len(), 2); // paste + Enter
+    turn(&mut c, &mut e, (4, 130), 10_000);
+    assert_eq!(e.writes.len(), 2);
+    assert_eq!(e.mark, Some(mark(Some(4), false)));
+    turn(&mut c, &mut e, (5, 60), 15_000);
+    assert_eq!(e.mark, Some(mark(Some(5), true)));
+    turn(&mut c, &mut e, (6, 110), 20_000);
+    assert_eq!(e.writes.len(), 4);
 }
 
 #[test]

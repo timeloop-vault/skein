@@ -529,10 +529,13 @@ pub fn tool_specs() -> Vec<Value> {
             "description":
                 "Your own harness's context size at its latest turn (context_tokens; \
                  null when no turn has been recorded yet or this kind reports none) \
-                 and the limit the user configured in Skein's Settings (limit; null \
-                 when unset), plus over_limit: true only when both are known and \
-                 context_tokens has reached the limit. Reports only the calling \
-                 harness, never another one; needs X-Skein-Harness.",
+                 and the limit that applies to you (limit; null when none is set): \
+                 the user's per-agent limit for your agent if a pattern in Skein's \
+                 Settings matches it, else the global one. agent, limit_source \
+                 (\"default\" or \"pattern\") and matched_pattern say which, plus \
+                 over_limit: true only when both are known and context_tokens has \
+                 reached the limit. Reports only the calling harness, never \
+                 another one; needs X-Skein-Harness.",
             "inputSchema": {
                 "type": "object",
                 "properties": {},

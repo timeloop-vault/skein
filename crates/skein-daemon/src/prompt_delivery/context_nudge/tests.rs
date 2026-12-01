@@ -193,10 +193,41 @@ fn undelivered_nudge_is_due_again() {
 #[test]
 fn render_cases() {
     assert_eq!(
-        render(None, 150_000, 120_000),
-        "Your context is at 150000 tokens, over the limit of 120000 set in Skein. Tell the user it is time to hand over or start a fresh session. Do not compact or restart on your own."
+        render(None, 150_000, 120_000, Some("director-opus")),
+        "Your context is at 150000 tokens, over the limit of 120000 set in Skein for director-opus."
     );
-    assert_eq!(render(Some("  \n\t"), 1, 2), render(None, 1, 2));
-    assert_eq!(render(Some("{tokens}/{limit} {tokens}"), 7, 9), "7/9 7");
-    assert_eq!(render(Some("no placeholders"), 7, 9), "no placeholders");
+    assert_eq!(
+        render(None, 1, 2, None),
+        "Your context is at 1 tokens, over the limit of 2 set in Skein for this harness."
+    );
+    assert_eq!(render(Some("  \n\t"), 1, 2, None), render(None, 1, 2, None));
+    assert_eq!(
+        render(Some("{tokens}/{limit} {tokens} {agent}"), 7, 9, Some("a")),
+        "7/9 7 a"
+    );
+    assert_eq!(
+        render(Some("{agent}"), 7, 9, Some("  ")),
+        NO_AGENT_LABEL.to_owned()
+    );
+    assert_eq!(
+        render(Some("no placeholders"), 7, 9, None),
+        "no placeholders"
+    );
+}
+
+#[test]
+fn legacy_body_is_not_a_custom_choice() {
+    let padded = format!("  {LEGACY_DEFAULT_BODY}\n");
+    assert_eq!(
+        render(Some(&padded), 1, 2, Some("x")),
+        render(None, 1, 2, Some("x"))
+    );
+}
+
+#[test]
+fn pick_body_prefers_a_non_blank_rule_body() {
+    assert_eq!(pick_body(Some("rule"), Some("global")), Some("rule"));
+    assert_eq!(pick_body(Some("  "), Some("global")), Some("global"));
+    assert_eq!(pick_body(None, Some("global")), Some("global"));
+    assert_eq!(pick_body(None, None), None);
 }

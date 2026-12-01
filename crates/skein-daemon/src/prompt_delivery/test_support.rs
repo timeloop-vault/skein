@@ -1,5 +1,6 @@
 //! The shared fake `DeliveryEnv` for the prompt-delivery tests.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use skein_proto::harness_kind::HarnessKind;
@@ -8,6 +9,7 @@ use super::context_nudge::Mark;
 use super::env::{ContextSettings, DeliveryEnv, DraftState, MailFacts, UnreadMail};
 use super::facts::{GateFacts, PhaseFacts};
 use super::shared::Shared;
+use crate::context_limits::ContextLimitRule;
 use crate::harness_phase::ActivityPhase;
 
 pub const T0: i64 = 1_000_000;
@@ -27,7 +29,13 @@ pub struct Fake {
     /// What `publish_mail_facts` wrote, as the real env does.
     pub shared: Arc<Shared>,
     /// The context-limit settings (#689).
+    /// The GLOBAL settings (`limit` is the default threshold, `body` the
+    /// global body); `context_settings` resolves them per harness.
     pub context: ContextSettings,
+    /// Per-agent limit rules (#843).
+    pub rules: Vec<ContextLimitRule>,
+    /// Harness id -> agent.
+    pub agents: BTreeMap<String, String>,
     pub context_row: Option<(i64, u64)>,
     /// The persisted mark; survives a new `DeliveryCore`.
     pub mark: Option<Mark>,
@@ -71,7 +79,10 @@ pub fn fake(kind: HarnessKind) -> Fake {
             limit: None,
             enabled: true,
             body: None,
+            agent: None,
         },
+        rules: Vec::new(),
+        agents: BTreeMap::new(),
         context_row: None,
         mark: None,
     }
@@ -124,8 +135,14 @@ impl DeliveryEnv for Fake {
     fn publish_mail_facts(&mut self, id: &str, facts: MailFacts) {
         self.shared.set_mail_facts(id, facts);
     }
-    fn context_settings(&self) -> ContextSettings {
-        self.context.clone()
+    fn context_settings(&self, id: &str) -> ContextSettings {
+        ContextSettings::resolved(
+            self.agents.get(id).map(String::as_str),
+            &self.rules,
+            self.context.limit,
+            self.context.enabled,
+            self.context.body.as_deref(),
+        )
     }
     fn newest_context(&self, _: &str) -> Result<Option<(i64, u64)>, String> {
         Ok(self.context_row)

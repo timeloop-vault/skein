@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { kindHasAgents } from "./agents.ts";
+import { ContextLimitsEditor } from "./ContextLimitsEditor.tsx";
 import { ContextThresholdField } from "./ContextThresholdField.tsx";
 import { HChip, NO_REVIEW_TOOLS_TITLE, useAgentListing } from "./components.tsx";
 import { HARNESS_KINDS, HARNESS_ORDER } from "./data.tsx";
@@ -132,6 +133,11 @@ export const AgentSettings = ({
 
 			<ContextThresholdField
 				value={spawnSettings?.contextThreshold}
+				loaded={spawnSettings !== null}
+				onSpawnSettings={onSpawnSettings}
+			/>
+			<ContextLimitsEditor
+				value={spawnSettings?.contextLimits}
 				loaded={spawnSettings !== null}
 				onSpawnSettings={onSpawnSettings}
 			/>

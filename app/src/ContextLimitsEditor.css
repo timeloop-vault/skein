@@ -1,0 +1,28 @@
+.sk-cl-item {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin-bottom: 8px;
+}
+
+.sk-cl-pattern {
+	flex: 2;
+}
+
+.sk-cl-limit {
+	flex: 1;
+	min-width: 80px;
+}
+
+.sk-cl-body {
+	width: 100%;
+	box-sizing: border-box;
+	resize: vertical;
+	font-family: inherit;
+}
+
+.sk-cl-actions {
+	display: flex;
+	gap: 8px;
+	margin-top: 8px;
+}

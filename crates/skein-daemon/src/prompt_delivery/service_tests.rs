@@ -160,8 +160,8 @@ impl super::env::DeliveryEnv for Counting {
     fn publish_mail_facts(&mut self, i: &str, f: super::env::MailFacts) {
         self.inner.publish_mail_facts(i, f);
     }
-    fn context_settings(&self) -> super::env::ContextSettings {
-        self.inner.context_settings()
+    fn context_settings(&self, i: &str) -> super::env::ContextSettings {
+        self.inner.context_settings(i)
     }
     fn newest_context(&self, i: &str) -> Result<Option<(i64, u64)>, String> {
         self.inner.newest_context(i)
@@ -336,8 +336,8 @@ fn a_call_that_expired_before_the_worker_reached_it_is_skipped() {
         fn publish_mail_facts(&mut self, i: &str, f: crate::prompt_delivery::env::MailFacts) {
             self.inner.publish_mail_facts(i, f);
         }
-        fn context_settings(&self) -> super::env::ContextSettings {
-            self.inner.context_settings()
+        fn context_settings(&self, i: &str) -> super::env::ContextSettings {
+            self.inner.context_settings(i)
         }
         fn newest_context(&self, i: &str) -> Result<Option<(i64, u64)>, String> {
             self.inner.newest_context(i)
