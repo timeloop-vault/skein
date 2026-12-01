@@ -852,6 +852,53 @@ query split across two chunks is handled. `pty/sink_pty_tests.rs` spawns a real 
 sink on Windows and shows that its output arrives once a view attaches.
 The same test timed out after 20 s with no output when the answer was
 disabled; that check was run by hand and is not an automated assertion.
+Since #850 this holds for the stream's first query only on the raw path
+on Windows; it is answered by the slot whether or not a view is
+attached (see below). The rules in this paragraph still apply to later
+queries.
+
+#### Startup cursor query (#850)
+
+ConPTY (portable-pty 0.9, `INHERIT_CURSOR`) emits `ESC[6n` at startup
+and withholds all child output until the host writes a cursor report.
+Before #850 the daemon answered only while no view sink was attached.
+With a sink it forwarded the query and the webview's xterm answered.
+Since the reconcile (#759) spawns a harness before its view exists, a
+shell's view re-attached milliseconds after the spawn and got the query
+before its `harness_ensure_running` call resolved. The webview dropped
+xterm's buffered reply because the process was already running
+(`afterEnsure` in `terminalFramesWiring.ts`). Nobody answered, and the
+shell hung with an empty pane.
+
+Now, on the raw path on Windows, the slot owns the stream's first
+`ESC[6n` (`SinkSlot::with_startup_query`, `filter_startup`; enabled in
+`pty/output_path.rs` under `cfg!(windows)`). It removes the query from
+what any view receives and answers `ESC[1;1R` itself, exactly once,
+with no sink, a live sink or a dead one. A query split across chunks is
+found too: a possible start of the query at the end of a chunk is held
+until the next chunk or the exit. Later queries keep the rules above.
+Other OSes are unchanged, because there the first query is an
+application's and needs xterm's real cursor position. Frames mode is
+unchanged: its engine already answers whatever the viewers.
+
+```mermaid
+sequenceDiagram
+    participant C as conhost (ConPTY)
+    participant S as SinkSlot
+    participant W as PTY writer
+    participant V as view sink / webview
+    Note over C,S: 1. spawned by the reconcile, no sink
+    V->>S: 2. attach (before the query)
+    C->>S: 3. ESC[6n
+    S->>S: 4. strip the query from the chunk
+    S->>W: 5. write ESC[1;1R
+    W->>C: report reaches the PTY input
+    C->>S: 6. child output
+    S->>V: 7. output (no query)
+```
+
+Renders this section and `pty/sink_slot.rs`; non-normative, the text is
+authoritative.
 
 ### Adapters and rows
 
@@ -2845,7 +2892,10 @@ Not designed here. #583 assumes:
   no view is attached the daemon answers `ESC[6n` with `ESC[1;1R`
   itself (`pty/sink_slot.rs`); a test with a real child on Windows
   (`pty/sink_pty_tests.rs`) shows output arriving once a view attaches.
-  See "Slice 3 as built".
+  See "Slice 3 as built". On the raw path on Windows the slot answers
+  ConPTY's startup query itself whether or not a view is attached and
+  strips it from the stream (#850); later queries keep this rule. See
+  "Startup cursor query (#850)".
 - **Hermes screen phase.** Without a client it reads `unknown` until
   #584's headless emulator exists. A known limit.
 - **localStorage defaults migration.** `defaultAgents` moves to

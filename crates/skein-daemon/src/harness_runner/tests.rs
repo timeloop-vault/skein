@@ -291,20 +291,6 @@ impl Fx {
             sink.map(|s| Box::new(s.clone()) as Box<dyn StreamSink<PtyEvent>>),
         )
     }
-
-    /// Stand in for the xterm of a view attached from spawn: `ConPTY` waits
-    /// for the host to answer its cursor query, and the daemon never answers
-    /// for a PTY that has a sink. A no-op off Windows.
-    fn answer_cursor_query(&self, pty_id: &str, rec: &Recording) {
-        if cfg!(windows) {
-            assert!(
-                rec.wait_text("\x1b[6n"),
-                "no cursor query; got {:?}",
-                rec.text()
-            );
-            self.daemon.pty.write(pty_id, b"\x1b[1;1R").unwrap();
-        }
-    }
 }
 
 impl Drop for Fx {

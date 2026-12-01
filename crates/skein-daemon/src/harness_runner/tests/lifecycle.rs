@@ -35,7 +35,6 @@ fn detaching_a_view_does_not_kill_the_process() {
     let out = fx.ensure(false, Some(&first)).unwrap();
     let id = out.spawn.id.clone();
     let pid = fx.daemon.pty.pid(&id).expect("pid");
-    fx.answer_cursor_query(&id, &first);
 
     assert!(fx.runner().detach_view("h1"), "a sink was attached");
     assert!(!fx.runner().detach_view("h1"), "nothing left to detach");
@@ -66,7 +65,6 @@ fn a_stale_detach_leaves_the_newer_sink_attached() {
     let out = fx.ensure(false, Some(&first)).unwrap();
     let id = out.spawn.id.clone();
     let old = out.attach_id.expect("attach id");
-    fx.answer_cursor_query(&id, &first);
 
     let second = Recording::default();
     let again = fx.ensure(false, Some(&second)).unwrap();
