@@ -175,7 +175,8 @@ will tell you:
     │                                #   retryable boot preparation, #753: launch, shell claim,
     │                                #   legacy opencode cmd cleanup, #754; spawns nothing; plan.rs, #755, applies
     │                                #   it as per-harness edits)
-    │                                #   and pty/sink_slot (the replaceable output sink)
+    │                                #   and pty/sink_slot (the replaceable output sink;
+    │                                #   #850: on Windows it answers ConPTY's first cursor query itself)
     │                                #   #752 added harness_argv/spawn.rs (`spawn_argv`) and
     │                                #   launch.rs (`migrate_launch`): `ensure_running` derives
     │                                #   the argv at spawn from kind, session id, a spawn-time
@@ -759,9 +760,9 @@ will tell you:
   replaceable sink. Unmounting a view calls `harness_detach` and never
   kills; a harness stops when its record is removed, its room is
   archived, or its `desiredRun` is stopped (or `harness_stop`). With no
-  view attached output is dropped (no ring buffer until #584) and the
-  daemon answers ConPTY's cursor
-  query itself; a re-attached terminal starts blank and forces a repaint
+  view attached output is dropped (no ring buffer until #584); on
+  Windows' raw path the daemon answers ConPTY's startup cursor query
+  itself, view or not, and strips it from the stream (#850); a re-attached terminal starts blank and forces a repaint
   with a one-row resize (`terminalRepaint.ts`; in frames mode the
   attach's first frame is the repaint, and the view passes its attach id
   and follows `grid`, docs/skeind-terminal-design.md, "T-4 as built").

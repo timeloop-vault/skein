@@ -132,9 +132,6 @@ fn raw_mode_writes_no_notice() {
     let rec = Rec::default();
     spawn(&manager, &rec);
     assert_eq!(manager.append_notice_bound("h-1", 7, b"QUEUED-NOTICE"), 0);
-    // No view answers `ConPTY`'s cursor query here (raw mode forwards it).
-    #[cfg(windows)]
-    manager.write("n-1", b"[1;1R").expect("write");
     quit(&manager);
     wait_until("exit", || rec.exited());
     assert!(rec.index_of("EXIT-NOTICE-").is_none());

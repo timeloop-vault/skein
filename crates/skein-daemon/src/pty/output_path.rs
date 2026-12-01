@@ -74,6 +74,12 @@ impl PtyOutput {
                 let mut slot = SinkSlot::new(sink, move |bytes| {
                     let _ = writer_tx.send(bytes);
                 });
+                // #850: on Windows the first `ESC[6n` is `ConPTY`'s own, so
+                // the slot answers it whatever a view is doing. Elsewhere it
+                // is an application's and needs xterm's real position.
+                if cfg!(windows) {
+                    slot = slot.with_startup_query();
+                }
                 // #732: before any thread can produce output.
                 if let Some(observer) = observer {
                     observer.started(injected);

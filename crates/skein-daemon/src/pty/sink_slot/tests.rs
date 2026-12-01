@@ -259,3 +259,149 @@ fn attaching_drops_a_half_seen_query() {
     s.data("6n".into());
     assert!(replies.lock().is_empty());
 }
+
+// ---- the slot owns the first cursor query (#850) ----
+
+fn startup_slot(
+    sink: Option<Box<dyn StreamSink<PtyEvent>>>,
+) -> (SinkSlot, Arc<Mutex<Vec<Vec<u8>>>>) {
+    let (s, r) = slot(sink);
+    (s.with_startup_query(), r)
+}
+
+/// All `Data` text a recorder saw, concatenated.
+fn text(rec: &Recorder) -> String {
+    rec.events()
+        .iter()
+        .filter_map(|e| e.strip_prefix("data:"))
+        .collect()
+}
+
+#[test]
+fn startup_query_with_no_sink_is_answered_and_never_reaches_a_later_view() {
+    let (s, replies) = startup_slot(None);
+    s.data(format!("a{QUERY}b"));
+    let rec = Recorder::default();
+    s.attach(Box::new(rec.clone()));
+    s.data("c".into());
+    assert_eq!(replies.lock().len(), 1);
+    assert_eq!(text(&rec), "c");
+}
+
+#[test]
+fn startup_query_with_a_live_sink_is_answered_by_the_slot_not_forwarded() {
+    let rec = Recorder::default();
+    let (s, replies) = startup_slot(Some(Box::new(rec.clone())));
+    s.data(format!("a{QUERY}b"));
+    assert_eq!(*replies.lock(), [REPORT.to_vec()]);
+    assert_eq!(text(&rec), "ab");
+}
+
+#[test]
+fn startup_query_split_with_an_attach_between_the_halves() {
+    let (s, replies) = startup_slot(None);
+    s.data("x\x1b[".into());
+    let rec = Recorder::default();
+    s.attach(Box::new(rec.clone()));
+    s.data("6ny".into());
+    assert_eq!(replies.lock().len(), 1);
+    assert_eq!(text(&rec), "y");
+}
+
+#[test]
+fn startup_query_split_with_a_detach_between_the_halves() {
+    let rec = Recorder::default();
+    let (s, replies) = startup_slot(Some(Box::new(rec.clone())));
+    s.data("x\x1b[6".into());
+    s.detach();
+    s.data("ny".into());
+    assert_eq!(replies.lock().len(), 1);
+    assert_eq!(text(&rec), "x");
+    assert!(!text(&rec).contains('\x1b'));
+}
+
+#[test]
+fn startup_query_with_a_dead_sink_is_answered_once() {
+    let (s, replies) = startup_slot(Some(Box::new(Dead)));
+    s.data(format!("a{QUERY}b"));
+    s.data("c".into());
+    assert_eq!(*replies.lock(), [REPORT.to_vec()]);
+}
+
+#[test]
+fn a_later_query_follows_the_usual_rules() {
+    let rec = Recorder::default();
+    let (s, replies) = startup_slot(Some(Box::new(rec.clone())));
+    s.data(QUERY.into());
+    assert_eq!(replies.lock().len(), 1);
+    s.data(format!("m{QUERY}"));
+    assert_eq!(replies.lock().len(), 1, "the view answers its own");
+    assert_eq!(text(&rec), format!("m{QUERY}"));
+    s.detach();
+    s.data(QUERY.into());
+    assert_eq!(replies.lock().len(), 2, "unattended: the slot answers");
+}
+
+#[test]
+fn text_around_the_startup_query_is_intact_at_every_split() {
+    let whole = format!("ab{QUERY}cd");
+    for at in 0..=whole.len() {
+        let rec = Recorder::default();
+        let (s, replies) = startup_slot(Some(Box::new(rec.clone())));
+        s.data(whole[..at].into());
+        s.data(whole[at..].into());
+        assert_eq!(text(&rec), "abcd", "split at {at}");
+        assert_eq!(replies.lock().len(), 1, "split at {at}");
+        assert!(!rec.events().iter().any(|e| e == "data:"), "empty chunk");
+    }
+}
+
+#[test]
+fn a_held_tail_that_is_not_a_query_is_forwarded_complete() {
+    let rec = Recorder::default();
+    let (s, replies) = startup_slot(Some(Box::new(rec.clone())));
+    s.data("a\x1b[".into());
+    assert_eq!(text(&rec), "a");
+    s.data("2J".into());
+    assert_eq!(text(&rec), "a\x1b[2J");
+    assert!(replies.lock().is_empty());
+    s.data(QUERY.into());
+    assert_eq!(replies.lock().len(), 1);
+}
+
+#[test]
+fn a_held_tail_is_flushed_before_exit() {
+    let rec = Recorder::default();
+    let (s, _) = startup_slot(Some(Box::new(rec.clone())));
+    s.data("a\x1b".into());
+    s.exit(Some(0));
+    assert_eq!(rec.events(), ["data:a", "data:\x1b", "exit:Some(0)"]);
+}
+
+#[test]
+fn a_held_tail_with_no_sink_at_exit_reaches_the_next_attach_before_the_exit() {
+    let (s, _) = startup_slot(None);
+    s.data("a".into());
+    s.exit(Some(0));
+    let rec = Recorder::default();
+    s.attach(Box::new(rec.clone()));
+    assert_eq!(rec.events(), ["data:", "exit:Some(0)"]);
+}
+
+#[test]
+fn without_the_builder_the_query_goes_to_the_view_unanswered() {
+    let rec = Recorder::default();
+    let (s, replies) = slot(Some(Box::new(rec.clone())));
+    s.data(format!("a{QUERY}"));
+    assert!(replies.lock().is_empty());
+    assert_eq!(text(&rec), format!("a{QUERY}"));
+}
+
+#[test]
+fn the_observer_hears_the_unfiltered_chunk() {
+    let seen = Observed::default();
+    let (s, _) = startup_slot(None);
+    let s = s.with_observer(Arc::new(seen.clone()));
+    s.data(format!("a{QUERY}"));
+    assert_eq!(seen.events(), [format!("out:a{QUERY}")]);
+}

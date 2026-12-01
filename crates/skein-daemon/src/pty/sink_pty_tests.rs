@@ -127,3 +127,52 @@ fn a_pty_spawned_without_a_sink_works_once_a_view_attaches() {
     manager.kill(id);
     assert!(!manager.is_alive(id));
 }
+
+/// #850: a view that attaches right after spawn and never answers the
+/// cursor query itself (the webview drops xterm's reply for a re-attach)
+/// must not leave the child hung: the slot answers the first query.
+#[cfg(windows)]
+#[test]
+fn a_view_that_never_answers_the_cursor_query_does_not_hang_the_child() {
+    let manager = PtyManager::new();
+    let id = "sink-850";
+    let cmd = vec![SHELL.to_owned()];
+    let cwd = std::env::temp_dir();
+    let settings = SpawnSettings::default();
+    manager
+        .spawn_with_sink(
+            SpawnRequest {
+                id: id.to_owned(),
+                cmd: &cmd,
+                cwd: Path::new(&cwd),
+                rows: 24,
+                cols: 80,
+                settings: &settings,
+                env_profile: None,
+                agent: None,
+                kind: HarnessKind::Byoh,
+                harness_config: None,
+                secret_env: Vec::new(),
+                sidecar: None,
+            },
+            None,
+            None,
+            None,
+        )
+        .expect("spawn without a sink");
+    let view = Recording::default();
+    manager.attach(id, Box::new(view.clone())).expect("attach");
+    manager
+        .write(id, b"echo skein-marker-850\r\n")
+        .expect("write");
+    assert!(
+        wait_for(&view, "skein-marker-850"),
+        "child hung; got {:?}",
+        view.text()
+    );
+    assert!(
+        !view.text().contains("\x1b[6n"),
+        "the startup query must not reach a view"
+    );
+    manager.kill(id);
+}

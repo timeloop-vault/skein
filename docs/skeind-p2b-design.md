@@ -307,7 +307,10 @@ groups are review_surface (15), spawn_env (12), git (12), harness_log
 PTY output. `crates/skein-daemon/src/pty/sink_slot.rs` has `SinkSlot`,
 which holds at most one `Box<dyn StreamSink<PtyEvent>>`. The last attach
 wins. With no sink, output is dropped and the daemon answers the cursor
-query `ESC[6n` with a fixed `ESC[1;1R`. `HarnessRunner` has
+query `ESC[6n` with a fixed `ESC[1;1R`. On the raw path on Windows the
+slot answers ConPTY's startup query itself whether or not a view is
+attached and strips it from the stream (#850); later queries keep this
+rule (docs/skeind-p2-design.md, "Startup cursor query (#850)"). `HarnessRunner` has
 `ensure_running(..., sink)`, `detach_view` and `stop_harness`
 (`harness_runner/mod.rs`). A view that attaches again starts blank and
 forces a repaint with a one-row resize
