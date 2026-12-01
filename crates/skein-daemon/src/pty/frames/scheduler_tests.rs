@@ -1,5 +1,8 @@
 //! The scheduler against a recording driver and a bare channel, in real
-//! time with generous margins, like the coalescer tests.
+//! time. A test waits for an event by polling with a generous bound and
+//! checks a timing rule against the instants the fake recorded, never
+//! against what a fixed sleep happened to let through, so a slow scheduler
+//! or test thread cannot flip a verdict.
 #![allow(clippy::assert_is_empty)]
 
 use std::sync::mpsc;
@@ -32,6 +35,9 @@ impl Shared {
             .iter()
             .map(|(_, e)| e.clone())
             .collect()
+    }
+    fn entries(&self) -> Vec<(Instant, Ev)> {
+        self.log.lock().unwrap().clone()
     }
     fn cuts(&self) -> Vec<Instant> {
         let log = self.log.lock().unwrap();
@@ -79,11 +85,27 @@ fn pause(d: Duration) {
     thread::sleep(d);
 }
 
+/// Poll until `cond` holds, bounded generously so only a real hang fails.
+fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
+    let give_up = Instant::now() + Duration::from_secs(10);
+    while !cond() {
+        assert!(Instant::now() < give_up, "timed out waiting for {what}");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn is_feed(e: &Ev) -> bool {
+    matches!(e, Ev::Feed(_))
+}
+
+/// Timer and clock granularity allowed when comparing recorded instants.
+const SLACK: Duration = Duration::from_millis(5);
+
 #[test]
 fn the_first_chunk_is_fed_and_cut_at_once() {
     let (tx, shared, handle) = start();
     tx.send(b"a".to_vec()).unwrap();
-    pause(WINDOW / 4);
+    wait_until("the feed and its cut", || shared.events().len() >= 2);
     assert_eq!(shared.events(), vec![Ev::Feed(b"a".to_vec()), Ev::Cut]);
     drop(tx);
     handle.join().unwrap();
@@ -93,32 +115,42 @@ fn the_first_chunk_is_fed_and_cut_at_once() {
 #[test]
 fn a_burst_is_fed_chunk_by_chunk_and_its_tail_cut_once() {
     let (tx, shared, handle) = start();
-    tx.send(b"1".to_vec()).unwrap();
-    pause(WINDOW / 5);
-    for c in [b"2", b"3", b"4"] {
+    for c in [b"1", b"2", b"3", b"4"] {
         tx.send(c.to_vec()).unwrap();
         pause(WINDOW / 10);
     }
-    // Everything inside the window is fed already, with only the leading cut.
-    assert_eq!(shared.count(&Ev::Cut), 1);
-    assert_eq!(
-        shared
-            .events()
-            .iter()
-            .filter(|e| matches!(e, Ev::Feed(_)))
-            .count(),
-        4
-    );
-    pause(WINDOW * 2);
-    assert_eq!(
-        shared.count(&Ev::Cut),
-        2,
-        "the tail is cut after the window"
-    );
-    assert_eq!(shared.events().last(), Some(&Ev::Cut));
+    wait_until("all four fed and the tail cut", || {
+        let e = shared.events();
+        e.iter().filter(|e| is_feed(e)).count() == 4 && e.last() == Some(&Ev::Cut)
+    });
+    let log = shared.entries();
+    let feeds: Vec<_> = log.iter().filter(|(_, e)| is_feed(e)).collect();
+    let fed: Vec<_> = feeds.iter().map(|(_, e)| e.clone()).collect();
+    let want: Vec<_> = [b"1", b"2", b"3", b"4"]
+        .iter()
+        .map(|c| Ev::Feed(c.to_vec()))
+        .collect();
+    assert_eq!(fed, want, "every chunk fed, in order");
+    // The first chunk takes the leading edge: its cut is the very next entry.
+    assert_eq!(log[1].1, Ev::Cut, "{log:?}");
+    let cuts = shared.cuts();
+    // The tail is cut after the window, never sooner than one window later.
+    for pair in cuts.windows(2) {
+        assert!(pair[1].duration_since(pair[0]) + SLACK >= WINDOW);
+    }
+    // If the whole burst landed inside the window, only the leading cut and
+    // the tail cut exist (a slow test thread may spread it over more).
+    let last_feed = feeds.last().unwrap().0;
+    if last_feed < cuts[0] + WINDOW {
+        assert_eq!(cuts.len(), 2, "{log:?}");
+    }
     drop(tx);
     handle.join().unwrap();
-    assert_eq!(shared.count(&Ev::Cut), 2);
+    assert_eq!(
+        shared.count(&Ev::Cut),
+        cuts.len(),
+        "no final cut: not dirty"
+    );
 }
 
 #[test]
@@ -132,13 +164,12 @@ fn cuts_are_never_closer_than_the_window() {
     drop(tx);
     handle.join().unwrap();
     let cuts = shared.cuts();
-    assert!(cuts.len() >= 3, "{} cuts", cuts.len());
-    // At most one per window, plus the final cut on disconnect.
-    assert!(cuts.len() <= 7, "{} cuts", cuts.len());
+    assert!(cuts.len() >= 2, "{} cuts", cuts.len());
+    // At most one per window, except the final cut on disconnect.
     let timed = &cuts[..cuts.len() - 1];
     for pair in timed.windows(2) {
         let gap = pair[1].duration_since(pair[0]);
-        assert!(gap + Duration::from_millis(10) >= WINDOW, "{gap:?}");
+        assert!(gap + SLACK >= WINDOW, "{gap:?}");
     }
 }
 
@@ -146,19 +177,23 @@ fn cuts_are_never_closer_than_the_window() {
 fn a_sync_deadline_flushes_and_cuts_without_further_output() {
     let (tx, shared, handle) = start();
     tx.send(b"a".to_vec()).unwrap();
-    pause(WINDOW / 4);
-    assert_eq!(shared.count(&Ev::Cut), 1);
+    wait_until("the first cut", || shared.count(&Ev::Cut) == 1);
     // An update opened by the feed; the scheduler learns of it on its next
     // loop, so wake it with a chunk, then leave it quiet.
-    *shared.deadline.lock().unwrap() = Some(Instant::now() + WINDOW * 3);
+    let deadline = Instant::now() + WINDOW * 3;
+    *shared.deadline.lock().unwrap() = Some(deadline);
     tx.send(b"b".to_vec()).unwrap();
-    pause(WINDOW * 2);
-    assert_eq!(shared.count(&Ev::Flush), 0, "not before the deadline");
-    pause(WINDOW * 3);
-    let events = shared.events();
-    assert_eq!(shared.count(&Ev::Flush), 1);
-    let flush = events.iter().position(|e| *e == Ev::Flush).unwrap();
-    assert_eq!(events.get(flush + 1), Some(&Ev::Cut), "{events:?}");
+    wait_until("the flush and the cut after it", || {
+        let e = shared.events();
+        e.iter()
+            .position(|e| *e == Ev::Flush)
+            .is_some_and(|i| e.len() > i + 1)
+    });
+    let log = shared.entries();
+    let flush = log.iter().position(|(_, e)| *e == Ev::Flush).unwrap();
+    assert_eq!(shared.count(&Ev::Flush), 1, "{log:?}");
+    assert!(log[flush].0 >= deadline, "not before the deadline");
+    assert_eq!(log[flush + 1].1, Ev::Cut, "{log:?}");
     drop(tx);
     handle.join().unwrap();
 }
@@ -167,22 +202,25 @@ fn a_sync_deadline_flushes_and_cuts_without_further_output() {
 fn disconnect_makes_the_final_cut() {
     let (tx, shared, handle) = start();
     tx.send(b"a".to_vec()).unwrap();
-    pause(WINDOW / 4);
+    wait_until("the first cut", || shared.count(&Ev::Cut) == 1);
     tx.send(b"b".to_vec()).unwrap();
-    pause(WINDOW / 4);
-    assert_eq!(shared.count(&Ev::Cut), 1);
+    wait_until("the second feed", || {
+        shared.events().iter().filter(|e| is_feed(e)).count() == 2
+    });
     drop(tx);
     handle.join().unwrap();
+    // Whether "b" took the leading edge, was tail-cut, or was left for the
+    // disconnect, it is cut exactly once, and the log ends on that cut.
     let events = shared.events();
-    assert_eq!(events.last(), Some(&Ev::Cut));
-    assert_eq!(shared.count(&Ev::Cut), 2);
+    assert_eq!(events.last(), Some(&Ev::Cut), "{events:?}");
+    assert_eq!(shared.count(&Ev::Cut), 2, "{events:?}");
+    assert_eq!(events.len(), 4, "{events:?}");
 }
 
 #[test]
 fn disconnect_with_an_open_sync_flushes_then_cuts() {
     let (tx, shared, handle) = start();
     *shared.deadline.lock().unwrap() = Some(Instant::now() + Duration::from_secs(60));
-    pause(WINDOW / 4);
     drop(tx);
     handle.join().unwrap();
     assert_eq!(shared.events(), vec![Ev::Flush, Ev::Cut]);

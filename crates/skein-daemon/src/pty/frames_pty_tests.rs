@@ -74,8 +74,12 @@ impl StreamSink<PtyEvent> for Rec {
     }
 }
 
+/// Every wait here is for something that does happen, so the bound only
+/// decides how long a real failure takes to report. It is generous because a
+/// real child, `ConPTY` teardown and four PTY threads all compete for CPU
+/// when several test runs share the machine (#833).
 fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(60);
     while Instant::now() < deadline {
         if cond() {
             return;
@@ -356,6 +360,7 @@ fn killing_a_frames_pty_releases_its_hub() {
         .expect("frames hub");
     manager.kill("fr-8");
     // The hub is held by the scheduler thread, which ends only when the
-    // reader sees EOF, which needs the master to have been closed.
+    // reader sees EOF, which needs the master to have been closed, and by
+    // the waiter thread until the child's exit has been sent.
     wait_until("the hub to be released", || hub.upgrade().is_none());
 }
