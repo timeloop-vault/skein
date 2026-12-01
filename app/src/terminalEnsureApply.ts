@@ -3,6 +3,7 @@
 
 import { claudeVersionStore } from "./claudeVersionStore.ts";
 import type { EnsureResult } from "./harnessEnsure.ts";
+import { isNewProcess } from "./processFreshness.ts";
 import { spawnOutcome } from "./ptySpawnOutcome.ts";
 import { shellClaim } from "./shellClaim.ts";
 import { forgetSpawnedProfile, recordSpawnedProfile } from "./spawnedEnvProfile.ts";
@@ -21,12 +22,18 @@ export interface ApplyEnsure {
  *  only attaches, yet rows older than the spawn are not the new process's).
  *  Without it: a started process uses the time taken before the call, a
  *  re-attach keeps every row as its own (0). Only a process this call started
- *  voids the startup adoption. Returns what the adapters need. */
+ *  voids the startup adoption. Returns what the adapters need, including
+ *  `freshProcess` (#851: the first view attach of this process by its
+ *  `spawnedAtMs`, not `started`, which is false for a daemon-spawned one) and
+ *  the spawn time to use downstream. */
 export function applyEnsureResult(a: ApplyEnsure): {
 	sidecarGeneration: number | undefined;
 	port: number | undefined;
+	freshProcess: boolean;
+	spawnedAtMs: number;
 } {
 	const { result, harnessId } = a;
+	const freshProcess = isNewProcess(harnessId, result);
 	const fallback = result.started ? a.spawnStartedAt : 0;
 	claudeVersionStore.markSpawned(harnessId, result.spawnedAtMs ?? fallback); // #491, #848
 	if (result.started) {
@@ -37,7 +44,12 @@ export function applyEnsureResult(a: ApplyEnsure): {
 	const outcome = spawnOutcome(result);
 	recordSpawnedProfile(harnessId, result.envProfile ?? null);
 	// #677: v2 attaches by sidecar generation, so `port` is undefined there.
-	return { sidecarGeneration: outcome.sidecarGeneration, port: outcome.port };
+	return {
+		sidecarGeneration: outcome.sidecarGeneration,
+		port: outcome.port,
+		freshProcess,
+		spawnedAtMs: result.spawnedAtMs ?? a.spawnStartedAt,
+	};
 }
 
 /** The per-harness view state dropped on every unmount; a mount re-records it. */

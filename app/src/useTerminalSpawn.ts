@@ -244,7 +244,7 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 					if (result) detachHarness(harnessId, result.attachId);
 					return;
 				}
-				const { id, hermesHooks, mouseClicksDisabled, started } = result;
+				const { id, hermesHooks, mouseClicksDisabled } = result;
 				attached = { attachId: result.attachId };
 				attachIdRef.current = result.attachId ?? null;
 				frameView.noteAttachSize(rows, cols);
@@ -257,13 +257,10 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 					early.dispose();
 					return;
 				}
-				const { sidecarGeneration: generation, port } = applyEnsureResult({
-					result,
-					harnessId,
-					spawnStartedAt,
-				});
+				const applied = applyEnsureResult({ result, harnessId, spawnStartedAt });
+				const { sidecarGeneration: generation, port, freshProcess } = applied;
 				sidecarGeneration = generation;
-				showSessionNotice(result, { setHint, hintTimerRef }); // #679
+				showSessionNotice(result, freshProcess, { setHint, hintTimerRef }); // #679
 				linkPolicy.mouseClicksDisabled = mouseClicksDisabled;
 				// #238: publish this harness to the `harnessInput` seam now
 				// that its PTY is live.
@@ -279,7 +276,8 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 					hermesHooks,
 					sessionId,
 					runsTool: runsToolRef.current && claimSettled(claimRef.current, sessionIdRef.current),
-					freshProcess: started, // #336: a re-attached process may be mid-turn
+					freshProcess, // #336, #851: a re-attached process may be mid-turn
+					spawnedAtMs: applied.spawnedAtMs,
 					opencodePort: port,
 					opencodeSidecarGeneration: sidecarGeneration,
 					onSessionCaptured,
