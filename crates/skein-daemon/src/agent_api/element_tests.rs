@@ -75,6 +75,8 @@ fn fixture() -> Fx {
         hermes_profile: None,
         opencode_version: None,
         launch: None,
+        desired_run: None,
+        restart_gen: None,
     };
     let r1 = Room {
         id: "r1".into(),

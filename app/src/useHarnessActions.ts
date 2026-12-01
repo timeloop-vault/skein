@@ -5,7 +5,7 @@
 // alerted-room/-harness cyclers (#67, `cycleAlertedRoom` /
 // `cycleAlertedHarness`, plus the private `topPendingHarness` helper
 // they share), `closeHarness` (with its #185 unsaved-files-in-a-Files-
-// harness confirm), `updateHarnessCmd` (the restart respawn path)
+// harness confirm), `restartHarness` (the RestartHarness intent, #759)
 // and `startShell` (Enter-for-shell, #752), `addHarness` (#189's + harness picker toggle), and the #241
 // inline-rename trio (`startRenameRoom`/`endRenameRoom`/
 // `commitRenameRoom`).
@@ -28,9 +28,7 @@ import { HARNESS_KINDS } from "./data.tsx";
 import type { DesignDevice } from "./designDevice.ts";
 import { filesRegistry } from "./filesRegistry.ts";
 import { harnessActivity, TRANSITION_SOURCE } from "./harnessActivity.ts";
-import { harnessResumeCmd } from "./harnessArgvApi.ts";
-import { applyResumedHarness } from "./harnessArgvApply.ts";
-import { withRespawnedCmd, withShellLaunch } from "./harnessCreation.ts";
+import { withShellLaunch } from "./harnessCreation.ts";
 import { harnessInput } from "./harnessInput.ts";
 import type { GateResult } from "./harnessInputGate.ts";
 import { canRestart, exitedRestartable } from "./harnessRestart.ts";
@@ -38,7 +36,7 @@ import { mailHold } from "./mailHold.ts";
 import { type RestartSource, sendPhaseInput } from "./phaseInput.ts";
 import type { RenameTarget } from "./RoomStrip.tsx";
 import { forgetReported } from "./reportedSessions.ts";
-import { prepareRestart } from "./restartResume.ts";
+import { requestRestart } from "./roomCommands.ts";
 import { stillExists } from "./roomsStoreProbe.ts";
 import { pickerAfterHarnessSelect } from "./tempView.ts";
 import type { Room } from "./types.ts";
@@ -181,16 +179,6 @@ export function useHarnessActions(
 		proceed();
 	};
 
-	// Restart: replaces the stored cmd with a freshly built one (the tool's
-	// argv, never the shell's) so it persists and the next spawn uses it.
-	const updateHarnessCmd = (roomId: string, harnessId: string, cmd: string[]) => {
-		// Every cmd change is a deliberate respawn (restart), so bump
-		// spawnGen too — that's what remounts the terminal when the new cmd
-		// equals the old one. #520: also drops any shell claim; #752: and
-		// any shell launch mode (Restart brings the tool back).
-		setRooms((prev) => withRespawnedCmd(prev, roomId, harnessId, cmd));
-	};
-
 	// #752: Enter on an exited pane records the post-exit shell as the
 	// harness's launch mode; the tool's `cmd` stays on the record.
 	const startShell = (roomId: string, harnessId: string, argv: string[]) => {
@@ -252,31 +240,32 @@ export function useHarnessActions(
 		if (gone && h.kind === "opencode") {
 			return { ok: false, reason: "no conversation to resume yet" };
 		}
-		// Re-read: sessionId may have changed (/clear, /resume) during the awaits.
-		const pre = findHarness(roomId, harnessId);
-		if (!pre) return { ok: false, reason: "that harness no longer exists" };
-		// #730: the daemon builds the resume argv (see restartResume.ts).
-		const prep = await prepareRestart(pre, gone && pre.sessionId === h.sessionId, harnessResumeCmd);
-		if (!prep.ok) return prep;
-		const { resumed } = prep;
+		// A turn or keystroke may have landed during the await.
 		const second = gate();
 		if (!second.ok) return second;
-		const fresh = findHarness(roomId, harnessId);
-		if (!fresh) return { ok: false, reason: "that harness no longer exists" };
-		if (fresh.sessionId !== pre.sessionId) {
-			return { ok: false, reason: "its conversation changed while restarting - try again" };
+		if (!findHarness(roomId, harnessId)) {
+			return { ok: false, reason: "that harness no longer exists" };
 		}
-		const next = applyResumedHarness(fresh, resumed.harness);
-		// #755: no session id from the resume result; the spawn re-derives it.
-		updateHarnessCmd(roomId, harnessId, next.cmd ?? []);
-		// The daemon logs the new process's `spawning` row (source
-		// "user-restart" / "version-auto-restart") and resets its record.
+		// Before the command: the daemon's row reads the harness's phase now
+		// (`from`, has-user-input), and once it has respawned that is the new
+		// process's. If the command then fails, one stray "spawning" row is
+		// logged; the machine itself is untouched by this input.
 		sendPhaseInput(harnessId, { kind: "restartRequested", source });
+		// #759: the restart is the daemon's. It bumps the record's restartGen,
+		// clears launch/shellClaim and restarts the process once; the spawn
+		// derives the argv from the record and probes the session itself (a
+		// vanished Claude transcript starts fresh), so no cmd is written here.
+		try {
+			await requestRestart(roomId, harnessId);
+		} catch (err) {
+			console.warn("[skein] restart_harness failed:", err);
+			return { ok: false, reason: "couldn't restart the harness" };
+		}
 		return { ok: true };
 	};
 
 	// #433: a design harness's chosen preview entry. Persisted with the
-	// rooms blob; no spawnGen bump — there is no process to respawn.
+	// rooms blob; there is no process to respawn.
 	const setHarnessDesignEntry = (roomId: string, harnessId: string, entry: string) => {
 		setRooms((prev) =>
 			prev.map((r) =>
@@ -327,7 +316,6 @@ export function useHarnessActions(
 		cycleAlertedRoom,
 		cycleAlertedHarness,
 		closeHarness,
-		updateHarnessCmd,
 		startShell,
 		restartHarness,
 		setHarnessDesignEntry,

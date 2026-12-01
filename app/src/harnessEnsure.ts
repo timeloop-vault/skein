@@ -6,7 +6,6 @@
 // record differs - a launch mismatch uses the same code, so the same retry.
 
 import { type Channel, invoke } from "@tauri-apps/api/core";
-import { commitMount } from "./harnessMounts.ts";
 import { drainRoomsBounded } from "./roomsFlush.ts";
 import type { LaunchMode, OpencodeVersion } from "./types.ts";
 
@@ -61,9 +60,6 @@ export interface EnsureArgs {
 	cols: number;
 	/** #615: the harness's override; undefined = follow the global one. */
 	envProfile: string | undefined;
-	restart: boolean;
-	/** Recorded in `harnessMounts` once the daemon has acted on the call. */
-	mountKey: string;
 	/** The stored record's tool argv and launch mode (#752); `cmd` is never the shell's. */
 	expectCmd: string[];
 	expectLaunch: LaunchMode;
@@ -116,28 +112,19 @@ export async function ensureRunning(
 	for (let attempt = 1; attempt <= ENSURE_ATTEMPTS; attempt++) {
 		await deps.drain();
 		if (deps.isCancelled()) return null;
-		// The key is consumed only once the daemon has acted on the call: a
-		// success, or `spawn_failed` (it stops the old process before
-		// spawning). Gate refusals happen before anything is stopped, so the
-		// key stays uncommitted and the next mount still asks for a restart.
-		// Committing happens here even if the effect was cancelled mid-call.
 		try {
-			const result = await deps.call({
+			return await deps.call({
 				roomId: a.roomId,
 				harnessId: a.harnessId,
 				rows: a.rows,
 				cols: a.cols,
 				envProfile: a.envProfile ?? null,
-				restart: a.restart,
 				expectCmd: a.expectCmd,
 				expectLaunch: a.expectLaunch,
 				onEvent: a.onEvent,
 			});
-			commitMount(a.harnessId, a.mountKey);
-			return result;
 		} catch (err) {
 			lastErr = err;
-			if (/^spawn_failed\b/.test(errorMessage(err))) commitMount(a.harnessId, a.mountKey);
 			if (!RETRYABLE.test(errorMessage(err)) || attempt === ENSURE_ATTEMPTS) break;
 			await deps.sleep(ENSURE_BACKOFF_MS * attempt);
 			if (deps.isCancelled()) return null;

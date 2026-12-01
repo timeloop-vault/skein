@@ -3,7 +3,7 @@
 // only asks. Results merge back through harnessArgvApply.ts, never wholesale.
 
 import { invoke } from "@tauri-apps/api/core";
-import type { Harness, HarnessKind, RemoteSpec, Room } from "./types.ts";
+import type { HarnessKind, RemoteSpec, Room } from "./types.ts";
 
 export interface FreshCmdInput {
 	kind: HarnessKind;
@@ -28,13 +28,6 @@ export type FreshCmdFn = (input: FreshCmdInput) => Promise<FreshCmdResult>;
 
 export const harnessFreshCmd: FreshCmdFn = (input) =>
 	invoke<FreshCmdResult>("harness_fresh_cmd", { input });
-
-export interface ResumedHarness {
-	harness: Harness;
-}
-
-export const harnessResumeCmd = (harness: Harness): Promise<ResumedHarness> =>
-	invoke<ResumedHarness>("harness_resume_cmd", { input: { harness } });
 
 export interface ResumedRooms {
 	rooms: Room[];

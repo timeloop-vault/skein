@@ -4,6 +4,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from "react";
+import { flushSync } from "react-dom";
 import { reportArgvFailure } from "./argvFailure.ts";
 import { harnessFreshCmd } from "./harnessArgvApi.ts";
 import { reportHarnessSession } from "./harnessSessionReport.ts";
@@ -11,6 +12,7 @@ import { repointRoom } from "./missingFolder.ts";
 import type { FolderInfoDto } from "./NewRoomDialog.tsx";
 import type { RenameTarget } from "./RoomStrip.tsx";
 import { type IdentityCheck, isStorable } from "./repoIdentity.ts";
+import { executeRoomCommands, restartCommandsFor } from "./roomCommands.ts";
 import { nextActiveAfterClose } from "./roomGroups.ts";
 import { checkProbe, probeFolder } from "./roomsStoreProbe.ts";
 import type { RepoIdentity, Room } from "./types.ts";
@@ -150,7 +152,19 @@ export function useRoomsRepoIdentity(d: RoomsRepoIdentityDeps) {
 			if (identityCheck === "mismatch") mismatchedRef.current.add(room.id);
 			else mismatchedRef.current.delete(room.id);
 			setMismatch(room.id, identityCheck === "mismatch");
-			setRooms((prev) => prev.map((r) => (r.id === room.id ? repointed : r)));
+			// flushSync: the sync effect must have seen the repoint before the
+			// restarts are sent, or the daemon would restart into the old cwd.
+			flushSync(() => setRooms((prev) => prev.map((r) => (r.id === room.id ? repointed : r))));
+			// #759: every PTY harness restarts once the repoint is at the daemon
+			// (drained inside executeRoomCommands). A gated room's views are not
+			// mounted, so a mismatch restarts nothing.
+			if (identityCheck !== "mismatch") {
+				try {
+					await executeRoomCommands(restartCommandsFor(repointed));
+				} catch (err) {
+					console.warn(`[skein] restart after repoint failed for room ${room.id}:`, err);
+				}
+			}
 			// #164: bump before clearing so an older in-flight
 			// checkRoomFolder for this room can't re-add it after.
 			folderCheckTokenRef.current.set(room.id, (folderCheckTokenRef.current.get(room.id) ?? 0) + 1);

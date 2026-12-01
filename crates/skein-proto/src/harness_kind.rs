@@ -2,7 +2,7 @@
 //! #240). This is the Rust half of the registry whose TS half is
 //! `HARNESS_KINDS` in `app/src/data.tsx` (id ↔ variant, `program` ↔
 //! `program()`, `capabilities.agents` ↔ `takes_agent()`); `ALL` mirrors
-//! the `HarnessKind` union in `app/src/types.ts`. Deserializing at the
+//! the `HarnessKind` union in `app/src/harnessTypes.ts`. Deserializing at the
 //! Tauri boundary (`pty_spawn`, `list_harness_agents`) means an unknown
 //! kind string now fails the invoke instead of silently falling through
 //! every `match` arm to "do nothing" — the drift #240 was filed about.
@@ -187,23 +187,23 @@ mod tests {
     }
 
     /// Parses `export type HarnessKind = "a" | "b" | ...;` out of
-    /// `types.ts` and pulls `program`/`capabilities.agents` out of each
+    /// `harnessTypes.ts` and pulls `program`/`capabilities.agents` out of each
     /// `HARNESS_KINDS` entry in `data.tsx`, so a kind added to one
     /// language and not the other (or a `program`/`agents` value that
     /// disagrees) fails loudly here instead of silently at spawn time.
     #[test]
     fn agrees_with_the_typescript_registry() {
         // Paths are relative to this file: crates/skein-daemon/src/
-        // harness_kind.rs → ../../../app/src/{types.ts,data.tsx} is
-        // app/src/{types.ts,data.tsx}.
-        let types_ts = include_str!("../../../app/src/types.ts");
+        // harness_kind.rs → ../../../app/src/{harnessTypes.ts,data.tsx} is
+        // app/src/{harnessTypes.ts,data.tsx}.
+        let types_ts = include_str!("../../../app/src/harnessTypes.ts");
         let data_tsx = include_str!("../../../app/src/data.tsx");
 
         let ts_kinds = parse_harness_kind_union(types_ts);
         let rust_kinds: BTreeSet<&str> = ALL.iter().map(|k| k.as_str()).collect();
         assert_eq!(
             ts_kinds, rust_kinds,
-            "types.ts `HarnessKind` union and harness_kind::ALL have drifted apart"
+            "harnessTypes.ts `HarnessKind` union and harness_kind::ALL have drifted apart"
         );
 
         for kind in ALL {
@@ -261,11 +261,11 @@ mod tests {
         let marker = "export type HarnessKind =";
         let start = src
             .find(marker)
-            .unwrap_or_else(|| panic!("types.ts: no `{marker}` found"))
+            .unwrap_or_else(|| panic!("harnessTypes.ts: no `{marker}` found"))
             + marker.len();
         let end = src[start..]
             .find(';')
-            .unwrap_or_else(|| panic!("types.ts: unterminated HarnessKind union"))
+            .unwrap_or_else(|| panic!("harnessTypes.ts: unterminated HarnessKind union"))
             + start;
         src[start..end]
             .split('|')

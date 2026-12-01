@@ -80,6 +80,8 @@ fn harness(id: &str, launch: Option<LaunchMode>) -> Harness {
         hermes_profile: None,
         opencode_version: None,
         launch,
+        desired_run: None,
+        restart_gen: None,
     }
 }
 

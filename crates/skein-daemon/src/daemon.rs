@@ -201,6 +201,32 @@ pub struct Daemon {
     pub preview_server: Option<ServerFuture>,
 }
 
+impl Daemon {
+    /// Start with no client (#759): load the stored rooms and prepare them
+    /// (what a client's `db_load_rooms` does), after which the runner's worker
+    /// starts every PTY harness of every open room. Blocking (the load probes
+    /// sessions): run it off the executor, inside the tokio runtime. Safe to
+    /// call more than once and beside a client's load; see
+    /// [`BootResume::start_rooms`].
+    ///
+    /// # Errors
+    /// The load failed; a client's own load retries.
+    pub fn start_rooms(&self) -> Result<(), String> {
+        self.boot_resume.start_rooms(&self.db, &self.rooms)
+    }
+
+    /// [`start_rooms`](Self::start_rooms) as an owned closure, for an embedder
+    /// that moves the daemon's pieces out before it starts.
+    pub fn rooms_starter(&self) -> impl FnOnce() -> Result<(), String> + Send + 'static {
+        let (boot, db, rooms) = (
+            Arc::clone(&self.boot_resume),
+            Arc::clone(&self.db),
+            Arc::clone(&self.rooms),
+        );
+        move || boot.start_rooms(&db, &rooms)
+    }
+}
+
 /// Start the phase service's two threads (#732, #761): the deadline driver,
 /// which ticks the machine only when it has a deadline, and the supervisor
 /// pass every `SUPERVISE_INTERVAL_MS`. The facts closure (the supervisor's)
@@ -495,10 +521,22 @@ impl Daemon {
         }
         // #753/#755: a retried boot preparation leaves a harness that has a
         // process, or a spawn in flight, alone (called under the store lock).
-        let boot_resume = Arc::new(BootResume::new(boot_probe_env, {
-            let runner = Arc::clone(&harness_runner);
-            Arc::new(move |id: &str| runner.is_busy(id))
-        }));
+        let boot_resume = Arc::new(BootResume::new(
+            boot_probe_env,
+            {
+                let runner = Arc::clone(&harness_runner);
+                Arc::new(move |id: &str| runner.is_busy(id))
+            },
+            // #759: a finished load has the worker start the open rooms.
+            {
+                let weak = Arc::downgrade(&harness_runner);
+                Arc::new(move || {
+                    if let Some(runner) = weak.upgrade() {
+                        runner.request_reconcile();
+                    }
+                })
+            },
+        ));
         Ok(Self {
             phase,
             harness_config: state.harness_config,

@@ -3,8 +3,10 @@
 //! from the frontend builders `harnessCmd.ts`, `remoteCmd.ts` (argv half)
 //! and `agents.ts` (`validateAgent`), which are now deleted; behaviour was
 //! ported exactly, odd corners included. Pure and Tauri-free; the app
-//! reaches it through the `harness_fresh_cmd`, `harness_resume_cmd`,
-//! `rooms_resume_cmds` and `pty_spawn` commands.
+//! reaches it through the `harness_fresh_cmd` and `rooms_resume_cmds`
+//! commands; the daemon's own spawn (`spawn_argv`) calls the rest. A
+//! restart builds no argv of its own: since #759 it is a room command, and
+//! the respawn derives its argv at spawn like any other.
 //!
 //! Every property Skein decides *before* the child starts lives here:
 //! Claude's pre-allocated `--session-id`, and

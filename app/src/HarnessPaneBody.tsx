@@ -50,13 +50,10 @@ const HarnessBody = ({
 	opencodeClaim,
 }: HarnessBodyProps) => {
 	if (harness.cmd && harness.cwd !== undefined) {
-		// mountKey changes on the spawn argv (the tool's cmd, or the shell's
-		// in shell mode, #752) OR spawnGen — the trigger for a clean unmount
-		// + remount when the user picks Enter-for-shell after a child exits.
-		// spawnGen is the explicit respawn signal: the argv alone misses a
-		// shell→shell respawn (#53). Joining the array gives a value-equal
-		// string across content-identical renders, so a re-render with the
-		// same argv + spawnGen doesn't churn the PTY.
+		// mountKey is a pure function of the record (#759): the daemon's
+		// restartGen and the launch mode (tool, or the post-exit shell, #752),
+		// never `cmd`. A change is a clean unmount + remount whose ensure
+		// attaches to (or makes the daemon switch) the process.
 		const argv = spawnArgv(harness) ?? harness.cmd;
 		return (
 			<LiveTerminal
@@ -64,7 +61,7 @@ const HarnessBody = ({
 				expectCmd={harness.cmd}
 				expectLaunch={launchOf(harness)}
 				cwd={harness.cwd}
-				mountKey={mountKeyFor(harness.id, harness.spawnGen, argv)}
+				mountKey={mountKeyFor(harness)}
 				harnessId={harness.id}
 				roomId={roomId}
 				harnessKind={harness.kind}

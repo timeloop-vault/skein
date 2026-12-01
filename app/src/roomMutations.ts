@@ -50,21 +50,18 @@ export function deepEqual(a: unknown, b: unknown): boolean {
 }
 
 /**
- * Harness fields the daemon does not store (crates/skein-proto/src/rooms.rs has
- * no counterpart), so they are never synced and a remote room never carries
- * them. The list must grow if a client-only field is ever added. There is no
- * local-only key at room level.
- */
-export const LOCAL_ONLY_HARNESS_KEYS = ["spawnGen"] as const;
-
-/**
  * Harness fields the daemon owns since #755: it ignores them in a client's
  * `putHarness` for an existing harness and writes them itself, and changes
  * reach the client through `skein://rooms-changed`. A difference in them is
  * never a local edit, and in a rebase the remote value always wins. A NEW
  * harness is still sent whole, these fields included.
  */
-export const DAEMON_OWNED_HARNESS_KEYS = ["sessionId", "opencodeVersion"] as const;
+export const DAEMON_OWNED_HARNESS_KEYS = [
+	"sessionId",
+	"opencodeVersion",
+	"desiredRun",
+	"restartGen",
+] as const;
 
 function equalIgnoring(a: Harness, b: Harness, keys: readonly string[]): boolean {
 	const ra = { ...a } as Record<string, unknown>;
@@ -81,12 +78,12 @@ function equalIgnoring(a: Harness, b: Harness, keys: readonly string[]): boolean
  * difference in them alone is never a local edit and produces no `putHarness`.
  */
 export function harnessEqual(a: Harness, b: Harness): boolean {
-	return equalIgnoring(a, b, [...LOCAL_ONLY_HARNESS_KEYS, ...DAEMON_OWNED_HARNESS_KEYS]);
+	return equalIgnoring(a, b, DAEMON_OWNED_HARNESS_KEYS);
 }
 
-/** Equality for applying remote state: ignores only the client-only keys. */
+/** Equality for applying remote state: every field counts. */
 export function harnessRemoteEqual(a: Harness, b: Harness): boolean {
-	return equalIgnoring(a, b, LOCAL_ONLY_HARNESS_KEYS);
+	return deepEqual(a, b);
 }
 
 function sameIds(a: readonly string[], b: readonly string[]): boolean {

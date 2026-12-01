@@ -1,5 +1,5 @@
 // harnessRestart — the pure gate for "restart this harness" (#490). The respawn
-// record itself comes from the daemon (#730, harness_resume_cmd).
+// record itself comes from the daemon (#730, rooms_resume_cmds; #759, RestartHarness).
 //
 // A restart kills the harness's process and respawns it from its own
 // record. It is only safe where nothing is in flight that the kill would

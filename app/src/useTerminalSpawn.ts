@@ -9,7 +9,6 @@ import { useEffect } from "react";
 import { claimSettled } from "./claudeRepointPlan.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import { defaultEnsureDeps, detachHarness, ensureRunning, type PtyEvent } from "./harnessEnsure.ts";
-import { restartFor } from "./harnessMounts.ts";
 import { showSessionNotice } from "./opencodeSessionNotice.ts";
 import { followOpencodeShell, type OpencodeAdapter } from "./opencodeShellFollow.ts";
 import { createSidecarDeathRecord, watchSidecarExit } from "./opencodeSidecarExit.ts";
@@ -170,11 +169,8 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 		let stopOtherAdapter: (() => void) | null = null; // Hermes capture (#624) + opencode v2 SSE (#677), not #517's v1 opencodeAdapter; unmount only
 		let sidecarGeneration: number | undefined; // #676
 		// #731: this mount's attachment (detached on cleanup) and pending repaint.
-		// `restart` is read now, before any await; the key is recorded only when
-		// the ensure call is dispatched, so a cancelled StrictMode run keeps it.
 		let attached: { attachId: number | null | undefined } | null = null;
 		let cancelRepaint: (() => void) | null = null;
-		const restart = restartFor(harnessId, mountKey);
 		const notices = createNoticeGate((s) => gate.write(s)); // #809: frames = daemon's
 		const sidecarDied = createSidecarDeathRecord(notices.write);
 		const stopSidecarWatch =
@@ -236,8 +232,6 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 						rows,
 						cols,
 						envProfile,
-						restart,
-						mountKey,
 						expectCmd,
 						expectLaunch,
 						onEvent: channel,
@@ -366,7 +360,7 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 			const id = ptyIdRef.current;
 			if (id) forgetLatency(id); // #639
 			// Detach, never kill (#731): the daemon stops a harness when its record
-			// goes away or its room is archived; restart is the next mount's flag.
+			// goes away or its room is archived; a restart is the daemon's (#759).
 			if (attached) detachHarness(harnessId, attached.attachId);
 			detachGate();
 			term.dispose();

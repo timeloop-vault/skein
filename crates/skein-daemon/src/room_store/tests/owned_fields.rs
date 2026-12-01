@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use skein_proto::room_mutations::{RoomChange, RoomMutation as M};
-use skein_proto::rooms::{Harness, OpencodeVersion};
+use skein_proto::rooms::{DesiredRun, Harness, OpencodeVersion};
 
 use super::{Fixture, harness, room, room_with};
 
@@ -281,4 +281,29 @@ fn edit_that_changes_the_id_is_refused() {
     let _ = f
         .store
         .edit_harness("d", "r1", "h1", |h| h.id = "renamed".into());
+}
+
+#[test]
+fn client_put_keeps_stored_run_state_and_a_new_harness_has_it_cleared() {
+    let mut r1 = room_with("r1", &["h1"]);
+    r1.harnesses[0].desired_run = Some(DesiredRun::Stopped);
+    r1.harnesses[0].restart_gen = Some(2);
+    let f = Fixture::with_rooms(&[r1]);
+
+    let mut incoming = stored(&f, "r1", "h1");
+    incoming.desired_run = None;
+    incoming.restart_gen = Some(9);
+    f.apply("client", put("r1", incoming));
+    let h = stored(&f, "r1", "h1");
+    assert_eq!(
+        (h.desired_run, h.restart_gen),
+        (Some(DesiredRun::Stopped), Some(2))
+    );
+
+    let mut fresh = harness("h2");
+    fresh.desired_run = Some(DesiredRun::Stopped);
+    fresh.restart_gen = Some(5);
+    f.apply("client", put("r1", fresh));
+    let h = stored(&f, "r1", "h2");
+    assert_eq!((h.desired_run, h.restart_gen), (None, None));
 }

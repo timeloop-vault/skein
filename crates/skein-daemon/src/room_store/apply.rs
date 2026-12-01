@@ -31,6 +31,7 @@ pub(super) fn apply_one(
                 return Err("exists");
             }
             room.revision = 0; // the store owns it (#756)
+            room.harnesses.iter_mut().for_each(clear_daemon_owned);
             let id = room.id.clone();
             rooms.push(room);
             Ok(Applied {
@@ -82,6 +83,7 @@ pub(super) fn apply_one(
                     *slot = harness;
                     s
                 } else {
+                    clear_daemon_owned(&mut harness);
                     room.harnesses.push(harness);
                     true
                 };
@@ -115,6 +117,15 @@ pub(super) fn apply_one(
 fn keep_daemon_owned(slot: &Harness, incoming: &mut Harness) {
     incoming.session_id.clone_from(&slot.session_id);
     incoming.opencode_version.clone_from(&slot.opencode_version);
+    incoming.desired_run = slot.desired_run;
+    incoming.restart_gen = slot.restart_gen;
+}
+
+/// #759: a harness arriving as new cannot be created stopped or carry a
+/// restart generation; only intents write those.
+pub(super) fn clear_daemon_owned(harness: &mut Harness) {
+    harness.desired_run = None;
+    harness.restart_gen = None;
 }
 
 fn touched(id: String, structural: bool) -> Applied {

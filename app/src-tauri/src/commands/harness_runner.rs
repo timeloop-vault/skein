@@ -58,6 +58,7 @@ fn refusal_message(refusal: Refusal) -> String {
         Refusal::RepoMismatch => "the folder holds a different repository than the room recorded",
         Refusal::StaleRecord => "the harness's command changed since the caller read it",
         Refusal::EmptyShellArgv => "the shell to run has no command",
+        Refusal::Stopped => "the harness is set to stay stopped",
     };
     format!("{}: {sentence}", refusal.code())
 }
@@ -82,7 +83,6 @@ pub(crate) async fn harness_ensure_running(
     rows: u16,
     cols: u16,
     env_profile: Option<String>,
-    restart: bool,
     expect_cmd: Option<Vec<String>>,
     expect_launch: Option<LaunchMode>,
     run_shell: Option<Vec<String>>,
@@ -99,7 +99,8 @@ pub(crate) async fn harness_ensure_running(
                     rows,
                     cols,
                     env_profile,
-                    restart,
+                    // #759: a restart is the record's `restartGen`, never a flag.
+                    restart: false,
                     expect_cmd,
                     expect_launch,
                     run_shell,

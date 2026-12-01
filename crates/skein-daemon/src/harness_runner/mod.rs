@@ -27,6 +27,7 @@
 
 mod adapters;
 mod client_input;
+mod desired;
 mod events;
 mod gates;
 mod notices;
@@ -40,14 +41,16 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
-use skein_proto::rooms::{Harness, LaunchMode, Room};
+use skein_proto::rooms::{Harness, LaunchMode};
 
 use self::adapters::{Adapters, AttachSpec};
+use self::desired::{Poke, RunSpec};
 pub use self::gates::{EnsureError, Refusal};
-use self::gates::{PortPicker, SpawnPlan, lookup, reported_port, wanted};
+use self::gates::{PortPicker, SpawnPlan, lookup, reported_port};
 pub use self::phase_tap::OutputTap;
 use self::phase_tap::RunnerObserver;
 use crate::agent_endpoint::AgentApiEndpoint;
+use crate::agents::AgentListDto;
 use crate::boot_resume::probe_session;
 use crate::db::Database;
 use crate::event_sink::{self, SharedEventSink};
@@ -139,6 +142,10 @@ pub struct EnsureRequest {
 /// every spawn to choose resume over fresh (#752). An error keeps the id.
 pub type SessionProbe = Arc<dyn Fn(&Harness) -> Result<bool, String> + Send + Sync>;
 
+/// The CLI's own agent listing for a kind in a folder (#759): what the
+/// reconcile start checks a stored `--agent` name against. Launches the CLI.
+pub type AgentLister = Arc<dyn Fn(HarnessKind, &str) -> AgentListDto + Send + Sync>;
+
 pub struct EnsureOutcome {
     /// False when an existing process was reused.
     pub started: bool,
@@ -182,7 +189,19 @@ pub struct HarnessRunner {
     output_tap: Arc<OnceLock<OutputTap>>,
     session_probe: Mutex<SessionProbe>,
     port_picker: Mutex<PortPicker>,
+    agent_lister: Mutex<AgentLister>,
     entries: Mutex<HashMap<String, Running>>,
+    /// The spec of the last start attempt per harness (#759); see `desired`.
+    applied: Mutex<HashMap<String, RunSpec>>,
+    /// Wakes the reconcile worker.
+    poke: Arc<Poke>,
+    /// Set by `request_reconcile` (boot preparation done); until then the
+    /// worker starts nothing. Stops and `reconcile_now` are unaffected.
+    starts_armed: std::sync::atomic::AtomicBool,
+    /// Test-only: while set the worker starts nothing (`reconcile_now` still
+    /// does), so a test drives the starts itself.
+    #[cfg(test)]
+    worker_paused: std::sync::atomic::AtomicBool,
     spawns: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// Test-only pause points: name -> a closure run when the code reaches it.
     #[cfg(test)]
@@ -257,7 +276,15 @@ impl HarnessRunner {
             let env = Arc::clone(&spawn_env);
             Arc::new(move |h: &Harness| probe_session(Some(&env), h))
         });
+        let agent_lister: AgentLister = {
+            let env = Arc::clone(&spawn_env);
+            let config = harness_config.clone();
+            Arc::new(move |kind, cwd| {
+                crate::agents::list(kind, cwd, &env.snapshot(), Some(&config))
+            })
+        };
         Self {
+            agent_lister: Mutex::new(agent_lister),
             session_probe: Mutex::new(session_probe),
             port_picker: Mutex::new(port_picker),
             store,
@@ -280,6 +307,11 @@ impl HarnessRunner {
             endpoint,
             harness_config,
             entries: Mutex::new(HashMap::new()),
+            applied: Mutex::new(HashMap::new()),
+            poke: Arc::new(Poke::default()),
+            starts_armed: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(test)]
+            worker_paused: std::sync::atomic::AtomicBool::new(false),
             spawns: Mutex::new(HashMap::new()),
             #[cfg(test)]
             pause_points: Mutex::new(HashMap::new()),
@@ -353,11 +385,22 @@ impl HarnessRunner {
         if let Some(argv) = &req.run_shell {
             self.switch_to_shell(req, argv)?;
         }
-        let restart = req.restart || req.run_shell.is_some();
 
         let rooms = self.store.rooms();
         let (room, harness, kind) =
             lookup(&rooms, &req.room_id, &req.harness_id).map_err(EnsureError::Refused)?;
+        if !harness.wants_run() {
+            return Err(EnsureError::Refused(Refusal::Stopped));
+        }
+        // A record whose spec moved on since the last attempt is a restart
+        // (#759); compared here, under the gate, so it happens once.
+        let spec = RunSpec::of(harness);
+        let spec_changed = self
+            .applied
+            .lock()
+            .get(&req.harness_id)
+            .is_some_and(|applied| *applied != spec);
+        let restart = req.restart || req.run_shell.is_some() || spec_changed;
 
         if let Some(expect) = &req.expect_cmd
             && harness.cmd.as_ref() != Some(expect)
@@ -392,6 +435,10 @@ impl HarnessRunner {
                     }
                     None => self.pty.exit_code(&run.pty_id),
                 };
+                self.applied
+                    .lock()
+                    .entry(req.harness_id.clone())
+                    .or_insert(spec);
                 return Ok(EnsureOutcome {
                     started: false,
                     spawn: run.spawn,
@@ -405,6 +452,8 @@ impl HarnessRunner {
             self.stop_process(&req.harness_id, false);
         }
 
+        // The attempt counts whether it spawns, is refused or fails.
+        self.applied.lock().insert(req.harness_id.clone(), spec);
         let probe = Arc::clone(&self.session_probe.lock());
         let port_picker = Arc::clone(&self.port_picker.lock());
         let plan = match SpawnPlan::from_record(
@@ -496,10 +545,18 @@ impl HarnessRunner {
         );
 
         // The records may have changed while the spawn ran (the room was
-        // archived, the harness removed); `reconcile` ran then, but found no
-        // entry yet.
-        if let Err(refusal) = lookup(&self.store.rooms(), &room_id, &req.harness_id) {
+        // archived, the harness removed, set to stopped); `reconcile` ran
+        // then, but found no entry yet.
+        let rooms = self.store.rooms();
+        let refusal = match lookup(&rooms, &room_id, &req.harness_id) {
+            Err(refusal) => Some(refusal),
+            Ok((_, h, _)) if !h.wants_run() => Some(Refusal::Stopped),
+            Ok(_) => None,
+        };
+        if let Some(refusal) = refusal {
             self.stop_unlocked(&req.harness_id);
+            // Not wanted: the next wanted state must start it again.
+            self.applied.lock().remove(&req.harness_id);
             return Err(EnsureError::Refused(refusal));
         }
         Ok(EnsureOutcome {
@@ -590,32 +647,12 @@ impl HarnessRunner {
         self.pty.detach_if(&pty_id, attach_id)
     }
 
-    /// Stop every harness the records no longer want: removed, or in an
-    /// archived room. Called by the room store's observer after each applied
-    /// batch. Kills happen after `entries` is released.
-    ///
-    /// Two concurrent applies can run their observers in either order, so the
-    /// batch's own snapshot may be older than the store: the current records
-    /// are read here and `_batch` is ignored.
-    pub fn reconcile(&self, _batch: &[Room]) {
-        let rooms = self.store.rooms();
-        let gone: Vec<String> = self
-            .entries
-            .lock()
-            .keys()
-            .filter(|id| !wanted(&rooms, id))
-            .cloned()
-            .collect();
-        for id in gone {
-            tracing::info!(harness = %id, "harness runner: records no longer want it; stopping");
-            self.stop_unlocked(&id);
-        }
-    }
-
-    /// Hand the runner to the store so it hears of every applied batch. The
-    /// observer holds a weak reference: the store must not keep the runner
-    /// alive, nor the runner (which holds the store) the other way round.
+    /// Hand the runner to the store so it hears of every applied batch, and
+    /// start the reconcile worker. The observer holds a weak reference: the
+    /// store must not keep the runner alive, nor the runner (which holds the
+    /// store) the other way round.
     pub fn observe_store(self: &Arc<Self>) {
+        self.spawn_worker();
         let weak = Arc::downgrade(self);
         self.store.observe(move |rooms| {
             if let Some(runner) = weak.upgrade() {
@@ -730,10 +767,28 @@ impl HarnessRunner {
         }
     }
 
+    /// Test-only: stop (or resume) the worker's own starts. Resuming also
+    /// arms it, as a finished boot preparation would.
+    #[cfg(test)]
+    fn pause_worker(&self, paused: bool) {
+        if !paused {
+            self.starts_armed
+                .store(true, std::sync::atomic::Ordering::SeqCst);
+        }
+        self.worker_paused
+            .store(paused, std::sync::atomic::Ordering::SeqCst);
+    }
+
     /// Test-only: replace the opencode port picker.
     #[cfg(test)]
     fn set_port_picker(&self, picker: PortPicker) {
         *self.port_picker.lock() = picker;
+    }
+
+    /// Test-only: replace the agent lister.
+    #[cfg(test)]
+    fn set_agent_lister(&self, lister: AgentLister) {
+        *self.agent_lister.lock() = lister;
     }
 
     /// Test-only: replace the session probe.

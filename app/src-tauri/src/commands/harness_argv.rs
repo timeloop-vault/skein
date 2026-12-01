@@ -4,8 +4,7 @@
 use std::sync::Arc;
 
 use skein_daemon::harness_argv::{
-    FreshCmdInput, FreshCmdOutput, ResumeOneInput, ResumeOneOutput, ResumeRoomsInput,
-    ResumeRoomsOutput, fresh_cmd, resume_one, resume_rooms,
+    FreshCmdInput, FreshCmdOutput, ResumeRoomsInput, ResumeRoomsOutput, fresh_cmd, resume_rooms,
 };
 use tauri::Manager;
 
@@ -24,14 +23,6 @@ pub(crate) async fn harness_fresh_cmd(
     })
     .await
     .map_err(|e| e.to_string())
-}
-
-/// One harness rebuilt into resume form (restart).
-#[tauri::command]
-pub(crate) async fn harness_resume_cmd(input: ResumeOneInput) -> Result<ResumeOneOutput, String> {
-    tauri::async_runtime::spawn_blocking(move || resume_one(input))
-        .await
-        .map_err(|e| e.to_string())
 }
 
 /// Rooms rebuilt into resume form (boot, or unarchive).

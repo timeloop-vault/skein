@@ -86,8 +86,8 @@ export function recoveryOptions(room: Room, repoInfo: RepoRootInfo | undefined):
  *  A harness that can't resume anyway (copilot, a shell that may carry a
  *  user-swapped command) just moves - there's no conversation to lose,
  *  and rebuilding its argv from scratch would discard that
- *  customization. `spawnGen` is bumped either way so LiveTerminal
- *  remounts even when the argv is unchanged.
+ *  customization. Nothing here restarts anything: the caller sends a
+ *  `restartHarness` intent per PTY harness once this change is synced (#759).
  */
 export async function repointRoom(
 	room: Room,
@@ -101,7 +101,7 @@ export async function repointRoom(
 			if (h.cwd !== oldCwd) return h;
 			if (!h.cmd) return { ...h, cwd: newCwd };
 			if (!HARNESS_KINDS[h.kind].capabilities.resume) {
-				return { ...h, cwd: newCwd, spawnGen: (h.spawnGen ?? 0) + 1 };
+				return { ...h, cwd: newCwd };
 			}
 			// `launch` goes too: the fresh cmd brings the tool back (#752).
 			// `sessionId` is NOT touched here (#755: the daemon owns it); the
@@ -121,7 +121,6 @@ export async function repointRoom(
 				...rest,
 				cwd: newCwd,
 				cmd: fresh.cmd,
-				spawnGen: (h.spawnGen ?? 0) + 1,
 			};
 		}),
 	);

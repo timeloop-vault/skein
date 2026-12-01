@@ -203,7 +203,7 @@ export function attachTerminalInteractions(
 				if (shell.length > 0) {
 					// onShellRequest records the shell as the harness's
 					// launch mode (#752). HarnessBody derives mountKey from
-					// the spawn argv + spawnGen, so this triggers an
+					// the launch mode, so this triggers an
 					// unmount + remount and a clean shell spawns into a
 					// fresh xterm. Just hand off and let React do it.
 					onShellRequestRef.current(shell);

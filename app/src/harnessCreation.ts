@@ -180,7 +180,8 @@ export const withHarnessName = (
 
 // Enter-for-shell (#752): the pane switches to its post-exit shell. `cmd`
 // (the tool's argv) and `sessionId` stay; the launch mode records the shell.
-// A fresh process: bump spawnGen and drop any shell claim (#520).
+// Drops any shell claim (#520). The launch mode is part of the terminal's
+// mount key, so the view remounts and the daemon switches to the shell (#759).
 export const withShellLaunch = (
 	rooms: Room[],
 	targetRoomId: string,
@@ -189,24 +190,5 @@ export const withShellLaunch = (
 ): Room[] =>
 	mapHarness(rooms, targetRoomId, harnessId, (h) => {
 		const { shellClaim: _dropped, ...rest } = h;
-		return { ...rest, launch: { mode: "shell", argv }, spawnGen: (h.spawnGen ?? 0) + 1 };
-	});
-
-// A cmd replacement (restart) is a fresh process: bump spawnGen, and drop any
-// shell claim (#520) and shell launch mode (#752: Restart brings the tool
-// back). Never touches `sessionId` (#755): the daemon owns it and the spawn
-// derives resume-versus-fresh from the stored id itself.
-export const withRespawnedCmd = (
-	rooms: Room[],
-	targetRoomId: string,
-	harnessId: string,
-	cmd: string[],
-): Room[] =>
-	mapHarness(rooms, targetRoomId, harnessId, (h) => {
-		const { shellClaim: _dropped, launch: _launch, ...rest } = h;
-		return {
-			...rest,
-			cmd,
-			spawnGen: (h.spawnGen ?? 0) + 1,
-		};
+		return { ...rest, launch: { mode: "shell", argv } };
 	});

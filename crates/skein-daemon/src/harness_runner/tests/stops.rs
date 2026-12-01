@@ -182,3 +182,94 @@ fn a_stopped_harness_leaves_no_gate_behind() {
     // And it can be started again.
     assert!(fx.ensure(false, None).unwrap().started);
 }
+
+/// Run an `ensure_running` of `h1` that pauses at `before_spawn`, make
+/// `change` to the records while it is mid-spawn, then let it finish. Returns
+/// its outcome as `Ok(started)` or `Err(code)`.
+fn ensure_with_change_mid_spawn(fx: &Fx, change: impl FnOnce()) -> Result<bool, String> {
+    let (in_spawn, entered) = std::sync::mpsc::channel::<()>();
+    let (go, released) = std::sync::mpsc::channel::<()>();
+    let released = Mutex::new(released);
+    pause_at(fx, "before_spawn", move || {
+        in_spawn.send(()).unwrap();
+        released.lock().recv().unwrap();
+    });
+    let runner = Arc::clone(fx.runner());
+    std::thread::scope(|s| {
+        let ensure = s.spawn(|| {
+            runner
+                .ensure_running(
+                    &EnsureRequest {
+                        room_id: "r1".to_owned(),
+                        harness_id: "h1".to_owned(),
+                        rows: 24,
+                        cols: 80,
+                        env_profile: None,
+                        restart: false,
+                        expect_cmd: None,
+                        expect_launch: None,
+                        run_shell: None,
+                    },
+                    None,
+                )
+                .map(|o| o.started)
+                .map_err(|e| e.code().to_owned())
+        });
+        entered.recv().unwrap();
+        change();
+        go.send(()).unwrap();
+        let out = ensure.join().unwrap();
+        fx.runner().pause_points.lock().remove("before_spawn");
+        out
+    })
+}
+
+fn exec_one(fx: &Fx, cmd: skein_proto::room_commands::RoomCommand) {
+    let out = fx.daemon.rooms.execute("test", vec![cmd]).unwrap();
+    assert!(out.refused.is_empty(), "{:?}", out.refused);
+}
+
+#[test]
+fn a_stop_intent_landing_mid_spawn_stops_what_the_spawn_made() {
+    use skein_proto::room_commands::RoomCommand;
+    use skein_proto::rooms::DesiredRun;
+    let fx = Fx::with_shell("byoh");
+    let run = |run| {
+        exec_one(
+            &fx,
+            RoomCommand::SetHarnessRun {
+                room_id: "r1".to_owned(),
+                harness_id: "h1".to_owned(),
+                run,
+            },
+        );
+    };
+    let out = ensure_with_change_mid_spawn(&fx, || run(DesiredRun::Stopped));
+    assert_eq!(out, Err("stopped".to_owned()));
+    assert!(fx.runner().pty_id("h1").is_none());
+    // Running again starts it: the stopped attempt left nothing applied.
+    run(DesiredRun::Running);
+    fx.runner().reconcile_now();
+    assert!(fx.runner().pty_id("h1").is_some());
+}
+
+#[test]
+fn an_archive_landing_mid_spawn_leaves_the_next_unarchive_able_to_start_it() {
+    use skein_proto::room_commands::RoomCommand;
+    let fx = Fx::with_shell("byoh");
+    let out = ensure_with_change_mid_spawn(&fx, || {
+        let mut r = fx.daemon.rooms.rooms().remove(0);
+        r.archived = Some(1_700_000_000_000);
+        fx.apply(RoomMutation::UpdateRoom { room: r });
+    });
+    assert_eq!(out, Err("room_archived".to_owned()));
+    assert!(fx.runner().pty_id("h1").is_none());
+    exec_one(
+        &fx,
+        RoomCommand::UnarchiveRoom {
+            room_id: "r1".to_owned(),
+        },
+    );
+    fx.runner().reconcile_now();
+    assert!(fx.runner().pty_id("h1").is_some(), "unarchive starts it");
+}

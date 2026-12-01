@@ -1,7 +1,7 @@
 // What a rejected daemon argv call looks like to the user (#730). The argv
 // builders used to be pure TypeScript and could not fail; now each awaits
-// `harness_fresh_cmd` / `harness_resume_cmd` / `rooms_resume_cmds`. The
-// restart path answers with a refusal (useHarnessActions.ts); the actions
+// `harness_fresh_cmd` / `rooms_resume_cmds`. The restart path (a room
+// command since #759) answers with a refusal (useHarnessActions.ts); the actions
 // that have no result to return (add harness, new room, reopen, repoint)
 // push the same kind of "info" toast through a late-bound sink, because the
 // toast stack lives in a hook that is mounted after the ones that need it.

@@ -29,6 +29,8 @@ pub enum Refusal {
     StaleRecord,
     /// `run_shell` was given an empty argv: there is nothing to spawn.
     EmptyShellArgv,
+    /// The record asks for the harness to stay stopped (#759).
+    Stopped,
 }
 
 impl Refusal {
@@ -43,6 +45,7 @@ impl Refusal {
             Self::RepoMismatch => "repo_mismatch",
             Self::StaleRecord => "stale_record",
             Self::EmptyShellArgv => "empty_shell_argv",
+            Self::Stopped => "stopped",
         }
     }
 }

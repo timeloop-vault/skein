@@ -8,7 +8,6 @@ import {
 	DAEMON_OWNED_HARNESS_KEYS,
 	DAEMON_OWNED_ROOM_KEYS,
 	deepEqual,
-	LOCAL_ONLY_HARNESS_KEYS,
 	type RoomChange,
 } from "./roomMutations";
 import type { Harness, Room } from "./types";
@@ -73,13 +72,7 @@ function rebaseHarnesses(
 			out.push(lh);
 			continue;
 		}
-		const m = mergeKeys(
-			bh,
-			lh,
-			rh,
-			LOCAL_ONLY_HARNESS_KEYS,
-			DAEMON_OWNED_HARNESS_KEYS,
-		) as unknown as Harness;
+		const m = mergeKeys(bh, lh, rh, [], DAEMON_OWNED_HARNESS_KEYS) as unknown as Harness;
 		out.push(deepEqual(m, lh) ? lh : m);
 	}
 	// Pending local add: not in the baseline, so the remote cannot have dropped

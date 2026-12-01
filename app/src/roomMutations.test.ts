@@ -115,18 +115,24 @@ describe("diffRooms", () => {
 	});
 });
 
-describe("diffRooms: client-only harness keys", () => {
+describe("diffRooms: daemon-owned harness keys (#759)", () => {
 	const withGen = (n: number, name = "h1"): Room => {
 		const r = room("r1");
-		r.harnesses = [harness("h1", { name, spawnGen: n } as unknown as Partial<Harness>)];
+		r.harnesses = [
+			harness("h1", {
+				name,
+				restartGen: n,
+				desiredRun: n ? "stopped" : "running",
+			} as unknown as Partial<Harness>),
+		];
 		return r;
 	};
 
-	it("a spawnGen bump alone emits nothing", () => {
+	it("a restartGen / desiredRun change alone emits nothing", () => {
 		expect(diffRooms([withGen(0)], [withGen(1)])).toEqual([]);
 	});
 
-	it("a spawnGen bump with a real harness change emits one putHarness", () => {
+	it("a restartGen change with a real harness change emits one putHarness", () => {
 		const next = withGen(1, "renamed");
 		expect(diffRooms([withGen(0)], [next])).toEqual([
 			{ type: "putHarness", roomId: "r1", harness: next.harnesses[0] },

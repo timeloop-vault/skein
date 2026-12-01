@@ -128,18 +128,21 @@ describe("applyRoomChanges", () => {
 		expect(h?.sessionId).toBeUndefined();
 	});
 
-	it("the local spawnGen survives a roomPut of that harness", () => {
-		const local = room("a", [harness("h1", { spawnGen: 4 })]);
-		const remote = room("a", [harness("h1", { name: "new" })]);
+	it("a roomPut replaces restartGen / desiredRun and clears launch with the remote's (#759)", () => {
+		const local = room("a", [
+			harness("h1", { launch: { mode: "shell", argv: ["sh"] }, shellClaim: { sessionId: "s" } }),
+		]);
+		const remote = room("a", [harness("h1", { restartGen: 1, desiredRun: "running" })]);
 		const out = applyRoomChanges([local], [{ type: "roomPut", room: remote }]);
-		const h = out[0]?.harnesses[0] as unknown as Record<string, unknown>;
-		expect(h.name).toBe("new");
-		expect(h.spawnGen).toBe(4);
+		const h = out[0]?.harnesses[0];
+		expect(h?.restartGen).toBe(1);
+		expect(h).not.toHaveProperty("launch");
+		expect(h).not.toHaveProperty("shellClaim");
 	});
 
-	it("a roomPut equal apart from spawnGen keeps the room and harness references", () => {
-		const local = room("a", [harness("h1", { spawnGen: 4 })]);
-		const remote = room("a", [harness("h1")]);
+	it("an identical roomPut keeps the room and harness references", () => {
+		const local = room("a", [harness("h1", { restartGen: 4 })]);
+		const remote = room("a", [harness("h1", { restartGen: 4 })]);
 		const start = [local];
 		const out = applyRoomChanges(start, [{ type: "roomPut", room: remote }]);
 		expect(out).toBe(start);

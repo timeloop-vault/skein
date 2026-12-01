@@ -243,6 +243,8 @@ pub(super) fn assemble(id: String, spec: NewHarness, fresh: Option<FreshCmdOutpu
         hermes_profile: fresh.and_then(|f| f.hermes_profile),
         opencode_version: None,
         launch: None,
+        desired_run: None,
+        restart_gen: None,
     }
 }
 

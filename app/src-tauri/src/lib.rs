@@ -176,7 +176,6 @@ pub fn run() {
             commands::delivery::harness_client_facts,
             commands::delivery::mail_held_snapshot,
             commands::harness_argv::harness_fresh_cmd,
-            commands::harness_argv::harness_resume_cmd,
             commands::harness_argv::rooms_resume_cmds,
             commands::harness_log::db_recent_harness_events_by_harness,
             commands::harness_log::db_recent_harness_events_by_room,

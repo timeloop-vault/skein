@@ -1,6 +1,6 @@
 use serde_json::json;
 
-use super::{Harness, LaunchMode, Room};
+use super::{DesiredRun, Harness, LaunchMode, Room};
 
 fn blob(extra: &serde_json::Value) -> serde_json::Value {
     let mut v = json!({
@@ -19,6 +19,33 @@ fn an_old_blob_without_launch_parses_as_none_and_stays_without_the_key() {
     assert_eq!(h.launch, None);
     let back = serde_json::to_value(&h).expect("serialize");
     assert!(back.get("launch").is_none());
+}
+
+#[test]
+fn an_old_blob_wants_run_at_generation_zero_and_stays_without_the_keys() {
+    let h: Harness = serde_json::from_value(blob(&json!({}))).expect("parse");
+    assert_eq!((h.desired_run, h.restart_gen), (None, None));
+    assert!(h.wants_run());
+    assert_eq!(h.restart_generation(), 0);
+    let back = serde_json::to_value(&h).expect("serialize");
+    assert!(back.get("desiredRun").is_none() && back.get("restartGen").is_none());
+}
+
+#[test]
+fn stopped_and_a_generation_round_trip() {
+    let h: Harness = serde_json::from_value(blob(&json!({
+        "desiredRun": "stopped", "restartGen": 3
+    })))
+    .expect("parse");
+    assert_eq!(h.desired_run, Some(DesiredRun::Stopped));
+    assert!(!h.wants_run());
+    assert_eq!(h.restart_generation(), 3);
+    let back = serde_json::to_value(&h).expect("serialize");
+    assert_eq!(back["desiredRun"], json!("stopped"));
+    assert_eq!(back["restartGen"], json!(3));
+    let running: Harness =
+        serde_json::from_value(blob(&json!({"desiredRun": "running"}))).expect("parse");
+    assert!(running.wants_run());
 }
 
 #[test]

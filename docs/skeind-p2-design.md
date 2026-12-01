@@ -21,7 +21,7 @@ no client attached. Surviving the restart is #584.
 
 | Concern | Owner today | Where |
 | --- | --- | --- |
-| Argv per kind, resume argv | Daemon since slice 2 (#730); before it, the frontend | `harness_argv/`; the app calls `harness_fresh_cmd`, `harness_resume_cmd`, `rooms_resume_cmds`. `harnessCmd.ts` keeps only `isOpencodeV2` and the Hermes profile constant |
+| Argv per kind, resume argv | Daemon since slice 2 (#730); before it, the frontend | `harness_argv/`; the app calls `harness_fresh_cmd` and `rooms_resume_cmds` (`harness_resume_cmd` was removed by #759: a restart is the `restartHarness` room command, see "Desired run state and two-way reconcile (#759)"). `harnessCmd.ts` keeps only `isOpencodeV2` and the Hermes profile constant |
 | Spawn defaults (shell, cwd, agent) | Daemon since slice 2 (#730); before it, the frontend held the agent | `default_agents` in the daemon's `settings.json`; `default_shell_impl`, `default_cwd_impl`. `prefs.ts` `defaultAgents` survives only as the legacy import source |
 | opencode port, sidecar | Daemon since slice 2 (#730); before it, the frontend | Until #754 the port was allocated inside the argv commands; since #754 the argv commands pick none and the spawn picks it (`SpawnPlan::from_record`) and reports `opencodePort`. The spawn (`ensure_running` since slice 3, `pty_spawn` before) probes the version and starts the sidecar. `opencodeV2Spawn.ts` is gone |
 | Spawn and kill of the PTY | Daemon since slice 3 (#731); before it, the frontend | `harness_runner/`: spawns from the stored record on first request, stops when the record goes. `useTerminalSpawn.ts` asks, attaches and detaches |
@@ -445,9 +445,10 @@ and the next diff sends it. So a remote change to one field and an
 unsynced local edit to another field of the same room or harness both
 survive.
 
-`spawnGen` is the one Harness field the daemon does not store
-(`LOCAL_ONLY_HARNESS_KEYS` in `roomMutations.ts`). It is never sent on
-its own, and a remote change never overwrites it.
+(Superseded by #759: `spawnGen` is gone, and with it
+`LOCAL_ONLY_HARNESS_KEYS`. The restart generation is the daemon-owned
+`restartGen`, see "Desired run state and two-way reconcile (#759)".) It was
+the one Harness field the daemon did not store.
 
 Since #755 two more harness fields are not three-way merged: `sessionId`
 and `opencodeVersion` are daemon-owned (`DAEMON_OWNED_HARNESS_KEYS`).
@@ -506,7 +507,7 @@ in `crates/skein-daemon/src/harness_argv/`:
 | Command | The app calls it | The daemon |
 | --- | --- | --- |
 | `harness_fresh_cmd` | A new harness, and repoint | Builds the first argv for the kind, mints a Claude session id, takes the shell for a byoh harness from its own default (until #754 it also allocated the opencode port; since then the spawn picks it) |
-| `harness_resume_cmd` | Restart of one harness | Rebuilds the argv from the record in resume form, with a fresh opencode port (since #754 without one) |
+| ~~`harness_resume_cmd`~~ (removed by #759: a restart is the `restartHarness` room command, see "Desired run state and two-way reconcile (#759)") | Restart of one harness | Rebuilds the argv from the record in resume form, with a fresh opencode port (since #754 without one) |
 | `rooms_resume_cmds` | Boot, and unarchive | Does the same for every harness of the given rooms; unarchive also clears `archived`, `retired` and `closedBy` |
 
 `pty_spawn` changed too. It takes `agent` and `sessionId` from the
@@ -590,7 +591,7 @@ path.
 
 ### The merge rule
 
-The results of `harness_resume_cmd` and `rooms_resume_cmds` are merged
+The results of `rooms_resume_cmds` (and, before #759 removed it, `harness_resume_cmd`) are merged
 into the client's rooms by id (`harnessArgvApply.ts`). Only `cmd`,
 `sessionId` and `shellClaim` are taken. On unarchive `archived`,
 `retired` and `closedBy` are dropped as well. The reason is that the
@@ -683,7 +684,9 @@ Three more pieces: `boot_resume.rs` (boot resume), `pty/sink_slot.rs`
   asks: Enter sets the record's `launch` to the shell (#752; it rewrote
   `cmd` before, see "Spawn-time argv (#752)"), and the view then
   asks again with `restart`. Rejected: the daemon starts the shell, and
-  the daemon restarts the harness.
+  the daemon restarts the harness. (Since #759 an exit at an unchanged
+  record spec still stays exited, but the ask is the `restartHarness`
+  intent or `runShell`, not a `restart` flag.)
 - **Re-attach with no ring buffer.** The terminal starts blank, and the
   view forces a repaint by resizing the PTY one row down and back
   (`app/src/terminalRepaint.ts`). A plain shell stays blank until its
@@ -693,7 +696,10 @@ Three more pieces: `boot_resume.rs` (boot resume), `pty/sink_slot.rs`
   harness when a view or a verb first asks for it. A daemon with no
   client resumes nothing by itself. Rejected: spawn everything at daemon
   start. Startup output would be lost until #584 and the size would be a
-  guessed 80x24.
+  guessed 80x24. (Reversed by #759 under D5 of docs/skeind-p2b-design.md:
+  the daemon now starts every open room's harnesses itself, at 24x80 until
+  a view attaches and resizes. See "Desired run state and two-way
+  reconcile (#759)".)
 
 ### The commands
 
@@ -724,7 +730,9 @@ codes:
 | `spawn_failed` | The spawn itself failed |
 
 An existing process is reused (`started: false`) unless `restart` is
-true. A reused process that already exited delivers its `exit` event to
+true (since #759 also when the record's run spec changed, and the Tauri
+command no longer takes `restart`; a stopped record is refused `stopped`).
+A reused process that already exited delivers its `exit` event to
 the new sink through the attach.
 
 ```mermaid
@@ -756,7 +764,9 @@ crates/skein-daemon/src/harness_runner/; the text is authoritative
 1. At the first successful rooms load of the daemon process, boot
    preparation runs the launch migration per room, the shell-claim step and
    a legacy opencode `cmd` cleanup (a fresh opencode port until #754), and
-   is retried until it succeeds (#753). It spawns nothing. (As built in #731 it also probed sessions and rewrote
+   is retried until it succeeds (#753). It spawns nothing itself; since #759
+   a finished load pokes the reconcile worker, which starts the open rooms'
+   harnesses. (As built in #731 it also probed sessions and rewrote
    every `cmd` to resume form; #753 reduced it, see "Boot preparation
    after #753". Since #752 the spawn derives its argv itself.)
 2. A view asks for the harness with `harness_ensure_running`. Before it
@@ -772,7 +782,7 @@ crates/skein-daemon/src/harness_runner/; the text is authoritative
 7. With no sink, output is dropped. The daemon answers a ConPTY cursor
    query itself.
 8. The adapters keep writing `harness_actions` rows.
-9. A new view calls `harness_ensure_running` with `restart` false.
+9. A new view calls `harness_ensure_running`.
 10. The daemon finds the process and attaches the sink. The result has
     `started: false`.
 11. The view resizes the PTY one row down, then back after 80 ms.
@@ -860,6 +870,9 @@ transition log `harness_events` is written by the daemon since slice 4.
 
 ### Stops
 
+(Since #759 reconcile also starts; see "Desired run state and two-way
+reconcile (#759)". The text below is the stop half.)
+
 Stops follow the records. `RoomStore::observe` calls
 `HarnessRunner::reconcile` after every applied batch, with the store lock
 released. A harness whose record is gone, or whose room is archived, is
@@ -881,12 +894,11 @@ archived meanwhile, which covers what `reconcile` could not see yet.
 - `harnessEnsure.ts` drains the pending room mutations, calls
   `harness_ensure_running` with `expectCmd`, and retries a bounded number
   of times (4 attempts) on `stale_record` and `unknown_harness`.
-- `harnessMounts.ts` sets `restart` only when the mount key changed in
-  this webview: Restart harness, Enter for shell and repoint (since #752 the
-  mount key is derived from the spawn argv, so a launch change moves it). The key is
-  read with `restartFor` and recorded with `commitMount` only when the
-  ensure call is actually dispatched (`harnessEnsure.ts`), so a React
-  StrictMode double mount cannot swallow a restart.
+- (Superseded by #759.) `harnessMounts.ts` used to set `restart` when the
+  mount key changed in this webview (`restartFor`, `commitMount`). The
+  ensure call now carries no restart flag; the mount key is id,
+  `restartGen` and launch mode, see "Desired run state and two-way
+  reconcile (#759)".
 - `useTerminalSpawn.ts` detaches on unmount. Since slice 4 it sends no
   phase input for a re-attached harness: the mirror already holds the
   daemon's record.
@@ -1009,8 +1021,8 @@ absent means the kind's own tool):
 | A live shell claim (#517; boot preparation, #753) | Clears it, the claimed session resumes |
 | `migrate_launch` (`launch.rs`, first in boot preparation) | Infers shell once for old records whose `cmd[0]` is not the kind's program |
 
-`cmd` is still stored. The client writes it on create, restart and
-unarchive, and boot preparation writes it only to reduce it to the program
+`cmd` is still stored. The client writes it on create and
+unarchive (not on restart since #759), and boot preparation writes it only to reduce it to the program
 when a shell claim goes back to its tool, and (since #754) to strip legacy
 opencode arguments. Since #754 it never carries an opencode port: the
 stored opencode `cmd` is `opencode` plus `--session <id>` and `--agent <x>`
@@ -1202,7 +1214,7 @@ is authoritative (non-normative).
 | `opencodeVersion` | The runner, at each opencode spawn | Same edit; the probed version, or none to clear a stale one |
 | `launch` | The client; boot preparation | Client: `PutHarness` (Enter on an exited pane, Restart harness). Boot: `migrate_launch` and a live shell claim, by edit |
 | `shellClaim` | The client; boot preparation | Client: `PutHarness` (#520). Boot: settles or clears it, by edit |
-| `cmd` | The client; boot preparation | Client: `PutHarness` on create, restart, unarchive. Boot: the program-only reduction after a live shell claim and, since #754, the legacy opencode argument strip, by edit (#753 wrote a fresh opencode `--port` here) |
+| `cmd` | The client; boot preparation | Client: `PutHarness` on create, unarchive (superseded by #759: a restart no longer writes it, `RestartHarness` leaves `cmd` alone). Boot: the program-only reduction after a live shell claim and, since #754, the legacy opencode argument strip, by edit (#753 wrote a fresh opencode `--port` here) |
 
 The `harness_session_report` command (`commands/harness_runner.rs`, over
 `HarnessRunner::report_session`, logic in `harness_runner/record.rs`)
@@ -1467,7 +1479,9 @@ one (all but `CreateRoom` and `ReorderRooms`).
 
 A command that leaves the room JSON-identical (a rename to the same name,
 a restart of a harness with no launch or claim) touches nothing: no bump,
-no event.
+no event. (Superseded by #759 for `RestartHarness`: it always bumps
+`restartGen`, so it is always a change, with a bump and an event; see
+"Desired run state and two-way reconcile (#759)".)
 
 ### Patches
 
@@ -1578,8 +1592,8 @@ the webview.
   again, so a patch held from the old room could pass the check.
 - `RoomsChanged` has no sequence number, so a client cannot tell that it
   missed an event or that two arrived out of order (#757).
-- `RestartHarness` is the record half only. The process restart is still
-  the ensure `restart` flag; a restart generation is #759.
+- (Closed by #759.) `RestartHarness` was the record half only. It now
+  bumps `restartGen`, and the runner restarts the process once.
 - A client's own copy of `revision` lags, because it skips its own echo and
   learns the value only from the outcome or the next event. A patch built
   from a lagging copy is refused as `stale_revision`.
@@ -1594,11 +1608,236 @@ the webview.
 - #758 moves the webview onto `rooms_execute` and removes the whole-record
   path from it; its patches carry `expectedRevision`, taken from the
   outcome and the events.
-- #759 adds a restart generation, so that `RestartHarness` and the process
-  restart are one intent.
+- (Done in #759.) A restart generation makes `RestartHarness` and the
+  process restart one intent.
 - Boot preparation still writes `launch`, `shellClaim` and `cmd` by edit.
   The follow-up that removes that can rely on `RestartHarness` and
   `run_shell` for the launch writes.
+
+## Desired run state and two-way reconcile (#759)
+
+As built on 2026-12-01. Before #759 the record said what existed, not what
+should run. `reconcile` only stopped, a harness started when a view asked,
+and a restart was a flag each webview worked out for itself. Now the record
+holds the wish and the daemon acts on it in both directions.
+
+### The two fields
+
+Both are on `Harness` (`crates/skein-proto/src/rooms.rs`) and both are
+optional, as the field policy requires.
+
+| Field | Meaning | Absent means |
+| --- | --- | --- |
+| `desiredRun` (`DesiredRun`: `"running"` / `"stopped"`) | Whether the daemon should keep the harness running. `Harness::wants_run()` | Running |
+| `restartGen` (`u64`) | Bumped by each `RestartHarness`. `Harness::restart_generation()` | 0 |
+
+They are daemon-owned, in the sense of "Daemon-owned fields (#755)":
+only intents write them. `OWNED_HARNESS_KEYS` (`room_store/commands.rs`)
+refuses them in a `PatchHarness` (`owned_field`). `keep_daemon_owned`
+(`room_store/apply.rs`) keeps the stored values when a client puts a whole
+existing harness, and `clear_daemon_owned` drops them from a harness that
+arrives as new, so a harness cannot be created stopped or with a
+generation. Both are in the structural key (`harness_key_eq`,
+`room_store/structural.rs`): a change is written at once and the observer
+runs, which is what lets the runner react.
+
+### The intents
+
+Both are `RoomCommand`s (`crates/skein-proto/src/room_commands.rs`), run
+through `rooms_execute`.
+
+- `RestartHarness {roomId, harnessId}` clears `launch` and `shellClaim`,
+  bumps `restartGen` by one and sets `desiredRun` to running. It is always a
+  change, so it always bumps the room's revision.
+- `SetHarnessRun {roomId, harnessId, run}` sets `desiredRun`. Refused
+  `unknown_room` or `absent` like the other harness intents.
+
+### RunSpec and the applied map
+
+`RunSpec` (`harness_runner/desired.rs`) is what a start is derived from
+besides the harness's identity: `restart_gen` and the launch mode (an absent
+`launch` reads as `Tool`). `RunSpec::of` reads it from a record.
+
+The runner keeps `applied`, a map from harness id to the `RunSpec` of the
+last start attempt. An attempt counts whether it spawned, was refused or
+failed. `ensure_running` compares the record's spec with the applied one
+under the harness's spawn gate and writes the new one there too. A differing
+spec turns the call into a restart; a missing entry is a plain start. Since
+both happen under the gate, a restart is done exactly once, whatever the
+number of clients and workers that ask for it at the same time. The first
+asker restarts and records the spec; the others find it applied and attach.
+
+### Reconcile rules
+
+Triggers: the room store's observer after each applied batch, a finished
+rooms load, and a client's ensure. The record's wish and the runner's state
+decide:
+
+| Record | Runner | Action |
+| --- | --- | --- |
+| Room archived, harness removed, or `desiredRun` stopped | Process present | Stop it, on the observer thread (`stop_unwanted`) |
+| Wants running, no applied spec | No process | Start (the worker, `start_wanted`) |
+| Wants running, spec differs from applied | Process present | Restart once |
+| Wants running, spec equals applied | Process running | Nothing. A view's ensure attaches |
+| Wants running, spec equals applied | Process exited | Nothing. It stays exited, as decided in #731 |
+| Wants running, spec equals applied | Attempt refused or failed | Nothing from reconcile. A client's ensure tries again |
+| Wants running, stored agent no longer listed by the CLI | No process (a first start) | Not started, recorded as an attempt. A client's ensure still can |
+| Wants running, spec differs from applied, stored agent no longer listed | Process present | Restart once, like any spec change: the agent check is for a first start only |
+| `desiredRun` stopped | A client's ensure | Refused, code `stopped` (`Refusal::Stopped`, `gates.rs`) |
+
+Notes on the rules:
+
+- An explicit stop is not undone. `harness_stop` leaves the applied spec
+  in place, so the next pass sees an equal spec and starts nothing; a
+  changed spec (`RestartHarness`) or a client's ensure starts it again. A
+  harness the records no longer want (archived room, removed harness) and
+  one whose record says `stopped` both forget their applied spec in
+  `stop_unwanted`, because a stop/run flip does not change the spec: a
+  reopened room, and a harness set back to running by `SetHarnessRun`,
+  start again on the next pass.
+- A refused or failed start is tried once per spec, not in a loop. The
+  attempt is recorded before the spawn, so a harness that cannot start does
+  not make the worker spin on every poke.
+- Only kinds with a terminal (`HarnessKind::has_pty`) are started. `files`
+  and `design` have no process.
+- The stored-agent check in `start_wanted` applies to a FIRST start only,
+  that is a harness with no process entry in the runner. It lists the CLI's
+  agents once per (kind, folder) per pass and does not start a harness whose
+  stored `--agent` name is gone (`validate_agent`). A harness that already
+  has an entry goes through `ensure_running` like any spec change, so a
+  `RestartHarness` on a running harness whose agent has since vanished
+  restarts it instead of being marked applied unrestarted. A client's
+  ensure does not make this check, so a view can still start it.
+- `ensure_running` re-checks the records once more after the spawn. If the
+  room was archived, the harness removed or `desiredRun` set to stopped
+  while the spawn ran (`reconcile` found no entry to stop then), it stops
+  what the spawn made, refuses (`room_archived`, `absent`, `stopped`) and
+  removes the harness's `applied` entry, so the next wanted state starts it
+  again.
+- The worker starts nothing until boot preparation has armed it:
+  `request_reconcile` (which `BootResume` calls once a load has left the
+  preparation done) sets `starts_armed`, and a poke before that is dropped
+  by the worker. So "nothing starts before a successful load and
+  preparation" holds by construction and not by who happens to poke. Stops
+  are unaffected, as are `reconcile_now` and a client's ensure.
+- Stops are synchronous: the observer thread calls `stop_unlocked` and takes
+  no gate (see "Stops"). Starts are not. A start is seconds long (session
+  probe, CLI listing, sidecar, adapter attach) and the observer runs on the
+  thread of whatever client wrote. So `reconcile` stops, then pokes the
+  `skein-runner-reconcile` worker (`Poke`, a coalescing wake-up), which
+  holds the runner weakly and runs `start_wanted` once per poke. Pokes that
+  arrive during a pass make one more pass.
+- `reconcile_now` does the starts on the calling thread, for tests.
+  `request_reconcile` only pokes: it is what a rooms load and the daemon's
+  start use, because a load must not wait for spawns.
+
+### Daemon start
+
+D5 of docs/skeind-p2b-design.md: launching Skein continues where it left
+off. Every PTY harness of every open room starts with resume, with no client
+needed.
+
+`Daemon::start_rooms` (and `rooms_starter`, the owned closure) calls
+`BootResume::start_rooms`, which runs the same load and preparation as a
+client's `db_load_rooms` and drops the result. `BootResume` takes a `ready`
+callback, built in `daemon.rs` from a weak reference to the runner. After
+every load that leaves the preparation done, it calls `request_reconcile`.
+A failed preparation calls nothing and the next load retries it. The app
+calls `start_rooms` at the end of setup (`setup/embed.rs`), on the blocking
+pool, because the load probes sessions. A failure there is logged and not
+fatal: the webview's own load and its retry card still apply.
+
+It is safe beside a client's load. Both take the boot barrier, which
+serialises them, and a harness starts at most once per spec, so a view that
+mounts while the worker is starting the same harness waits on the gate and
+attaches. A harness that starts with no view gets the default size, 24x80,
+until the first view attaches and resizes. Output before then is dropped, as
+for any detached harness (#584).
+
+### Restart from the webview
+
+"Restart harness" is one `restartHarness` command. `app/src/roomCommands.ts`
+wraps `rooms_execute`: it drains the pending room sync, executes the
+commands in one batch and throws when one is refused. The daemon bumps
+`restartGen` and clears `launch` and `shellClaim`; the runner restarts the
+process once; the spawn derives the argv and probes the session itself, so
+`doRestart` (`useHarnessActions.ts`) writes no `cmd`. After a repoint,
+`useRoomsRepoIdentity.ts` sends `restartCommandsFor` for every PTY harness of
+the room once the repoint is at the daemon, and none for a gated room.
+
+The wrapper uses its own client id, `<uuid>:commands`. The sync controller
+drops events whose origin is its own client id, as the echo of its own
+`rooms_apply`. The command's response carries revisions only, so the new
+`restartGen` and the cleared launch must arrive through `rooms-changed`,
+and that works only if the id is not the sync's.
+
+`harness_ensure_running` takes no `restart` (the Tauri command passes
+false). `EnsureRequest.restart` stays in the daemon for tests, and
+`run_shell` is still a restart whatever the flag says.
+
+### The mount key
+
+`mountKeyFor` (`app/src/harnessMounts.ts`) is `id:restartGen:launch`, with
+launch as `tool` or `shell:<argv>`. It replaces the old key made from the
+argv and the local `spawnGen`. `cmd` is deliberately not in it: boot and
+the spawn rewrite `cmd` without a restart, and a remount for that would
+detach and re-attach a running terminal for nothing. A restart changes
+`restartGen`, so every client's key moves together and each remounts and
+attaches to the process the daemon restarted, with no client-local counter
+to disagree.
+
+### Figure
+
+```mermaid
+flowchart TD
+    T1["Daemon start"]
+    T2["Store write"]
+    T3["Client ensure"]
+    T4["RestartHarness intent"]
+    T4 --> W["Bump restartGen, clear launch"]
+    W --> T2
+    T1 --> LOAD["Load and prepare rooms"]
+    LOAD --> POKE["Poke reconcile worker"]
+    T2 --> OBS["Observer: reconcile"]
+    OBS --> UNW{"Still wanted and running?"}
+    UNW -- "no" --> STOP["Stop the process"]
+    UNW -- "yes" --> POKE
+    POKE --> CMP
+    T3 --> GATE{"desiredRun stopped?"}
+    GATE -- "yes" --> REF["Refuse: stopped"]
+    GATE -- "no" --> CMP{"Record spec vs applied"}
+    CMP -- "none applied" --> START["Start"]
+    CMP -- "differs" --> RESTART["Restart once"]
+    CMP -- "equal, process running" --> ATTACH["Attach the view"]
+    CMP -- "equal, process exited" --> EXITED["Leave exited"]
+    CMP -- "equal, attempt failed" --> CLIENT{"Caller is a client?"}
+    CLIENT -- "yes" --> START
+    CLIENT -- "no" --> SKIP["Leave it"]
+```
+
+Figure 16: how a trigger becomes an action. Renders this section and
+`crates/skein-daemon/src/harness_runner/desired.rs`; the text is
+authoritative (non-normative). Reading it: the three triggers on the left
+all end at the comparison of the record's `RunSpec` with the applied one,
+and a client's ensure passes the `stopped` refusal first. The worker path
+never retries an attempt at an equal spec; a client's ensure does. Start,
+restart and attach all record the spec under the spawn gate.
+
+### Not in #759
+
+- The hydrate-time repo identity backfill and the gate flags in the daemon.
+  Slice 3 of docs/skeind-p2b-design.md, still open.
+- The last known terminal size on the harness record, so a start with no
+  view could use it instead of 24x80. Same slice, still open.
+- Resume marker events in the event stream. Same slice, still open.
+- A UI that sets `desiredRun` to stopped. Nothing in the webview sends
+  `SetHarnessRun` yet; only the daemon side exists.
+- The agent listing in `start_wanted` runs synchronously on the worker with
+  no timeout, so a hung CLI delays the later daemon-side starts. A client's
+  ensure does not list and is unaffected.
+- The #794 command group for the pty and the harness runner is now `ensure`
+  (no restart flag), `stop` and `detach`. Restart and run state are
+  `RoomCommand`s, not pty commands.
 
 ## Slice 4 as built (#732)
 
