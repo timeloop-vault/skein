@@ -441,7 +441,8 @@ the capability and takes the first answer. With none, it refuses
 `no_client`, as it does today.
 
 Request dispatch. One dispatcher in the daemon, `dispatch(Request) ->
-Response`. The in-process link is the only caller until slice 6. From
+Response` (built in slice 5, see "Slice 5 as built (#794)"). The
+in-process link is the only caller until slice 6. From
 slice 6 to the cutover (slice 11) both exist on main, and only the
 in-process one ships. After the cutover only the socket is a product
 path (an in-process link may remain as a test fixture). The roughly 105 daemon-bound Tauri commands become
@@ -453,6 +454,97 @@ lets every earlier slice ship in embedded form.
 Auth. The local socket is protected by filesystem permissions (epic
 #575). The transport is D7: a named pipe on Windows, a unix domain
 socket elsewhere.
+
+## Slice 5 as built (#794)
+
+The request path now exists, in embedded form. A daemon-bound command
+goes through a link and a dispatcher, never into the daemon's state
+directly.
+
+- Types, in `skein-proto` `request/`. `Request` is one enum with a
+  variant per command group (19 groups: rooms, git, fs, pty, runner and
+  so on), each group an enum in its own file. `Reply` is `Json` or
+  `Bytes` (for the commands that return an image). `Response` is
+  `Result<Reply, String>`, the error being the command's own message. An
+  argument whose type lives in the daemon crate travels as a JSON value;
+  the dispatcher deserializes it. No DTO moved for this.
+- Dispatcher, in `skein-daemon` `dispatch/`. `Dispatcher::from_daemon`
+  takes shared handles from a built `Daemon`. There is one module per
+  group and one exhaustive match in `dispatch`, so a new `Request`
+  variant does not compile until it is handled.
+- Link, in `transport.rs`. The `DaemonLink` trait has two methods.
+  `request` is async. `request_now` is for commands that are plain `fn`
+  today and must stay FIFO (`pty_write`, `pty_resize`). The in-process
+  `InProcessLink` implements `request` by calling the dispatcher. It
+  implements `request_now` by polling the same dispatch future once; if
+  the request would yield, it returns an error naming the command.
+- Streams. A command that opens a stream (a PTY attach, the Claude and
+  opencode event adapters, a watcher) passes a `ClientStream` beside its
+  request: `Unit`, `Pty`, `Claude` or `Opencode`, each a typed
+  `StreamSink`. The shell wraps its Tauri `Channel` in the sink, so the
+  events go back to the webview channel without passing through `Reply`.
+- Forwarders. 100 of the 119 Tauri commands are daemon-bound. Each keeps
+  its name and parameters and builds a `Request`. The helpers are in
+  `app/src-tauri/src/commands/link.rs`: `call_json`, `call_json_stream`,
+  `call_bytes` and `now_json`, over the managed `Link`
+  (`Arc<dyn DaemonLink>`). The other 19 are app-only and unchanged.
+  `setup/embed.rs` builds the dispatcher and manages the link, the
+  database, the sidecar manager and the spawn environment state.
+
+```mermaid
+flowchart LR
+    WV["Webview"]
+    IPC["Tauri IPC"]
+    subgraph APP["App process, the shell"]
+        FW["Forwarder command, same name"]
+        LK["Link: DaemonLink"]
+        IP["InProcessLink"]
+        SK["Socket link, #795"]
+    end
+    subgraph DMN["Daemon code"]
+        DSP["Dispatcher::dispatch"]
+        GRP["Group module, e.g. dispatch/pty"]
+        RS["RoomStore"]
+        HR["HarnessRunner"]
+        PT["PtyManager"]
+        DB[("Database")]
+    end
+    WV -- "1 invoke" --> IPC
+    IPC --> FW
+    FW -- "2 Request, ClientStream" --> LK
+    LK --> IP
+    LK -.-> SK
+    IP -- "3 call" --> DSP
+    SK -.-> DSP
+    DSP --> GRP
+    GRP -- "4" --> RS
+    GRP --> HR
+    GRP --> PT
+    GRP --> DB
+    PT -- "5 stream sink" --> WV
+```
+
+Figure 5: the path of one command after slice 5. The dashed socket link
+is slice 6 (#795), a second implementer of the same trait that reaches
+the same dispatcher. Renders section "Slice 5 as built (#794)"; the text
+is authoritative (non-normative).
+
+1. The webview invokes the command through Tauri IPC.
+2. The forwarder builds a `Request` and hands it to the managed link,
+   with a `ClientStream` if the command opens a stream.
+3. `InProcessLink` calls `Dispatcher::dispatch`, which matches on the
+   group and calls the group module.
+4. The module works on the daemon's pieces and returns a `Response`,
+   which the forwarder unwraps for the webview.
+5. A stream's events do not come back as the reply. The sink the
+   forwarder passed writes them to the webview's channel.
+
+Left as it was. `open_request.rs` still reads the database from the
+app. The daemon-to-client half (`ClientRequests`, `WebviewCapture` and
+the `EventSink`) is unchanged. The link trait is in `skein-daemon`, not
+in the client crate, because `ClientStream` names daemon event types
+(`PtyEvent`, `ClaudeEvent`, `OpencodeEvent`). Slice 6 (#795) has to
+decide how the client crate names them.
 
 ## The event stream
 
@@ -765,7 +857,8 @@ flips it. Slice 11 is the cutover.
    `useRoomsSync.ts`, `mailHeldMirror.ts`. Independent of 1 to 3. It
    landed in embedded form; see
    [skeind-event-sink.md](skeind-event-sink.md).
-5. **Request dispatcher and link trait.** New request and response
+5. **Request dispatcher and link trait.** (Built, #794; see "Slice 5 as
+   built (#794)".) New request and response
    types in `crates/skein-proto/src`, new
    `crates/skein-daemon/src/dispatch/`, and `transport.rs` (the link
    trait and the in-process impl). The Tauri commands become

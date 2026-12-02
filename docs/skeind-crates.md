@@ -160,9 +160,22 @@ seams from phases 1a to 1c: `event_sink`, `stream_sink` and `paths`.
   design preview state, and returns the two server futures instead of
   spawning them, since the daemon has no runtime of its own.
 - `transport.rs`: `InProcessTransport { events, client, capture }`, the
-  daemon-to-client half. There is no transport trait: in-process is the
-  only transport until sockets (#585).
+  daemon-to-client half. Since #794 it also has the client-to-daemon half,
+  the `DaemonLink` trait (`request`, `request_now`) and `InProcessLink`.
+  The socket link is #795.
 - `build_info` gained `set_commit`/`commit` and `profile_for_identifier`.
+
+### Added by #794
+
+- `skein-proto` `request/`: `Request` (one variant per command group, one
+  file per group), `Reply` (`Json` or `Bytes`) and `Response`. A
+  daemon-crate type in an argument travels as a JSON value.
+- `skein-daemon` `dispatch/`: `Dispatcher` (`from_daemon`), one module per
+  group, one exhaustive match, and `ClientStream`, the typed sink a
+  streaming command passes beside its request.
+- The app's 100 daemon-bound commands are forwarders over the managed
+  link (`commands/link.rs`). `setup/embed.rs` manages the link, the
+  database, the sidecar manager and the spawn environment state.
 
 ### Added by #734
 
@@ -202,8 +215,10 @@ The app no longer depends on axum, base64 or futures-util.
 ## The embed (#582)
 
 The app is a client of a daemon that happens to live in its process. The
-client-to-daemon direction is direct calls: a Tauri command wrapper takes
-the daemon's managed state and calls into it. The daemon-to-client
+client-to-daemon direction was direct calls: a Tauri command wrapper took
+the daemon's managed state and called into it. Since #794 it goes through
+the `DaemonLink` and the dispatcher (see skeind-p2b-design.md, Figure 5).
+The daemon-to-client
 direction goes through the three seams in `InProcessTransport`, each
 implemented in the app over the `AppHandle`. Harnesses are separate
 processes and reach the daemon's axum listener over localhost HTTP, on
@@ -225,7 +240,7 @@ flowchart LR
     end
     HAR["Harness CLIs (PTY children)"]
     WV -->|"1 invoke"| CMD
-    CMD -->|"2 direct calls"| STATE
+    CMD -->|"2 link, dispatcher"| STATE
     STATE -->|"3 EventSink"| WV
     STATE -->|"4 ClientRequests"| WV
     WV -->|"5 agent_request_complete"| CMD
@@ -235,7 +250,8 @@ flowchart LR
 ```
 
 1. The webview calls a Tauri command.
-2. The wrapper calls the daemon's state directly; there is no wire.
+2. The wrapper sends a `Request` over the `DaemonLink` to the dispatcher
+   (#794); in process there is no wire.
 3. The daemon pushes broadcast events (`skein://review-changed`,
    `skein://rooms-changed` and the rest) through `EventSink`.
 4. When the agent API needs the webview to answer (`request_frontend`,
