@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
-use skein_proto::{Request, Response};
+use skein_proto::{Request, RequestName, Response};
 
 use crate::agent_api::AgentApiState;
 use crate::agent_api::state::AgentApiEndpoint;
@@ -91,34 +91,34 @@ pub enum ClientStream {
     Opencode(Box<dyn StreamSink<OpencodeEvent>>),
 }
 
-/// Shared handles to the daemon pieces the commands need. Cheap to clone.
-#[derive(Clone)]
+/// Shared handles to the daemon pieces the commands need. Held in an `Arc`:
+/// each request clones that one pointer, not the handles.
 pub struct Dispatcher {
     pub(crate) db: Arc<Database>,
     pub(crate) rooms: Arc<RoomStore>,
     pub(crate) boot_resume: Arc<BootResume>,
-    /// Shares its watch table with the app's managed `WatcherManager`.
+    /// Shares its watch table with the daemon's own `WatcherManager`.
     pub(crate) watcher: WatcherManager,
-    /// The app's managed settings state (the same `Arc`).
+    /// The daemon's settings state (the same `Arc`).
     pub(crate) spawn_env: Arc<SpawnEnvState>,
     pub(crate) harness_config: HarnessConfig,
-    /// The daemon's event sink (the same one the app manages).
+    /// The daemon's event sink (shared with the daemon's own pieces).
     pub(crate) events: SharedEventSink,
-    /// The design preview's state (the same `Arc` the app manages).
+    /// The design preview's state (the same `Arc` the daemon holds).
     pub(crate) preview: Arc<PreviewState>,
     /// Where the preview server listens; set once at build, so a copy is exact.
     pub(crate) preview_endpoint: PreviewEndpoint,
-    /// The harness runner (the same `Arc` the app manages).
+    /// The harness runner (the same `Arc` the daemon holds).
     pub(crate) harness_runner: Arc<HarnessRunner>,
     /// The phase machine's service (the same `Arc`).
     pub(crate) phase: Arc<PhaseService>,
-    /// The delivery worker's handle (a clone of the managed one).
+    /// The delivery worker's handle (a clone sharing the daemon's worker).
     pub(crate) delivery: DeliveryHandle,
     /// The event seq stamper (the same `Arc`).
     pub(crate) event_seq: Arc<SeqEventSink>,
-    /// The daemon's PTYs; a clone shares the registry the app manages.
+    /// The daemon's PTYs; a clone shares the daemon's registry.
     pub(crate) pty: PtyManager,
-    /// Claude's JSONL tails; a clone shares the registry the app manages.
+    /// Claude's JSONL tails; a clone shares the daemon's registry.
     pub(crate) claude: ClaudeEventsManager,
     /// opencode's SSE adapters; a clone shares them.
     pub(crate) opencode: OpencodeEventsManager,
@@ -162,80 +162,78 @@ impl Dispatcher {
 
     /// Runs one request. Commands that do blocking work need a tokio runtime.
     pub fn dispatch(
-        &self,
+        self: &Arc<Self>,
         request: Request,
         stream: Option<ClientStream>,
     ) -> BoxFuture<'static, Response> {
-        let this = self.clone();
+        let this = Arc::clone(self);
         async move {
-            let name = request.name();
+            let name = request.name_parts();
             match request {
                 Request::Rooms(r) => {
-                    reject_stream(&name, stream.as_ref())?;
+                    reject_stream(name, stream.as_ref())?;
                     rooms::dispatch(&this, r).await
                 }
-                Request::Git(r) => git::dispatch(&this, &name, r, stream).await,
+                Request::Git(r) => git::dispatch(&this, name, r, stream).await,
                 Request::Fs(r) => {
-                    reject_stream(&name, stream.as_ref())?;
+                    reject_stream(name, stream.as_ref())?;
                     fs::dispatch(&this, r).await
                 }
                 Request::SpawnEnv(r) => {
-                    reject_stream(&name, stream.as_ref())?;
+                    reject_stream(name, stream.as_ref())?;
                     spawn_env::dispatch(&this, r).await
                 }
                 Request::Resume(r) => {
-                    reject_stream(&name, stream.as_ref())?;
+                    reject_stream(name, stream.as_ref())?;
                     resume::dispatch(&this, r).await
                 }
                 Request::HermesProfile(r) => {
-                    reject_stream(&name, stream.as_ref())?;
+                    reject_stream(name, stream.as_ref())?;
                     hermes_profile::dispatch(&this, r).await
                 }
                 Request::HarnessArgv(r) => {
-                    reject_stream(&name, stream.as_ref())?;
+                    reject_stream(name, stream.as_ref())?;
                     harness_argv::dispatch(&this, r).await
                 }
                 Request::ReviewSurface(r) => {
-                    reject_stream(&name, stream.as_ref())?;
+                    reject_stream(name, stream.as_ref())?;
                     review_surface::dispatch(&this, r).await
                 }
                 Request::Review(r) => {
-                    reject_stream(&name, stream.as_ref())?;
+                    reject_stream(name, stream.as_ref())?;
                     review::dispatch(&this, r).await
                 }
                 Request::Phase(r) => {
-                    reject_stream(&name, stream.as_ref())?;
+                    reject_stream(name, stream.as_ref())?;
                     phase::dispatch(&this, r).await
                 }
                 Request::Delivery(r) => {
-                    reject_stream(&name, stream.as_ref())?;
+                    reject_stream(name, stream.as_ref())?;
                     delivery::dispatch(&this, r).await
                 }
-                Request::Runner(r) => runner::dispatch(&this, &name, r, stream).await,
+                Request::Runner(r) => runner::dispatch(&this, name, r, stream).await,
                 Request::Pty(r) => {
-                    reject_stream(&name, stream.as_ref())?;
+                    reject_stream(name, stream.as_ref())?;
                     pty::dispatch(&this, r).await
                 }
-                Request::HarnessEvents(r) => {
-                    harness_events::dispatch(&this, &name, r, stream).await
-                }
+                Request::HarnessEvents(r) => harness_events::dispatch(&this, name, r, stream).await,
                 Request::HermesActions(r) => {
-                    reject_stream(&name, stream.as_ref())?;
+                    reject_stream(name, stream.as_ref())?;
                     hermes_actions::dispatch(&this, r).await
                 }
                 Request::HarnessLog(r) => {
-                    reject_stream(&name, stream.as_ref())?;
+                    reject_stream(name, stream.as_ref())?;
                     harness_log::dispatch(&this, r).await
                 }
                 Request::Todos(r) => {
-                    reject_stream(&name, stream.as_ref())?;
+                    reject_stream(name, stream.as_ref())?;
                     todos::dispatch(&this, r).await
                 }
                 Request::AgentApi(r) => {
-                    reject_stream(&name, stream.as_ref())?;
+                    reject_stream(name, stream.as_ref())?;
                     agent_api::dispatch(&this, r).await
                 }
-                Request::Design(r) => design::dispatch(&this, &name, r, stream).await,
+                Request::Design(r) => design::dispatch(&this, name, r, stream).await,
             }
         }
         .boxed()
@@ -243,7 +241,7 @@ impl Dispatcher {
 }
 
 /// A request that takes no stream refuses one.
-fn reject_stream(name: &str, stream: Option<&ClientStream>) -> Result<(), String> {
+fn reject_stream(name: RequestName, stream: Option<&ClientStream>) -> Result<(), String> {
     match stream {
         None => Ok(()),
         Some(_) => Err(format!("{name} does not take a stream")),
@@ -252,7 +250,7 @@ fn reject_stream(name: &str, stream: Option<&ClientStream>) -> Result<(), String
 
 /// The error for a request that needs a stream and got none; the streaming
 /// groups use it when they match on the stream kind.
-fn missing_stream(name: &str) -> String {
+fn missing_stream(name: RequestName) -> String {
     format!("{name} needs a stream")
 }
 

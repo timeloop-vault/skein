@@ -31,7 +31,7 @@ fn design(r: DesignRequest) -> Request {
     Request::Design(r)
 }
 
-fn with_room(room_dir: &std::path::Path) -> (TempDir, Dispatcher) {
+fn with_room(room_dir: &std::path::Path) -> (TempDir, Arc<Dispatcher>) {
     let dir = TempDir::new().unwrap();
     let d = test_dispatcher(dir.path());
     let room = serde_json::from_value(json!({
@@ -118,7 +118,7 @@ async fn the_sync_requests_complete_under_request_now() {
     let room_dir = TempDir::new().unwrap();
     let (_db, d) = with_room(room_dir.path());
     let bound = d.preview_endpoint.port().is_ok();
-    let link = InProcessLink::new(Arc::new(d));
+    let link = InProcessLink::new(d);
 
     let base = link.request_now(
         design(DesignRequest::PreviewBase {

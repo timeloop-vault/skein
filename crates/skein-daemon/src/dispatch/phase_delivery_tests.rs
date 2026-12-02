@@ -15,7 +15,7 @@ use super::Dispatcher;
 use super::test_support::test_dispatcher;
 use crate::transport::{DaemonLink, InProcessLink};
 
-fn dispatcher() -> (TempDir, Dispatcher) {
+fn dispatcher() -> (TempDir, Arc<Dispatcher>) {
     let data_dir = TempDir::new().unwrap();
     let d = test_dispatcher(data_dir.path());
     (data_dir, d)
@@ -150,7 +150,7 @@ async fn a_bad_client_draft_is_refused_like_a_bad_argument() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_sync_requests_complete_under_request_now() {
     let (_data, d) = dispatcher();
-    let link = InProcessLink::new(Arc::new(d));
+    let link = InProcessLink::new(d);
     let now = |r| link.request_now(Request::Delivery(r), None);
 
     let held = json_of(now(DeliveryRequest::MailHeldSnapshot));

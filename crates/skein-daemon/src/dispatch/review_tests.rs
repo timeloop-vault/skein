@@ -15,7 +15,7 @@ use crate::db::Database;
 use crate::transport::{DaemonLink, InProcessLink};
 
 /// A worktree with `a.txt` on disk and a baseline row holding `base`.
-fn fixture(base: &str, disk: &str) -> (TempDir, Dispatcher, String) {
+fn fixture(base: &str, disk: &str) -> (TempDir, Arc<Dispatcher>, String) {
     let tmp = TempDir::new().unwrap();
     let work = tmp.path().join("work");
     fs::create_dir(&work).unwrap();
@@ -32,11 +32,11 @@ fn set_baseline(db: &Database, base: &str) {
         .unwrap();
 }
 
-async fn call(d: &Dispatcher, r: R) -> Response {
+async fn call(d: &Arc<Dispatcher>, r: R) -> Response {
     d.dispatch(Request::Review(r), None).await
 }
 
-async fn ok(d: &Dispatcher, r: R) -> Value {
+async fn ok(d: &Arc<Dispatcher>, r: R) -> Value {
     match call(d, r).await.unwrap() {
         Reply::Json(v) => v,
         Reply::Bytes(_) => panic!("bytes reply"),
@@ -153,7 +153,7 @@ async fn a_bad_hunks_argument_names_itself() {
 async fn discovery_start_completes_under_request_now_and_is_stopped_by_id() {
     let (tmp, d, cwd) = fixture("one\n", "one\n");
     let watcher = d.watcher.clone();
-    let link = InProcessLink::new(Arc::new(d));
+    let link = InProcessLink::new(d);
     let id = match link
         .request_now(
             Request::Review(R::DiscoveryStart {

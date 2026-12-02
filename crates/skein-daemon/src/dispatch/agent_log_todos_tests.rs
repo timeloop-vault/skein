@@ -11,7 +11,7 @@ use super::Dispatcher;
 use super::test_support::test_dispatcher;
 use crate::transport::{DaemonLink, InProcessLink};
 
-fn dispatcher() -> (TempDir, Dispatcher) {
+fn dispatcher() -> (TempDir, Arc<Dispatcher>) {
     let data_dir = TempDir::new().unwrap();
     let d = test_dispatcher(data_dir.path());
     (data_dir, d)
@@ -112,7 +112,7 @@ async fn mail_summaries_on_an_empty_db() {
 async fn the_sync_agent_api_requests_complete_under_request_now() {
     let (_data, d) = dispatcher();
     let bound = d.agent_api.is_some();
-    let link = InProcessLink::new(Arc::new(d));
+    let link = InProcessLink::new(d);
     let now = |r| link.request_now(Request::AgentApi(r), None);
 
     let status = json_of(now(AgentApiRequest::Status));

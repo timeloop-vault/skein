@@ -31,7 +31,7 @@ impl StreamSink<()> for UnitSink {
     }
 }
 
-fn dispatcher() -> (TempDir, Dispatcher) {
+fn dispatcher() -> (TempDir, Arc<Dispatcher>) {
     let dir = TempDir::new().unwrap();
     let d = test_dispatcher(dir.path());
     (dir, d)
@@ -173,7 +173,7 @@ async fn pty_requests_for_an_unknown_pty() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_sync_requests_complete_under_request_now() {
     let (_dir, d) = dispatcher();
-    let link = InProcessLink::new(Arc::new(d));
+    let link = InProcessLink::new(d);
 
     let detach = link.request_now(
         Request::Runner(RunnerRequest::Detach {

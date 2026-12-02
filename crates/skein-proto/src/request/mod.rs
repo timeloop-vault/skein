@@ -75,35 +75,68 @@ pub enum Request {
     Design(DesignRequest),
 }
 
+/// A request's group and command, displayed as `group.command`. It is `Copy`
+/// so the dispatcher can carry it to its error paths without allocating.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RequestName {
+    group: &'static str,
+    command: &'static str,
+}
+
+impl RequestName {
+    #[must_use]
+    pub const fn new(group: &'static str, command: &'static str) -> Self {
+        Self { group, command }
+    }
+}
+
+impl std::fmt::Display for RequestName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}", self.group, self.command)
+    }
+}
+
 impl Request {
+    /// The group and command as a cheap value that formats as `rooms.load`;
+    /// nothing is allocated until it is displayed.
+    #[must_use]
+    pub fn name_parts(&self) -> RequestName {
+        match self {
+            Self::Rooms(r) => RequestName::new("rooms", r.name()),
+            Self::Git(r) => RequestName::new("git", r.name()),
+            Self::Fs(r) => RequestName::new("fs", r.name()),
+            Self::SpawnEnv(r) => RequestName::new("spawnEnv", r.name()),
+            Self::Resume(r) => RequestName::new("resume", r.name()),
+            Self::HermesProfile(r) => RequestName::new("hermesProfile", r.name()),
+            Self::HarnessArgv(r) => RequestName::new("harnessArgv", r.name()),
+            Self::ReviewSurface(r) => RequestName::new("reviewSurface", r.name()),
+            Self::Review(r) => RequestName::new("review", r.name()),
+            Self::Phase(r) => RequestName::new("phase", r.name()),
+            Self::Delivery(r) => RequestName::new("delivery", r.name()),
+            Self::Runner(r) => RequestName::new("runner", r.name()),
+            Self::Pty(r) => RequestName::new("pty", r.name()),
+            Self::HarnessEvents(r) => RequestName::new("harnessEvents", r.name()),
+            Self::HermesActions(r) => RequestName::new("hermesActions", r.name()),
+            Self::HarnessLog(r) => RequestName::new("harnessLog", r.name()),
+            Self::Todos(r) => RequestName::new("todos", r.name()),
+            Self::AgentApi(r) => RequestName::new("agentApi", r.name()),
+            Self::Design(r) => RequestName::new("design", r.name()),
+        }
+    }
+
     /// The group and command, for error messages: `rooms.load`.
     #[must_use]
     pub fn name(&self) -> String {
-        match self {
-            Self::Rooms(r) => format!("rooms.{}", r.name()),
-            Self::Git(r) => format!("git.{}", r.name()),
-            Self::Fs(r) => format!("fs.{}", r.name()),
-            Self::SpawnEnv(r) => format!("spawnEnv.{}", r.name()),
-            Self::Resume(r) => format!("resume.{}", r.name()),
-            Self::HermesProfile(r) => format!("hermesProfile.{}", r.name()),
-            Self::HarnessArgv(r) => format!("harnessArgv.{}", r.name()),
-            Self::ReviewSurface(r) => format!("reviewSurface.{}", r.name()),
-            Self::Review(r) => format!("review.{}", r.name()),
-            Self::Phase(r) => format!("phase.{}", r.name()),
-            Self::Delivery(r) => format!("delivery.{}", r.name()),
-            Self::Runner(r) => format!("runner.{}", r.name()),
-            Self::Pty(r) => format!("pty.{}", r.name()),
-            Self::HarnessEvents(r) => format!("harnessEvents.{}", r.name()),
-            Self::HermesActions(r) => format!("hermesActions.{}", r.name()),
-            Self::HarnessLog(r) => format!("harnessLog.{}", r.name()),
-            Self::Todos(r) => format!("todos.{}", r.name()),
-            Self::AgentApi(r) => format!("agentApi.{}", r.name()),
-            Self::Design(r) => format!("design.{}", r.name()),
-        }
+        self.name_parts().to_string()
     }
 }
 
 /// What a request answers with on success.
+///
+/// Its serde form is not yet a wire contract: `Bytes` serializes as a JSON
+/// number array today, and the in-process link never serializes a reply at
+/// all. The socket framing (#795) carries bytes as binary frames and decides
+/// the reply envelope.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", content = "value", rename_all = "camelCase")]
 pub enum Reply {
@@ -113,6 +146,10 @@ pub enum Reply {
 }
 
 /// A request's outcome; the error is the command's own message.
+///
+/// Like [`Reply`], this is not a wire contract yet: it serializes as a plain
+/// `Result` (`{"Ok":...}` / `{"Err":...}`), which the socket framing (#795)
+/// may replace with its own envelope.
 pub type Response = Result<Reply, String>;
 
 #[cfg(test)]

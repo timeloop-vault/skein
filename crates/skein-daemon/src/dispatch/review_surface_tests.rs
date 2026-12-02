@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 use skein_proto::request::ReviewSurfaceRequest as R;
@@ -13,7 +14,7 @@ use super::test_support::test_dispatcher;
 
 /// A repository with one commit and a database beside it. git2, never a
 /// spawned `git` (a hook's `GIT_DIR` would redirect it).
-fn fixture() -> (TempDir, Dispatcher, String) {
+fn fixture() -> (TempDir, Arc<Dispatcher>, String) {
     let tmp = TempDir::new().unwrap();
     let repo = git2::Repository::init(tmp.path()).unwrap();
     fs::write(tmp.path().join("a.txt"), "one\n").unwrap();
@@ -31,11 +32,11 @@ fn fixture() -> (TempDir, Dispatcher, String) {
     (tmp, d, cwd)
 }
 
-async fn call(d: &Dispatcher, r: R) -> Response {
+async fn call(d: &Arc<Dispatcher>, r: R) -> Response {
     d.dispatch(Request::ReviewSurface(r), None).await
 }
 
-async fn ok(d: &Dispatcher, r: R) -> Value {
+async fn ok(d: &Arc<Dispatcher>, r: R) -> Value {
     match call(d, r).await.unwrap() {
         Reply::Json(v) => v,
         Reply::Bytes(_) => panic!("bytes reply"),

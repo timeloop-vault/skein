@@ -18,7 +18,7 @@ pub mod rooms;
 pub mod spawn_env;
 
 pub use events::{LoggedEvent, Replay, Sequenced};
-pub use request::{Reply, Request, Response};
+pub use request::{Reply, Request, RequestName, Response};
 
 /// The protocol version #584's `hello` handshake will carry.
 pub const PROTO_VERSION: u32 = 1;

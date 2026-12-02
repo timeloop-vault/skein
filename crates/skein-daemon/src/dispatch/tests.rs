@@ -13,7 +13,7 @@ use super::test_support::test_dispatcher;
 use super::{ClientStream, Dispatcher};
 use crate::transport::{DaemonLink, InProcessLink};
 
-fn dispatcher() -> (tempfile::TempDir, Dispatcher) {
+fn dispatcher() -> (tempfile::TempDir, Arc<Dispatcher>) {
     let dir = tempfile::TempDir::new().unwrap();
     let d = test_dispatcher(dir.path());
     (dir, d)
@@ -98,7 +98,7 @@ async fn a_stream_for_a_request_that_takes_none_is_refused() {
 #[tokio::test(flavor = "multi_thread")]
 async fn request_now_names_a_request_that_would_yield() {
     let (_dir, d) = dispatcher();
-    let link = InProcessLink::new(Arc::new(d));
+    let link = InProcessLink::new(d);
     // Every rooms handler awaits the blocking pool, so it cannot finish in one poll.
     let err = link
         .request_now(rooms_req(RoomsRequest::Flush), None)

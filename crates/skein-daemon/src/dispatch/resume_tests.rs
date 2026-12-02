@@ -11,7 +11,7 @@ use super::Dispatcher;
 use super::test_support::test_dispatcher;
 use crate::transport::{DaemonLink, InProcessLink};
 
-fn dispatcher() -> (TempDir, Dispatcher) {
+fn dispatcher() -> (TempDir, Arc<Dispatcher>) {
     let dir = TempDir::new().unwrap();
     let d = test_dispatcher(dir.path());
     (dir, d)
@@ -60,7 +60,7 @@ async fn resume_requests_answer_through_the_dispatcher() {
 #[tokio::test(flavor = "multi_thread")]
 async fn claude_transcript_stat_completes_under_request_now() {
     let (_dir, d) = dispatcher();
-    let link = InProcessLink::new(Arc::new(d));
+    let link = InProcessLink::new(d);
     let err = link
         .request_now(
             Request::Resume(ResumeRequest::ClaudeTranscriptStat {

@@ -3,8 +3,8 @@
 //! plain functions in the app, so their arms never await anything that can
 //! yield and they complete under `DaemonLink::request_now`.
 
-use skein_proto::Response;
 use skein_proto::request::GitRequest;
+use skein_proto::{RequestName, Response};
 
 use super::{ClientStream, Dispatcher, blocking, json, missing_stream, reject_stream};
 use crate::git::{
@@ -15,7 +15,10 @@ use crate::git::{
 use crate::stream_sink::StreamSink;
 
 /// A unit sink for a watch request, or the error for no/other stream.
-fn unit_sink(name: &str, stream: Option<ClientStream>) -> Result<Box<dyn StreamSink<()>>, String> {
+fn unit_sink(
+    name: RequestName,
+    stream: Option<ClientStream>,
+) -> Result<Box<dyn StreamSink<()>>, String> {
     match stream {
         Some(ClientStream::Unit(sink)) => Ok(sink),
         Some(_) => Err(format!("{name} needs a unit stream")),
@@ -25,7 +28,7 @@ fn unit_sink(name: &str, stream: Option<ClientStream>) -> Result<Box<dyn StreamS
 
 pub(super) async fn dispatch(
     d: &Dispatcher,
-    name: &str,
+    name: RequestName,
     request: GitRequest,
     stream: Option<ClientStream>,
 ) -> Response {

@@ -40,7 +40,7 @@ impl StreamSink<()> for UnitSink {
     }
 }
 
-fn dispatcher() -> (TempDir, Dispatcher) {
+fn dispatcher() -> (TempDir, Arc<Dispatcher>) {
     let dir = TempDir::new().unwrap();
     let d = test_dispatcher(dir.path());
     (dir, d)
@@ -191,7 +191,7 @@ async fn hermes_requests_for_an_unknown_harness() {
 #[tokio::test(flavor = "multi_thread")]
 async fn hermes_detach_completes_under_request_now() {
     let (_dir, d) = dispatcher();
-    let link = InProcessLink::new(Arc::new(d));
+    let link = InProcessLink::new(d);
     assert_eq!(
         json_of(link.request_now(hermes_detach(), None)),
         Value::Null

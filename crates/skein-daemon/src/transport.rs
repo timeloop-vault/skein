@@ -64,7 +64,7 @@ impl DaemonLink for InProcessLink {
     /// error naming it, so a command meant to be synchronous cannot quietly
     /// start waiting.
     fn request_now(&self, request: Request, stream: Option<ClientStream>) -> Response {
-        let name = request.name();
+        let name = request.name_parts();
         self.dispatcher
             .dispatch(request, stream)
             .now_or_never()

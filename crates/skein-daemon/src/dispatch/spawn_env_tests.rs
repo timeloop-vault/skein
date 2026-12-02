@@ -13,7 +13,7 @@ use crate::harness_kind::HarnessKind;
 use crate::transport::{DaemonLink, InProcessLink};
 
 /// A dispatcher whose settings live in a fresh data dir.
-fn dispatcher() -> (TempDir, Dispatcher) {
+fn dispatcher() -> (TempDir, Arc<Dispatcher>) {
     let data_dir = TempDir::new().unwrap();
     let d = test_dispatcher(data_dir.path());
     (data_dir, d)
@@ -103,7 +103,7 @@ async fn list_harness_agents_answers_for_an_unsupported_kind() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_sync_requests_complete_under_request_now() {
     let (_data, d) = dispatcher();
-    let link = InProcessLink::new(Arc::new(d));
+    let link = InProcessLink::new(d);
     let now = |r| link.request_now(env(r), None);
 
     assert!(json_of(now(SpawnEnvRequest::SettingsLoad)).is_object());

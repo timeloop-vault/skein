@@ -3,15 +3,15 @@
 //! never yield and complete under `DaemonLink::request_now`; the entry walk
 //! runs on the blocking pool.
 
-use skein_proto::Response;
 use skein_proto::request::DesignRequest;
+use skein_proto::{RequestName, Response};
 
 use super::{ClientStream, Dispatcher, blocking, json, missing_stream, reject_stream};
 use crate::design::entries::{list_entries_for_room, room_root, start_design_watch};
 
 pub(super) async fn dispatch(
     d: &Dispatcher,
-    name: &str,
+    name: RequestName,
     request: DesignRequest,
     stream: Option<ClientStream>,
 ) -> Response {

@@ -22,7 +22,7 @@ impl StreamSink<()> for UnitSink {
 }
 
 /// A dispatcher over a db that has one room whose folder is `room_dir`.
-fn dispatcher_with_room(room_dir: &std::path::Path) -> (TempDir, Dispatcher) {
+fn dispatcher_with_room(room_dir: &std::path::Path) -> (TempDir, Arc<Dispatcher>) {
     let dir = TempDir::new().unwrap();
     let d = test_dispatcher(dir.path());
     let room = serde_json::from_value(json!({
@@ -207,7 +207,7 @@ async fn the_sync_requests_complete_under_request_now() {
     let repo_dir = TempDir::new().unwrap();
     git2::Repository::init(repo_dir.path()).unwrap();
     let (_db, d) = dispatcher_with_room(repo_dir.path());
-    let link = InProcessLink::new(Arc::new(d));
+    let link = InProcessLink::new(d);
     let path = path_of(&repo_dir);
 
     let proposed = link

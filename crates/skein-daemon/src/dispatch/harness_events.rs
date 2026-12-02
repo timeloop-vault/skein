@@ -3,8 +3,8 @@
 //! stream and tees it with the runner's phase sink, so the daemon's phase
 //! machine hears every event the client does.
 
-use skein_proto::Response;
 use skein_proto::request::HarnessEventsRequest;
+use skein_proto::{RequestName, Response};
 
 use super::{ClientStream, Dispatcher, blocking, json, missing_stream, reject_stream};
 use crate::harness_events_claude::{ClaudeEvent, claude_events_attach_impl};
@@ -16,7 +16,7 @@ use crate::stream_sink::StreamSink;
 
 /// The Claude event sink a claude attach carries, or the error for no/other stream.
 fn claude_sink(
-    name: &str,
+    name: RequestName,
     stream: Option<ClientStream>,
 ) -> Result<Box<dyn StreamSink<ClaudeEvent>>, String> {
     match stream {
@@ -28,7 +28,7 @@ fn claude_sink(
 
 /// The opencode counterpart of [`claude_sink`].
 fn opencode_sink(
-    name: &str,
+    name: RequestName,
     stream: Option<ClientStream>,
 ) -> Result<Box<dyn StreamSink<OpencodeEvent>>, String> {
     match stream {
@@ -40,7 +40,7 @@ fn opencode_sink(
 
 pub(super) async fn dispatch(
     d: &Dispatcher,
-    name: &str,
+    name: RequestName,
     request: HarnessEventsRequest,
     stream: Option<ClientStream>,
 ) -> Response {

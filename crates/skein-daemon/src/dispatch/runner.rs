@@ -4,8 +4,8 @@
 //! terminal's PTY event stream.
 
 use serde::Serialize;
-use skein_proto::Response;
 use skein_proto::request::RunnerRequest;
+use skein_proto::{RequestName, Response};
 
 use super::{ClientStream, Dispatcher, arg, blocking, json, missing_stream, reject_stream};
 use crate::harness_runner::{EnsureError, EnsureOutcome, EnsureRequest, Refusal, SessionReport};
@@ -69,7 +69,7 @@ fn error_message(e: &EnsureError) -> String {
 
 /// The PTY sink an ensure request carries, or the error for no/other stream.
 fn pty_sink(
-    name: &str,
+    name: RequestName,
     stream: Option<ClientStream>,
 ) -> Result<Box<dyn StreamSink<PtyEvent>>, String> {
     match stream {
@@ -81,7 +81,7 @@ fn pty_sink(
 
 pub(super) async fn dispatch(
     d: &Dispatcher,
-    name: &str,
+    name: RequestName,
     request: RunnerRequest,
     stream: Option<ClientStream>,
 ) -> Response {
