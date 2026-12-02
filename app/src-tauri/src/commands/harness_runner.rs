@@ -1,80 +1,27 @@
 //! The commands over the daemon's `HarnessRunner` (#731): the client asks
 //! for a harness to be running and attaches its terminal; it does not spawn
-//! or kill anything itself.
+//! or kill anything itself. Forwarders to the daemon's dispatcher (#794); the
+//! logic lives in `skein-daemon`'s `dispatch/runner.rs`.
 
-use std::sync::Arc;
-
-use serde::Serialize;
+use skein_daemon::dispatch::ClientStream;
+use skein_proto::Request;
+use skein_proto::request::RunnerRequest;
 use skein_proto::rooms::LaunchMode;
-use tauri::Manager;
 use tauri::ipc::Channel;
 
-use crate::harness_runner::{
-    EnsureError, EnsureOutcome, EnsureRequest, HarnessRunner, Refusal, SessionReport,
-};
-use crate::pty::PtyEvent;
-use crate::pty::command::PtySpawnResult;
+use super::link::{Link, call_json, call_json_stream, now_json};
 use crate::tauri_stream_sink::TauriChannelSink;
 
-/// What `harness_ensure_running` returns: the spawn result the client used to
-/// get from `pty_spawn`, plus whether a process was started and whether it
-/// has already exited.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct EnsureRunningDto {
-    /// False when an existing process was reused.
-    started: bool,
-    #[serde(flatten)]
-    spawn: PtySpawnResult,
-    /// The process has exited (its `Exit` event also arrives on the channel
-    /// when it exited before the attach).
-    exited: bool,
-    exit_code: Option<u32>,
-    /// Pass back to `harness_detach` so a late detach from an old view
-    /// cannot clear a newer view's sink.
-    attach_id: Option<u64>,
-}
-
-impl From<EnsureOutcome> for EnsureRunningDto {
-    fn from(o: EnsureOutcome) -> Self {
-        Self {
-            started: o.started,
-            spawn: o.spawn,
-            exited: o.exit.is_some(),
-            exit_code: o.exit.and_then(|e| e.code),
-            attach_id: o.attach_id,
-        }
-    }
-}
-
-/// `<code>: <sentence>`, so the client can branch on the code.
-fn refusal_message(refusal: Refusal) -> String {
-    let sentence = match refusal {
-        Refusal::UnknownHarness => "no such harness in that room",
-        Refusal::RoomArchived => "the room is archived",
-        Refusal::NoPty => "this harness kind has no terminal",
-        Refusal::NoCmd => "the harness has no command to run",
-        Refusal::FolderMissing => "the room's folder does not exist",
-        Refusal::RepoMismatch => "the folder holds a different repository than the room recorded",
-        Refusal::StaleRecord => "the harness's command changed since the caller read it",
-        Refusal::EmptyShellArgv => "the shell to run has no command",
-        Refusal::Stopped => "the harness is set to stay stopped",
-    };
-    format!("{}: {sentence}", refusal.code())
-}
-
-fn error_message(e: &EnsureError) -> String {
-    match e {
-        EnsureError::Refused(r) => refusal_message(*r),
-        EnsureError::SpawnFailed(_) => e.to_string(),
-    }
+fn runner(request: RunnerRequest) -> Request {
+    Request::Runner(request)
 }
 
 /// Make sure the harness has a process, spawning one from its stored record
 /// when it has none, and attach `on_event` as its terminal output.
 ///
-/// Async + `spawn_blocking`: the spawn probes the CLI, may start a sidecar
-/// and reads the Claude transcript. The errors are `<code>: <sentence>`.
+/// Async + `spawn_blocking` in the daemon: the spawn probes the CLI, may start
+/// a sidecar and reads the Claude transcript. The errors are
+/// `<code>: <sentence>`.
 #[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub(crate) async fn harness_ensure_running(
@@ -86,32 +33,21 @@ pub(crate) async fn harness_ensure_running(
     expect_cmd: Option<Vec<String>>,
     expect_launch: Option<LaunchMode>,
     run_shell: Option<Vec<String>>,
-    on_event: Channel<PtyEvent>,
-    app: tauri::AppHandle,
-) -> Result<EnsureRunningDto, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let runner = Arc::clone(&app.state::<Arc<HarnessRunner>>());
-        runner
-            .ensure_running(
-                &EnsureRequest {
-                    room_id,
-                    harness_id,
-                    rows,
-                    cols,
-                    env_profile,
-                    // #759: a restart is the record's `restartGen`, never a flag.
-                    restart: false,
-                    expect_cmd,
-                    expect_launch,
-                    run_shell,
-                },
-                Some(Box::new(TauriChannelSink::new(on_event))),
-            )
-            .map(EnsureRunningDto::from)
-            .map_err(|e| error_message(&e))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    on_event: Channel<crate::pty::PtyEvent>,
+    link: tauri::State<'_, Link>,
+) -> Result<serde_json::Value, String> {
+    let request = RunnerRequest::EnsureRunning {
+        room_id,
+        harness_id,
+        rows,
+        cols,
+        env_profile,
+        expect_cmd,
+        expect_launch,
+        run_shell,
+    };
+    let stream = ClientStream::Pty(Box::new(TauriChannelSink::new(on_event)));
+    call_json_stream(&link, runner(request), stream).await
 }
 
 /// Kill the harness's process and forget it. Idempotent; `true` when the
@@ -119,12 +55,9 @@ pub(crate) async fn harness_ensure_running(
 #[tauri::command]
 pub(crate) async fn harness_stop(
     harness_id: String,
-    runner: tauri::State<'_, Arc<HarnessRunner>>,
-) -> Result<bool, String> {
-    let runner = Arc::clone(&runner);
-    tauri::async_runtime::spawn_blocking(move || runner.stop_harness(&harness_id))
-        .await
-        .map_err(|e| e.to_string())
+    link: tauri::State<'_, Link>,
+) -> Result<serde_json::Value, String> {
+    call_json(&link, runner(RunnerRequest::Stop { harness_id })).await
 }
 
 /// The client observed a session id for a harness (#755): the daemon owns the
@@ -134,15 +67,15 @@ pub(crate) async fn harness_stop(
 pub(crate) async fn harness_session_report(
     room_id: String,
     harness_id: String,
-    report: SessionReport,
-    runner: tauri::State<'_, Arc<HarnessRunner>>,
-) -> Result<bool, String> {
-    let runner = Arc::clone(&runner);
-    tauri::async_runtime::spawn_blocking(move || {
-        runner.report_session(&room_id, &harness_id, report)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    report: serde_json::Value,
+    link: tauri::State<'_, Link>,
+) -> Result<serde_json::Value, String> {
+    let request = RunnerRequest::SessionReport {
+        room_id,
+        harness_id,
+        report,
+    };
+    call_json(&link, runner(request)).await
 }
 
 /// The view went away: clear the terminal's sink. Never kills. `true` when a
@@ -153,10 +86,11 @@ pub(crate) async fn harness_session_report(
 pub(crate) fn harness_detach(
     harness_id: String,
     attach_id: Option<u64>,
-    runner: tauri::State<'_, Arc<HarnessRunner>>,
-) -> bool {
-    match attach_id {
-        Some(id) => runner.detach_view_if(&harness_id, id),
-        None => runner.detach_view(&harness_id),
-    }
+    link: tauri::State<'_, Link>,
+) -> Result<serde_json::Value, String> {
+    let request = RunnerRequest::Detach {
+        harness_id,
+        attach_id,
+    };
+    now_json(&link, runner(request), None)
 }

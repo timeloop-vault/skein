@@ -1,0 +1,150 @@
+//! The harness-runner group (#794): what the `harness_*` runner commands did.
+//! `Detach` is a plain function in the app, so its arm never awaits and it
+//! completes under `DaemonLink::request_now`. `EnsureRunning` takes the
+//! terminal's PTY event stream.
+
+use serde::Serialize;
+use skein_proto::request::RunnerRequest;
+use skein_proto::{RequestName, Response};
+
+use super::{ClientStream, Dispatcher, arg, blocking, json, missing_stream, reject_stream};
+use crate::harness_runner::{EnsureError, EnsureOutcome, EnsureRequest, Refusal, SessionReport};
+use crate::pty::PtyEvent;
+use crate::pty::command::PtySpawnResult;
+use crate::stream_sink::StreamSink;
+
+/// What `harness_ensure_running` returns: the spawn result the client used to
+/// get from `pty_spawn`, plus whether a process was started and whether it
+/// has already exited.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct EnsureRunningDto {
+    /// False when an existing process was reused.
+    started: bool,
+    #[serde(flatten)]
+    spawn: PtySpawnResult,
+    /// The process has exited (its `Exit` event also arrives on the channel
+    /// when it exited before the attach).
+    exited: bool,
+    exit_code: Option<u32>,
+    /// Pass back to `harness_detach` so a late detach from an old view
+    /// cannot clear a newer view's sink.
+    attach_id: Option<u64>,
+}
+
+impl From<EnsureOutcome> for EnsureRunningDto {
+    fn from(o: EnsureOutcome) -> Self {
+        Self {
+            started: o.started,
+            spawn: o.spawn,
+            exited: o.exit.is_some(),
+            exit_code: o.exit.and_then(|e| e.code),
+            attach_id: o.attach_id,
+        }
+    }
+}
+
+/// `<code>: <sentence>`, so the client can branch on the code.
+fn refusal_message(refusal: Refusal) -> String {
+    let sentence = match refusal {
+        Refusal::UnknownHarness => "no such harness in that room",
+        Refusal::RoomArchived => "the room is archived",
+        Refusal::NoPty => "this harness kind has no terminal",
+        Refusal::NoCmd => "the harness has no command to run",
+        Refusal::FolderMissing => "the room's folder does not exist",
+        Refusal::RepoMismatch => "the folder holds a different repository than the room recorded",
+        Refusal::StaleRecord => "the harness's command changed since the caller read it",
+        Refusal::EmptyShellArgv => "the shell to run has no command",
+        Refusal::Stopped => "the harness is set to stay stopped",
+    };
+    format!("{}: {sentence}", refusal.code())
+}
+
+fn error_message(e: &EnsureError) -> String {
+    match e {
+        EnsureError::Refused(r) => refusal_message(*r),
+        EnsureError::SpawnFailed(_) => e.to_string(),
+    }
+}
+
+/// The PTY sink an ensure request carries, or the error for no/other stream.
+fn pty_sink(
+    name: RequestName,
+    stream: Option<ClientStream>,
+) -> Result<Box<dyn StreamSink<PtyEvent>>, String> {
+    match stream {
+        Some(ClientStream::Pty(sink)) => Ok(sink),
+        Some(_) => Err(format!("{name} needs a pty stream")),
+        None => Err(missing_stream(name)),
+    }
+}
+
+pub(super) async fn dispatch(
+    d: &Dispatcher,
+    name: RequestName,
+    request: RunnerRequest,
+    stream: Option<ClientStream>,
+) -> Response {
+    let runner = d.harness_runner.clone();
+    if let RunnerRequest::EnsureRunning {
+        room_id,
+        harness_id,
+        rows,
+        cols,
+        env_profile,
+        expect_cmd,
+        expect_launch,
+        run_shell,
+    } = request
+    {
+        let sink = pty_sink(name, stream)?;
+        // Async + blocking pool: the spawn probes the CLI, may start a
+        // sidecar and reads the Claude transcript.
+        let outcome = blocking(move || {
+            runner
+                .ensure_running(
+                    &EnsureRequest {
+                        room_id,
+                        harness_id,
+                        rows,
+                        cols,
+                        env_profile,
+                        // #759: a restart is the record's `restartGen`, never a flag.
+                        restart: false,
+                        expect_cmd,
+                        expect_launch,
+                        run_shell,
+                    },
+                    Some(sink),
+                )
+                .map(EnsureRunningDto::from)
+                .map_err(|e| error_message(&e))
+        })
+        .await?;
+        return json(&outcome);
+    }
+    reject_stream(name, stream.as_ref())?;
+    match request {
+        RunnerRequest::Stop { harness_id } => {
+            // Blocking (a kill), so off the executor.
+            json(&blocking(move || Ok(runner.stop_harness(&harness_id))).await?)
+        }
+        RunnerRequest::SessionReport {
+            room_id,
+            harness_id,
+            report,
+        } => {
+            let report: SessionReport = arg("harness_session_report", "report", report)?;
+            // Blocking (a db write).
+            json(&blocking(move || runner.report_session(&room_id, &harness_id, report)).await?)
+        }
+        RunnerRequest::Detach {
+            harness_id,
+            attach_id,
+        } => json(&match attach_id {
+            Some(id) => runner.detach_view_if(&harness_id, id),
+            None => runner.detach_view(&harness_id),
+        }),
+        RunnerRequest::EnsureRunning { .. } => unreachable!("handled above"),
+    }
+}

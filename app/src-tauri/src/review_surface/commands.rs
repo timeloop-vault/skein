@@ -1,51 +1,36 @@
 //! The Tauri boundary.
 //!
-//! Fifteen commands, all the same shape: clone the `Database` handle, do
-//! the work on the blocking pool, collapse the error to a `String`.
-//! Every one of them stats or reads files, walks a revision list, or
-//! touches sqlite, and the pane calls the first two on every debounced
-//! watcher tick — exactly the work #171/#172 want off the main thread.
-//!
-//! The logic lives in the sibling modules; keeping it out of here is
-//! what lets it be read and changed without a Tauri runtime in the way.
+//! Fifteen commands, all forwarders to the daemon's dispatcher (#794). The
+//! logic, the blocking-pool use (#171/#172) and the one event are in
+//! `skein-daemon`'s `dispatch/review_surface.rs` and `review_surface/`.
 
-use std::sync::Arc;
+use skein_proto::Request;
+use skein_proto::request::ReviewSurfaceRequest as R;
 
-use super::Scope;
-use super::dto::{CommentDto, FileDetailDto, NewThread, ReviewScopeDto, ThreadDto};
-use super::element::{SeenInput, element_threads_impl, seen_impl};
-use super::image::image_bytes_impl;
-use super::query::{file_impl, scope_impl};
-use super::signoff::{self, SignoffStatus};
-use super::write::add_thread_impl;
-use crate::db::{Database, ReviewCommentRow};
-use crate::design::PreviewState;
-use crate::design::commands::room_root;
-use crate::event_sink::SharedEventSink;
-use crate::review::now_ms;
-use skein_daemon::review::{REVIEW_CHANGED_EVENT, ReviewChanged};
+use crate::commands::link::{Link, call_bytes, call_json};
+
+type Json = Result<serde_json::Value, String>;
+
+async fn call(link: &Link, r: R) -> Json {
+    call_json(link, Request::ReviewSurface(r)).await
+}
 
 /// The review header, commit list and file list for one scope.
 #[tauri::command]
 pub async fn review_scope(
     room_id: String,
     cwd: String,
-    scope: Option<Scope>,
+    scope: Option<serde_json::Value>,
     commit_sha: Option<String>,
-    db: tauri::State<'_, Arc<Database>>,
-) -> Result<ReviewScopeDto, String> {
-    let db = Arc::clone(&db);
-    tauri::async_runtime::spawn_blocking(move || {
-        scope_impl(
-            &db,
-            &room_id,
-            &cwd,
-            scope.unwrap_or_default(),
-            commit_sha.as_deref(),
-        )
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    link: tauri::State<'_, Link>,
+) -> Json {
+    let r = R::Scope {
+        room_id,
+        cwd,
+        scope,
+        commit_sha,
+    };
+    call(&link, r).await
 }
 
 /// One file's diff, plus every thread on it re-anchored to right now.
@@ -54,23 +39,18 @@ pub async fn review_file(
     room_id: String,
     cwd: String,
     path: String,
-    scope: Option<Scope>,
+    scope: Option<serde_json::Value>,
     commit_sha: Option<String>,
-    db: tauri::State<'_, Arc<Database>>,
-) -> Result<FileDetailDto, String> {
-    let db = Arc::clone(&db);
-    tauri::async_runtime::spawn_blocking(move || {
-        file_impl(
-            &db,
-            &room_id,
-            &cwd,
-            &path,
-            scope.unwrap_or_default(),
-            commit_sha.as_deref(),
-        )
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    link: tauri::State<'_, Link>,
+) -> Json {
+    let r = R::File {
+        room_id,
+        cwd,
+        path,
+        scope,
+        commit_sha,
+    };
+    call(&link, r).await
 }
 
 /// One side of one image file's raw bytes, for the review pane's
@@ -82,27 +62,20 @@ pub async fn review_image_bytes(
     room_id: String,
     cwd: String,
     path: String,
-    scope: Scope,
+    scope: serde_json::Value,
     commit_sha: Option<String>,
     side: String,
-    db: tauri::State<'_, Arc<Database>>,
+    link: tauri::State<'_, Link>,
 ) -> Result<tauri::ipc::Response, String> {
-    let db = Arc::clone(&db);
-    tauri::async_runtime::spawn_blocking(move || {
-        image_bytes_impl(
-            &db,
-            &room_id,
-            &cwd,
-            &path,
-            scope,
-            commit_sha.as_deref(),
-            &side,
-            skein_review::MAX_IMAGE_BYTES,
-        )
-    })
-    .await
-    .map_err(|e| e.to_string())?
-    .map(tauri::ipc::Response::new)
+    let r = R::ImageBytes {
+        room_id,
+        cwd,
+        path,
+        scope,
+        commit_sha,
+        side,
+    };
+    call_bytes(&link, Request::ReviewSurface(r)).await
 }
 
 /// Open a thread with its first comment.
@@ -110,57 +83,33 @@ pub async fn review_image_bytes(
 pub async fn review_add_thread(
     room_id: String,
     cwd: String,
-    thread: NewThread,
-    db: tauri::State<'_, Arc<Database>>,
-    preview: tauri::State<'_, Arc<PreviewState>>,
-) -> Result<ThreadDto, String> {
-    let db = Arc::clone(&db);
-    let preview = Arc::clone(&preview);
-    tauri::async_runtime::spawn_blocking(move || {
-        let served = preview.served_digests(&room_id);
-        add_thread_impl(&db, &room_id, &cwd, &thread, &served)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    thread: serde_json::Value,
+    link: tauri::State<'_, Link>,
+) -> Json {
+    let r = R::AddThread {
+        room_id,
+        cwd,
+        thread,
+    };
+    call(&link, r).await
 }
 
 /// Record where the design pane found an element thread's element
-/// (#434). Updates the last-seen placement only, never the anchor.
-/// Emits `skein://review-changed` only when the placement materially
-/// changed (state, selector, rect or stamp), so the review pane, which
-/// shows `unknown` until the design pane reports, refetches once; an
-/// identical re-report stays quiet, which keeps the refetch loop closed.
+/// (#434). The daemon emits `skein://review-changed` when the placement
+/// materially changed.
 #[tauri::command]
 pub async fn review_element_seen(
     room_id: String,
     thread_id: String,
-    seen: SeenInput,
-    events: tauri::State<'_, SharedEventSink>,
-    db: tauri::State<'_, Arc<Database>>,
-    preview: tauri::State<'_, Arc<PreviewState>>,
-) -> Result<(), String> {
-    let db = Arc::clone(&db);
-    let preview = Arc::clone(&preview);
-    let emit_room = room_id.clone();
-    let changed = tauri::async_runtime::spawn_blocking(move || {
-        let root = room_root(&db, &room_id)?;
-        let served = preview.served_digests(&room_id);
-        seen_impl(&db, &room_id, &root, &thread_id, &seen, &served)
-    })
-    .await
-    .map_err(|e| e.to_string())??;
-    if changed
-        && let Err(e) = crate::event_sink::emit(
-            events.as_ref(),
-            REVIEW_CHANGED_EVENT,
-            &ReviewChanged {
-                room_id: emit_room.clone(),
-            },
-        )
-    {
-        tracing::warn!(room_id = emit_room, error = %e, "review: element-seen emit failed");
-    }
-    Ok(())
+    seen: serde_json::Value,
+    link: tauri::State<'_, Link>,
+) -> Json {
+    let r = R::ElementSeen {
+        room_id,
+        thread_id,
+        seen,
+    };
+    call(&link, r).await
 }
 
 /// Every element thread on one entry HTML, resolved included — the
@@ -169,15 +118,9 @@ pub async fn review_element_seen(
 pub async fn review_element_threads(
     room_id: String,
     entry: String,
-    db: tauri::State<'_, Arc<Database>>,
-) -> Result<Vec<ThreadDto>, String> {
-    let db = Arc::clone(&db);
-    tauri::async_runtime::spawn_blocking(move || {
-        let root = room_root(&db, &room_id)?;
-        element_threads_impl(&db, &room_id, &root, &entry)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    link: tauri::State<'_, Link>,
+) -> Json {
+    call(&link, R::ElementThreads { room_id, entry }).await
 }
 
 /// Reply on an existing thread (D5: flat, with replies).
@@ -186,32 +129,14 @@ pub async fn review_reply(
     room_id: String,
     thread_id: String,
     body: String,
-    db: tauri::State<'_, Arc<Database>>,
-) -> Result<CommentDto, String> {
-    let db = Arc::clone(&db);
-    tauri::async_runtime::spawn_blocking(move || {
-        if body.trim().is_empty() {
-            return Err("a comment needs a body".to_string());
-        }
-        if db.review_thread(&thread_id)?.is_none() {
-            return Err("that thread no longer exists".to_string());
-        }
-        let now = now_ms();
-        let row = ReviewCommentRow {
-            id: uuid::Uuid::new_v4().to_string(),
-            thread_id,
-            room_id,
-            author_kind: "user".to_string(),
-            author_id: None,
-            body,
-            created_ms: now,
-            updated_ms: now,
-        };
-        db.insert_review_comment(&row)?;
-        Ok(CommentDto::from(row))
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    link: tauri::State<'_, Link>,
+) -> Json {
+    let r = R::Reply {
+        room_id,
+        thread_id,
+        body,
+    };
+    call(&link, r).await
 }
 
 /// Edit a comment's text.
@@ -219,76 +144,39 @@ pub async fn review_reply(
 pub async fn review_edit_comment(
     comment_id: String,
     body: String,
-    db: tauri::State<'_, Arc<Database>>,
-) -> Result<(), String> {
-    let db = Arc::clone(&db);
-    tauri::async_runtime::spawn_blocking(move || {
-        if body.trim().is_empty() {
-            return Err("a comment needs a body".to_string());
-        }
-        if db.update_review_comment(&comment_id, &body, now_ms())? {
-            Ok(())
-        } else {
-            Err("that comment no longer exists".to_string())
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    link: tauri::State<'_, Link>,
+) -> Json {
+    call(&link, R::EditComment { comment_id, body }).await
 }
 
 /// Delete a comment. Returns the thread id when that emptied the whole
 /// thread, so the caller can drop it from the gutter.
 #[tauri::command]
-pub async fn review_delete_comment(
-    comment_id: String,
-    db: tauri::State<'_, Arc<Database>>,
-) -> Result<Option<String>, String> {
-    let db = Arc::clone(&db);
-    tauri::async_runtime::spawn_blocking(move || db.delete_review_comment(&comment_id))
-        .await
-        .map_err(|e| e.to_string())?
+pub async fn review_delete_comment(comment_id: String, link: tauri::State<'_, Link>) -> Json {
+    call(&link, R::DeleteComment { comment_id }).await
 }
 
 /// Delete a whole thread and every comment on it.
-///
-/// Separate from deleting the last comment one at a time: retracting a
-/// review remark is one action in the user's head, and making them
-/// delete four replies to undo one thread is the sort of friction that
-/// leaves stale threads lying in the gutter instead.
 #[tauri::command]
-pub async fn review_delete_thread(
-    thread_id: String,
-    db: tauri::State<'_, Arc<Database>>,
-) -> Result<(), String> {
-    let db = Arc::clone(&db);
-    tauri::async_runtime::spawn_blocking(move || db.delete_review_thread(&thread_id).map(|_| ()))
-        .await
-        .map_err(|e| e.to_string())?
+pub async fn review_delete_thread(thread_id: String, link: tauri::State<'_, Link>) -> Json {
+    call(&link, R::DeleteThread { thread_id }).await
 }
 
-/// Resolve or reopen a thread.
-///
-/// Human-only, and deliberately so: D8 keeps resolve out of the agent's
-/// verbs, because an agent that can resolve its own comments removes
-/// the gate the loop exists to provide.
+/// Resolve or reopen a thread. Human-only (D8).
 #[tauri::command]
 pub async fn review_resolve_thread(
     thread_id: String,
     resolved: bool,
-    db: tauri::State<'_, Arc<Database>>,
-) -> Result<(), String> {
-    let db = Arc::clone(&db);
-    tauri::async_runtime::spawn_blocking(move || {
-        let now = now_ms();
-        let stamp = if resolved { Some(now) } else { None };
-        if db.set_review_thread_resolved(&thread_id, stamp, now)? {
-            Ok(())
-        } else {
-            Err("that thread no longer exists".to_string())
-        }
-    })
+    link: tauri::State<'_, Link>,
+) -> Json {
+    call(
+        &link,
+        R::ResolveThread {
+            thread_id,
+            resolved,
+        },
+    )
     .await
-    .map_err(|e| e.to_string())?
 }
 
 /// Mark a file as looked at, or un-mark it.
@@ -298,18 +186,15 @@ pub async fn review_mark_viewed(
     path: String,
     content_hash: String,
     viewed: bool,
-    db: tauri::State<'_, Arc<Database>>,
-) -> Result<(), String> {
-    let db = Arc::clone(&db);
-    tauri::async_runtime::spawn_blocking(move || {
-        if viewed {
-            db.set_review_viewed(&room_id, &path, &content_hash, now_ms())
-        } else {
-            db.clear_review_viewed(&room_id, &path)
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    link: tauri::State<'_, Link>,
+) -> Json {
+    let r = R::MarkViewed {
+        room_id,
+        path,
+        content_hash,
+        viewed,
+    };
+    call(&link, r).await
 }
 
 /// Point the room's review at a different base ref.
@@ -318,15 +203,14 @@ pub async fn review_set_base(
     room_id: String,
     cwd: String,
     base_ref: String,
-    db: tauri::State<'_, Arc<Database>>,
-) -> Result<ReviewScopeDto, String> {
-    let db = Arc::clone(&db);
-    tauri::async_runtime::spawn_blocking(move || {
-        db.set_review_base_ref(&room_id, &base_ref, now_ms())?;
-        scope_impl(&db, &room_id, &cwd, Scope::Branch, None)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    link: tauri::State<'_, Link>,
+) -> Json {
+    let r = R::SetBase {
+        room_id,
+        cwd,
+        base_ref,
+    };
+    call(&link, r).await
 }
 
 // ── the reviewer's sign-off (#214) ────────────────────────────────
@@ -336,32 +220,26 @@ pub async fn review_set_base(
 pub async fn review_signoff_status(
     room_id: String,
     cwd: String,
-    db: tauri::State<'_, Arc<Database>>,
-) -> Result<SignoffStatus, String> {
-    let db = Arc::clone(&db);
-    tauri::async_runtime::spawn_blocking(move || signoff::status_impl(&db, &room_id, &cwd))
-        .await
-        .map_err(|e| e.to_string())?
+    link: tauri::State<'_, Link>,
+) -> Json {
+    call(&link, R::SignoffStatus { room_id, cwd }).await
 }
 
-/// Approve the room's work, or withdraw an approval.
-///
-/// Confirmed in the pane first. The approved sha is read here rather
-/// than taken from the caller: the pane's HEAD is from its last
-/// refresh, and an approval has to name the commit that exists when
-/// the button is pressed.
+/// Approve the room's work, or withdraw an approval. The approved sha is
+/// read in the daemon, not taken from the caller.
 #[tauri::command]
 pub async fn review_set_signoff(
     room_id: String,
     cwd: String,
     approved: bool,
     note: Option<String>,
-    db: tauri::State<'_, Arc<Database>>,
-) -> Result<SignoffStatus, String> {
-    let db = Arc::clone(&db);
-    tauri::async_runtime::spawn_blocking(move || {
-        signoff::set_impl(&db, &room_id, &cwd, approved, note.as_deref(), now_ms())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    link: tauri::State<'_, Link>,
+) -> Json {
+    let r = R::SetSignoff {
+        room_id,
+        cwd,
+        approved,
+        note,
+    };
+    call(&link, r).await
 }

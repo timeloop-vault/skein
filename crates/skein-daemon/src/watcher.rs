@@ -24,6 +24,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use notify_debouncer_mini::notify::event::{AccessKind, AccessMode};
@@ -128,9 +129,11 @@ impl WatcherError {
 /// the watcher should run — dropping it stops the watch.
 type ManagedDebouncer = Debouncer<ReadFilteredWatcher>;
 
-#[derive(Default)]
+/// Cloning shares the watch table: the dispatcher and the app's managed
+/// state hold the same watches (#794).
+#[derive(Default, Clone)]
 pub struct WatcherManager {
-    inner: Mutex<HashMap<String, ManagedDebouncer>>,
+    inner: Arc<Mutex<HashMap<String, ManagedDebouncer>>>,
 }
 
 impl WatcherManager {

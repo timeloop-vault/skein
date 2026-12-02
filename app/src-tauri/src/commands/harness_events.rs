@@ -1,21 +1,20 @@
 //! The harness telemetry attach/detach commands: Claude's JSONL tail
-//! and opencode's SSE subscription.
+//! and opencode's SSE subscription. Forwarders to the daemon's dispatcher
+//! (#794); the logic lives in `skein-daemon`'s `dispatch/harness_events.rs`.
 
-use std::sync::Arc;
-
-use tauri::Manager;
+use skein_daemon::dispatch::ClientStream;
+use skein_daemon::harness_events_claude::ClaudeEvent;
+use skein_daemon::harness_events_opencode::OpencodeEvent;
+use skein_proto::Request;
+use skein_proto::request::HarnessEventsRequest;
 use tauri::ipc::Channel;
 
-use crate::harness_events_claude::{
-    ClaudeEvent, ClaudeEventsManager, ReattachOutcome, claude_events_attach_impl,
-};
-use crate::harness_events_opencode::{
-    OpencodeAttachArgs, OpencodeEvent, OpencodeEventsManager, opencode_events_attach_impl,
-};
-use crate::harness_runner::HarnessRunner;
-use crate::opencode_sidecar::OpencodeSidecarManager;
+use super::link::{Link, call_json, call_json_stream};
 use crate::tauri_stream_sink::TauriChannelSink;
-use skein_daemon::harness_phase::sinks::Tee;
+
+fn events(request: HarnessEventsRequest) -> Request {
+    Request::HarnessEvents(request)
+}
 
 /// Start tailing the Claude JSONL session log for a harness. Emits
 /// semantic `ClaudeEvent` values over `on_event` whenever the file
@@ -27,13 +26,9 @@ use skein_daemon::harness_phase::sinks::Tee;
 /// for the frontend to log, but the frontend treats it as soft —
 /// notifications keep working from the chunk-based path.
 ///
-/// Async: on first attach, `ClaudeEventsManager::attach` reads the
-/// whole existing JSONL file to derive the current phase and backfill
-/// actions (#80) before it starts tailing — for a long-running resumed
-/// conversation that is real disk I/O, off the main thread (#171).
-/// `ClaudeEventsManager` isn't `Arc`-wrapped, so the blocking closure
-/// re-resolves it off an owned `AppHandle`.
-#[allow(clippy::too_many_arguments)]
+/// Async: on first attach the daemon reads the whole existing JSONL
+/// file to derive the current phase and backfill actions (#80) before
+/// it starts tailing, on its blocking pool (#171).
 #[tauri::command]
 pub(crate) async fn claude_events_attach(
     harness_id: String,
@@ -42,39 +37,17 @@ pub(crate) async fn claude_events_attach(
     cwd: String,
     fresh_process: bool,
     on_event: Channel<ClaudeEvent>,
-    app: tauri::AppHandle,
-    runner: tauri::State<'_, Arc<HarnessRunner>>,
-) -> Result<(), String> {
-    let log_harness_id = harness_id.clone();
-    // A new attach replaces the daemon's own adapter, so its
-    // phase translator is told first and fed beside the client's channel.
-    let phase_sink = runner.claude_phase_sink(&harness_id);
-    runner.phase().claude_attached(&harness_id);
-    let join_result = tauri::async_runtime::spawn_blocking(move || {
-        let manager = app.state::<ClaudeEventsManager>();
-        claude_events_attach_impl(
-            &manager,
-            harness_id,
-            room_id,
-            &session_id,
-            &cwd,
-            fresh_process,
-            Tee::new(TauriChannelSink::new(on_event), phase_sink),
-        )
-    })
-    .await;
-
-    join_result.unwrap_or_else(|join_error| {
-        // The blocking closure panicked — `attach`'s own error
-        // path never runs, so without this the frontend just sees
-        // its request hang, then error out with no explanation.
-        tracing::warn!(
-            harness_id = %log_harness_id,
-            error = %join_error,
-            "claude_events_attach: spawn_blocking join failed (panic inside attach?)"
-        );
-        Err(join_error.to_string())
-    })
+    link: tauri::State<'_, Link>,
+) -> Result<serde_json::Value, String> {
+    let request = HarnessEventsRequest::ClaudeAttach {
+        harness_id,
+        room_id,
+        session_id,
+        cwd,
+        fresh_process,
+    };
+    let stream = ClientStream::Claude(Box::new(TauriChannelSink::new(on_event)));
+    call_json_stream(&link, events(request), stream).await
 }
 
 /// The client's tail channel is going away. The runner swaps in its own
@@ -83,12 +56,13 @@ pub(crate) async fn claude_events_attach(
 #[tauri::command]
 pub(crate) async fn claude_events_detach(
     harness_id: String,
-    runner: tauri::State<'_, Arc<HarnessRunner>>,
-) -> Result<(), String> {
-    let runner = Arc::clone(&runner);
-    tauri::async_runtime::spawn_blocking(move || runner.release_events(&harness_id))
-        .await
-        .map_err(|e| e.to_string())
+    link: tauri::State<'_, Link>,
+) -> Result<serde_json::Value, String> {
+    call_json(
+        &link,
+        events(HarnessEventsRequest::ClaudeDetach { harness_id }),
+    )
+    .await
 }
 
 /// Manually trigger the #410 dead-tail recovery check for `harness_id`
@@ -98,53 +72,19 @@ pub(crate) async fn claude_events_detach(
 /// the frontend (`reattachClaudeTelemetry` in `harnessEvents.ts`)
 /// matches on the exact string.
 ///
-/// Modelled on `claude_events_attach` above: `async fn` +
-/// `spawn_blocking`, since a dead tail actually being reattached runs a
-/// full `attach_at`'s worth of disk I/O (`scan_history` over the whole
-/// transcript) — `ClaudeEventsManager` isn't `Arc`-wrapped, so the
-/// blocking closure re-resolves it off an owned `AppHandle`, same as
-/// `claude_events_attach` does.
+/// Async: a dead tail actually being reattached runs a full `attach_at`'s
+/// worth of disk I/O (`scan_history` over the whole transcript), on the
+/// daemon's blocking pool.
 #[tauri::command]
 pub(crate) async fn claude_events_reattach(
     harness_id: String,
-    app: tauri::AppHandle,
-) -> Result<ReattachOutcome, String> {
-    tracing::info!(harness_id, "claude_events_reattach: called");
-    let log_harness_id = harness_id.clone();
-    let join_result = tauri::async_runtime::spawn_blocking(move || {
-        let manager = app.state::<ClaudeEventsManager>();
-        manager.reattach(&harness_id)
-    })
-    .await;
-
-    match join_result {
-        Ok(Ok(outcome)) => {
-            tracing::info!(
-                harness_id = %log_harness_id,
-                ?outcome,
-                "claude_events_reattach: done"
-            );
-            Ok(outcome)
-        }
-        Ok(Err(e)) => {
-            tracing::warn!(
-                harness_id = %log_harness_id,
-                error = %e,
-                "claude_events_reattach: failed"
-            );
-            Err(e.to_string())
-        }
-        Err(join_error) => {
-            // The blocking closure panicked — mirrors
-            // `claude_events_attach`'s identical handling below it.
-            tracing::warn!(
-                harness_id = %log_harness_id,
-                error = %join_error,
-                "claude_events_reattach: spawn_blocking join failed (panic inside reattach?)"
-            );
-            Err(join_error.to_string())
-        }
-    }
+    link: tauri::State<'_, Link>,
+) -> Result<serde_json::Value, String> {
+    call_json(
+        &link,
+        events(HarnessEventsRequest::ClaudeReattach { harness_id }),
+    )
+    .await
 }
 
 /// Start subscribing to opencode's `/event` SSE stream on `127.0.0.1:<port>`.
@@ -161,7 +101,7 @@ pub(crate) async fn claude_events_reattach(
 /// reader, and that requires a runtime context. The function itself
 /// returns immediately; the spawned task lives on until
 /// `opencode_events_detach` is called or the manager is dropped.
-#[allow(clippy::needless_pass_by_value, clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub(crate) async fn opencode_events_attach(
     harness_id: String,
@@ -171,25 +111,18 @@ pub(crate) async fn opencode_events_attach(
     session_id: Option<String>,
     sidecar_generation: Option<u64>,
     on_event: Channel<OpencodeEvent>,
-    manager: tauri::State<'_, OpencodeEventsManager>,
-    sidecars: tauri::State<'_, OpencodeSidecarManager>,
-    runner: tauri::State<'_, Arc<HarnessRunner>>,
-) -> Result<(), String> {
-    let phase_sink = runner.opencode_phase_sink(&harness_id);
-    runner.phase().opencode_attached(&harness_id);
-    opencode_events_attach_impl(
-        &manager,
-        &sidecars,
-        OpencodeAttachArgs {
-            harness_id,
-            room_id,
-            cwd,
-            port,
-            session_id,
-            sidecar_generation,
-        },
-        Tee::new(TauriChannelSink::new(on_event), phase_sink),
-    )
+    link: tauri::State<'_, Link>,
+) -> Result<serde_json::Value, String> {
+    let request = HarnessEventsRequest::OpencodeAttach {
+        harness_id,
+        room_id,
+        cwd,
+        port,
+        session_id,
+        sidecar_generation,
+    };
+    let stream = ClientStream::Opencode(Box::new(TauriChannelSink::new(on_event)));
+    call_json_stream(&link, events(request), stream).await
 }
 
 /// The client's SSE channel is going away; same handling as
@@ -197,10 +130,11 @@ pub(crate) async fn opencode_events_attach(
 #[tauri::command]
 pub(crate) async fn opencode_events_detach(
     harness_id: String,
-    runner: tauri::State<'_, Arc<HarnessRunner>>,
-) -> Result<(), String> {
-    let runner = Arc::clone(&runner);
-    tauri::async_runtime::spawn_blocking(move || runner.release_events(&harness_id))
-        .await
-        .map_err(|e| e.to_string())
+    link: tauri::State<'_, Link>,
+) -> Result<serde_json::Value, String> {
+    call_json(
+        &link,
+        events(HarnessEventsRequest::OpencodeDetach { harness_id }),
+    )
+    .await
 }

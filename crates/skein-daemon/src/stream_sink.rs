@@ -15,3 +15,10 @@ pub trait StreamSink<T>: Send + Sync + 'static {
     /// The receiver is gone, or the item could not be delivered.
     fn send(&self, item: T) -> Result<(), String>;
 }
+
+/// A boxed sink is a sink, so a dispatcher can pass the client's stream on.
+impl<T: 'static> StreamSink<T> for Box<dyn StreamSink<T>> {
+    fn send(&self, item: T) -> Result<(), String> {
+        (**self).send(item)
+    }
+}

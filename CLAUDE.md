@@ -111,8 +111,9 @@ will tell you:
     │                                #   #756), HarnessEvent/HarnessAction (harness_log), HarnessKind,
     │                                #   PendingDto/TranscriptStatDto (resume), DropReason
     │                                #   (spawn_env), events.rs (#757: Sequenced/LoggedEvent/Replay, the
-    │                                #   event seq envelope), and PROTO_VERSION. No handshake (#584), no
-    │                                #   framing (transport phase, #585/#582)
+    │                                #   event seq envelope), request/ (#794: Request, one enum per
+    │                                #   command group, Reply, Response) and PROTO_VERSION. No
+    │                                #   handshake (#584), no framing (transport phase, #585/#582)
     ├── crates/skein-daemon/         # The Tauri-free server side (#580): `cargo tree -p
     │   └── src/                     #   skein-daemon` lists no tauri. Depends on skein-proto,
     │                                #   skein-harness, skein-git. Holds db/ (the sqlite layer),
@@ -145,7 +146,8 @@ will tell you:
     │                                #   Arc<SpawnEnvState>), and daemon.rs (`Daemon::build`
     │                                #   constructs every piece and returns the two server
     │                                #   futures) and transport.rs (`InProcessTransport`:
-    │                                #   events + client requests + capture). No `tauri`
+    │                                #   events + client requests + capture; since #794 also
+    │                                #   the `DaemonLink` trait and `InProcessLink`). No `tauri`
     │                                #   anywhere in it. #734 made create_room, close_room,
     │                                #   open_harness and close_harness run in the daemon
     │                                #   (verbs/{room_create/,room_close,harness_control,
@@ -192,6 +194,12 @@ will tell you:
     │                                #   writes harness_events and emits skein://harness-phase,
     │                                #   transcript_sampler for the supervisor, tests/ folders)
     │                                #   and pty/observer (the tap on a PTY's output and exit).
+    │                                #   #794 added dispatch/ (`Dispatcher::from_daemon`, one
+    │                                #   module per command group, one exhaustive match, and
+    │                                #   `ClientStream`, the typed sink a streaming command
+    │                                #   passes beside its request) and, in transport.rs, the
+    │                                #   `DaemonLink` trait (`request`, and `request_now` for
+    │                                #   commands that must stay sync) with `InProcessLink`
     │                                #   #733 added prompt_delivery/ (the ONE deliverer: the
     │                                #   `skein-delivery` worker owns DeliveryCore; gate.rs is
     │                                #   the send gate, a port of canSendPrompt, with
@@ -485,10 +493,15 @@ will tell you:
     │       │                        #   Since #582 the state and servers are setup/embed.rs:
     │       │                        #   it builds the InProcessTransport from the app handle,
     │       │                        #   calls skein-daemon's `Daemon::build`, `app.manage`s
-    │       │                        #   each piece and spawns the two listeners
+    │       │                        #   each piece and spawns the two listeners. Since #794 it
+    │       │                        #   also builds the `Dispatcher` and manages the link, not
+    │       │                        #   the pieces: only the link, db, sidecars and spawn env
     │       ├── src/commands.rs +    # The shell's own commands by domain: pty, harness
     │       │   commands/            #   events, hermes work, harness log rows, rooms, fs,
-    │       │                        #   git, spawn env, app
+    │       │                        #   git, spawn env, app. Since #794 the 100 daemon-bound
+    │       │                        #   ones are forwarders with the same name and params:
+    │       │                        #   build a `Request`, send it over the managed `Link`
+    │       │                        #   (commands/link.rs); 19 are app-only
     │       ├── (pty/)               # Moved to crates/skein-daemon (#581), re-exported here at
     │       │                        #   the old path (commands/pty.rs keeps the Tauri wrappers).
     │       │                        #   PtyManager (portable-pty); 4 threads per spawn (raw

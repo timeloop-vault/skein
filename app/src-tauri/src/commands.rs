@@ -8,8 +8,14 @@
 //! handler lists can't be composed — commands are grouped by module path
 //! in the single list instead.
 //!
+//! Every daemon-bound command is a forwarder (#794): it builds a `Request`
+//! and sends it over the managed `Link` (`link.rs`); the logic is in
+//! `skein-daemon`'s `dispatch/`. The commands that stay in the app (open
+//! request, OS notifications, CLI shim, updater proxy) pull their own state.
+//!
 //! # Where things are
 //!
+//! - `link` — the `Link` forwarders share: `call_json` / `now_json`.
 //! - `app` — `ping` and `frontend_log` (#362).
 //! - `pty` — write / resize / opencode scan.
 //! - `harness_runner` — ensure-running / stop / detach over the daemon's
@@ -39,6 +45,7 @@ pub(crate) mod harness_events;
 pub(crate) mod harness_log;
 pub(crate) mod harness_phase;
 pub(crate) mod harness_runner;
+pub(crate) mod link;
 pub(crate) mod pty;
 pub(crate) mod rooms;
 pub(crate) mod spawn_env;

@@ -1,12 +1,17 @@
 //! Embeds the daemon: builds the Tauri side of the in-process transport,
-//! calls `Daemon::build`, hands every piece to `app.manage` and spawns the
-//! two listener tasks. The construction itself is Tauri-free
-//! (`skein-daemon`'s `daemon.rs`).
+//! calls `Daemon::build`, spawns the two listener tasks and manages the
+//! `DaemonLink` every command forwards through (#794). Only what the app
+//! itself still pulls from Tauri state is managed beside it: the link, the
+//! sidecar manager (exit cleanup), the database (`open_request.rs`) and
+//! `SpawnEnvState` (read back here). Every other daemon piece lives behind
+//! the `Dispatcher`. The construction is Tauri-free (`skein-daemon`'s
+//! `daemon.rs`).
 
 use std::sync::Arc;
 
 use skein_daemon::daemon::{self, Daemon, Probe};
-use skein_daemon::transport::InProcessTransport;
+use skein_daemon::dispatch::Dispatcher;
+use skein_daemon::transport::{DaemonLink, InProcessLink, InProcessTransport};
 use tauri::Manager;
 
 use crate::paths::Paths;
@@ -21,8 +26,9 @@ pub(super) fn spawn_env(app: &mut tauri::App) -> Result<Paths, Box<dyn std::erro
     Ok(paths)
 }
 
-/// Builds the daemon over the Tauri transport, manages its pieces and
-/// spawns its listeners. The database is managed last.
+/// Builds the daemon over the Tauri transport, manages the link and the few
+/// pieces the app still reads, and spawns its listeners. The database is
+/// managed last.
 pub(super) fn daemon(
     app: &mut tauri::App,
     paths: &Paths,
@@ -50,43 +56,26 @@ pub(super) fn daemon(
     )?;
 
     let start_rooms = d.rooms_starter();
-    app.manage(d.harness_config);
-    app.manage(d.rooms);
-    app.manage(d.boot_resume);
-    app.manage(d.harness_runner);
-    app.manage(d.pty);
-    app.manage(d.phase);
-    app.manage(d.delivery);
+    // #794: client commands reach the daemon through this link.
+    let link: Arc<dyn DaemonLink> =
+        Arc::new(InProcessLink::new(Arc::new(Dispatcher::from_daemon(&d))));
+    app.manage(link);
     // #698: the Windows updater exits without RunEvent::Exit; this guard's
     // Drop (via cleanup_before_exit) stops the sidecars on that path.
     app.resources_table()
         .add(crate::opencode_sidecar::SidecarExitGuard::new(
             d.sidecars.clone(),
         ));
+    // Kept: the exit path in lib.rs pulls the sidecar manager.
     app.manage(d.sidecars);
-    app.manage(d.watcher);
-    app.manage(d.claude);
-    app.manage(d.opencode);
-    app.manage(d.hermes_actions);
-    app.manage(d.events);
-    app.manage(d.event_seq);
-
-    // Managed so `agent_request_complete` (#328) can reach the same
-    // pending-request map the HTTP server's handlers register requests on.
-    if let Some(api) = d.agent_api {
-        app.manage(api);
-    }
     if let Some(server) = d.agent_api_server {
         tauri::async_runtime::spawn(server);
     }
-    app.manage(d.agent_endpoint);
-
     if let Some(server) = d.preview_server {
         tauri::async_runtime::spawn(server);
     }
-    app.manage(d.preview);
-    app.manage(d.preview_endpoint);
 
+    // Kept: `open_request.rs` resolves paths against the stored rooms.
     app.manage(d.db);
 
     // #759: launching continues where it left off. Load and prepare the rooms
