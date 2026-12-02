@@ -8,7 +8,7 @@ use skein_proto::Response;
 use skein_proto::request::ReviewRequest;
 use skein_review::Hunk;
 
-use super::review_surface::arg;
+use super::arg;
 use super::{Dispatcher, blocking, json};
 use crate::review::{accept_impl, catch_up_and_emit, pending_impl, reject_impl, start_discovery};
 

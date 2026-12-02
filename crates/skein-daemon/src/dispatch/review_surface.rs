@@ -4,12 +4,11 @@
 //! this file decodes the arguments, looks up what the daemon pieces know (the
 //! preview's served digests) and emits the one event.
 
-use serde::de::DeserializeOwned;
 use serde_json::Value;
 use skein_proto::request::ReviewSurfaceRequest;
 use skein_proto::{Reply, Response};
 
-use super::{Dispatcher, blocking, json};
+use super::{Dispatcher, arg, blocking, json};
 use crate::design::entries::room_root;
 use crate::event_sink;
 use crate::review::{REVIEW_CHANGED_EVENT, ReviewChanged, now_ms};
@@ -23,16 +22,6 @@ use crate::review_surface::image::image_bytes_impl;
 use crate::review_surface::query::{file_impl, scope_impl};
 use crate::review_surface::signoff;
 use crate::review_surface::write::add_thread_impl;
-
-/// The message a bad argument carried when Tauri decoded it.
-pub(super) fn arg<T: DeserializeOwned>(
-    command: &str,
-    name: &str,
-    value: Value,
-) -> Result<T, String> {
-    serde_json::from_value(value)
-        .map_err(|e| format!("invalid args `{name}` for command `{command}`: {e}"))
-}
 
 /// An optional scope: absent or null is the branch scope.
 fn opt_scope(command: &str, value: Option<Value>) -> Result<Scope, String> {

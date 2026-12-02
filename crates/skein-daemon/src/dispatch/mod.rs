@@ -15,20 +15,26 @@ use crate::boot_resume::BootResume;
 use crate::daemon::Daemon;
 use crate::db::Database;
 use crate::design::PreviewState;
+use crate::event_seq::SeqEventSink;
 use crate::event_sink::SharedEventSink;
 use crate::harness_config::HarnessConfig;
 use crate::harness_events_claude::ClaudeEvent;
 use crate::harness_events_opencode::OpencodeEvent;
+use crate::harness_phase::PhaseService;
+use crate::harness_runner::HarnessRunner;
+use crate::prompt_delivery::DeliveryHandle;
 use crate::pty::PtyEvent;
 use crate::room_store::RoomStore;
 use crate::spawn_env::state::SpawnEnvState;
 use crate::stream_sink::StreamSink;
 use crate::watcher::WatcherManager;
 
+mod delivery;
 mod fs;
 mod git;
 mod harness_argv;
 mod hermes_profile;
+mod phase;
 mod resume;
 mod review;
 mod review_surface;
@@ -37,6 +43,8 @@ mod spawn_env;
 
 #[cfg(test)]
 mod group_tests;
+#[cfg(test)]
+mod phase_delivery_tests;
 #[cfg(test)]
 mod resume_tests;
 #[cfg(test)]
@@ -73,6 +81,14 @@ pub struct Dispatcher {
     pub(crate) events: SharedEventSink,
     /// The design preview's state (the same `Arc` the app manages).
     pub(crate) preview: Arc<PreviewState>,
+    /// The harness runner (the same `Arc` the app manages).
+    pub(crate) harness_runner: Arc<HarnessRunner>,
+    /// The phase machine's service (the same `Arc`).
+    pub(crate) phase: Arc<PhaseService>,
+    /// The delivery worker's handle (a clone of the managed one).
+    pub(crate) delivery: DeliveryHandle,
+    /// The event seq stamper (the same `Arc`).
+    pub(crate) event_seq: Arc<SeqEventSink>,
 }
 
 impl Dispatcher {
@@ -88,6 +104,10 @@ impl Dispatcher {
             harness_config: d.harness_config.clone(),
             events: Arc::clone(&d.events),
             preview: Arc::clone(&d.preview),
+            harness_runner: Arc::clone(&d.harness_runner),
+            phase: Arc::clone(&d.phase),
+            delivery: d.delivery.clone(),
+            event_seq: Arc::clone(&d.event_seq),
         }
     }
 
@@ -134,6 +154,14 @@ impl Dispatcher {
                     reject_stream(&name, stream.as_ref())?;
                     review::dispatch(&this, r).await
                 }
+                Request::Phase(r) => {
+                    reject_stream(&name, stream.as_ref())?;
+                    phase::dispatch(&this, r).await
+                }
+                Request::Delivery(r) => {
+                    reject_stream(&name, stream.as_ref())?;
+                    delivery::dispatch(&this, r).await
+                }
             }
         }
         .boxed()
@@ -152,6 +180,17 @@ fn reject_stream(name: &str, stream: Option<&ClientStream>) -> Result<(), String
 /// groups use it when they match on the stream kind.
 fn missing_stream(name: &str) -> String {
     format!("{name} needs a stream")
+}
+
+/// Decodes a command argument that travelled as JSON, with the message a
+/// bad argument carried when Tauri decoded it.
+fn arg<T: serde::de::DeserializeOwned>(
+    command: &str,
+    name: &str,
+    value: serde_json::Value,
+) -> Result<T, String> {
+    serde_json::from_value(value)
+        .map_err(|e| format!("invalid args `{name}` for command `{command}`: {e}"))
 }
 
 /// Serializes a command's result into a JSON reply.

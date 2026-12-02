@@ -249,6 +249,59 @@ fn review_surface_requests_round_trip_with_camel_case_fields() {
 }
 
 #[test]
+fn phase_requests_round_trip() {
+    let req = Request::Phase(PhaseRequest::Input {
+        harness_id: "h".into(),
+        input: json!({"kind": "startFailed"}),
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "phase", "request": {"type": "input", "harnessId": "h",
+            "input": {"kind": "startFailed"}}})
+    );
+    assert_eq!(req.name(), "phase.input");
+    assert_eq!(
+        round_trip(&Request::Phase(PhaseRequest::Snapshot)),
+        json!({"group": "phase", "request": {"type": "snapshot"}})
+    );
+}
+
+#[test]
+fn delivery_requests_round_trip_with_camel_case_fields() {
+    let req = Request::Delivery(DeliveryRequest::GateCheck {
+        harness_id: "h".into(),
+        body: None,
+        mode: json!("insert"),
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "delivery", "request": {"type": "gateCheck", "harnessId": "h",
+            "body": null, "mode": "insert"}})
+    );
+    assert_eq!(req.name(), "delivery.gateCheck");
+    let facts = Request::Delivery(DeliveryRequest::ClientFacts {
+        harness_id: "h".into(),
+        draft: json!({"held": true}),
+        user_input_seq: 3,
+        report: 4,
+    });
+    let v = round_trip(&facts);
+    assert_eq!(v["request"]["userInputSeq"], 3);
+    assert_eq!(facts.name(), "delivery.clientFacts");
+    round_trip(&Request::Delivery(DeliveryRequest::SendPrompt {
+        harness_id: "h".into(),
+        body: "b".into(),
+    }));
+    round_trip(&Request::Delivery(DeliveryRequest::MailDeliverNow {
+        harness_id: "h".into(),
+    }));
+    assert_eq!(
+        round_trip(&Request::Delivery(DeliveryRequest::MailHeldSnapshot)),
+        json!({"group": "delivery", "request": {"type": "mailHeldSnapshot"}})
+    );
+}
+
+#[test]
 fn harness_argv_requests_round_trip() {
     let req = Request::HarnessArgv(HarnessArgvRequest::RoomsResumeCmds {
         input: json!({"rooms": []}),

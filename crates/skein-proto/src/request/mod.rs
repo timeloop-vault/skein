@@ -10,20 +10,24 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod delivery;
 pub mod fs;
 pub mod git;
 pub mod harness_argv;
 pub mod hermes_profile;
+pub mod phase;
 pub mod resume;
 pub mod review;
 pub mod review_surface;
 pub mod rooms;
 pub mod spawn_env;
 
+pub use delivery::DeliveryRequest;
 pub use fs::FsRequest;
 pub use git::GitRequest;
 pub use harness_argv::HarnessArgvRequest;
 pub use hermes_profile::HermesProfileRequest;
+pub use phase::PhaseRequest;
 pub use resume::ResumeRequest;
 pub use review::ReviewRequest;
 pub use review_surface::ReviewSurfaceRequest;
@@ -43,6 +47,8 @@ pub enum Request {
     HarnessArgv(HarnessArgvRequest),
     ReviewSurface(ReviewSurfaceRequest),
     Review(ReviewRequest),
+    Phase(PhaseRequest),
+    Delivery(DeliveryRequest),
 }
 
 impl Request {
@@ -59,6 +65,8 @@ impl Request {
             Self::HarnessArgv(r) => format!("harnessArgv.{}", r.name()),
             Self::ReviewSurface(r) => format!("reviewSurface.{}", r.name()),
             Self::Review(r) => format!("review.{}", r.name()),
+            Self::Phase(r) => format!("phase.{}", r.name()),
+            Self::Delivery(r) => format!("delivery.{}", r.name()),
         }
     }
 }
