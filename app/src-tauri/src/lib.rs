@@ -37,7 +37,6 @@ mod tauri_paths;
 mod tauri_stream_sink;
 mod terminal_paths;
 mod updater_proxy;
-pub(crate) use skein_daemon::watcher;
 
 pub(crate) use commands::spawn_env::{SpawnEnvState, home_dir};
 pub(crate) use setup::install_rustls_provider;

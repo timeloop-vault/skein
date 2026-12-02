@@ -18,7 +18,9 @@ const MAX_DEPTH: usize = 12;
 const MAX_ENTRIES: usize = 500;
 const SKIPPED_DIRS: [&str; 2] = [".git", "node_modules"];
 
-/// Where the preview server listens, or why it does not.
+/// Where the preview server listens, or why it does not. Fixed at build, so
+/// a clone is exact.
+#[derive(Clone)]
 pub struct PreviewEndpoint(Result<u16, String>);
 
 impl PreviewEndpoint {

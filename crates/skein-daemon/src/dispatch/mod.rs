@@ -2,6 +2,10 @@
 //! turned into a call on the daemon's pieces. Every link (the in-process one,
 //! the socket later) ends here, so there is one code path per command.
 //!
+//! Groups: rooms, git, fs, spawn env, resume, hermes profile, harness argv,
+//! review surface, review, phase, delivery, runner, pty, harness events,
+//! hermes actions, harness log, todos, agent API and design.
+//!
 //! Adding a command group: a file in `skein-proto`'s `request/`, a module
 //! here that takes the group's request enum, and one arm in [`Dispatcher::dispatch`].
 
@@ -11,10 +15,13 @@ use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use skein_proto::{Request, Response};
 
+use crate::agent_api::AgentApiState;
+use crate::agent_api::state::AgentApiEndpoint;
 use crate::boot_resume::BootResume;
 use crate::daemon::Daemon;
 use crate::db::Database;
 use crate::design::PreviewState;
+use crate::design::entries::PreviewEndpoint;
 use crate::event_seq::SeqEventSink;
 use crate::event_sink::SharedEventSink;
 use crate::harness_actions_hermes::HermesActionsManager;
@@ -31,11 +38,14 @@ use crate::spawn_env::state::SpawnEnvState;
 use crate::stream_sink::StreamSink;
 use crate::watcher::WatcherManager;
 
+mod agent_api;
 mod delivery;
+mod design;
 mod fs;
 mod git;
 mod harness_argv;
 mod harness_events;
+mod harness_log;
 mod hermes_actions;
 mod hermes_profile;
 mod phase;
@@ -46,7 +56,12 @@ mod review_surface;
 mod rooms;
 mod runner;
 mod spawn_env;
+mod todos;
 
+#[cfg(test)]
+mod agent_log_todos_tests;
+#[cfg(test)]
+mod design_tests;
 #[cfg(test)]
 mod group_tests;
 #[cfg(test)]
@@ -91,6 +106,8 @@ pub struct Dispatcher {
     pub(crate) events: SharedEventSink,
     /// The design preview's state (the same `Arc` the app manages).
     pub(crate) preview: Arc<PreviewState>,
+    /// Where the preview server listens; set once at build, so a copy is exact.
+    pub(crate) preview_endpoint: PreviewEndpoint,
     /// The harness runner (the same `Arc` the app manages).
     pub(crate) harness_runner: Arc<HarnessRunner>,
     /// The phase machine's service (the same `Arc`).
@@ -109,6 +126,10 @@ pub struct Dispatcher {
     pub(crate) sidecars: OpencodeSidecarManager,
     /// The Hermes `state.db` tails; a clone shares them.
     pub(crate) hermes_actions: HermesActionsManager,
+    /// The agent API's bind outcome; set once at build, so a copy is exact.
+    pub(crate) agent_endpoint: AgentApiEndpoint,
+    /// The agent API's state (the same `Arc`); `None` when it never bound.
+    pub(crate) agent_api: Option<Arc<AgentApiState>>,
 }
 
 impl Dispatcher {
@@ -124,6 +145,7 @@ impl Dispatcher {
             harness_config: d.harness_config.clone(),
             events: Arc::clone(&d.events),
             preview: Arc::clone(&d.preview),
+            preview_endpoint: d.preview_endpoint.clone(),
             harness_runner: Arc::clone(&d.harness_runner),
             phase: Arc::clone(&d.phase),
             delivery: d.delivery.clone(),
@@ -133,6 +155,8 @@ impl Dispatcher {
             opencode: d.opencode.clone(),
             sidecars: d.sidecars.clone(),
             hermes_actions: d.hermes_actions.clone(),
+            agent_endpoint: d.agent_endpoint.clone(),
+            agent_api: d.agent_api.clone(),
         }
     }
 
@@ -199,6 +223,19 @@ impl Dispatcher {
                     reject_stream(&name, stream.as_ref())?;
                     hermes_actions::dispatch(&this, r).await
                 }
+                Request::HarnessLog(r) => {
+                    reject_stream(&name, stream.as_ref())?;
+                    harness_log::dispatch(&this, r).await
+                }
+                Request::Todos(r) => {
+                    reject_stream(&name, stream.as_ref())?;
+                    todos::dispatch(&this, r).await
+                }
+                Request::AgentApi(r) => {
+                    reject_stream(&name, stream.as_ref())?;
+                    agent_api::dispatch(&this, r).await
+                }
+                Request::Design(r) => design::dispatch(&this, &name, r, stream).await,
             }
         }
         .boxed()

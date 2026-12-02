@@ -10,11 +10,14 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod agent_api;
 pub mod delivery;
+pub mod design;
 pub mod fs;
 pub mod git;
 pub mod harness_argv;
 pub mod harness_events;
+pub mod harness_log;
 pub mod hermes_actions;
 pub mod hermes_profile;
 pub mod phase;
@@ -25,12 +28,16 @@ pub mod review_surface;
 pub mod rooms;
 pub mod runner;
 pub mod spawn_env;
+pub mod todos;
 
+pub use agent_api::AgentApiRequest;
 pub use delivery::DeliveryRequest;
+pub use design::DesignRequest;
 pub use fs::FsRequest;
 pub use git::GitRequest;
 pub use harness_argv::HarnessArgvRequest;
 pub use harness_events::HarnessEventsRequest;
+pub use harness_log::HarnessLogRequest;
 pub use hermes_actions::HermesActionsRequest;
 pub use hermes_profile::HermesProfileRequest;
 pub use phase::PhaseRequest;
@@ -41,6 +48,7 @@ pub use review_surface::ReviewSurfaceRequest;
 pub use rooms::RoomsRequest;
 pub use runner::RunnerRequest;
 pub use spawn_env::SpawnEnvRequest;
+pub use todos::TodosRequest;
 
 /// One call from a client to the daemon.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -61,6 +69,10 @@ pub enum Request {
     Pty(PtyRequest),
     HarnessEvents(HarnessEventsRequest),
     HermesActions(HermesActionsRequest),
+    HarnessLog(HarnessLogRequest),
+    Todos(TodosRequest),
+    AgentApi(AgentApiRequest),
+    Design(DesignRequest),
 }
 
 impl Request {
@@ -83,6 +95,10 @@ impl Request {
             Self::Pty(r) => format!("pty.{}", r.name()),
             Self::HarnessEvents(r) => format!("harnessEvents.{}", r.name()),
             Self::HermesActions(r) => format!("hermesActions.{}", r.name()),
+            Self::HarnessLog(r) => format!("harnessLog.{}", r.name()),
+            Self::Todos(r) => format!("todos.{}", r.name()),
+            Self::AgentApi(r) => format!("agentApi.{}", r.name()),
+            Self::Design(r) => format!("design.{}", r.name()),
         }
     }
 }

@@ -456,6 +456,102 @@ fn hermes_actions_requests_round_trip_with_camel_case_fields() {
 }
 
 #[test]
+fn harness_log_requests_round_trip_with_camel_case_fields() {
+    let req = Request::HarnessLog(HarnessLogRequest::ActionsByRoomAndKind {
+        room_id: "r".into(),
+        kind: "plan_change".into(),
+        since_ms: 5,
+        limit: 10,
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "harnessLog", "request": {"type": "actionsByRoomAndKind",
+            "roomId": "r", "kind": "plan_change", "sinceMs": 5, "limit": 10}})
+    );
+    assert_eq!(req.name(), "harnessLog.actionsByRoomAndKind");
+    let sizes = Request::HarnessLog(HarnessLogRequest::ContextSizes {
+        harness_ids: vec!["h".into()],
+    });
+    assert_eq!(round_trip(&sizes)["request"]["harnessIds"], json!(["h"]));
+    round_trip(&Request::HarnessLog(HarnessLogRequest::EventsByHarness {
+        harness_id: "h".into(),
+        since_ms: 0,
+        limit: 1,
+    }));
+}
+
+#[test]
+fn design_requests_round_trip() {
+    let req = Request::Design(DesignRequest::WatchStart {
+        room_id: "r".into(),
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "design", "request": {"type": "watchStart", "roomId": "r"}})
+    );
+    assert_eq!(req.name(), "design.watchStart");
+    for (r, name) in [
+        (
+            DesignRequest::PreviewBase {
+                room_id: "r".into(),
+            },
+            "design.previewBase",
+        ),
+        (
+            DesignRequest::ListEntries {
+                room_id: "r".into(),
+            },
+            "design.listEntries",
+        ),
+    ] {
+        let req = Request::Design(r);
+        round_trip(&req);
+        assert_eq!(req.name(), name);
+    }
+}
+
+#[test]
+fn todos_requests_round_trip() {
+    let req = Request::Todos(TodosRequest::Save {
+        todos: vec![json!({"id": 1})],
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "todos", "request": {"type": "save", "todos": [{"id": 1}]}})
+    );
+    assert_eq!(req.name(), "todos.save");
+    assert_eq!(
+        round_trip(&Request::Todos(TodosRequest::Load)),
+        json!({"group": "todos", "request": {"type": "load"}})
+    );
+}
+
+#[test]
+fn agent_api_requests_round_trip_with_camel_case_fields() {
+    let req = Request::AgentApi(AgentApiRequest::RequestComplete {
+        id: "i".into(),
+        ok: None,
+        error: Some("e".into()),
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "agentApi", "request": {"type": "requestComplete",
+            "id": "i", "ok": null, "error": "e"}})
+    );
+    assert_eq!(req.name(), "agentApi.requestComplete");
+    let unread = Request::AgentApi(AgentApiRequest::MailUnread {
+        room_id: "r".into(),
+        harness_id: "h".into(),
+    });
+    assert_eq!(round_trip(&unread)["request"]["roomId"], "r");
+    round_trip(&Request::AgentApi(AgentApiRequest::Status));
+    assert_eq!(
+        round_trip(&Request::AgentApi(AgentApiRequest::MailLastStatusByRoom)),
+        json!({"group": "agentApi", "request": {"type": "mailLastStatusByRoom"}})
+    );
+}
+
+#[test]
 fn harness_argv_requests_round_trip() {
     let req = Request::HarnessArgv(HarnessArgvRequest::RoomsResumeCmds {
         input: json!({"rooms": []}),
