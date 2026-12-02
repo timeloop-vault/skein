@@ -14,24 +14,32 @@ pub mod delivery;
 pub mod fs;
 pub mod git;
 pub mod harness_argv;
+pub mod harness_events;
+pub mod hermes_actions;
 pub mod hermes_profile;
 pub mod phase;
+pub mod pty;
 pub mod resume;
 pub mod review;
 pub mod review_surface;
 pub mod rooms;
+pub mod runner;
 pub mod spawn_env;
 
 pub use delivery::DeliveryRequest;
 pub use fs::FsRequest;
 pub use git::GitRequest;
 pub use harness_argv::HarnessArgvRequest;
+pub use harness_events::HarnessEventsRequest;
+pub use hermes_actions::HermesActionsRequest;
 pub use hermes_profile::HermesProfileRequest;
 pub use phase::PhaseRequest;
+pub use pty::PtyRequest;
 pub use resume::ResumeRequest;
 pub use review::ReviewRequest;
 pub use review_surface::ReviewSurfaceRequest;
 pub use rooms::RoomsRequest;
+pub use runner::RunnerRequest;
 pub use spawn_env::SpawnEnvRequest;
 
 /// One call from a client to the daemon.
@@ -49,6 +57,10 @@ pub enum Request {
     Review(ReviewRequest),
     Phase(PhaseRequest),
     Delivery(DeliveryRequest),
+    Runner(RunnerRequest),
+    Pty(PtyRequest),
+    HarnessEvents(HarnessEventsRequest),
+    HermesActions(HermesActionsRequest),
 }
 
 impl Request {
@@ -67,6 +79,10 @@ impl Request {
             Self::Review(r) => format!("review.{}", r.name()),
             Self::Phase(r) => format!("phase.{}", r.name()),
             Self::Delivery(r) => format!("delivery.{}", r.name()),
+            Self::Runner(r) => format!("runner.{}", r.name()),
+            Self::Pty(r) => format!("pty.{}", r.name()),
+            Self::HarnessEvents(r) => format!("harnessEvents.{}", r.name()),
+            Self::HermesActions(r) => format!("hermesActions.{}", r.name()),
         }
     }
 }

@@ -302,6 +302,160 @@ fn delivery_requests_round_trip_with_camel_case_fields() {
 }
 
 #[test]
+fn runner_requests_round_trip_with_camel_case_fields() {
+    let req = Request::Runner(RunnerRequest::EnsureRunning {
+        room_id: "r".into(),
+        harness_id: "h".into(),
+        rows: 24,
+        cols: 80,
+        env_profile: None,
+        expect_cmd: Some(vec!["claude".into()]),
+        expect_launch: Some(crate::rooms::LaunchMode::Shell {
+            argv: vec!["sh".into()],
+        }),
+        run_shell: None,
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "runner", "request": {"type": "ensureRunning", "roomId": "r",
+            "harnessId": "h", "rows": 24, "cols": 80, "envProfile": null,
+            "expectCmd": ["claude"], "expectLaunch": {"mode": "shell", "argv": ["sh"]},
+            "runShell": null}})
+    );
+    assert_eq!(req.name(), "runner.ensureRunning");
+    round_trip(&Request::Runner(RunnerRequest::Stop {
+        harness_id: "h".into(),
+    }));
+    let report = Request::Runner(RunnerRequest::SessionReport {
+        room_id: "r".into(),
+        harness_id: "h".into(),
+        report: json!({"kind": "clear"}),
+    });
+    assert_eq!(round_trip(&report)["request"]["harnessId"], "h");
+    assert_eq!(report.name(), "runner.sessionReport");
+    let detach = Request::Runner(RunnerRequest::Detach {
+        harness_id: "h".into(),
+        attach_id: Some(3),
+    });
+    assert_eq!(round_trip(&detach)["request"]["attachId"], 3);
+    assert_eq!(detach.name(), "runner.detach");
+}
+
+#[test]
+fn pty_requests_round_trip_with_camel_case_fields() {
+    let req = Request::Pty(PtyRequest::Write {
+        id: "p".into(),
+        data: "ls\r".into(),
+        attach_id: None,
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "pty", "request": {"type": "write", "id": "p",
+            "data": "ls\r", "attachId": null}})
+    );
+    assert_eq!(req.name(), "pty.write");
+    let resize = Request::Pty(PtyRequest::Resize {
+        id: "p".into(),
+        rows: 30,
+        cols: 100,
+        attach_id: Some(2),
+    });
+    assert_eq!(round_trip(&resize)["request"]["attachId"], 2);
+    assert_eq!(resize.name(), "pty.resize");
+    let redraw = Request::Pty(PtyRequest::RequestRedraw {
+        id: "p".into(),
+        attach_id: 9,
+    });
+    assert_eq!(round_trip(&redraw)["request"]["attachId"], 9);
+    assert_eq!(redraw.name(), "pty.requestRedraw");
+    let scan = Request::Pty(PtyRequest::ScanOpencode { id: "p".into() });
+    round_trip(&scan);
+    assert_eq!(scan.name(), "pty.scanOpencode");
+}
+
+#[test]
+fn harness_events_requests_round_trip_with_camel_case_fields() {
+    let claude = Request::HarnessEvents(HarnessEventsRequest::ClaudeAttach {
+        harness_id: "h".into(),
+        room_id: "r".into(),
+        session_id: "s".into(),
+        cwd: "/w".into(),
+        fresh_process: true,
+    });
+    assert_eq!(
+        round_trip(&claude),
+        json!({"group": "harnessEvents", "request": {"type": "claudeAttach",
+            "harnessId": "h", "roomId": "r", "sessionId": "s", "cwd": "/w",
+            "freshProcess": true}})
+    );
+    assert_eq!(claude.name(), "harnessEvents.claudeAttach");
+    let opencode = Request::HarnessEvents(HarnessEventsRequest::OpencodeAttach {
+        harness_id: "h".into(),
+        room_id: "r".into(),
+        cwd: "/w".into(),
+        port: 4096,
+        session_id: None,
+        sidecar_generation: Some(2),
+    });
+    let v = round_trip(&opencode);
+    assert_eq!(v["request"]["sidecarGeneration"], 2);
+    assert_eq!(v["request"]["sessionId"], serde_json::Value::Null);
+    assert_eq!(opencode.name(), "harnessEvents.opencodeAttach");
+    for (request, name) in [
+        (
+            HarnessEventsRequest::ClaudeDetach {
+                harness_id: "h".into(),
+            },
+            "harnessEvents.claudeDetach",
+        ),
+        (
+            HarnessEventsRequest::ClaudeReattach {
+                harness_id: "h".into(),
+            },
+            "harnessEvents.claudeReattach",
+        ),
+        (
+            HarnessEventsRequest::OpencodeDetach {
+                harness_id: "h".into(),
+            },
+            "harnessEvents.opencodeDetach",
+        ),
+    ] {
+        let req = Request::HarnessEvents(request);
+        assert_eq!(round_trip(&req)["request"]["harnessId"], "h");
+        assert_eq!(req.name(), name);
+    }
+}
+
+#[test]
+fn hermes_actions_requests_round_trip_with_camel_case_fields() {
+    let attach = Request::HermesActions(HermesActionsRequest::Attach {
+        harness_id: "h".into(),
+        room_id: "r".into(),
+        session_id: "s".into(),
+        hermes_profile: Some("p".into()),
+        resumed: None,
+    });
+    assert_eq!(
+        round_trip(&attach),
+        json!({"group": "hermesActions", "request": {"type": "attach",
+            "harnessId": "h", "roomId": "r", "sessionId": "s",
+            "hermesProfile": "p", "resumed": null}})
+    );
+    assert_eq!(attach.name(), "hermesActions.attach");
+    let detach = Request::HermesActions(HermesActionsRequest::Detach {
+        harness_id: "h".into(),
+    });
+    assert_eq!(round_trip(&detach)["request"]["harnessId"], "h");
+    assert_eq!(detach.name(), "hermesActions.detach");
+    let turn_end = Request::HermesActions(HermesActionsRequest::TurnEnd {
+        harness_id: "h".into(),
+    });
+    round_trip(&turn_end);
+    assert_eq!(turn_end.name(), "hermesActions.turnEnd");
+}
+
+#[test]
 fn harness_argv_requests_round_trip() {
     let req = Request::HarnessArgv(HarnessArgvRequest::RoomsResumeCmds {
         input: json!({"rooms": []}),

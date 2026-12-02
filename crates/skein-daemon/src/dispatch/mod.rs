@@ -17,13 +17,15 @@ use crate::db::Database;
 use crate::design::PreviewState;
 use crate::event_seq::SeqEventSink;
 use crate::event_sink::SharedEventSink;
+use crate::harness_actions_hermes::HermesActionsManager;
 use crate::harness_config::HarnessConfig;
-use crate::harness_events_claude::ClaudeEvent;
-use crate::harness_events_opencode::OpencodeEvent;
+use crate::harness_events_claude::{ClaudeEvent, ClaudeEventsManager};
+use crate::harness_events_opencode::{OpencodeEvent, OpencodeEventsManager};
 use crate::harness_phase::PhaseService;
 use crate::harness_runner::HarnessRunner;
+use crate::opencode_sidecar::OpencodeSidecarManager;
 use crate::prompt_delivery::DeliveryHandle;
-use crate::pty::PtyEvent;
+use crate::pty::{PtyEvent, PtyManager};
 use crate::room_store::RoomStore;
 use crate::spawn_env::state::SpawnEnvState;
 use crate::stream_sink::StreamSink;
@@ -33,16 +35,22 @@ mod delivery;
 mod fs;
 mod git;
 mod harness_argv;
+mod harness_events;
+mod hermes_actions;
 mod hermes_profile;
 mod phase;
+mod pty;
 mod resume;
 mod review;
 mod review_surface;
 mod rooms;
+mod runner;
 mod spawn_env;
 
 #[cfg(test)]
 mod group_tests;
+#[cfg(test)]
+mod harness_events_tests;
 #[cfg(test)]
 mod phase_delivery_tests;
 #[cfg(test)]
@@ -51,6 +59,8 @@ mod resume_tests;
 mod review_surface_tests;
 #[cfg(test)]
 mod review_tests;
+#[cfg(test)]
+mod runner_pty_tests;
 #[cfg(test)]
 mod spawn_env_tests;
 #[cfg(test)]
@@ -89,6 +99,16 @@ pub struct Dispatcher {
     pub(crate) delivery: DeliveryHandle,
     /// The event seq stamper (the same `Arc`).
     pub(crate) event_seq: Arc<SeqEventSink>,
+    /// The daemon's PTYs; a clone shares the registry the app manages.
+    pub(crate) pty: PtyManager,
+    /// Claude's JSONL tails; a clone shares the registry the app manages.
+    pub(crate) claude: ClaudeEventsManager,
+    /// opencode's SSE adapters; a clone shares them.
+    pub(crate) opencode: OpencodeEventsManager,
+    /// The opencode sidecars; a clone shares them.
+    pub(crate) sidecars: OpencodeSidecarManager,
+    /// The Hermes `state.db` tails; a clone shares them.
+    pub(crate) hermes_actions: HermesActionsManager,
 }
 
 impl Dispatcher {
@@ -108,6 +128,11 @@ impl Dispatcher {
             phase: Arc::clone(&d.phase),
             delivery: d.delivery.clone(),
             event_seq: Arc::clone(&d.event_seq),
+            pty: d.pty.clone(),
+            claude: d.claude.clone(),
+            opencode: d.opencode.clone(),
+            sidecars: d.sidecars.clone(),
+            hermes_actions: d.hermes_actions.clone(),
         }
     }
 
@@ -161,6 +186,18 @@ impl Dispatcher {
                 Request::Delivery(r) => {
                     reject_stream(&name, stream.as_ref())?;
                     delivery::dispatch(&this, r).await
+                }
+                Request::Runner(r) => runner::dispatch(&this, &name, r, stream).await,
+                Request::Pty(r) => {
+                    reject_stream(&name, stream.as_ref())?;
+                    pty::dispatch(&this, r).await
+                }
+                Request::HarnessEvents(r) => {
+                    harness_events::dispatch(&this, &name, r, stream).await
+                }
+                Request::HermesActions(r) => {
+                    reject_stream(&name, stream.as_ref())?;
+                    hermes_actions::dispatch(&this, r).await
                 }
             }
         }

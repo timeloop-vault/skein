@@ -1,10 +1,16 @@
 //! The PTY commands: write, resize and the opencode scan. Spawning and
-//! killing belong to the daemon's `HarnessRunner` (#731).
+//! killing belong to the daemon's `HarnessRunner` (#731). Forwarders to the
+//! daemon's dispatcher (#794); the logic lives in `skein-daemon`'s
+//! `dispatch/pty.rs`.
 
-use tauri::Manager;
+use skein_proto::Request;
+use skein_proto::request::PtyRequest;
 
-use crate::pty::PtyManager;
-use crate::pty::opencode::{OpencodeScanDto, scan_opencode_dto};
+use super::link::{Link, call_json, now_json};
+
+fn pty(request: PtyRequest) -> Request {
+    Request::Pty(request)
+}
 
 /// Forward stdin bytes to the child. `data` is the raw string xterm.js
 /// gives us from `term.onData`.
@@ -18,12 +24,15 @@ pub(crate) fn pty_write(
     id: String,
     data: String,
     attach_id: Option<u64>,
-    manager: tauri::State<'_, PtyManager>,
-) -> Result<(), String> {
+    link: tauri::State<'_, Link>,
+) -> Result<serde_json::Value, String> {
+    let request = PtyRequest::Write {
+        id,
+        data,
+        attach_id,
+    };
     let t0 = std::time::Instant::now();
-    let res = manager
-        .write_from(&id, attach_id, data.as_bytes())
-        .map_err(|e| e.to_string());
+    let res = now_json(&link, pty(request), None);
     crate::perf_spans::PTY_WRITE.record(t0.elapsed());
     res
 }
@@ -36,11 +45,15 @@ pub(crate) fn pty_resize(
     rows: u16,
     cols: u16,
     attach_id: Option<u64>,
-    manager: tauri::State<'_, PtyManager>,
-) -> Result<(), String> {
-    manager
-        .resize_from(&id, attach_id, rows, cols)
-        .map_err(|e| e.to_string())
+    link: tauri::State<'_, Link>,
+) -> Result<serde_json::Value, String> {
+    let request = PtyRequest::Resize {
+        id,
+        rows,
+        cols,
+        attach_id,
+    };
+    now_json(&link, pty(request), None)
 }
 
 /// Ask the daemon for a full redraw frame for one viewer (#808). `false`
@@ -52,9 +65,13 @@ pub(crate) fn pty_resize(
 pub(crate) fn pty_request_redraw(
     id: String,
     attach_id: u64,
-    manager: tauri::State<'_, PtyManager>,
-) -> bool {
-    manager.request_redraw(&id, attach_id)
+    link: tauri::State<'_, Link>,
+) -> Result<serde_json::Value, String> {
+    now_json(
+        &link,
+        pty(PtyRequest::RequestRedraw { id, attach_id }),
+        None,
+    )
 }
 
 /// Look for an opencode TUI among the descendants of one PTY's child and
@@ -64,12 +81,7 @@ pub(crate) fn pty_request_redraw(
 #[tauri::command]
 pub(crate) async fn pty_scan_opencode(
     id: String,
-    app: tauri::AppHandle,
-) -> Result<Option<OpencodeScanDto>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let pid = app.state::<PtyManager>().pid(&id)?;
-        scan_opencode_dto(pid)
-    })
-    .await
-    .map_err(|e| e.to_string())
+    link: tauri::State<'_, Link>,
+) -> Result<serde_json::Value, String> {
+    call_json(&link, pty(PtyRequest::ScanOpencode { id })).await
 }

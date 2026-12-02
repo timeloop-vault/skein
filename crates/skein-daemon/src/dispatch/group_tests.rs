@@ -9,7 +9,6 @@ use tempfile::TempDir;
 
 use super::test_support::test_dispatcher;
 use super::{ClientStream, Dispatcher};
-use crate::db::test_support::fresh_db;
 use crate::stream_sink::StreamSink;
 use crate::transport::{DaemonLink, InProcessLink};
 
@@ -24,14 +23,14 @@ impl StreamSink<()> for UnitSink {
 
 /// A dispatcher over a db that has one room whose folder is `room_dir`.
 fn dispatcher_with_room(room_dir: &std::path::Path) -> (TempDir, Dispatcher) {
-    let (dir, db) = fresh_db();
+    let dir = TempDir::new().unwrap();
+    let d = test_dispatcher(dir.path());
     let room = serde_json::from_value(json!({
         "id": "r1", "name": "r1", "task": "", "status": "idle", "badge": 0,
         "harnesses": [], "activeHarnessId": "", "cwd": room_dir.to_string_lossy()
     }))
     .unwrap();
-    db.save_all(&[room]).unwrap();
-    let d = test_dispatcher(db, dir.path());
+    d.db.save_all(&[room]).unwrap();
     (dir, d)
 }
 

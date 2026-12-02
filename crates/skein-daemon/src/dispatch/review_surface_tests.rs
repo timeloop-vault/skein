@@ -10,7 +10,6 @@ use tempfile::TempDir;
 
 use super::Dispatcher;
 use super::test_support::test_dispatcher;
-use crate::db::Database;
 
 /// A repository with one commit and a database beside it. git2, never a
 /// spawned `git` (a hook's `GIT_DIR` would redirect it).
@@ -27,9 +26,8 @@ fn fixture() -> (TempDir, Dispatcher, String) {
         .unwrap();
     // The db's WAL sidecars would otherwise show up as untracked files.
     fs::write(tmp.path().join(".git/info/exclude"), "skein.db*\n").unwrap();
-    let db = Database::open(&tmp.path().join("skein.db")).unwrap();
     let cwd = tmp.path().to_string_lossy().into_owned();
-    let d = test_dispatcher(db, tmp.path());
+    let d = test_dispatcher(tmp.path());
     (tmp, d, cwd)
 }
 

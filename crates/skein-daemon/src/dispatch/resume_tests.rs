@@ -9,12 +9,11 @@ use tempfile::TempDir;
 
 use super::Dispatcher;
 use super::test_support::test_dispatcher;
-use crate::db::test_support::fresh_db;
 use crate::transport::{DaemonLink, InProcessLink};
 
 fn dispatcher() -> (TempDir, Dispatcher) {
-    let (dir, db) = fresh_db();
-    let d = test_dispatcher(db, dir.path());
+    let dir = TempDir::new().unwrap();
+    let d = test_dispatcher(dir.path());
     (dir, d)
 }
 

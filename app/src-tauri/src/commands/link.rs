@@ -23,6 +23,16 @@ pub(crate) async fn call_json(link: &Link, request: Request) -> Result<serde_jso
     json_reply(link.request(request, None).await)
 }
 
+/// An async command that opens a stream: send the request with its sink,
+/// await, unwrap.
+pub(crate) async fn call_json_stream(
+    link: &Link,
+    request: Request,
+    stream: ClientStream,
+) -> Result<serde_json::Value, String> {
+    json_reply(link.request(request, Some(stream)).await)
+}
+
 /// A synchronous command's whole body: send and unwrap without yielding.
 /// For commands that are plain `fn` and must stay so.
 pub(crate) fn now_json(

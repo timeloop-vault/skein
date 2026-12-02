@@ -20,10 +20,9 @@ fn fixture(base: &str, disk: &str) -> (TempDir, Dispatcher, String) {
     let work = tmp.path().join("work");
     fs::create_dir(&work).unwrap();
     fs::write(work.join("a.txt"), disk).unwrap();
-    let db = Database::open(&tmp.path().join("skein.db")).unwrap();
-    set_baseline(&db, base);
+    let d = test_dispatcher(tmp.path());
+    set_baseline(&d.db, base);
     let cwd = work.to_string_lossy().into_owned();
-    let d = test_dispatcher(db, tmp.path());
     (tmp, d, cwd)
 }
 

@@ -227,7 +227,7 @@ impl BootResume {
     }
 
     #[cfg(test)]
-    pub(crate) fn detached() -> Self {
+    fn detached() -> Self {
         Self {
             done: Mutex::new(false),
             spawn_env: None,

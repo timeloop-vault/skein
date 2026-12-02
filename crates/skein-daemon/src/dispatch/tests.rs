@@ -11,12 +11,11 @@ use skein_proto::{Reply, Request, Response};
 
 use super::test_support::test_dispatcher;
 use super::{ClientStream, Dispatcher};
-use crate::db::test_support::fresh_db;
 use crate::transport::{DaemonLink, InProcessLink};
 
 fn dispatcher() -> (tempfile::TempDir, Dispatcher) {
-    let (dir, db) = fresh_db();
-    let d = test_dispatcher(db, dir.path());
+    let dir = tempfile::TempDir::new().unwrap();
+    let d = test_dispatcher(dir.path());
     (dir, d)
 }
 

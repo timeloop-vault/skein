@@ -1,0 +1,40 @@
+//! The PTY group (#794): what the `pty_*` Tauri commands did. Write, resize
+//! and redraw are plain functions in the app (#171: keystroke order to a PTY
+//! stays FIFO), so their arms never await anything that can yield and they
+//! complete under `DaemonLink::request_now`. Only the opencode scan, which
+//! takes tens of milliseconds, goes to the blocking pool.
+
+use skein_proto::Response;
+use skein_proto::request::PtyRequest;
+
+use super::{Dispatcher, blocking, json};
+use crate::pty::opencode::scan_opencode_dto;
+
+pub(super) async fn dispatch(d: &Dispatcher, request: PtyRequest) -> Response {
+    match request {
+        PtyRequest::Write {
+            id,
+            data,
+            attach_id,
+        } => json(
+            &d.pty
+                .write_from(&id, attach_id, data.as_bytes())
+                .map_err(|e| e.to_string())?,
+        ),
+        PtyRequest::Resize {
+            id,
+            rows,
+            cols,
+            attach_id,
+        } => json(
+            &d.pty
+                .resize_from(&id, attach_id, rows, cols)
+                .map_err(|e| e.to_string())?,
+        ),
+        PtyRequest::RequestRedraw { id, attach_id } => json(&d.pty.request_redraw(&id, attach_id)),
+        PtyRequest::ScanOpencode { id } => {
+            let pty = d.pty.clone();
+            json(&blocking(move || Ok(pty.pid(&id).and_then(scan_opencode_dto))).await?)
+        }
+    }
+}

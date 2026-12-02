@@ -14,8 +14,6 @@ use skein_proto::request::ResumeRequest;
 
 use crate::commands::link::{Link, call_json, now_json};
 
-pub(crate) use skein_daemon::resume::profile_db;
-
 fn resume(request: ResumeRequest) -> Request {
     Request::Resume(request)
 }
