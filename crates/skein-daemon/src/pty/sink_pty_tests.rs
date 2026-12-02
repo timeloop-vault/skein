@@ -60,6 +60,12 @@ const SHELL: &str = "cmd.exe";
 #[cfg(not(windows))]
 const SHELL: &str = "sh";
 
+/// Prints `skein-marker-731` without the typed text containing it.
+#[cfg(windows)]
+const FIRST_CMD: &[u8] = b"echo skein-mark^er-731\r\n";
+#[cfg(not(windows))]
+const FIRST_CMD: &[u8] = b"echo skein-mark''er-731\r\n";
+
 #[test]
 fn a_pty_spawned_without_a_sink_works_once_a_view_attaches() {
     let manager = PtyManager::new();
@@ -94,9 +100,10 @@ fn a_pty_spawned_without_a_sink_works_once_a_view_attaches() {
 
     let first = Recording::default();
     manager.attach(id, Box::new(first.clone())).expect("attach");
-    manager
-        .write(id, b"echo skein-marker-731\r\n")
-        .expect("write");
+    manager.write(id, FIRST_CMD).expect("write");
+    // The typed text differs from the output (the shell strips the escape),
+    // so seeing the marker means the command's output arrived before the
+    // detach, not just an echo or repaint of the input line.
     assert!(
         wait_for(&first, "skein-marker-731"),
         "no output after attach; got {:?}",
