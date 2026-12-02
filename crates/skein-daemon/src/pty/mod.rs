@@ -785,11 +785,15 @@ impl PtyManager {
     /// stopped reading stdin may never wake up; `kill` must return
     /// regardless.
     ///
+    /// The entry is removed under the manager lock; the teardown (tree
+    /// kill, then dropping the `Pty`, which closes the console) runs after
+    /// the lock is released, because closing a `ConPTY` can block and every
+    /// other manager call would wait behind it (#839).
+    ///
     /// Returns the sidecar binding the PTY had, so the caller can end
     /// that generation (#676).
     pub fn kill(&self, id: &str) -> Option<SidecarBinding> {
-        let mut map = self.inner.lock();
-        let mut pty = map.remove(id)?;
+        let mut pty = self.inner.lock().remove(id)?;
         let exited = pty.out.exited().is_some();
         tree::kill(id, pty.tree.as_ref(), &mut *pty.killer, exited);
         pty.sidecar.take()
@@ -806,6 +810,8 @@ mod thread_tests;
 mod frames_notice_pty_tests;
 #[cfg(test)]
 mod frames_pty_tests;
+#[cfg(test)]
+mod kill_lock_tests;
 #[cfg(test)]
 mod observer_pty_tests;
 #[cfg(test)]

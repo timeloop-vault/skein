@@ -48,6 +48,7 @@ test-support = ["dep:tempfile"]
 tempfile = "3"
 git2.workspace = true
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync"] }
+anyhow = "1"
 reqwest = { version = "0.13", default-features = false, features = ["stream"] }
 
 [lints.rust]
