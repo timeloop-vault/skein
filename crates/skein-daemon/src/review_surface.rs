@@ -31,9 +31,11 @@
 //! | [`anchoring`] | where does this thread sit now |
 //! | [`element`] | element-anchored threads: validation, stamp, pane placement (#434) |
 //! | [`query`] | the two read commands' logic |
+//! | [`comments`] | reply, edit, resolve, mark viewed, set base |
 //! | [`signoff`] | has the reviewer approved this, and does it still hold |
 //! | [`write`] | opening a thread, which is where an anchor is captured |
 //! | `commands` (in the app) | the Tauri boundary, and nothing else |
+//! | `dispatch/review_surface` | the dispatcher arms over all of the above |
 //!
 //! The invariant worth carrying between them: a thread is re-matched
 //! against live text on every file open and its new position written
@@ -49,6 +51,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod anchoring;
 pub mod changes;
+pub mod comments;
 pub mod dto;
 pub mod element;
 #[cfg(test)]

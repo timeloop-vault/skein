@@ -14,6 +14,8 @@ use skein_proto::{Request, Response};
 use crate::boot_resume::BootResume;
 use crate::daemon::Daemon;
 use crate::db::Database;
+use crate::design::PreviewState;
+use crate::event_sink::SharedEventSink;
 use crate::harness_config::HarnessConfig;
 use crate::harness_events_claude::ClaudeEvent;
 use crate::harness_events_opencode::OpencodeEvent;
@@ -28,6 +30,8 @@ mod git;
 mod harness_argv;
 mod hermes_profile;
 mod resume;
+mod review;
+mod review_surface;
 mod rooms;
 mod spawn_env;
 
@@ -35,6 +39,10 @@ mod spawn_env;
 mod group_tests;
 #[cfg(test)]
 mod resume_tests;
+#[cfg(test)]
+mod review_surface_tests;
+#[cfg(test)]
+mod review_tests;
 #[cfg(test)]
 mod spawn_env_tests;
 #[cfg(test)]
@@ -61,39 +69,26 @@ pub struct Dispatcher {
     /// The app's managed settings state (the same `Arc`).
     pub(crate) spawn_env: Arc<SpawnEnvState>,
     pub(crate) harness_config: HarnessConfig,
+    /// The daemon's event sink (the same one the app manages).
+    pub(crate) events: SharedEventSink,
+    /// The design preview's state (the same `Arc` the app manages).
+    pub(crate) preview: Arc<PreviewState>,
 }
 
 impl Dispatcher {
-    #[must_use]
-    pub fn new(
-        db: Arc<Database>,
-        rooms: Arc<RoomStore>,
-        boot_resume: Arc<BootResume>,
-        watcher: WatcherManager,
-        spawn_env: Arc<SpawnEnvState>,
-        harness_config: HarnessConfig,
-    ) -> Self {
-        Self {
-            db,
-            rooms,
-            boot_resume,
-            watcher,
-            spawn_env,
-            harness_config,
-        }
-    }
-
     /// The handles of a built daemon; later groups extend this.
     #[must_use]
     pub fn from_daemon(d: &Daemon) -> Self {
-        Self::new(
-            Arc::clone(&d.db),
-            Arc::clone(&d.rooms),
-            Arc::clone(&d.boot_resume),
-            d.watcher.clone(),
-            Arc::clone(&d.spawn_env),
-            d.harness_config.clone(),
-        )
+        Self {
+            db: Arc::clone(&d.db),
+            rooms: Arc::clone(&d.rooms),
+            boot_resume: Arc::clone(&d.boot_resume),
+            watcher: d.watcher.clone(),
+            spawn_env: Arc::clone(&d.spawn_env),
+            harness_config: d.harness_config.clone(),
+            events: Arc::clone(&d.events),
+            preview: Arc::clone(&d.preview),
+        }
     }
 
     /// Runs one request. Commands that do blocking work need a tokio runtime.
@@ -130,6 +125,14 @@ impl Dispatcher {
                 Request::HarnessArgv(r) => {
                     reject_stream(&name, stream.as_ref())?;
                     harness_argv::dispatch(&this, r).await
+                }
+                Request::ReviewSurface(r) => {
+                    reject_stream(&name, stream.as_ref())?;
+                    review_surface::dispatch(&this, r).await
+                }
+                Request::Review(r) => {
+                    reject_stream(&name, stream.as_ref())?;
+                    review::dispatch(&this, r).await
                 }
             }
         }

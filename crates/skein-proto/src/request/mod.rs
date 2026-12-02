@@ -15,6 +15,8 @@ pub mod git;
 pub mod harness_argv;
 pub mod hermes_profile;
 pub mod resume;
+pub mod review;
+pub mod review_surface;
 pub mod rooms;
 pub mod spawn_env;
 
@@ -23,6 +25,8 @@ pub use git::GitRequest;
 pub use harness_argv::HarnessArgvRequest;
 pub use hermes_profile::HermesProfileRequest;
 pub use resume::ResumeRequest;
+pub use review::ReviewRequest;
+pub use review_surface::ReviewSurfaceRequest;
 pub use rooms::RoomsRequest;
 pub use spawn_env::SpawnEnvRequest;
 
@@ -37,6 +41,8 @@ pub enum Request {
     Resume(ResumeRequest),
     HermesProfile(HermesProfileRequest),
     HarnessArgv(HarnessArgvRequest),
+    ReviewSurface(ReviewSurfaceRequest),
+    Review(ReviewRequest),
 }
 
 impl Request {
@@ -51,6 +57,8 @@ impl Request {
             Self::Resume(r) => format!("resume.{}", r.name()),
             Self::HermesProfile(r) => format!("hermesProfile.{}", r.name()),
             Self::HarnessArgv(r) => format!("harnessArgv.{}", r.name()),
+            Self::ReviewSurface(r) => format!("reviewSurface.{}", r.name()),
+            Self::Review(r) => format!("review.{}", r.name()),
         }
     }
 }

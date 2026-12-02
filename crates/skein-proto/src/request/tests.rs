@@ -175,6 +175,80 @@ fn hermes_profile_requests_round_trip() {
 }
 
 #[test]
+fn review_requests_round_trip_with_camel_case_fields() {
+    let req = Request::Review(ReviewRequest::Accept {
+        room_id: "r".into(),
+        cwd: "c".into(),
+        path: None,
+        hunks: json!([]),
+        content_hash: Some("9".into()),
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "review", "request": {"type": "accept", "roomId": "r", "cwd": "c",
+            "path": null, "hunks": [], "contentHash": "9"}})
+    );
+    assert_eq!(req.name(), "review.accept");
+    let reject = Request::Review(ReviewRequest::Reject {
+        room_id: "r".into(),
+        cwd: "c".into(),
+        path: "a.txt".into(),
+        hunks: json!([]),
+        content_hash: None,
+    });
+    assert_eq!(round_trip(&reject)["request"]["type"], "reject");
+    let pending = Request::Review(ReviewRequest::Pending {
+        room_id: "r".into(),
+        cwd: "c".into(),
+    });
+    assert_eq!(pending.name(), "review.pending");
+    round_trip(&pending);
+    let start = Request::Review(ReviewRequest::DiscoveryStart {
+        room_id: "r".into(),
+        cwd: "c".into(),
+    });
+    assert_eq!(start.name(), "review.discoveryStart");
+    round_trip(&start);
+}
+
+#[test]
+fn review_surface_requests_round_trip_with_camel_case_fields() {
+    let req = Request::ReviewSurface(ReviewSurfaceRequest::MarkViewed {
+        room_id: "r".into(),
+        path: "p".into(),
+        content_hash: "h".into(),
+        viewed: true,
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "reviewSurface", "request": {"type": "markViewed", "roomId": "r",
+            "path": "p", "contentHash": "h", "viewed": true}})
+    );
+    assert_eq!(req.name(), "reviewSurface.markViewed");
+    let scope = Request::ReviewSurface(ReviewSurfaceRequest::Scope {
+        room_id: "r".into(),
+        cwd: "c".into(),
+        scope: Some(json!("pending")),
+        commit_sha: None,
+    });
+    let v = round_trip(&scope);
+    assert_eq!(v["request"]["scope"], "pending");
+    assert_eq!(v["request"]["commitSha"], serde_json::Value::Null);
+    let absent: Request = serde_json::from_value(json!({
+        "group": "reviewSurface",
+        "request": {"type": "scope", "roomId": "r", "cwd": "c"}
+    }))
+    .unwrap();
+    assert_eq!(absent.name(), "reviewSurface.scope");
+    round_trip(&Request::ReviewSurface(ReviewSurfaceRequest::SetSignoff {
+        room_id: "r".into(),
+        cwd: "c".into(),
+        approved: true,
+        note: Some("n".into()),
+    }));
+}
+
+#[test]
 fn harness_argv_requests_round_trip() {
     let req = Request::HarnessArgv(HarnessArgvRequest::RoomsResumeCmds {
         input: json!({"rooms": []}),

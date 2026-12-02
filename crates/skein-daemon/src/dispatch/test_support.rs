@@ -7,6 +7,7 @@ use std::sync::Arc;
 use super::Dispatcher;
 use crate::boot_resume::BootResume;
 use crate::db::Database;
+use crate::design::PreviewState;
 use crate::event_sink::{EventSink, SharedEventSink};
 use crate::harness_config::HarnessConfig;
 use crate::room_store::RoomStore;
@@ -29,18 +30,21 @@ impl EventSink for NoopSink {
 pub(super) fn test_dispatcher(db: Database, data_dir: &Path) -> Dispatcher {
     let db = Arc::new(db);
     let events: SharedEventSink = Arc::new(NoopSink);
-    let rooms = RoomStore::new(Arc::clone(&db), events);
+    let rooms = RoomStore::new(Arc::clone(&db), Arc::clone(&events));
+    let preview = Arc::new(PreviewState::new(Arc::clone(&db)));
     let spawn_env = Arc::new(SpawnEnvState {
         data_dir: data_dir.to_path_buf(),
         settings: parking_lot::RwLock::new(SpawnSettings::default()),
         degraded: parking_lot::RwLock::new(None),
     });
-    Dispatcher::new(
+    Dispatcher {
         db,
         rooms,
-        Arc::new(BootResume::detached()),
-        WatcherManager::new(),
+        boot_resume: Arc::new(BootResume::detached()),
+        watcher: WatcherManager::new(),
         spawn_env,
-        HarnessConfig::unavailable("test"),
-    )
+        harness_config: HarnessConfig::unavailable("test"),
+        events,
+        preview,
+    }
 }
