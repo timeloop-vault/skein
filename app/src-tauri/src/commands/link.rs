@@ -3,6 +3,7 @@
 
 use std::sync::Arc;
 
+use skein_daemon::dispatch::ClientStream;
 use skein_daemon::transport::DaemonLink;
 use skein_proto::{Reply, Request, Response};
 
@@ -20,4 +21,25 @@ pub(crate) fn json_reply(response: Response) -> Result<serde_json::Value, String
 /// An async command's whole body: send, await, unwrap.
 pub(crate) async fn call_json(link: &Link, request: Request) -> Result<serde_json::Value, String> {
     json_reply(link.request(request, None).await)
+}
+
+/// A synchronous command's whole body: send and unwrap without yielding.
+/// For commands that are plain `fn` and must stay so.
+pub(crate) fn now_json(
+    link: &Link,
+    request: Request,
+    stream: Option<ClientStream>,
+) -> Result<serde_json::Value, String> {
+    json_reply(link.request_now(request, stream))
+}
+
+/// An async command that answers with raw bytes (an `ArrayBuffer` in the webview).
+pub(crate) async fn call_bytes(
+    link: &Link,
+    request: Request,
+) -> Result<tauri::ipc::Response, String> {
+    match link.request(request, None).await? {
+        Reply::Bytes(b) => Ok(tauri::ipc::Response::new(b)),
+        Reply::Json(_) => Err("the daemon answered with json, expected bytes".to_owned()),
+    }
 }

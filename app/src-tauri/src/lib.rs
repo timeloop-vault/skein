@@ -13,7 +13,6 @@ mod commands;
 pub(crate) use skein_daemon::db;
 mod design;
 pub(crate) use skein_daemon::event_sink;
-pub(crate) use skein_daemon::fs;
 pub(crate) use skein_daemon::git;
 mod harness_actions_hermes;
 pub(crate) use skein_daemon::harness_config;

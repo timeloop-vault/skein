@@ -10,8 +10,12 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod fs;
+pub mod git;
 pub mod rooms;
 
+pub use fs::FsRequest;
+pub use git::GitRequest;
 pub use rooms::RoomsRequest;
 
 /// One call from a client to the daemon.
@@ -19,6 +23,8 @@ pub use rooms::RoomsRequest;
 #[serde(tag = "group", content = "request", rename_all = "camelCase")]
 pub enum Request {
     Rooms(RoomsRequest),
+    Git(GitRequest),
+    Fs(FsRequest),
 }
 
 impl Request {
@@ -27,6 +33,8 @@ impl Request {
     pub fn name(&self) -> String {
         match self {
             Self::Rooms(r) => format!("rooms.{}", r.name()),
+            Self::Git(r) => format!("git.{}", r.name()),
+            Self::Fs(r) => format!("fs.{}", r.name()),
         }
     }
 }

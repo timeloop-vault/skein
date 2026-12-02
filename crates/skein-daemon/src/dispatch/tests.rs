@@ -30,7 +30,10 @@ fn dispatcher() -> (tempfile::TempDir, Dispatcher) {
     let events: SharedEventSink = Arc::new(NoopSink);
     let rooms = RoomStore::new(Arc::clone(&db), events);
     let boot = Arc::new(BootResume::detached());
-    (dir, Dispatcher::new(db, rooms, boot))
+    (
+        dir,
+        Dispatcher::new(db, rooms, boot, crate::watcher::WatcherManager::new()),
+    )
 }
 
 fn room(id: &str) -> Room {

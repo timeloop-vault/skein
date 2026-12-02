@@ -57,3 +57,42 @@ fn reply_round_trips() {
         assert_eq!(back, r);
     }
 }
+
+#[test]
+fn git_requests_round_trip_with_camel_case_fields() {
+    let v = round_trip(&Request::Git(GitRequest::AddWorktree {
+        repo_path: "r".into(),
+        branch: "b".into(),
+        base_branch: "main".into(),
+        worktree_path: "w".into(),
+    }));
+    assert_eq!(
+        v,
+        json!({"group": "git", "request": {"type": "addWorktree", "repoPath": "r",
+            "branch": "b", "baseBranch": "main", "worktreePath": "w"}})
+    );
+    let watch = round_trip(&Request::Git(GitRequest::WatchStart {
+        path: "p".into(),
+        skip_ignored: None,
+    }));
+    assert_eq!(watch["request"]["skipIgnored"], serde_json::Value::Null);
+    let req = Request::Git(GitRequest::WatchStop { id: "x".into() });
+    round_trip(&req);
+    assert_eq!(req.name(), "git.watchStop");
+}
+
+#[test]
+fn fs_requests_round_trip_with_camel_case_fields() {
+    let req = Request::Fs(FsRequest::WriteFileText {
+        path: "p".into(),
+        content: "c".into(),
+        expected_mtime_ms: -5,
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "fs", "request": {"type": "writeFileText", "path": "p",
+            "content": "c", "expectedMtimeMs": -5}})
+    );
+    assert_eq!(req.name(), "fs.writeFileText");
+    round_trip(&Request::Fs(FsRequest::ReadImageBytes { path: "p".into() }));
+}

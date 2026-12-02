@@ -5,16 +5,10 @@
 //! sends serially (it awaits each call before the next), which is the
 //! ordering guarantee.
 
+use skein_proto::Response;
 use skein_proto::request::RoomsRequest;
-use skein_proto::{Reply, Response};
 
-use super::Dispatcher;
-
-fn json<T: serde::Serialize>(v: &T) -> Response {
-    serde_json::to_value(v)
-        .map(Reply::Json)
-        .map_err(|e| e.to_string())
-}
+use super::{Dispatcher, blocking, json};
 
 pub(super) async fn dispatch(d: &Dispatcher, request: RoomsRequest) -> Response {
     match request {
@@ -43,12 +37,4 @@ pub(super) async fn dispatch(d: &Dispatcher, request: RoomsRequest) -> Response 
             json(&blocking(move || store.flush()).await?)
         }
     }
-}
-
-async fn blocking<T: Send + 'static>(
-    f: impl FnOnce() -> Result<T, String> + Send + 'static,
-) -> Result<T, String> {
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|e| e.to_string())?
 }

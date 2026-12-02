@@ -19,9 +19,14 @@ use crate::harness_events_opencode::OpencodeEvent;
 use crate::pty::PtyEvent;
 use crate::room_store::RoomStore;
 use crate::stream_sink::StreamSink;
+use crate::watcher::WatcherManager;
 
+mod fs;
+mod git;
 mod rooms;
 
+#[cfg(test)]
+mod group_tests;
 #[cfg(test)]
 mod tests;
 
@@ -39,15 +44,23 @@ pub struct Dispatcher {
     pub(crate) db: Arc<Database>,
     pub(crate) rooms: Arc<RoomStore>,
     pub(crate) boot_resume: Arc<BootResume>,
+    /// Shares its watch table with the app's managed `WatcherManager`.
+    pub(crate) watcher: WatcherManager,
 }
 
 impl Dispatcher {
     #[must_use]
-    pub fn new(db: Arc<Database>, rooms: Arc<RoomStore>, boot_resume: Arc<BootResume>) -> Self {
+    pub fn new(
+        db: Arc<Database>,
+        rooms: Arc<RoomStore>,
+        boot_resume: Arc<BootResume>,
+        watcher: WatcherManager,
+    ) -> Self {
         Self {
             db,
             rooms,
             boot_resume,
+            watcher,
         }
     }
 
@@ -58,6 +71,7 @@ impl Dispatcher {
             Arc::clone(&d.db),
             Arc::clone(&d.rooms),
             Arc::clone(&d.boot_resume),
+            d.watcher.clone(),
         )
     }
 
@@ -75,6 +89,11 @@ impl Dispatcher {
                     reject_stream(&name, stream.as_ref())?;
                     rooms::dispatch(&this, r).await
                 }
+                Request::Git(r) => git::dispatch(&this, &name, r, stream).await,
+                Request::Fs(r) => {
+                    reject_stream(&name, stream.as_ref())?;
+                    fs::dispatch(&this, r).await
+                }
             }
         }
         .boxed()
@@ -91,7 +110,22 @@ fn reject_stream(name: &str, stream: Option<&ClientStream>) -> Result<(), String
 
 /// The error for a request that needs a stream and got none; the streaming
 /// groups use it when they match on the stream kind.
-#[allow(dead_code)] // first used by the streaming groups
 fn missing_stream(name: &str) -> String {
     format!("{name} needs a stream")
+}
+
+/// Serializes a command's result into a JSON reply.
+fn json<T: serde::Serialize>(v: &T) -> Response {
+    serde_json::to_value(v)
+        .map(skein_proto::Reply::Json)
+        .map_err(|e| e.to_string())
+}
+
+/// Runs blocking work on the blocking pool, flattening the join error.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tokio::task::spawn_blocking(f)
+        .await
+        .map_err(|e| e.to_string())?
 }
