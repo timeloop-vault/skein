@@ -60,14 +60,23 @@ fn a_daemon_with_no_client_runs_a_harness_and_records_its_actions() {
             .recent_harness_actions_by_harness("h1", -1, 100)
             .unwrap()
     };
+    // Select by kind: other kinds (api_usage) can land first or sort first.
+    let has_tool_call = || {
+        rows()
+            .iter()
+            .any(|r| r.kind == crate::db::action_kind::TOOL_CALL)
+    };
     assert!(
-        wait_until(|| !rows().is_empty()),
-        "no harness_actions row appeared for the harness"
+        wait_until(has_tool_call),
+        "no tool_call harness_actions row appeared for the harness"
     );
     let rows = rows();
-    assert_eq!(rows[0].kind, crate::db::action_kind::TOOL_CALL);
-    assert_eq!(rows[0].harness_id, "h1");
-    assert_eq!(rows[0].room_id, "r1");
-    let payload: Value = serde_json::from_str(&rows[0].payload).unwrap();
+    let row = rows
+        .iter()
+        .find(|r| r.kind == crate::db::action_kind::TOOL_CALL)
+        .expect("a tool_call row");
+    assert_eq!(row.harness_id, "h1");
+    assert_eq!(row.room_id, "r1");
+    let payload: Value = serde_json::from_str(&row.payload).unwrap();
     assert_eq!(payload["tool"], "Bash");
 }
