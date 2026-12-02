@@ -1,0 +1,23 @@
+//! Shared by the command forwarders (#794): a daemon-bound command builds a
+//! `Request`, sends it over the managed `DaemonLink` and unwraps the reply.
+
+use std::sync::Arc;
+
+use skein_daemon::transport::DaemonLink;
+use skein_proto::{Reply, Request, Response};
+
+/// The managed link, as a command takes it: `link: State<'_, Link>`.
+pub(crate) type Link = Arc<dyn DaemonLink>;
+
+/// The JSON a command returns to the webview.
+pub(crate) fn json_reply(response: Response) -> Result<serde_json::Value, String> {
+    match response? {
+        Reply::Json(v) => Ok(v),
+        Reply::Bytes(_) => Err("the daemon answered with bytes, expected json".to_owned()),
+    }
+}
+
+/// An async command's whole body: send, await, unwrap.
+pub(crate) async fn call_json(link: &Link, request: Request) -> Result<serde_json::Value, String> {
+    json_reply(link.request(request, None).await)
+}

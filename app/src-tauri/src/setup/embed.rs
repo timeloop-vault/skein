@@ -6,7 +6,8 @@
 use std::sync::Arc;
 
 use skein_daemon::daemon::{self, Daemon, Probe};
-use skein_daemon::transport::InProcessTransport;
+use skein_daemon::dispatch::Dispatcher;
+use skein_daemon::transport::{DaemonLink, InProcessLink, InProcessTransport};
 use tauri::Manager;
 
 use crate::paths::Paths;
@@ -50,6 +51,10 @@ pub(super) fn daemon(
     )?;
 
     let start_rooms = d.rooms_starter();
+    // #794: client commands reach the daemon through this link.
+    let link: Arc<dyn DaemonLink> =
+        Arc::new(InProcessLink::new(Arc::new(Dispatcher::from_daemon(&d))));
+    app.manage(link);
     app.manage(d.harness_config);
     app.manage(d.rooms);
     app.manage(d.boot_resume);

@@ -1,0 +1,97 @@
+//! The request dispatcher (#794): the one place a client's [`Request`] is
+//! turned into a call on the daemon's pieces. Every link (the in-process one,
+//! the socket later) ends here, so there is one code path per command.
+//!
+//! Adding a command group: a file in `skein-proto`'s `request/`, a module
+//! here that takes the group's request enum, and one arm in [`Dispatcher::dispatch`].
+
+use std::sync::Arc;
+
+use futures_util::FutureExt;
+use futures_util::future::BoxFuture;
+use skein_proto::{Request, Response};
+
+use crate::boot_resume::BootResume;
+use crate::daemon::Daemon;
+use crate::db::Database;
+use crate::harness_events_claude::ClaudeEvent;
+use crate::harness_events_opencode::OpencodeEvent;
+use crate::pty::PtyEvent;
+use crate::room_store::RoomStore;
+use crate::stream_sink::StreamSink;
+
+mod rooms;
+
+#[cfg(test)]
+mod tests;
+
+/// The sink a streaming command passes beside its request.
+pub enum ClientStream {
+    Unit(Box<dyn StreamSink<()>>),
+    Pty(Box<dyn StreamSink<PtyEvent>>),
+    Claude(Box<dyn StreamSink<ClaudeEvent>>),
+    Opencode(Box<dyn StreamSink<OpencodeEvent>>),
+}
+
+/// Shared handles to the daemon pieces the commands need. Cheap to clone.
+#[derive(Clone)]
+pub struct Dispatcher {
+    pub(crate) db: Arc<Database>,
+    pub(crate) rooms: Arc<RoomStore>,
+    pub(crate) boot_resume: Arc<BootResume>,
+}
+
+impl Dispatcher {
+    #[must_use]
+    pub fn new(db: Arc<Database>, rooms: Arc<RoomStore>, boot_resume: Arc<BootResume>) -> Self {
+        Self {
+            db,
+            rooms,
+            boot_resume,
+        }
+    }
+
+    /// The handles of a built daemon; later groups extend this.
+    #[must_use]
+    pub fn from_daemon(d: &Daemon) -> Self {
+        Self::new(
+            Arc::clone(&d.db),
+            Arc::clone(&d.rooms),
+            Arc::clone(&d.boot_resume),
+        )
+    }
+
+    /// Runs one request. Commands that do blocking work need a tokio runtime.
+    pub fn dispatch(
+        &self,
+        request: Request,
+        stream: Option<ClientStream>,
+    ) -> BoxFuture<'static, Response> {
+        let this = self.clone();
+        async move {
+            let name = request.name();
+            match request {
+                Request::Rooms(r) => {
+                    reject_stream(&name, stream.as_ref())?;
+                    rooms::dispatch(&this, r).await
+                }
+            }
+        }
+        .boxed()
+    }
+}
+
+/// A request that takes no stream refuses one.
+fn reject_stream(name: &str, stream: Option<&ClientStream>) -> Result<(), String> {
+    match stream {
+        None => Ok(()),
+        Some(_) => Err(format!("{name} does not take a stream")),
+    }
+}
+
+/// The error for a request that needs a stream and got none; the streaming
+/// groups use it when they match on the stream kind.
+#[allow(dead_code)] // first used by the streaming groups
+fn missing_stream(name: &str) -> String {
+    format!("{name} needs a stream")
+}

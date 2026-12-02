@@ -39,6 +39,7 @@ pub(crate) mod harness_events;
 pub(crate) mod harness_log;
 pub(crate) mod harness_phase;
 pub(crate) mod harness_runner;
+pub(crate) mod link;
 pub(crate) mod pty;
 pub(crate) mod rooms;
 pub(crate) mod spawn_env;

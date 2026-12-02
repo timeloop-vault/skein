@@ -10,6 +10,7 @@
 pub mod events;
 pub mod harness_kind;
 pub mod harness_log;
+pub mod request;
 pub mod resume;
 pub mod room_commands;
 pub mod room_mutations;
@@ -17,6 +18,7 @@ pub mod rooms;
 pub mod spawn_env;
 
 pub use events::{LoggedEvent, Replay, Sequenced};
+pub use request::{Reply, Request, Response};
 
 /// The protocol version #584's `hello` handshake will carry.
 pub const PROTO_VERSION: u32 = 1;
