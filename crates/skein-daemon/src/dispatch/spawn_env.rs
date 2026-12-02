@@ -1,0 +1,74 @@
+//! The spawn-environment group (#794): what the Settings "Shell &
+//! environment" commands did. The six commands that are plain functions in
+//! the app (load, preview, config status, reprobe, default shell and cwd) have
+//! arms that never await, so they complete under `DaemonLink::request_now`.
+
+use skein_proto::Response;
+use skein_proto::request::SpawnEnvRequest;
+
+use super::{Dispatcher, blocking, json};
+use crate::spawn_env::default_agents::{default_agent_set_impl, default_agents_import_impl};
+use crate::spawn_env::lookups::{
+    claude_cli_version_impl, default_cwd_impl, default_shell_impl, opencode_cli_version_impl,
+    spawn_settings_save_impl,
+};
+use crate::spawn_env::state::spawn_settings_payload;
+use crate::spawn_settings::SpawnSettings;
+
+pub(super) async fn dispatch(d: &Dispatcher, request: SpawnEnvRequest) -> Response {
+    let spawn_env = std::sync::Arc::clone(&d.spawn_env);
+    match request {
+        SpawnEnvRequest::SettingsLoad => json(&spawn_settings_payload(&spawn_env)),
+        SpawnEnvRequest::SettingsSave { settings } => {
+            // The message a bad argument carried when Tauri decoded it.
+            let settings: SpawnSettings = serde_json::from_value(settings).map_err(|e| {
+                format!("invalid args `settings` for command `spawn_settings_save`: {e}")
+            })?;
+            json(&blocking(move || spawn_settings_save_impl(&spawn_env, settings)).await?)
+        }
+        SpawnEnvRequest::DefaultAgentsImport { default_agents } => {
+            json(&blocking(move || default_agents_import_impl(&spawn_env, default_agents)).await?)
+        }
+        SpawnEnvRequest::DefaultAgentSet { kind, agent } => json(
+            &blocking(move || default_agent_set_impl(&spawn_env, kind, agent.as_deref())).await?,
+        ),
+        SpawnEnvRequest::Preview => json(&crate::pty::env_preview(&spawn_env.snapshot())),
+        SpawnEnvRequest::ListHarnessAgents { kind, cwd, check } => {
+            // On the blocking pool because it shells out to the harness CLI,
+            // and boot fires several at once beside the agent API (#247).
+            let settings = spawn_env.snapshot();
+            let config = d.harness_config.clone();
+            let reply = tokio::task::spawn_blocking(move || {
+                let listing = crate::agents::list(kind, &cwd, &settings, Some(&config));
+                crate::harness_argv::with_verdict(listing, check.as_deref())
+            })
+            .await
+            .map_err(|e| format!("agent discovery panicked: {e}"))?;
+            json(&reply)
+        }
+        SpawnEnvRequest::ClaudeCliVersion => {
+            let settings = spawn_env.snapshot();
+            let version = tokio::task::spawn_blocking(move || claude_cli_version_impl(&settings))
+                .await
+                .map_err(|e| format!("claude version probe panicked: {e}"))?;
+            json(&version)
+        }
+        SpawnEnvRequest::OpencodeCliVersion => {
+            let settings = spawn_env.snapshot();
+            let version = tokio::task::spawn_blocking(move || opencode_cli_version_impl(&settings))
+                .await
+                .map_err(|e| format!("opencode version probe panicked: {e}"))?;
+            json(&version)
+        }
+        SpawnEnvRequest::HarnessConfigStatus => json(
+            &d.harness_config
+                .status(crate::hermes_profile::effective_root(&spawn_env.snapshot())),
+        ),
+        SpawnEnvRequest::Reprobe => {
+            crate::pty::reprobe(spawn_env.data_dir.clone(), spawn_env.snapshot());
+            json(&())
+        }
+        SpawnEnvRequest::DefaultShell => json(&default_shell_impl(&spawn_env)),
+        SpawnEnvRequest::DefaultCwd => json(&default_cwd_impl()),
+    }
+}

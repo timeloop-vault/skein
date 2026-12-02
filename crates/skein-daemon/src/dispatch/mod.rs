@@ -14,19 +14,31 @@ use skein_proto::{Request, Response};
 use crate::boot_resume::BootResume;
 use crate::daemon::Daemon;
 use crate::db::Database;
+use crate::harness_config::HarnessConfig;
 use crate::harness_events_claude::ClaudeEvent;
 use crate::harness_events_opencode::OpencodeEvent;
 use crate::pty::PtyEvent;
 use crate::room_store::RoomStore;
+use crate::spawn_env::state::SpawnEnvState;
 use crate::stream_sink::StreamSink;
 use crate::watcher::WatcherManager;
 
 mod fs;
 mod git;
+mod harness_argv;
+mod hermes_profile;
+mod resume;
 mod rooms;
+mod spawn_env;
 
 #[cfg(test)]
 mod group_tests;
+#[cfg(test)]
+mod resume_tests;
+#[cfg(test)]
+mod spawn_env_tests;
+#[cfg(test)]
+mod test_support;
 #[cfg(test)]
 mod tests;
 
@@ -46,6 +58,9 @@ pub struct Dispatcher {
     pub(crate) boot_resume: Arc<BootResume>,
     /// Shares its watch table with the app's managed `WatcherManager`.
     pub(crate) watcher: WatcherManager,
+    /// The app's managed settings state (the same `Arc`).
+    pub(crate) spawn_env: Arc<SpawnEnvState>,
+    pub(crate) harness_config: HarnessConfig,
 }
 
 impl Dispatcher {
@@ -55,12 +70,16 @@ impl Dispatcher {
         rooms: Arc<RoomStore>,
         boot_resume: Arc<BootResume>,
         watcher: WatcherManager,
+        spawn_env: Arc<SpawnEnvState>,
+        harness_config: HarnessConfig,
     ) -> Self {
         Self {
             db,
             rooms,
             boot_resume,
             watcher,
+            spawn_env,
+            harness_config,
         }
     }
 
@@ -72,6 +91,8 @@ impl Dispatcher {
             Arc::clone(&d.rooms),
             Arc::clone(&d.boot_resume),
             d.watcher.clone(),
+            Arc::clone(&d.spawn_env),
+            d.harness_config.clone(),
         )
     }
 
@@ -93,6 +114,22 @@ impl Dispatcher {
                 Request::Fs(r) => {
                     reject_stream(&name, stream.as_ref())?;
                     fs::dispatch(&this, r).await
+                }
+                Request::SpawnEnv(r) => {
+                    reject_stream(&name, stream.as_ref())?;
+                    spawn_env::dispatch(&this, r).await
+                }
+                Request::Resume(r) => {
+                    reject_stream(&name, stream.as_ref())?;
+                    resume::dispatch(&this, r).await
+                }
+                Request::HermesProfile(r) => {
+                    reject_stream(&name, stream.as_ref())?;
+                    hermes_profile::dispatch(&this, r).await
+                }
+                Request::HarnessArgv(r) => {
+                    reject_stream(&name, stream.as_ref())?;
+                    harness_argv::dispatch(&this, r).await
                 }
             }
         }

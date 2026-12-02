@@ -6,7 +6,6 @@
 //! writes/resizes/kills are keyed by it. Output streams back over a
 //! per-spawn `tauri::ipc::Channel<PtyEvent>` (tagged data/exit).
 mod agent_api;
-pub(crate) use skein_daemon::agents;
 mod build_info;
 mod cli_shim;
 mod commands;
@@ -15,7 +14,6 @@ mod design;
 pub(crate) use skein_daemon::event_sink;
 pub(crate) use skein_daemon::git;
 mod harness_actions_hermes;
-pub(crate) use skein_daemon::harness_config;
 pub(crate) use skein_daemon::harness_events_claude;
 pub(crate) use skein_daemon::harness_events_opencode;
 pub(crate) use skein_daemon::harness_kind;
@@ -35,7 +33,6 @@ mod review;
 mod review_surface;
 pub(crate) use skein_daemon::room_paths;
 mod setup;
-pub(crate) use skein_daemon::spawn_settings;
 pub(crate) use skein_daemon::stream_sink;
 mod tauri_client;
 mod tauri_event_sink;

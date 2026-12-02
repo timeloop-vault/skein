@@ -9,31 +9,15 @@ use skein_proto::room_mutations::RoomMutation;
 use skein_proto::rooms::Room;
 use skein_proto::{Reply, Request, Response};
 
+use super::test_support::test_dispatcher;
 use super::{ClientStream, Dispatcher};
-use crate::boot_resume::BootResume;
 use crate::db::test_support::fresh_db;
-use crate::event_sink::{EventSink, SharedEventSink};
-use crate::room_store::RoomStore;
 use crate::transport::{DaemonLink, InProcessLink};
-
-struct NoopSink;
-
-impl EventSink for NoopSink {
-    fn emit_json(&self, _event: &str, _payload: String) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 fn dispatcher() -> (tempfile::TempDir, Dispatcher) {
     let (dir, db) = fresh_db();
-    let db = Arc::new(db);
-    let events: SharedEventSink = Arc::new(NoopSink);
-    let rooms = RoomStore::new(Arc::clone(&db), events);
-    let boot = Arc::new(BootResume::detached());
-    (
-        dir,
-        Dispatcher::new(db, rooms, boot, crate::watcher::WatcherManager::new()),
-    )
+    let d = test_dispatcher(db, dir.path());
+    (dir, d)
 }
 
 fn room(id: &str) -> Room {

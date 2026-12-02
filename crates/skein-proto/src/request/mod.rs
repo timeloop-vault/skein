@@ -12,11 +12,19 @@ use serde::{Deserialize, Serialize};
 
 pub mod fs;
 pub mod git;
+pub mod harness_argv;
+pub mod hermes_profile;
+pub mod resume;
 pub mod rooms;
+pub mod spawn_env;
 
 pub use fs::FsRequest;
 pub use git::GitRequest;
+pub use harness_argv::HarnessArgvRequest;
+pub use hermes_profile::HermesProfileRequest;
+pub use resume::ResumeRequest;
 pub use rooms::RoomsRequest;
+pub use spawn_env::SpawnEnvRequest;
 
 /// One call from a client to the daemon.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -25,6 +33,10 @@ pub enum Request {
     Rooms(RoomsRequest),
     Git(GitRequest),
     Fs(FsRequest),
+    SpawnEnv(SpawnEnvRequest),
+    Resume(ResumeRequest),
+    HermesProfile(HermesProfileRequest),
+    HarnessArgv(HarnessArgvRequest),
 }
 
 impl Request {
@@ -35,6 +47,10 @@ impl Request {
             Self::Rooms(r) => format!("rooms.{}", r.name()),
             Self::Git(r) => format!("git.{}", r.name()),
             Self::Fs(r) => format!("fs.{}", r.name()),
+            Self::SpawnEnv(r) => format!("spawnEnv.{}", r.name()),
+            Self::Resume(r) => format!("resume.{}", r.name()),
+            Self::HermesProfile(r) => format!("hermesProfile.{}", r.name()),
+            Self::HarnessArgv(r) => format!("harnessArgv.{}", r.name()),
         }
     }
 }

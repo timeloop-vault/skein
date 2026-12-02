@@ -164,6 +164,8 @@ impl SharedState {
 /// futures; the database is best managed last.
 pub struct Daemon {
     pub harness_config: HarnessConfig,
+    /// The settings state the embedder passed to `build` (the same `Arc`).
+    pub spawn_env: Arc<SpawnEnvState>,
     pub db: Arc<Database>,
     /// The authoritative in-memory rooms (#729), filled by `rooms::load_rooms`.
     pub rooms: Arc<RoomStore>,
@@ -402,6 +404,7 @@ impl Daemon {
         let state = SharedState::build(paths, events.clone())?;
         let boot_env = Arc::clone(&spawn_env);
         let delivery_env = Arc::clone(&spawn_env);
+        let daemon_env = Arc::clone(&spawn_env);
         let rooms = RoomStore::new(Arc::clone(&state.db), state.events.clone());
         // #732: the phase machine, fed by the runner and the hooks.
         let phase = PhaseService::new(Arc::clone(&state.db), state.events.clone());
@@ -544,6 +547,7 @@ impl Daemon {
         Ok(Self {
             phase,
             harness_config: state.harness_config,
+            spawn_env: daemon_env,
             rooms,
             harness_runner,
             delivery,

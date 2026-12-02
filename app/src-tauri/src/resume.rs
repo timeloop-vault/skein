@@ -1,14 +1,24 @@
 //! Chapter 5 — transparent harness resume.
 //!
 //! Tauri commands that probe the underlying tools' on-disk session
-//! storage so Skein can capture and validate session ids. The probe
-//! logic lives in `skein_daemon::resume` and the storage layouts and
-//! queries in `skein-harness` (#209); this module is the command
-//! boundary, collapsing errors to `String` and treating "no home dir" /
-//! "no db" as empty.
+//! storage so Skein can capture and validate session ids. Forwarders to
+//! the daemon's dispatcher (#794); the probe logic lives in
+//! `skein_daemon::resume` (called from `dispatch/resume.rs`) and the
+//! storage layouts and queries in `skein-harness` (#209). A command keeps
+//! its kind: the plain `fn` forwards with `now_json`, the async ones with
+//! `call_json`.
+
+use skein_daemon::resume::PendingDto;
+use skein_proto::Request;
+use skein_proto::request::ResumeRequest;
+
+use crate::commands::link::{Link, call_json, now_json};
 
 pub(crate) use skein_daemon::resume::profile_db;
-use skein_daemon::resume::{PendingDto, TranscriptStatDto};
+
+fn resume(request: ResumeRequest) -> Request {
+    Request::Resume(request)
+}
 
 /// IDs of all non-archived opencode sessions whose `directory` matches
 /// `cwd`, newest first. Empty vec when the db doesn't exist or `HOME`
@@ -17,8 +27,11 @@ use skein_daemon::resume::{PendingDto, TranscriptStatDto};
 /// Async: opens the sqlite db and runs a query against it — real disk
 /// I/O, and #171 wants that off the main thread.
 #[tauri::command]
-pub async fn opencode_list_sessions(cwd: String) -> Result<Vec<String>, String> {
-    skein_daemon::resume::opencode_list_sessions(cwd).await
+pub async fn opencode_list_sessions(
+    cwd: String,
+    link: tauri::State<'_, Link>,
+) -> Result<serde_json::Value, String> {
+    call_json(&link, resume(ResumeRequest::OpencodeListSessions { cwd })).await
 }
 
 /// Phase 4: does the opencode session row for `id` still exist (and
@@ -30,8 +43,16 @@ pub async fn opencode_list_sessions(cwd: String) -> Result<Vec<String>, String> 
 ///
 /// Async: same opencode.db read as `opencode_list_sessions` (#171).
 #[tauri::command]
-pub async fn opencode_session_exists(id: String, v2: Option<bool>) -> Result<bool, String> {
-    skein_daemon::resume::opencode_session_exists(id, v2.unwrap_or(false)).await
+pub async fn opencode_session_exists(
+    id: String,
+    v2: Option<bool>,
+    link: tauri::State<'_, Link>,
+) -> Result<serde_json::Value, String> {
+    call_json(
+        &link,
+        resume(ResumeRequest::OpencodeSessionExists { id, v2 }),
+    )
+    .await
 }
 
 /// Phase 4: does Claude still have a session file for this id? Scans
@@ -41,8 +62,11 @@ pub async fn opencode_session_exists(id: String, v2: Option<bool>) -> Result<boo
 /// Async: a directory scan across every Claude project dir — real
 /// disk I/O run at boot for every restored harness at once (#171).
 #[tauri::command]
-pub async fn claude_session_exists(id: String) -> Result<bool, String> {
-    skein_daemon::resume::claude_session_exists(id).await
+pub async fn claude_session_exists(
+    id: String,
+    link: tauri::State<'_, Link>,
+) -> Result<serde_json::Value, String> {
+    call_json(&link, resume(ResumeRequest::ClaudeSessionExists { id })).await
 }
 
 /// #624: does Hermes' `state.db` still hold a live session `id`? A
@@ -56,14 +80,10 @@ pub async fn claude_session_exists(id: String) -> Result<bool, String> {
 pub async fn hermes_session_exists(
     id: String,
     profile: Option<String>,
-    spawn_env: tauri::State<'_, std::sync::Arc<crate::commands::spawn_env::SpawnEnvState>>,
-) -> Result<bool, String> {
-    let settings = spawn_env.snapshot();
-    skein_daemon::resume::hermes_session_exists(
-        move || profile_db(&settings, profile.as_deref()),
-        id,
-    )
-    .await
+    link: tauri::State<'_, Link>,
+) -> Result<serde_json::Value, String> {
+    let request = ResumeRequest::HermesSessionExists { id, profile };
+    call_json(&link, resume(request)).await
 }
 
 /// #624: which Hermes session (if any) belongs to `harness_id`? See
@@ -78,18 +98,17 @@ pub async fn hermes_claim_session(
     claimed: Vec<String>,
     local_minus_utc_minutes: i32,
     profile: Option<String>,
-    spawn_env: tauri::State<'_, std::sync::Arc<crate::commands::spawn_env::SpawnEnvState>>,
-) -> Result<Option<String>, String> {
-    let settings = spawn_env.snapshot();
-    skein_daemon::resume::hermes_claim_session(
-        move || profile_db(&settings, profile.as_deref()),
+    link: tauri::State<'_, Link>,
+) -> Result<serde_json::Value, String> {
+    let request = ResumeRequest::HermesClaimSession {
         cwd,
         harness_id,
         pending,
         claimed,
         local_minus_utc_minutes,
-    )
-    .await
+        profile,
+    };
+    call_json(&link, resume(request)).await
 }
 
 /// Stat the main transcript for `session_id` at the COMPUTED path only.
@@ -97,10 +116,16 @@ pub async fn hermes_claim_session(
 /// so `tail_silent_file_growing` is blind when the cwd encoding drifts
 /// (#259). `None` when the file doesn't exist. One stat, so it
 /// runs inline rather than on the blocking pool.
+#[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
 pub fn claude_transcript_stat(
     session_id: &str,
     cwd: &str,
-) -> Result<Option<TranscriptStatDto>, String> {
-    skein_daemon::resume::claude_transcript_stat(session_id, cwd)
+    link: tauri::State<'_, Link>,
+) -> Result<serde_json::Value, String> {
+    let request = ResumeRequest::ClaudeTranscriptStat {
+        session_id: session_id.to_owned(),
+        cwd: cwd.to_owned(),
+    };
+    now_json(&link, resume(request), None)
 }

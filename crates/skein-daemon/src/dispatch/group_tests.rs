@@ -7,22 +7,11 @@ use skein_proto::request::{FsRequest, GitRequest};
 use skein_proto::{Reply, Request, Response};
 use tempfile::TempDir;
 
+use super::test_support::test_dispatcher;
 use super::{ClientStream, Dispatcher};
-use crate::boot_resume::BootResume;
 use crate::db::test_support::fresh_db;
-use crate::event_sink::{EventSink, SharedEventSink};
-use crate::room_store::RoomStore;
 use crate::stream_sink::StreamSink;
 use crate::transport::{DaemonLink, InProcessLink};
-use crate::watcher::WatcherManager;
-
-struct NoopSink;
-
-impl EventSink for NoopSink {
-    fn emit_json(&self, _event: &str, _payload: String) -> Result<(), String> {
-        Ok(())
-    }
-}
 
 struct UnitSink(Arc<Mutex<u32>>);
 
@@ -42,11 +31,8 @@ fn dispatcher_with_room(room_dir: &std::path::Path) -> (TempDir, Dispatcher) {
     }))
     .unwrap();
     db.save_all(&[room]).unwrap();
-    let db = Arc::new(db);
-    let events: SharedEventSink = Arc::new(NoopSink);
-    let rooms = RoomStore::new(Arc::clone(&db), events);
-    let boot = Arc::new(BootResume::detached());
-    (dir, Dispatcher::new(db, rooms, boot, WatcherManager::new()))
+    let d = test_dispatcher(db, dir.path());
+    (dir, d)
 }
 
 fn json_of(r: Response) -> Value {

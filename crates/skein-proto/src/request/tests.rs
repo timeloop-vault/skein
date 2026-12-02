@@ -96,3 +96,96 @@ fn fs_requests_round_trip_with_camel_case_fields() {
     assert_eq!(req.name(), "fs.writeFileText");
     round_trip(&Request::Fs(FsRequest::ReadImageBytes { path: "p".into() }));
 }
+
+#[test]
+fn spawn_env_requests_round_trip_with_camel_case_fields() {
+    let req = Request::SpawnEnv(SpawnEnvRequest::ListHarnessAgents {
+        kind: crate::harness_kind::HarnessKind::Claude,
+        cwd: "c".into(),
+        check: None,
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "spawnEnv", "request": {"type": "listHarnessAgents",
+            "kind": "claude", "cwd": "c", "check": null}})
+    );
+    assert_eq!(req.name(), "spawnEnv.listHarnessAgents");
+    assert_eq!(
+        round_trip(&Request::SpawnEnv(SpawnEnvRequest::SettingsLoad)),
+        json!({"group": "spawnEnv", "request": {"type": "settingsLoad"}})
+    );
+    let import = Request::SpawnEnv(SpawnEnvRequest::DefaultAgentsImport {
+        default_agents: [("claude".to_owned(), "a".to_owned())].into(),
+    });
+    assert_eq!(
+        round_trip(&import)["request"]["defaultAgents"],
+        json!({"claude": "a"})
+    );
+    round_trip(&Request::SpawnEnv(SpawnEnvRequest::Reprobe));
+    round_trip(&Request::SpawnEnv(SpawnEnvRequest::SettingsSave {
+        settings: json!({"x": 1}),
+    }));
+}
+
+#[test]
+fn resume_requests_round_trip_with_camel_case_fields() {
+    let req = Request::Resume(ResumeRequest::HermesClaimSession {
+        cwd: "c".into(),
+        harness_id: "h".into(),
+        pending: vec![crate::resume::PendingDto {
+            harness_id: "h".into(),
+            spawned_at_ms: 7,
+        }],
+        claimed: vec!["s".into()],
+        local_minus_utc_minutes: 60,
+        profile: None,
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "resume", "request": {"type": "hermesClaimSession", "cwd": "c",
+            "harnessId": "h", "pending": [{"harnessId": "h", "spawnedAtMs": 7}],
+            "claimed": ["s"], "localMinusUtcMinutes": 60, "profile": null}})
+    );
+    assert_eq!(req.name(), "resume.hermesClaimSession");
+    let stat = Request::Resume(ResumeRequest::ClaudeTranscriptStat {
+        session_id: "s".into(),
+        cwd: "c".into(),
+    });
+    assert_eq!(round_trip(&stat)["request"]["sessionId"], "s");
+    round_trip(&Request::Resume(ResumeRequest::OpencodeSessionExists {
+        id: "i".into(),
+        v2: Some(true),
+    }));
+}
+
+#[test]
+fn hermes_profile_requests_round_trip() {
+    let req = Request::HermesProfile(HermesProfileRequest::EntryPreview {
+        profile: "p".into(),
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "hermesProfile", "request": {"type": "entryPreview", "profile": "p"}})
+    );
+    assert_eq!(req.name(), "hermesProfile.entryPreview");
+    round_trip(&Request::HermesProfile(HermesProfileRequest::ListProfiles));
+    round_trip(&Request::HermesProfile(HermesProfileRequest::Inject {
+        profile: "p".into(),
+    }));
+}
+
+#[test]
+fn harness_argv_requests_round_trip() {
+    let req = Request::HarnessArgv(HarnessArgvRequest::RoomsResumeCmds {
+        input: json!({"rooms": []}),
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "harnessArgv", "request": {"type": "roomsResumeCmds",
+            "input": {"rooms": []}}})
+    );
+    assert_eq!(req.name(), "harnessArgv.roomsResumeCmds");
+    round_trip(&Request::HarnessArgv(HarnessArgvRequest::FreshCmd {
+        input: json!({"kind": "claude"}),
+    }));
+}

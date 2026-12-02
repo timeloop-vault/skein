@@ -2,7 +2,7 @@
 
 /// A Hermes harness still waiting for its session id, as the frontend
 /// sends it.
-#[derive(serde::Deserialize, Debug, Clone)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingDto {
     pub harness_id: String,
