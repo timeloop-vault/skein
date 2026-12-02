@@ -35,6 +35,22 @@ export function globMatch(pattern: string, name: string): boolean {
 	return pi === p.length;
 }
 
+/** The limit that applies to `agent`: the first rule with a non-blank pattern
+ *  that matches wins, else the default. Mirrors the daemon's
+ *  `context_limits::resolve`; the shared resolve_cases.json keeps them equal. */
+export function resolveContextLimit(
+	agent: string | null | undefined,
+	rules: readonly ContextLimitRule[],
+	defaultLimit: number | null | undefined,
+): number | null {
+	const fallback = defaultLimit ?? null;
+	if (agent == null || agent.trim() === "") return fallback;
+	for (const rule of rules) {
+		if (rule.pattern.trim() !== "" && globMatch(rule.pattern, agent)) return rule.limit;
+	}
+	return fallback;
+}
+
 /** Why a row cannot be saved, or null. `limit` is what the limit text parsed
  *  to: a count, null (empty) or "invalid". */
 export function ruleError(rule: {

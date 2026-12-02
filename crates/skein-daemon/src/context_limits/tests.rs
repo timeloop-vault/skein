@@ -62,3 +62,25 @@ fn resolve_blank_pattern_never_matches_and_blank_body_is_none() {
         Some("hi {agent}")
     );
 }
+
+#[derive(serde::Deserialize)]
+struct ResolveCase {
+    name: String,
+    agent: Option<String>,
+    rules: Vec<ContextLimitRule>,
+    default: Option<u64>,
+    limit: Option<u64>,
+}
+
+/// The same table the frontend's vitest runs (`app/src/contextLimits.test.ts`),
+/// so the two resolvers cannot drift.
+#[test]
+fn resolve_matches_shared_cases() {
+    let cases: Vec<ResolveCase> =
+        serde_json::from_str(include_str!("resolve_cases.json")).expect("parse resolve_cases.json");
+    assert!(!cases.is_empty());
+    for case in cases {
+        let got = resolve(case.agent.as_deref(), &case.rules, case.default);
+        assert_eq!(got.limit, case.limit, "case: {}", case.name);
+    }
+}

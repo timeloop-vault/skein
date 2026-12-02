@@ -100,21 +100,18 @@ export function applyResponse(
 	return next ?? state;
 }
 
-/** True only when both are known, the threshold is positive and the
- *  context size is strictly above it (#368). */
-export function isOverThreshold(
-	tokens: number | undefined,
-	threshold: number | null | undefined,
-): boolean {
-	if (tokens === undefined || threshold === undefined || threshold === null) return false;
-	return threshold > 0 && tokens > threshold;
+/** True only when both are known, the limit is positive and the context
+ *  size has reached it (#368; `>=` like the daemon's nudge, #845). */
+export function isOverLimit(tokens: number | undefined, limit: number | null | undefined): boolean {
+	if (tokens === undefined || limit === undefined || limit === null) return false;
+	return limit > 0 && tokens >= limit;
 }
 
-/** Whether any of `ids` is over the threshold, given a size lookup. */
+/** Whether any harness is over ITS limit (`limitFor(agent)`), given a size lookup. */
 export function anyOver(
-	ids: readonly string[],
+	harnesses: readonly { id: string; agent?: string | undefined }[],
 	getSize: (id: string) => number | undefined,
-	threshold: number | null | undefined,
+	limitFor: (agent: string | undefined) => number | null,
 ): boolean {
-	return ids.some((id) => isOverThreshold(getSize(id), threshold));
+	return harnesses.some((h) => isOverLimit(getSize(h.id), limitFor(h.agent)));
 }

@@ -1,29 +1,47 @@
-// Over-threshold marks (#368): a harness is over when its latest-turn context
-// size exceeds the user's threshold. Snapshots are booleans so
-// useSyncExternalStore sees a stable value.
+// Over-limit marks (#368, #845): a harness is over when its latest-turn context
+// size reaches ITS limit (a per-agent rule, else the global threshold).
+// Snapshots are booleans/numbers so useSyncExternalStore sees a stable value.
 
 import { useSyncExternalStore } from "react";
-import { anyOver, isOverThreshold } from "./contextSize.ts";
+import { resolveContextLimit } from "./contextLimits.ts";
+import { getContextLimits, subscribeContextLimits } from "./contextLimitsStore.ts";
+import { anyOver, isOverLimit } from "./contextSize.ts";
 import { getContextThreshold, subscribeContextThreshold } from "./contextThresholdStore.ts";
 import { getHarnessContextSize, subscribeContextSizes } from "./useHarnessContextSizes.ts";
 
-function subscribeBoth(cb: () => void): () => void {
-	const a = subscribeContextSizes(cb);
-	const b = subscribeContextThreshold(cb);
+export interface ContextHarnessRef {
+	id: string;
+	agent?: string | undefined;
+}
+
+function subscribeAll(cb: () => void): () => void {
+	const subs = [
+		subscribeContextSizes(cb),
+		subscribeContextThreshold(cb),
+		subscribeContextLimits(cb),
+	];
 	return () => {
-		a();
-		b();
+		for (const u of subs) u();
 	};
 }
 
-export function useHarnessOverThreshold(harnessId: string): boolean {
-	return useSyncExternalStore(subscribeBoth, () =>
-		isOverThreshold(getHarnessContextSize(harnessId), getContextThreshold()),
+function limitFor(agent: string | undefined): number | null {
+	return resolveContextLimit(agent, getContextLimits(), getContextThreshold());
+}
+
+export function useHarnessOverLimit(harness: ContextHarnessRef): boolean {
+	return useSyncExternalStore(subscribeAll, () =>
+		isOverLimit(getHarnessContextSize(harness.id), limitFor(harness.agent)),
 	);
 }
 
-export function useAnyHarnessOverThreshold(harnessIds: readonly string[]): boolean {
-	return useSyncExternalStore(subscribeBoth, () =>
-		anyOver(harnessIds, getHarnessContextSize, getContextThreshold()),
+export function useAnyHarnessOverLimit(harnesses: readonly ContextHarnessRef[]): boolean {
+	return useSyncExternalStore(subscribeAll, () =>
+		anyOver(harnesses, getHarnessContextSize, limitFor),
 	);
+}
+
+/** The limit that applies to a harness running `agent` (null = off). */
+export function useHarnessContextLimit(agent: string | undefined): number | null {
+	return useSyncExternalStore(subscribeAll, () => limitFor(agent));
 }
