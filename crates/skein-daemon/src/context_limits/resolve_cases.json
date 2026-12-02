@@ -1,0 +1,19 @@
+[
+  { "name": "no agent uses the default", "agent": null, "rules": [{ "pattern": "*", "limit": 100 }], "default": 50, "limit": 50 },
+  { "name": "blank agent uses the default", "agent": "   ", "rules": [{ "pattern": "*", "limit": 100 }], "default": 50, "limit": 50 },
+  { "name": "no rules uses the default", "agent": "build", "rules": [], "default": 50, "limit": 50 },
+  { "name": "no rules and no default", "agent": "build", "rules": [], "default": null, "limit": null },
+  { "name": "first match wins over a later match", "agent": "director-opus", "rules": [{ "pattern": "director-*", "limit": 300 }, { "pattern": "*", "limit": 100 }], "default": 50, "limit": 300 },
+  { "name": "later rule used when the first misses", "agent": "build", "rules": [{ "pattern": "director-*", "limit": 300 }, { "pattern": "*", "limit": 100 }], "default": 50, "limit": 100 },
+  { "name": "blank pattern is skipped", "agent": "build", "rules": [{ "pattern": "  ", "limit": 999 }, { "pattern": "build", "limit": 70 }], "default": 50, "limit": 70 },
+  { "name": "star matches anything", "agent": "anything", "rules": [{ "pattern": "*", "limit": 100 }], "default": null, "limit": 100 },
+  { "name": "question mark matches one char", "agent": "abc", "rules": [{ "pattern": "a?c", "limit": 11 }], "default": 50, "limit": 11 },
+  { "name": "question mark needs a char", "agent": "ac", "rules": [{ "pattern": "a?c", "limit": 11 }], "default": 50, "limit": 50 },
+  { "name": "literal matches exactly", "agent": "build", "rules": [{ "pattern": "build", "limit": 12 }], "default": 50, "limit": 12 },
+  { "name": "literal is not a prefix match", "agent": "builder", "rules": [{ "pattern": "build", "limit": 12 }], "default": 50, "limit": 50 },
+  { "name": "match is case-sensitive", "agent": "build", "rules": [{ "pattern": "Build", "limit": 12 }], "default": 50, "limit": 50 },
+  { "name": "no match with null default is null", "agent": "orchestrator-fable", "rules": [{ "pattern": "director-*", "limit": 300 }], "default": null, "limit": null },
+  { "name": "match with null default", "agent": "director-opus", "rules": [{ "pattern": "director-*", "limit": 300, "body": "wrap up" }], "default": null, "limit": 300 },
+  { "name": "star matches the empty run", "agent": "director-", "rules": [{ "pattern": "director-*", "limit": 300 }], "default": 50, "limit": 300 },
+  { "name": "star in the middle", "agent": "director-opus-4", "rules": [{ "pattern": "*-opus-*", "limit": 44 }], "default": 50, "limit": 44 }
+]

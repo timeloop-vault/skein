@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
+import { resolveContextLimit } from "./contextLimits.ts";
 import {
 	anyOver,
 	applyResponse,
 	contextLabel,
 	formatContextTokens,
-	isOverThreshold,
+	isOverLimit,
 	parseTokenCount,
 	thresholdDisplay,
 	thresholdTextChanged,
@@ -69,18 +70,19 @@ describe("applyResponse", () => {
 	});
 });
 
-describe("isOverThreshold", () => {
+describe("isOverLimit", () => {
 	it.each([
 		[200_000, undefined, false],
 		[200_000, null, false],
 		[200_000, 0, false],
 		[200_000, -5, false],
 		[undefined, 100_000, false],
-		[100_000, 100_000, false],
+		[99_999, 100_000, false],
+		[100_000, 100_000, true],
 		[100_001, 100_000, true],
 		[50_000, 100_000, false],
-	])("%s vs %s -> %s", (tokens, threshold, out) => {
-		expect(isOverThreshold(tokens, threshold)).toBe(out);
+	])("%s vs %s -> %s", (tokens, limit, out) => {
+		expect(isOverLimit(tokens, limit)).toBe(out);
 	});
 });
 
@@ -90,11 +92,22 @@ describe("anyOver", () => {
 		["b", 500],
 	]);
 	const get = (id: string) => sizes.get(id);
-	it("is true when one id is over", () => expect(anyOver(["a", "b"], get, 100)).toBe(true));
-	it("is false when none is", () => expect(anyOver(["a", "x"], get, 100)).toBe(false));
+	const a = { id: "a" };
+	const b = { id: "b" };
+	it("is true when one harness is over", () => expect(anyOver([a, b], get, () => 100)).toBe(true));
+	it("is false when none is", () => expect(anyOver([a, { id: "x" }], get, () => 100)).toBe(false));
 	it("is false when off or empty", () => {
-		expect(anyOver(["b"], get, null)).toBe(false);
-		expect(anyOver([], get, 100)).toBe(false);
+		expect(anyOver([b], get, () => null)).toBe(false);
+		expect(anyOver([], get, () => 100)).toBe(false);
+	});
+	it("uses each harness's own limit", () => {
+		const rules = [{ pattern: "fast*", limit: 5 }];
+		const limitFor = (agent: string | undefined) => resolveContextLimit(agent, rules, 1000);
+		// a (10 tokens) is over only under the lower per-agent limit.
+		expect(anyOver([{ id: "a", agent: "fast-x" }], get, limitFor)).toBe(true);
+		expect(anyOver([{ id: "a", agent: "slow" }], get, limitFor)).toBe(false);
+		expect(anyOver([{ id: "a" }, { id: "b", agent: "fast-x" }], get, limitFor)).toBe(true);
+		expect(anyOver([{ id: "a" }], get, limitFor)).toBe(false);
 	});
 });
 

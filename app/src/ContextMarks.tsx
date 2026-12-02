@@ -1,18 +1,22 @@
-// Over-threshold marks (#368). Visual only: no notification, no badge count.
+// Over-limit marks (#368, #845). Visual only: no notification, no badge count.
 
 import { formatContextTokens } from "./contextSize.ts";
-import { useContextThreshold } from "./contextThresholdStore.ts";
-import { useAnyHarnessOverThreshold, useHarnessOverThreshold } from "./useContextThreshold.ts";
+import {
+	type ContextHarnessRef,
+	useAnyHarnessOverLimit,
+	useHarnessContextLimit,
+	useHarnessOverLimit,
+} from "./useContextThreshold.ts";
 import { useHarnessContextSize } from "./useHarnessContextSizes.ts";
 import "./ContextMarks.css";
 
 /** Amber chip on a harness tab, e.g. "162k"; renders nothing unless over. */
-export const ContextChip = ({ harnessId }: { harnessId: string }) => {
-	const over = useHarnessOverThreshold(harnessId);
-	const size = useHarnessContextSize(harnessId);
-	const threshold = useContextThreshold();
-	if (!over || size === undefined || threshold === null) return null;
-	const text = `Context ${formatContextTokens(size)} is above your ${formatContextTokens(threshold)} threshold`;
+export const ContextChip = ({ harness }: { harness: ContextHarnessRef }) => {
+	const over = useHarnessOverLimit(harness);
+	const size = useHarnessContextSize(harness.id);
+	const limit = useHarnessContextLimit(harness.agent);
+	if (!over || size === undefined || limit === null) return null;
+	const text = `Context ${formatContextTokens(size)} is above your ${formatContextTokens(limit)} limit`;
 	return (
 		<span className="tab-ctx" title={text}>
 			{formatContextTokens(size)}
@@ -21,10 +25,10 @@ export const ContextChip = ({ harnessId }: { harnessId: string }) => {
 };
 
 /** Small amber pill on a room or group tab when any listed harness is over. */
-export const ContextMark = ({ harnessIds }: { harnessIds: readonly string[] }) => {
-	const over = useAnyHarnessOverThreshold(harnessIds);
+export const ContextMark = ({ harnesses }: { harnesses: readonly ContextHarnessRef[] }) => {
+	const over = useAnyHarnessOverLimit(harnesses);
 	if (!over) return null;
-	const text = "A harness is over the context threshold";
+	const text = "A harness is over its context limit";
 	return (
 		<span className="tab-ctx tab-ctx--room" title={text}>
 			ctx

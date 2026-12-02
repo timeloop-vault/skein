@@ -144,7 +144,7 @@ export const HarnessTab = ({
 				</span>
 			)}
 			{mail.count > 0 && !hold.held && <span className="tab-mail">✉ {mail.count}</span>}
-			{CONTEXT_SIZE_KINDS.has(h.kind) && <ContextChip harnessId={h.id} />}
+			{CONTEXT_SIZE_KINDS.has(h.kind) && <ContextChip harness={h} />}
 			{update && (
 				// #491: a real button so it is keyboard-reachable; the click
 				// restarts in place (#490) and must not also switch tabs.
