@@ -483,6 +483,13 @@ will tell you:
     │   │   │   editor.ts            #   filesRegistry = per-harness dirty-buffer registry
     │   │   │   filesRegistry.ts     #   EVERY destroy path (close harness/room/window) must
     │   │   │                        #   consult it — unsaved text lives only in memory
+    │   │   ├── mdPreview/           # Markdown preview for the Files harness (#861): unsaved
+    │   │   │                        #   buffer → markdown-it → DOMPurify → innerHTML, then
+    │   │   │                        #   link/image/Mermaid enhancers on the live DOM. Two rules
+    │   │   │                        #   not to break: the renderer never emits href/src, and
+    │   │   │                        #   HTML reaches the DOM only through the two sanctioned
+    │   │   │                        #   sinks (paintMarkdown, the Mermaid SVG), each behind
+    │   │   │                        #   DOMPurify. See docs/markdown-preview.md
     │   │   ├── SpawnEnvPanel.tsx    # Settings UI for the harness spawn environment (#197)
     │   │   ├── CliShimPanel.tsx     # Settings → Command line: install the `skein` command (#255)
     │   │   ├── CommandPalette.tsx / statusPopover.ts / Splitter.tsx /
@@ -683,6 +690,7 @@ will tell you:
     │   ├── agent-api.md             # The #213 agent API: verbs, headers, error codes, and
     │   │                            #   how #215 gets it in front of each harness
     │   ├── context-limit-nudge.md   # The context-limit nudge (#689): rules, per-agent limits (#843), rechecks, flow
+    │   ├── markdown-preview.md      # The Files Markdown preview (#861): pipeline, security model, limits
     │   ├── backlog.md               # Parked ideas (read before adding to any plan)
     │   ├── remote-harness.md        # The `remote` harness kind (#568): ssh + tmux, no daemon;
     │   │                            #   what works, what is lost. Argv builder: harness_argv/remote.rs in skein-daemon (#730)
