@@ -1479,7 +1479,10 @@ the agent API from a shell harness); macOS isn't covered yet.
   `--body-file -` and verify), and a squash-merge orphans every
   stacked branch below it. Agents squash-merge their own PRs once the
   Skein sign-off covers the PR head and the PR is green (per
-  `pr-workflow`).
+  `pr-workflow`). GitHub deletes a PR's head branch on merge (the repo's
+  `delete_branch_on_merge` setting), so agents only check it is gone
+  and delete a remote branch only if it survived the merge; the local
+  branch and worktree stay until the worktree-sweep skill removes them.
 - **Keyboard shortcuts** only via the `BINDINGS` table in
   `shortcuts.ts`; prefer letters/digits (Swedish layout — AltGr =
   Ctrl+Alt collides with punctuation chords) and agree bindings with
