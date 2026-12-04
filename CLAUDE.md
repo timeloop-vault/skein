@@ -128,6 +128,9 @@ will tell you:
     │                                #   streams.rs (PtyEvent, ClaudeEvent, OpencodeEvent,
     │                                #   BackgroundKind, OutcomeStatus, moved here from the
     │                                #   daemon and skein-harness)
+    │                                #   #798 added lifecycle.rs (DaemonStatus, RunningHarness)
+    │                                #   and the request group `daemon` (status, stop);
+    │                                #   PROTO_VERSION is 3
     ├── crates/skein-daemon/         # The Tauri-free server side (#580): `cargo tree -p
     │   └── src/                     #   skein-daemon` lists no tauri. Depends on skein-proto,
     │                                #   skein-harness, skein-git. Holds db/ (the sqlite layer),
@@ -272,6 +275,13 @@ will tell you:
     │                                #   replay log, `subscribe(instance, since)` answering events or
     │                                #   gap; socket clients subscribe live since #796). See
     │                                #   docs/skeind-event-sink.md
+    │                                #   #798 added instance_lock.rs (the OS lock on
+    │                                #   `<data_dir>/skeind.lock`, taken before sqlite opens;
+    │                                #   the embedded app takes it too), lifecycle.rs
+    │                                #   (Lifecycle, StopListener, `Daemon::status`/`shutdown`),
+    │                                #   dispatch/daemon.rs (status, stop), harness_runner/
+    │                                #   shutdown.rs (begin_shutdown, stop_all: no record
+    │                                #   changes) and transport/shutdown.rs (+ `serve_until`)
     │                                #   See docs/skeind-crates.md
     ├── crates/skein-review/         # The review model (#211 D3/D4, #212 D6). Tauri-free, pure.
     │   └── src/{content,hunks,      #   content+hunks: classify what is on disk
@@ -344,13 +354,16 @@ will tell you:
     │                                #   and request_now_blocking (RequestNow), subscribe
     │                                #   (an EventReceiver) and closed()
     ├── crates/skeind/               # The daemon binary (#795): a thin main. args.rs (--identifier,
-    │                                #   --data-dir, --resource-dir, all required, no defaults),
-    │                                #   run.rs (mirrors setup/embed.rs, claims the socket first, attaches once built),
+    │                                #   --data-dir, --resource-dir, --log-dir (#798), all required, no defaults),
+    │                                #   run.rs (mirrors setup/embed.rs, takes the lock, then claims the socket first, attaches once built),
     │                                #   seams.rs (DroppedEvents, only the in-process sink under
     │                                #   the SeqEventSink since #796: socket clients get events
     │                                #   through its subscribers; NoClient and NoCapture #797).
-    │                                #   No lock file yet (#798): never run it on a data dir an
-    │                                #   app is using
+    │                                #   #798: signals.rs (SIGTERM/SIGINT/SIGHUP, the Windows
+    │                                #   console events), shutdown.rs (the stop sequence, exit 0),
+    │                                #   logging.rs (skeind.log.* in --log-dir + stderr). It holds
+    │                                #   `<data-dir>/skeind.lock` and refuses to start when an
+    │                                #   app or another skeind has it
     ├── app/
     │   ├── src/                     # React + TS UI
     │   │   ├── App.tsx              # The root component (~750 LOC) — hook wiring
@@ -554,7 +567,9 @@ will tell you:
     │       │                        #   calls skein-daemon's `Daemon::build`, `app.manage`s
     │       │                        #   each piece and spawns the two listeners. Since #794 it
     │       │                        #   also builds the `Dispatcher` and manages the link, not
-    │       │                        #   the pieces: only the link, db, sidecars and spawn env
+    │       │                        #   the pieces: only the link, db, sidecars and spawn env.
+    │       │                        #   Since #798 it first takes the instance lock on the data
+    │       │                        #   dir (until #800 the app stops embedding the daemon)
     │       ├── src/commands.rs +    # The shell's own commands by domain: pty, harness
     │       │   commands/            #   events, hermes work, harness log rows, rooms, fs,
     │       │                        #   git, spawn env, app. Since #794 the 100 daemon-bound

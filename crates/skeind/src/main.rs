@@ -1,16 +1,22 @@
 //! `skeind`: the Skein daemon as its own process (#795). A thin `main` that
-//! builds the daemon and serves it on the local socket; the event stream and
-//! daemon-to-client requests come in #796 and #797, stopping and logging in
-//! #798.
+//! builds the daemon and serves it on the local socket until it is asked to
+//! stop (#798): an OS signal (SIGTERM/SIGINT/SIGHUP, or the Windows console
+//! events) or a stop request over the socket. It then stops its harnesses,
+//! flushes the rooms and exits 0 (non-zero when the flush failed). It logs to
+//! `<log-dir>/skeind.log.YYYY-MM-DD` and stderr, and runs with or without a
+//! client: the open rooms' harnesses start at daemon start.
 //!
-//! SAFETY OF THE DATA: there is no lock file until #798. Never point
-//! `--data-dir` at a profile that a running Skein app (or another skeind with
-//! a different identifier) is using: two daemons on one `skein.db` erase each
-//! other's rooms.
+//! SAFETY OF THE DATA: the daemon takes an exclusive lock on
+//! `<data-dir>/skeind.lock` before it opens anything (#798), and refuses to
+//! start when a running Skein app or another skeind holds it: two daemons on
+//! one `skein.db` erase each other's rooms.
 
 mod args;
+mod logging;
 mod run;
 mod seams;
+mod shutdown;
+mod signals;
 
 use std::process::ExitCode;
 

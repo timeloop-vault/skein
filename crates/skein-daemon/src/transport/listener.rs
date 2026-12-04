@@ -15,6 +15,7 @@ use super::connection::{HelloInfo, Shared, serve_connection};
 use super::listener_unix::Bound;
 #[cfg(windows)]
 use super::listener_win::Bound;
+use super::shutdown::SHUTDOWN_FLUSH_TIMEOUT;
 use crate::event_seq::SeqEventSink;
 
 /// A bound endpoint plus what each connection needs.
@@ -87,18 +88,50 @@ impl SocketServer {
 
     /// Accepts connections until the future is dropped or aborted. Each
     /// connection runs on its own task and outlives this future.
-    pub async fn serve(mut self) {
+    pub async fn serve(self) {
+        self.serve_until(std::future::pending()).await;
+    }
+
+    /// Accepts connections until `shutdown` resolves, then closes: stops
+    /// accepting and releases the endpoint (a Unix socket file is removed),
+    /// tells every open connection to close (each stops reading, lets its
+    /// in-flight requests answer and its queue flush, then shuts its writer
+    /// down, all within `SHUTDOWN_FLUSH_TIMEOUT`), and returns when they have
+    /// ended. If the future is dropped instead, connections outlive it as
+    /// with [`serve`](Self::serve).
+    pub async fn serve_until(mut self, shutdown: impl Future<Output = ()> + Send) {
         let shared = Arc::new(self.shared);
+        // Every connection task holds a clone; `recv` ends once all dropped.
+        let (alive, mut ended) = tokio::sync::mpsc::channel::<()>(1);
+        tokio::pin!(shutdown);
         loop {
-            match self.bound.accept().await {
+            let accepted = tokio::select! {
+                () = &mut shutdown => break,
+                accepted = self.bound.accept() => accepted,
+            };
+            match accepted {
                 Ok(stream) => {
-                    tokio::spawn(serve_connection(stream, Arc::clone(&shared)));
+                    let shared = Arc::clone(&shared);
+                    let alive = alive.clone();
+                    tokio::spawn(async move {
+                        serve_connection(stream, shared).await;
+                        drop(alive);
+                    });
                 }
                 Err(e) => {
                     tracing::warn!(error = %e, "socket accept failed");
                     tokio::time::sleep(Duration::from_millis(100)).await;
                 }
             }
+        }
+        self.bound.close();
+        shared.close.fire();
+        drop(alive);
+        // Each connection bounds itself; this is the backstop for one stuck
+        // somewhere that does not.
+        let grace = SHUTDOWN_FLUSH_TIMEOUT + Duration::from_millis(500);
+        if tokio::time::timeout(grace, ended.recv()).await.is_err() {
+            tracing::warn!("socket connections did not close in time");
         }
     }
 }

@@ -30,6 +30,8 @@ pub enum Refusal {
     EmptyShellArgv,
     /// The record asks for the harness to stay stopped (#759).
     Stopped,
+    /// The daemon is shutting down (#798): nothing starts.
+    ShuttingDown,
 }
 
 impl Refusal {
@@ -45,6 +47,7 @@ impl Refusal {
             Self::StaleRecord => "stale_record",
             Self::EmptyShellArgv => "empty_shell_argv",
             Self::Stopped => "stopped",
+            Self::ShuttingDown => "shutting_down",
         }
     }
 }

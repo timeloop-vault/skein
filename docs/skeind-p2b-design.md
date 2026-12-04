@@ -796,16 +796,10 @@ decodes (see below).
   (#796)".
 - #797: daemon-to-client requests (the design verbs, `files.dirty`, the
   capture), routed by the capabilities recorded at hello.
-- #798: the lock file, a stop request and daemon logging. There is no lock
-  file yet. Never run `skeind` on a data dir that an app is using: two
-  daemons on one `skein.db` erase each other's rooms. Only the endpoint
-  name guards against a second daemon, and only for one identifier.
-  Known limits until then: two daemons starting at the same instant on Unix
-  can both judge the socket stale (the lock file closes this). Only Ctrl+C
-  is handled, so a SIGTERM skips the exit flush. A per-connection writer
-  stuck on a client that never reads is not timed out (slice 7 bounds
-  what stream traffic can pile up behind it, see "The outgoing queue and a
-  slow client").
+- #798: the lock file, a stop request and daemon logging. Done in slice 9,
+  see "Slice 9 as built (#798)". The limits listed here are closed there:
+  the lock guards the data dir, SIGTERM and the other signals run the exit
+  flush, and the connection writers are bounded on close.
 - #799: the tray helper.
 - #800: the app starting `skeind` and the cutover. The `SocketLink` is
   unused until then. Known limits: the pipe name hashes the data dir string
@@ -1096,12 +1090,13 @@ by it.
 
 - #797: daemon-to-client requests (the design verbs, `files.dirty`, the
   capture), routed by the capabilities recorded at hello.
-- #798: the lock file, a stop request and daemon logging. A writer stuck
-  on a client that never reads is still not timed out. A client that
-  never reads while the daemon streams to it is closed once the stream
-  backlog passes the cap, and the stuck writer is aborted with the
-  connection. A client that never reads but receives only responses is
-  limited by the 256 permits and never closed.
+- #798: the lock file, a stop request and daemon logging. Done in slice 9,
+  see "Slice 9 as built (#798)". A client that never reads while the
+  daemon streams to it is closed once the stream backlog passes the cap,
+  and the stuck writer is aborted with the connection. A client that
+  never reads but receives only responses is limited by the 256 permits
+  and never closed while the daemon runs; on shutdown its writer is
+  aborted after the close timeout.
 - #799: the tray helper.
 - #800: the cutover. The reconnect policy, the snapshot re-read on a gap,
   and the detach on disconnect.
@@ -1115,6 +1110,199 @@ transport tests, the end-to-end tests among them, ran five times in a row
 on each. On macOS that includes the Unix listener, the Unix shell
 branches of the end-to-end tests and the socket permission tests. Linux
 was not run; it shares the Unix code with macOS.
+
+## Slice 9 as built (#798)
+
+The daemon now owns its data dir, can be asked to stop, stops cleanly and
+logs to its own file. `PROTO_VERSION` is 3.
+
+### The lock
+
+`skeind` takes an exclusive OS file lock on `<data_dir>/skeind.lock`
+(`instance_lock.rs`). It does this first: before the log opens, before the
+socket claim and before sqlite opens. It never blocks. The OS releases the
+lock when the process dies, so the lock of a crashed daemon needs no
+cleanup, and the file is never deleted.
+
+`skeind.pid` beside it holds the pid of the owner. It is best effort and
+only feeds the refusal message, because on Windows a locked file cannot be
+read through another handle. A missing or unparseable pid file leaves the
+pid out of the message. The refusal reads:
+
+```text
+another Skein daemon is already running on <data_dir> (pid N); two daemons on one skein.db would overwrite each other's rooms
+```
+
+A refused daemon has not opened the log yet, so the message goes to stderr
+only and the exit code is non-zero.
+
+### Decision: embedded mode and skeind share the lock
+
+Until the cutover (#800) the app's embedded daemon takes the same lock in
+`setup/embed.rs`, before it opens `skein.db`. An app and a `skeind` on one
+data dir therefore refuse each other instead of overwriting each other's
+rooms. Today's app is unaffected unless a `skeind` already holds its data
+dir. In that case the app fails at startup with the lock message, through
+setup's error path and with no dialog. #800 removes the embedded acquire
+when the app stops embedding the daemon.
+
+### The stop request
+
+The `daemon` request group has two commands. Both carry no fields.
+
+| Command | JSON | Reply |
+| --- | --- | --- |
+| `status` | `{"type":"status"}` | `DaemonStatus` |
+| `stop` | `{"type":"stop"}` | `DaemonStatus`, or an error |
+
+`DaemonStatus` is `pid` and `running`. Each `RunningHarness` in `running`
+has `harnessId`, `roomId`, `roomName`, `harnessName` and `kind`. It lists
+the harnesses whose process has not exited, in room order and then harness
+order. A harness missing from the store goes last with empty names.
+
+`stop` takes the snapshot first, so the reply names what the stop is about
+to end, then asks the process to stop. The stopping itself is the process's
+own shutdown path. An embedded daemon refuses `stop` with an error, because
+nobody listens for it: only `skeind` calls `Lifecycle::listen`. `status`
+works in both. It is what the tray helper (#799) reads for its count.
+`PROTO_VERSION` went from 2 to 3 for the new group.
+
+### Shutdown
+
+Three things start it, and all end in the same sequence:
+
+- A `stop` request.
+- On Unix: SIGTERM, SIGINT and SIGHUP.
+- On Windows: Ctrl+C, Ctrl+Break, console close, logoff and system
+  shutdown.
+
+The signal handlers are installed right after the log opens, before the
+daemon is built, so a signal during startup is queued and runs this same
+clean shutdown at the wait. They stay alive until `run` returns, so a second
+signal during the shutdown is ignored on every OS. Windows gives a console close about 5 s in total, which is why the
+rooms are flushed first and every later step is bounded.
+
+Two things then run at the same time.
+
+The daemon thread (`Daemon::shutdown`), in this order:
+
+1. The runner refuses new starts: `ensure_running` answers `shutting_down`
+   and the reconcile starts nothing. This is never undone. A start that
+   raced it is not lost: the check runs under the harness's spawn gate,
+   `stop_all` also stops every harness that has a gate (and so waits for a
+   spawn in flight), and the spawn re-checks the flag after inserting and
+   stops its own process.
+2. The rooms are flushed.
+3. Every harness process tree is stopped, with its sidecar and adapters.
+   Stopping itself writes no stored record (`desiredRun`, `launch` and
+   `sessionId` stay), so the next start resumes the same harnesses. A
+   spawn that was in flight may still write back the session id it made,
+   as any spawn does, and the second flush persists it.
+4. The sidecars are stopped.
+5. The rooms are flushed again.
+
+The socket server (`serve_until`): it stops accepting and releases the
+endpoint, which removes a Unix socket file. It tells every connection to
+close. A connection stops reading and lets its in-flight requests answer
+and its queue flush, which delivers the reply to a `stop`. The budget is
+`SHUTDOWN_FLUSH_TIMEOUT`, 2 s from the start of the close. A connection
+writer that has its queue finished gets `WRITER_CLOSE_TIMEOUT`, 5 s, but
+never longer than the shutdown deadline, and is aborted when that runs
+out. The server itself waits 2.5 s (the 2 s and 500 ms) for the
+connections to end, then logs a warning and goes on.
+
+The process exits 0. It exits non-zero when the last room flush failed or
+the signal handlers could not be installed (that is a startup error: nothing
+has been built yet). The lock is released last, after the log guard drops.
+
+### Running with no client
+
+`skeind` starts the open rooms' harnesses itself, at daemon start, with no
+client. A client that disconnects only detaches its view; the PTYs keep
+running. One limit was observed: on a fresh data dir the harnesses start
+only after a rooms load that returns a room, because boot preparation runs
+on such a load (see "Desired run state" in `skeind-p2-design.md`). A
+client's first rooms load triggers it.
+
+### Logging
+
+`--log-dir` is a required argument, like the other three. `skeind` writes
+`skeind.log.YYYY-MM-DD` in it, rotated daily, and to stderr. `RUST_LOG`
+overrides the default `info` filter. Logging starts after the lock, so a
+refused daemon writes only to stderr and never opens the running daemon's
+log. The file name differs from the app's `skein.log.*`, so neither process
+holds a file the other rotates.
+
+### The flows
+
+```mermaid
+sequenceDiagram
+    participant A as skeind
+    participant B as Second skeind
+    participant C as Client
+    participant O as OS
+    A->>A: 1 take skeind.lock
+    A->>A: 2 open the log
+    A->>A: 3 claim the socket
+    A->>A: 4 build the daemon
+    A->>A: 5 serve, then start the rooms
+    B->>B: 6 try skeind.lock
+    B-->>B: 7 refused, message on stderr, exit
+    C->>A: 8 request stop
+    A-->>C: 9 status snapshot, queued first
+    A->>A: 10 refuse new starts, flush rooms
+    A->>A: 11 stop every harness tree and sidecar
+    A->>A: 12 flush rooms again
+    A->>C: 13 flush and close connections within 2 s
+    A->>O: 14 exit 0, lock released
+```
+
+Figure 8: start, a second daemon refused, and a stop request. Renders
+section "Slice 9 as built (#798)"; the text is authoritative
+(non-normative).
+
+1. The lock comes first, before anything else touches the data dir.
+2. The log opens only after the lock.
+3. The socket is claimed before the database is opened.
+4. The daemon is built.
+5. The server serves and the rooms start.
+6. A second daemon tries the same lock.
+7. It is refused and exits; it never reaches the log or the socket.
+8. A client sends `stop`. An OS signal takes the same path from step 10.
+9. The reply with the snapshot is queued first.
+10. New starts are refused and the rooms are flushed.
+11. Every harness tree and sidecar is stopped, with no record changed.
+12. The rooms are flushed again.
+13. The server stops accepting and gives each connection 2 s to flush,
+    which sends the reply, then closes it. Steps 10 to 12 and 13 run at
+    the same time.
+14. The process exits 0 and the OS releases the lock.
+
+### Left for later
+
+- #799: the tray helper reads `status` and sends `stop`.
+- #800: the app starting `skeind`, passing `--log-dir`, stop on quit and
+  the update flow. It also removes the embedded lock in `setup/embed.rs`.
+- The Windows console-close path has no automated test. The signal
+  handlers and the bounded steps are written for it, but only a real
+  console close exercises the 5 s limit.
+- The harness stop is serial and has no overall deadline, so a hung spawn
+  can hold a stop past the about 5 s Windows gives after a console close.
+  The rooms are already flushed by then, and the job object still ends the
+  children.
+
+### Verified on
+
+Windows: the full pre-commit gate. The console close, logoff and
+shutdown events have no automated test; Ctrl+C was not sent by hand
+either, so on Windows the clean stop is verified through the stop
+request only.
+
+macOS: fmt, clippy and every Rust test of the workspace and of
+`app/src-tauri`, including the Unix-only tests (the SIGTERM stop and
+the removed socket file). The frontend checks (tsc, vitest, biome) ran
+there on the same change before the review fixes, which touched no
+frontend file.
 
 ## The event stream
 

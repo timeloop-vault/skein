@@ -49,7 +49,7 @@ where
 async fn a_frame_that_is_not_a_request_after_hello_closes_that_connection() {
     closes_only_the_offender(async |raw| {
         // A second hello.
-        write_frame(raw, FrameKind::Hello, 0, b"{\"protoVersion\":2}").await;
+        write_frame(raw, FrameKind::Hello, 0, b"{\"protoVersion\":3}").await;
     })
     .await;
     closes_only_the_offender(async |raw| {
@@ -123,7 +123,7 @@ async fn a_first_frame_that_is_not_a_hello_or_has_no_version_closes_that_connect
     }
     // A hello that names the right version but is not a hello.
     let mut raw = raw_connect(s.endpoint()).await;
-    let body = br#"{"protoVersion":2,"clientKind":"toaster"}"#;
+    let body = br#"{"protoVersion":3,"clientKind":"toaster"}"#;
     write_raw_frame(
         &mut raw,
         FrameKind::Hello as u8,

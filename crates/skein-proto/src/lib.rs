@@ -10,6 +10,7 @@
 pub mod events;
 pub mod harness_kind;
 pub mod harness_log;
+pub mod lifecycle;
 pub mod request;
 pub mod resume;
 pub mod room_commands;
@@ -20,8 +21,9 @@ pub mod streams;
 pub mod wire;
 
 pub use events::{LoggedEvent, Replay, Sequenced};
+pub use lifecycle::{DaemonStatus, RunningHarness};
 pub use request::{Reply, Request, RequestName, Response};
 pub use wire::{Endpoint, FrameHeader, FrameKind, WireError};
 
 /// The protocol version the `hello` handshake carries (#795); exact match.
-pub const PROTO_VERSION: u32 = 2;
+pub const PROTO_VERSION: u32 = 3;

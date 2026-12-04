@@ -18,10 +18,14 @@ use crate::paths::Paths;
 use crate::tauri_client::{TauriClientRequests, TauriWebviewCapture};
 use crate::tauri_event_sink::TauriEventSink;
 
-/// Resolves the paths, creates the app data dir, loads the spawn settings,
+/// Resolves the paths, creates the app data dir, takes the data dir's
+/// single-instance lock (#798), loads the spawn settings,
 /// starts the login-shell probe and manages `SpawnEnvState`.
 pub(super) fn spawn_env(app: &mut tauri::App) -> Result<Paths, Box<dyn std::error::Error>> {
     let paths = crate::tauri_paths::from_app(app)?;
+    // #798: own the data dir before anything opens `skein.db`; the guard lives
+    // as long as the app.
+    app.manage(skein_daemon::instance_lock::acquire(&paths.data_dir)?);
     app.manage(Arc::new(daemon::spawn_env(&paths, Probe::Start)?));
     Ok(paths)
 }

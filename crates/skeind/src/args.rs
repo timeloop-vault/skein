@@ -13,7 +13,7 @@ pub enum Command {
     Run(Args),
 }
 
-/// The three required settings.
+/// The four required settings.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Args {
     /// The bundle identifier of the profile; names the endpoint.
@@ -22,23 +22,28 @@ pub struct Args {
     pub data_dir: PathBuf,
     /// The directory holding the shipped `harness-config/` bundle.
     pub resource_dir: PathBuf,
+    /// Where the daily-rotating `skeind.log.*` goes.
+    pub log_dir: PathBuf,
 }
 
-pub const USAGE: &str = "\
-Usage: skeind --identifier <bundle identifier> --data-dir <path> --resource-dir <path>
+pub const USAGE: &str =
+    "Usage: skeind --identifier <bundle identifier> --data-dir <path> --resource-dir <path>
+              --log-dir <path>
        skeind --help | --version
 
-The Skein daemon: serves the local socket until Ctrl+C.
+The Skein daemon: serves the local socket until it is asked to stop (a
+stop request, SIGTERM/SIGINT/SIGHUP, or Ctrl+C / console close on Windows),
+then stops its harnesses, flushes the rooms and exits 0.
 
   --identifier    bundle identifier of the profile (names the socket)
   --data-dir      directory holding skein.db and the other daemon state
   --resource-dir  directory containing the harness-config/ bundle
+  --log-dir       directory for the daily-rotating skeind.log.YYYY-MM-DD
 
-All three are required and none has a default.
+All four are required and none has a default.
 
-WARNING: there is no lock file yet (#798). Never point --data-dir at a
-profile that a running Skein app, or another skeind with a different
-identifier, is using: two daemons on one skein.db erase each other's rooms.";
+The daemon holds an exclusive lock on <data-dir>/skeind.lock and refuses to
+start when a running Skein app or another skeind owns the data dir.";
 
 /// Parses the arguments after the program name.
 ///
@@ -48,6 +53,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String>
     let mut identifier = None;
     let mut data_dir = None;
     let mut resource_dir = None;
+    let mut log_dir = None;
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         let slot = match arg.as_str() {
@@ -56,6 +62,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String>
             "--identifier" => &mut identifier,
             "--data-dir" => &mut data_dir,
             "--resource-dir" => &mut resource_dir,
+            "--log-dir" => &mut log_dir,
             other => return Err(format!("unknown argument `{other}`")),
         };
         let value = it
@@ -71,6 +78,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String>
         identifier: need(identifier, "--identifier")?,
         data_dir: need(data_dir, "--data-dir")?.into(),
         resource_dir: need(resource_dir, "--resource-dir")?.into(),
+        log_dir: need(log_dir, "--log-dir")?.into(),
     }))
 }
 
@@ -91,6 +99,8 @@ mod tests {
             "d",
             "--resource-dir",
             "r",
+            "--log-dir",
+            "l",
         ])
         .unwrap();
         assert_eq!(
@@ -98,7 +108,8 @@ mod tests {
             Command::Run(Args {
                 identifier: "x.y".into(),
                 data_dir: "d".into(),
-                resource_dir: "r".into()
+                resource_dir: "r".into(),
+                log_dir: "l".into()
             })
         );
     }

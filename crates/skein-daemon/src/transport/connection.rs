@@ -22,6 +22,7 @@ use super::DaemonLink;
 use super::events::{LiveSub, subscribe};
 use super::frame_io::{read_frame, write_frame};
 use super::outgoing::{MAX_STREAM_BACKLOG, Outbox, fit, write_loop};
+use super::shutdown::{CloseSignal, await_writer};
 use super::streams::{self, Entry, Table};
 use crate::event_seq::SeqEventSink;
 
@@ -51,6 +52,8 @@ pub(super) struct Shared {
     pub(super) info: HelloInfo,
     /// Bytes of stream frames a connection may have queued; tests lower it.
     pub(super) backlog_cap: usize,
+    /// Fired when the server shuts down.
+    pub(super) close: CloseSignal,
 }
 
 impl Shared {
@@ -64,6 +67,7 @@ impl Shared {
             events,
             info,
             backlog_cap: MAX_STREAM_BACKLOG,
+            close: CloseSignal::new(),
         }
     }
 }
@@ -85,7 +89,11 @@ where
 {
     let (mut reader, mut writer) = tokio::io::split(stream);
 
-    let Some(peer) = handshake(&mut reader, &mut writer, &shared).await else {
+    let hello = tokio::select! {
+        peer = handshake(&mut reader, &mut writer, &shared) => peer,
+        () = shared.close.wait() => None,
+    };
+    let Some(peer) = hello else {
         return;
     };
     tracing::debug!(kind = ?peer.kind, "socket client connected");
@@ -116,6 +124,7 @@ where
         let next = tokio::select! {
             biased;
             _ = dead.wait_for(|d| *d) => break,
+            () = shared.close.wait() => break,
             next = next_frame(&mut reader) => next,
         };
         let Some((header, payload)) = next else {
@@ -140,6 +149,7 @@ where
         let permit = tokio::select! {
             biased;
             _ = dead.wait_for(|d| *d) => break,
+            () = shared.close.wait() => break,
             permit = Arc::clone(&permits).acquire_owned() => match permit {
                 Ok(p) => p,
                 Err(_) => break,
@@ -186,12 +196,13 @@ where
             drained = permits.acquire_many(all) => {
                 if drained.is_ok() {
                     outbox.finish();
+                    await_writer(&mut writer_task, &shared.close).await;
                 } else {
                     writer_task.abort();
                 }
             }
             _ = &mut writer_task => {}
-            () = tokio::time::sleep(DRAIN_TIMEOUT) => {
+            () = shared.close.limit(DRAIN_TIMEOUT) => {
                 tracing::debug!("socket client left responses unwritten, giving up on them");
                 writer_task.abort();
             }

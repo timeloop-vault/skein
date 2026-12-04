@@ -56,6 +56,7 @@ fn refusal_message(refusal: Refusal) -> String {
         Refusal::StaleRecord => "the harness's command changed since the caller read it",
         Refusal::EmptyShellArgv => "the shell to run has no command",
         Refusal::Stopped => "the harness is set to stay stopped",
+        Refusal::ShuttingDown => "the daemon is shutting down",
     };
     format!("{}: {sentence}", refusal.code())
 }

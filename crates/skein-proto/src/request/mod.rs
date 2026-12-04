@@ -11,6 +11,7 @@
 use serde::{Deserialize, Serialize};
 
 pub mod agent_api;
+pub mod daemon;
 pub mod delivery;
 pub mod design;
 pub mod fs;
@@ -31,6 +32,7 @@ pub mod spawn_env;
 pub mod todos;
 
 pub use agent_api::AgentApiRequest;
+pub use daemon::DaemonRequest;
 pub use delivery::DeliveryRequest;
 pub use design::DesignRequest;
 pub use fs::FsRequest;
@@ -73,6 +75,7 @@ pub enum Request {
     Todos(TodosRequest),
     AgentApi(AgentApiRequest),
     Design(DesignRequest),
+    Daemon(DaemonRequest),
 }
 
 /// A request's group and command, displayed as `group.command`. It is `Copy`
@@ -121,6 +124,7 @@ impl Request {
             Self::Todos(r) => RequestName::new("todos", r.name()),
             Self::AgentApi(r) => RequestName::new("agentApi", r.name()),
             Self::Design(r) => RequestName::new("design", r.name()),
+            Self::Daemon(r) => RequestName::new("daemon", r.name()),
         }
     }
 

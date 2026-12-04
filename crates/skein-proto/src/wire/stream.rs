@@ -79,6 +79,7 @@ impl Request {
             | Self::HermesActions(_)
             | Self::HarnessLog(_)
             | Self::Todos(_)
+            | Self::Daemon(_)
             | Self::AgentApi(_) => None,
         }
     }

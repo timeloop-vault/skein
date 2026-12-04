@@ -13,6 +13,9 @@ workspace = true
 skein-daemon = { path = "../skein-daemon" }
 skein-proto = { path = "../skein-proto" }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
 
 [dev-dependencies]
 serde_json = "1"

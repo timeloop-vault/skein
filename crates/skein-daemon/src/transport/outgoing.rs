@@ -189,5 +189,5 @@ pub(super) async fn write_loop<W>(
             return;
         }
     }
-    let _ = writer.shutdown().await;
+    let _ = tokio::time::timeout(super::shutdown::WRITER_CLOSE_TIMEOUT, writer.shutdown()).await;
 }

@@ -32,6 +32,7 @@ mod listener_unix;
 #[cfg(windows)]
 mod listener_win;
 mod outgoing;
+mod shutdown;
 mod streams;
 
 pub use connection::HelloInfo;
