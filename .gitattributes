@@ -1,0 +1,8 @@
+# Line endings (#859): text files are stored and checked out with LF on
+# every OS. Biome and rustfmt both write LF.
+* text=auto eol=lf
+
+# Binary assets: never convert or diff as text.
+*.png binary
+*.ico binary
+*.icns binary
