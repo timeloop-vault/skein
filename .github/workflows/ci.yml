@@ -29,6 +29,21 @@ jobs:
         with:
           shared-key: workspace
 
+      # skein-tray (tray-icon + tao) needs GTK 3 + appindicator to build (#799).
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libgtk-3-dev \
+            libgtk-layer-shell-dev \
+            libx11-dev \
+            libxdo-dev \
+            libwayland-dev
+
       - name: Run tests
         run: cargo test --workspace
 
