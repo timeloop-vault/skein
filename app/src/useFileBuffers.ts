@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { createBufferState } from "./editor.ts";
 import { filesRegistry } from "./filesRegistry.ts";
 import { isImagePath } from "./imageFiles.ts";
+import { createDocStore } from "./mdPreview/docStore.ts";
 
 export interface TextDto {
 	content: string;
@@ -61,6 +62,9 @@ export const useFileBuffers = (harnessId: string, visible: boolean) => {
 	const viewRef = useRef<EditorView | null>(null);
 	const hostRef = useRef<HTMLDivElement | null>(null);
 	const activeRef = useRef<string | null>(null);
+	// Live text of the active buffer for the Markdown preview (#861).
+	const docStoreRef = useRef(createDocStore(() => viewRef.current?.state.doc.toString() ?? ""));
+	const docStore = docStoreRef.current;
 	const tabsRef = useRef(tabs);
 	tabsRef.current = tabs;
 
@@ -115,6 +119,7 @@ export const useFileBuffers = (harnessId: string, visible: boolean) => {
 		setActive(path);
 		lruRef.current.set(path, ++lruSeq.current);
 		v.focus();
+		docStore.notify();
 	};
 
 	/** Activate an image tab: no CodeMirror buffer to swap in, and the
@@ -249,7 +254,10 @@ export const useFileBuffers = (harnessId: string, visible: boolean) => {
 			}
 			const viewOnly = dto.truncated || dto.lossy;
 			const state = createBufferState(dto.content, absPath, viewOnly, {
-				onDocChanged: () => markDirty(absPath),
+				onDocChanged: () => {
+					markDirty(absPath);
+					docStore.notify();
+				},
 				onSave: () => void saveRef.current(absPath),
 			});
 			bufRef.current.set(absPath, { state, readOnly: viewOnly, mtimeMs: dto.mtime_ms });
@@ -297,6 +305,8 @@ export const useFileBuffers = (harnessId: string, visible: boolean) => {
 		hostRef,
 		saveRef,
 		imgRef,
+		viewRef,
+		docStore,
 		selectTab,
 		openFile,
 		closeBuffer,

@@ -1,0 +1,198 @@
+/* Markdown preview pane (#861). Prose rules scoped under .md-preview; theme
+   tokens only so light and dark both work. */
+.md-preview {
+	flex: 1 1 0;
+	min-width: 0;
+	min-height: 0;
+	overflow: auto;
+	padding: 12px 20px 24px;
+	background: var(--bg-0);
+	font-family: var(--sk-sans);
+	font-size: calc(var(--cfs) * 1.0833);
+	line-height: 1.55;
+	color: var(--fg-1);
+	overflow-wrap: anywhere;
+}
+.md-preview > * {
+	max-width: 78ch;
+}
+.md-preview h1,
+.md-preview h2,
+.md-preview h3,
+.md-preview h4,
+.md-preview h5,
+.md-preview h6 {
+	color: var(--fg-0);
+	margin: 1.2em 0 0.5em;
+	line-height: 1.25;
+	font-weight: 600;
+}
+.md-preview > :first-child {
+	margin-top: 0;
+}
+.md-preview h1 {
+	font-size: 1.6em;
+	border-bottom: 1px solid var(--line);
+	padding-bottom: 0.25em;
+}
+.md-preview h2 {
+	font-size: 1.35em;
+	border-bottom: 1px solid var(--line);
+	padding-bottom: 0.2em;
+}
+.md-preview h3 {
+	font-size: 1.15em;
+}
+.md-preview h4,
+.md-preview h5,
+.md-preview h6 {
+	font-size: 1em;
+}
+.md-preview p {
+	margin: 0 0 0.8em;
+}
+.md-preview a[data-md-link] {
+	color: var(--accent);
+	cursor: pointer;
+	text-decoration: none;
+}
+.md-preview a[data-md-link]:hover,
+.md-preview a[data-md-link]:focus-visible {
+	text-decoration: underline;
+	text-underline-offset: 2px;
+}
+.md-preview a[data-md-link="blocked"] {
+	color: inherit;
+	cursor: default;
+	text-decoration: none;
+}
+.md-preview strong {
+	color: var(--fg-0);
+	font-weight: 600;
+}
+.md-preview em {
+	font-style: italic;
+}
+.md-preview code {
+	font-family: var(--sk-mono);
+	font-size: 0.88em;
+	background: var(--bg-2);
+	border: 1px solid var(--line);
+	border-radius: 3px;
+	padding: 1px 5px;
+}
+.md-preview pre {
+	font-family: var(--sk-mono);
+	font-size: var(--cfs);
+	background: var(--bg-2);
+	border: 1px solid var(--line);
+	border-radius: 4px;
+	padding: 10px 12px;
+	overflow-x: auto;
+	margin: 0 0 0.9em;
+	white-space: pre;
+	overflow-wrap: normal;
+}
+.md-preview pre code {
+	background: transparent;
+	border: 0;
+	padding: 0;
+	font-size: inherit;
+}
+.md-preview ul,
+.md-preview ol {
+	margin: 0 0 0.8em;
+	padding-left: 1.6em;
+}
+.md-preview li {
+	margin: 0.15em 0;
+}
+.md-preview li > p {
+	margin: 0 0 0.4em;
+}
+.md-preview li.md-task {
+	list-style: none;
+	margin-left: -1.4em;
+}
+.md-preview input[type="checkbox"] {
+	margin-right: 0.4em;
+}
+.md-preview blockquote {
+	margin: 0 0 0.8em;
+	padding: 2px 12px;
+	border-left: 3px solid var(--line-strong);
+	color: var(--fg-2);
+}
+.md-preview hr {
+	border: 0;
+	border-top: 1px solid var(--line);
+	margin: 1.2em 0;
+}
+.md-preview table {
+	border-collapse: collapse;
+	margin: 0 0 0.9em;
+	display: block;
+	max-width: 100%;
+	overflow-x: auto;
+	font-size: var(--cfs);
+}
+.md-preview th,
+.md-preview td {
+	border: 1px solid var(--line);
+	padding: 4px 8px;
+	text-align: left;
+}
+.md-preview th[align="center"],
+.md-preview td[align="center"] {
+	text-align: center;
+}
+.md-preview th[align="right"],
+.md-preview td[align="right"] {
+	text-align: right;
+}
+.md-preview th {
+	background: var(--bg-2);
+	color: var(--fg-0);
+	font-weight: 600;
+}
+.md-preview img {
+	max-width: 100%;
+	border-radius: 3px;
+}
+.md-preview .md-img-remote,
+.md-preview .md-img-blocked,
+.md-preview .md-img-failed {
+	display: inline-block;
+	padding: 2px 8px;
+	border: 1px dashed var(--line);
+	border-radius: 3px;
+	color: var(--fg-3);
+	font-size: 0.9em;
+}
+.md-preview .md-mermaid {
+	margin: 0 0 0.9em;
+}
+.md-preview .md-mermaid > pre {
+	margin: 0;
+}
+.md-preview .md-mermaid {
+	overflow-x: auto;
+}
+.md-preview .md-mermaid > svg {
+	display: block;
+	max-width: 100%;
+	height: auto;
+	margin: 0 auto;
+}
+.md-preview .md-mermaid-error {
+	margin: 0 0 4px;
+	padding: 6px 10px;
+	border: 1px solid var(--err);
+	border-radius: 3px;
+	background: var(--bg-2);
+	color: var(--err);
+	font-family: var(--sk-mono);
+	font-size: 0.85em;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}

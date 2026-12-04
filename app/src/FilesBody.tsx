@@ -16,13 +16,16 @@
 // quit).
 
 import { invoke } from "@tauri-apps/api/core";
+import { useEffect } from "react";
 import { FileTree } from "./FileTree.tsx";
 import { ImageView } from "./ImageView.tsx";
+import { MarkdownPreview } from "./mdPreview/MarkdownPreview.tsx";
+import { MdModeSwitch } from "./mdPreview/MdModeSwitch.tsx";
+import { isMarkdownPath, type MdViewMode, parseMdViewMode } from "./mdPreview/mdModes.ts";
 import { usePersistedState } from "./prefs.ts";
 import { Splitter } from "./Splitter.tsx";
 import { useFileBuffers } from "./useFileBuffers.ts";
 import "./FilesBody.css";
-import "./markdown.css";
 
 const DEFAULT_TREE_WIDTH = 280;
 
@@ -34,6 +37,7 @@ interface FilesBodyProps {
 
 export const FilesBody = ({ harnessId, cwd, visible }: FilesBodyProps) => {
 	const [treeWidth, setTreeWidth] = usePersistedState<number>("filesTreeWidth", DEFAULT_TREE_WIDTH);
+	const [mdModeRaw, setMdModeRaw] = usePersistedState<MdViewMode>("mdViewMode", "source");
 	const {
 		tabs,
 		active,
@@ -44,12 +48,22 @@ export const FilesBody = ({ harnessId, cwd, visible }: FilesBodyProps) => {
 		hostRef,
 		saveRef,
 		imgRef,
+		viewRef,
+		docStore,
 		selectTab,
 		openFile,
 		closeBuffer,
 	} = useFileBuffers(harnessId, visible);
 
 	const activeTab = tabs.find((t) => t.path === active) ?? null;
+	const isMd = !!active && !activeTab?.isImage && isMarkdownPath(active);
+	const mdMode = parseMdViewMode(mdModeRaw);
+	const previewOnly = isMd && mdMode === "preview";
+	// CodeMirror was display:none or resized by the mode switch — re-measure.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: the mode and the tab are the triggers.
+	useEffect(() => {
+		viewRef.current?.requestMeasure();
+	}, [mdMode, isMd, active, viewRef]);
 	const pendingTab = pendingClose ? (tabs.find((t) => t.path === pendingClose) ?? null) : null;
 
 	if (!cwd) {
@@ -123,20 +137,33 @@ export const FilesBody = ({ harnessId, cwd, visible }: FilesBodyProps) => {
 								{note}
 							</div>
 						)}
-						<div
-							ref={hostRef}
-							className="fp-code"
-							style={{ display: active && !activeTab?.isImage ? "block" : "none" }}
-						/>
-						{active && activeTab?.isImage && (
-							<div className="fp-code">
-								<ImageView
+						{isMd && <MdModeSwitch mode={mdMode} onChange={setMdModeRaw} />}
+						<div className="fp-panes">
+							<div
+								ref={hostRef}
+								className="fp-code"
+								style={{
+									display: active && !activeTab?.isImage && !previewOnly ? "block" : "none",
+								}}
+							/>
+							{isMd && active && mdMode !== "source" && (
+								<MarkdownPreview
 									path={active}
-									loadKey={`${active}#${imgRef.current.get(active) ?? 0}`}
-									load={() => invoke<ArrayBuffer>("read_image_bytes", { path: active })}
+									cwd={cwd}
+									store={docStore}
+									onOpenFile={(p, n) => void openFile(p, n)}
 								/>
-							</div>
-						)}
+							)}
+							{active && activeTab?.isImage && (
+								<div className="fp-code">
+									<ImageView
+										path={active}
+										loadKey={`${active}#${imgRef.current.get(active) ?? 0}`}
+										load={() => invoke<ArrayBuffer>("read_image_bytes", { path: active })}
+									/>
+								</div>
+							)}
+						</div>
 						{!active && (
 							<div className="fp-empty">
 								<div className="glyph">◇</div>
