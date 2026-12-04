@@ -62,12 +62,17 @@ flowchart TD
 
 - `crates/skein-proto` is wire types: plain data that skeind and its
   clients both need to name. serde (and serde_json) only, no logic. It has
-  `PROTO_VERSION: u32 = 1`, the `Room`/`Harness` family (`rooms`),
+  `PROTO_VERSION: u32 = 2` (1 until #796), the `Room`/`Harness` family (`rooms`),
   `HarnessEvent`/`HarnessAction` (`harness_log`), `HarnessKind`
   (`harness_kind`), `PendingDto`/`TranscriptStatDto` (`resume`) and
   `DropReason` (`spawn_env`). Since #795 it also has `wire/`: the frame,
   the hello and its reply, the response envelope and the endpoint name
-  (pure, no tokio; see skeind-p2b-design.md, "Slice 6 as built").
+  (pure, no tokio; see skeind-p2b-design.md, "Slice 6 as built"). Since
+  #796 it also has `streams.rs` (`PtyEvent`, `ClaudeEvent`,
+  `OpencodeEvent`, `BackgroundKind`, `OutcomeStatus`) and `wire/stream.rs`
+  (`StreamKind`, `Request::stream_kind`, `Subscribe`, `StreamItem`, the
+  stream codecs). `skein-harness` now depends on skein-proto, for
+  `BackgroundKind` and `OutcomeStatus`.
 - `crates/skein-daemon` is the Tauri-free server side. `cargo tree -p
   skein-daemon` lists no tauri. It depends on skein-proto, skein-harness
   skein-git, skein-review and skein-procprio. Part 2 added portable-pty,
@@ -192,9 +197,29 @@ seams from phases 1a to 1c: `event_sink`, `stream_sink` and `paths`.
   owner-only named pipe (the fifth crate allowed `unsafe`; empty on other
   OSes). `skein-client` is the connecting side and must not depend on
   `skein-daemon`. `skeind` is the binary: `args.rs`, `run.rs` and
-  `seams.rs` (stand-ins until #796 and #797).
+  `seams.rs` (stand-ins; `DroppedEvents` was one until #796, and `NoClient`
+  and `NoCapture` are until #797).
 - The app has `socket_link.rs`, a `DaemonLink` over a `Client`, unused until
   the cutover (#800).
+
+### Added by #796
+
+- `skein-proto`: `streams.rs` (the stream item types, moved from the
+  daemon and `skein-harness`) and `wire/stream.rs`; `wire/frame.rs` has
+  the seven new kinds; `PROTO_VERSION` is 2.
+- `skein-daemon` `transport/`: `outgoing.rs` (one queue and writer per
+  connection, the backlog cap), `streams.rs` (the channel table and the
+  socket `StreamSink`) and `events.rs` (the event subscription).
+  `event_seq.rs` has `EventSubscriber`, `subscribe_live` and `unsubscribe`.
+  `HelloInfo` has only `build`; the instance id is the sink's.
+- `skein-client`: `request_stream` (and a blocking form), `request_ordered`,
+  `request_now_blocking`, `subscribe` and `closed()`. It names no typed
+  stream event: the app decodes the raw `StreamItem`s.
+- `skeind`: `run.rs` passes the daemon's `SeqEventSink` to `attach`.
+- The app: `socket_link.rs` carries streams (`socket_link/forward.rs`) and
+  `request_now`; `socket_events.rs` forwards a subscription into the app's
+  event sink. Both are unused until the cutover (#800).
+- Design: skeind-p2b-design.md, "Slice 7 as built (#796)".
 
 ### Added by #734
 
@@ -303,5 +328,6 @@ tests can build databases.
 
 - #582 is done: the agent API and the in-process transport are in
   skein-daemon. Phase 1 ends here. The socket transport and the
-  handshake landed in #795. What follows is the event stream and PTY
-  channels over the socket (#796).
+  handshake landed in #795, and the event stream, PTY streams and
+  synchronous requests over the socket in #796. What follows is #797
+  (daemon-to-client requests) and the cutover (#800).

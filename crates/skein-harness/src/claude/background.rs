@@ -29,49 +29,15 @@ const TRAILER_TAIL_BYTES: u64 = 4096;
 /// which Claude Code may reword, is the only thing that identifies it.
 const MONITOR_EXPIRY_PREFIX: &str = "[Monitor expired after";
 
-/// Which tool started the task.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum BackgroundKind {
-    Bash,
-    #[serde(rename = "powershell")]
-    PowerShell,
-    Monitor,
-}
+pub use skein_proto::streams::{BackgroundKind, OutcomeStatus};
 
-impl BackgroundKind {
-    fn from_tool(name: &str) -> Option<Self> {
-        match name {
-            "Bash" => Some(Self::Bash),
-            "PowerShell" => Some(Self::PowerShell),
-            "Monitor" => Some(Self::Monitor),
-            _ => None,
-        }
+fn kind_from_tool(name: &str) -> Option<BackgroundKind> {
+    match name {
+        "Bash" => Some(BackgroundKind::Bash),
+        "PowerShell" => Some(BackgroundKind::PowerShell),
+        "Monitor" => Some(BackgroundKind::Monitor),
+        _ => None,
     }
-}
-
-/// How a task ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum OutcomeStatus {
-    Completed,
-    Failed,
-    Killed,
-    /// `<status>stopped</status>`, which Claude Code writes itself for
-    /// every task a previous session left behind (recon §Q1,
-    /// "Session-restart synthetic").
-    Stopped,
-    /// A Monitor passed its deadline; it is told from an event only by
-    /// the event text.
-    Expired,
-    /// The agent called `TaskStop`, which writes no notification.
-    TaskStopped,
-    /// The subagent that launched the task exited. The adapter ends its
-    /// tasks this way; it can't know whether they finished.
-    SubagentEnded,
-    /// A `<status>` value this parser doesn't know. Terminal on purpose:
-    /// "unknown, not running" beats a leaked running entry.
-    Unknown,
 }
 
 /// A terminal outcome with whatever the notification said about it.
@@ -450,7 +416,7 @@ impl BackgroundTasks {
                         task_id: text("task_id"),
                     },
                 );
-            } else if let Some(kind) = BackgroundKind::from_tool(name) {
+            } else if let Some(kind) = kind_from_tool(name) {
                 let timeout = if kind == BackgroundKind::Monitor {
                     "timeout_ms"
                 } else {

@@ -7,17 +7,43 @@
 //! sees both.
 //!
 //! Nothing constructs it in production until the cutover (#800): the app
-//! still runs the daemon in-process. Only plain requests travel yet.
-//! #796 adds streaming commands (a request with a `ClientStream`) and the
-//! synchronous `request_now` path, which both answer an error until then.
+//! still runs the daemon in-process. Plain requests, streaming commands (a
+//! request with a `ClientStream`, #796) and the synchronous `request_now`
+//! path all travel. A stream's items are decoded and handed to the command's
+//! sink by a forwarder task (`forward.rs`) spawned on the runtime handle.
+//! The stream checks the dispatcher makes (`needs a stream`, `does not take
+//! a stream`) are repeated here, so a mismatch never reaches the daemon.
+
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "nothing builds a SocketLink until the cutover, #800"
+    )
+)]
+mod forward;
 
 use std::future::Future;
 use std::pin::Pin;
+use std::time::Duration;
 
 use skein_client::Client;
 use skein_daemon::dispatch::ClientStream;
 use skein_daemon::transport::DaemonLink;
 use skein_proto::{Request, Response};
+
+use forward::{forward, kind_of};
+
+/// How long a synchronous request waits for the daemon. A sync Tauri command
+/// blocks its thread, and a wedged daemon must not hang the UI forever.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "nothing builds a SocketLink until the cutover, #800"
+    )
+)]
+const SYNC_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The daemon behind a socket connection.
 #[cfg_attr(
@@ -29,6 +55,29 @@ use skein_proto::{Request, Response};
 )]
 pub(crate) struct SocketLink {
     client: Client,
+    runtime: tokio::runtime::Handle,
+}
+
+/// Checks the request and its stream agree, the way the dispatcher would.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "nothing builds a SocketLink until the cutover, #800"
+    )
+)]
+fn check_stream(request: &Request, stream: Option<&ClientStream>) -> Result<(), String> {
+    let name = request.name_parts();
+    match (request.stream_kind(), stream) {
+        (None, None) => Ok(()),
+        (Some(_), None) => Err(format!("{name} needs a stream")),
+        (None, Some(_)) => Err(format!("{name} does not take a stream")),
+        (Some(want), Some(s)) if kind_of(s) == want => Ok(()),
+        (Some(want), Some(s)) => Err(format!(
+            "{name} opens a {want:?} stream, not a {:?} one",
+            kind_of(s)
+        )),
+    }
 }
 
 #[cfg_attr(
@@ -39,8 +88,10 @@ pub(crate) struct SocketLink {
     )
 )]
 impl SocketLink {
-    pub(crate) fn new(client: Client) -> Self {
-        Self { client }
+    /// `runtime` is where stream forwarders are spawned, since the sync
+    /// callers of `request_now` are not on it.
+    pub(crate) fn new(client: Client, runtime: tokio::runtime::Handle) -> Self {
+        Self { client, runtime }
     }
 }
 
@@ -50,113 +101,38 @@ impl DaemonLink for SocketLink {
         request: Request,
         stream: Option<ClientStream>,
     ) -> Pin<Box<dyn Future<Output = Response> + Send>> {
-        if stream.is_some() {
-            let name = request.name_parts();
-            return Box::pin(async move {
-                Err(format!("{name}: streams over the socket arrive with #796"))
-            });
+        if let Err(e) = check_stream(&request, stream.as_ref()) {
+            return Box::pin(async move { Err(e) });
         }
-        Box::pin(self.client.request(request))
+        let Some(stream) = stream else {
+            return Box::pin(self.client.request(request));
+        };
+        match self.client.request_stream(request, false) {
+            Ok((response, receiver)) => {
+                self.runtime.spawn(forward(receiver, stream));
+                Box::pin(response)
+            }
+            Err(e) => Box::pin(async move { Err(e) }),
+        }
     }
 
-    fn request_now(&self, request: Request, _stream: Option<ClientStream>) -> Response {
-        Err(format!(
-            "{}: synchronous requests over the socket arrive with #796",
-            request.name_parts()
-        ))
+    /// Blocks the calling thread, for at most `SYNC_TIMEOUT`; must not be
+    /// called from an async context. Matches how the sync Tauri commands
+    /// call `now_json`.
+    fn request_now(&self, request: Request, stream: Option<ClientStream>) -> Response {
+        check_stream(&request, stream.as_ref())?;
+        let Some(stream) = stream else {
+            return self.client.request_now_blocking(request, SYNC_TIMEOUT);
+        };
+        let (response, receiver) = self
+            .client
+            .request_stream_now_blocking(request, SYNC_TIMEOUT);
+        if let Some(receiver) = receiver {
+            self.runtime.spawn(forward(receiver, stream));
+        }
+        response
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use serde_json::json;
-    use skein_daemon::stream_sink::StreamSink;
-    use skein_daemon::transport::HelloInfo;
-    use skein_daemon::transport::SocketServer;
-    use skein_proto::request::{FsRequest, Reply};
-    use skein_proto::wire::{ClientKind, Endpoint, Hello};
-
-    use super::*;
-
-    /// Answers every request with "pong".
-    struct Pong;
-
-    impl DaemonLink for Pong {
-        fn request(
-            &self,
-            _: Request,
-            _: Option<ClientStream>,
-        ) -> Pin<Box<dyn Future<Output = Response> + Send>> {
-            Box::pin(async { Ok(Reply::Json(json!("pong"))) })
-        }
-
-        fn request_now(&self, _: Request, _: Option<ClientStream>) -> Response {
-            Ok(Reply::Json(json!("pong")))
-        }
-    }
-
-    struct NullSink;
-
-    impl StreamSink<()> for NullSink {
-        fn send(&self, (): ()) -> Result<(), String> {
-            Ok(())
-        }
-    }
-
-    fn read_request() -> Request {
-        Request::Fs(FsRequest::ReadFileText { path: "p".into() })
-    }
-
-    #[cfg(windows)]
-    fn endpoint() -> (Endpoint, ()) {
-        use std::sync::atomic::{AtomicU32, Ordering};
-
-        static N: AtomicU32 = AtomicU32::new(0);
-        let name = format!(
-            r"\\.\pipe\skein-socket-link-test-{}-{}",
-            std::process::id(),
-            N.fetch_add(1, Ordering::Relaxed)
-        );
-        (Endpoint::Pipe(name), ())
-    }
-
-    #[cfg(unix)]
-    fn endpoint() -> (Endpoint, tempfile::TempDir) {
-        let dir = tempfile::Builder::new().prefix("sk").tempdir().unwrap();
-        (Endpoint::Socket(dir.path().join("run").join("s.sock")), dir)
-    }
-
-    #[tokio::test]
-    async fn socket_link_round_trips_and_refuses_what_waits_for_796() {
-        let (ep, _keep) = endpoint();
-        let info = HelloInfo {
-            build: "test".to_owned(),
-            instance_id: "test".to_owned(),
-        };
-        let server = SocketServer::bind(&ep, Arc::new(Pong), info).unwrap();
-        let task = tokio::spawn(server.serve());
-        let client = Client::connect(&ep, Hello::new(ClientKind::App, vec![]))
-            .await
-            .unwrap();
-        let link = SocketLink::new(client);
-
-        assert_eq!(
-            link.request(read_request(), None).await,
-            Ok(Reply::Json(json!("pong")))
-        );
-
-        let err = link.request_now(read_request(), None).unwrap_err();
-        assert!(err.contains("fs") && err.contains("#796"), "{err}");
-
-        let stream = ClientStream::Unit(Box::new(NullSink));
-        let err = link
-            .request(read_request(), Some(stream))
-            .await
-            .unwrap_err();
-        assert!(err.contains("fs") && err.contains("#796"), "{err}");
-
-        task.abort();
-    }
-}
+mod tests;

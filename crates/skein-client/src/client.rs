@@ -1,53 +1,21 @@
-use std::collections::HashMap;
 use std::future::Future;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::mpsc as std_mpsc;
+use std::sync::{Arc, Weak};
+use std::time::Duration;
 
-use skein_proto::wire::{Endpoint, FrameKind, Hello, MAX_FRAME_LEN, decode_response};
+use skein_proto::wire::{Endpoint, FrameKind, Hello, MAX_FRAME_LEN};
 use skein_proto::{Request, Response};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
-use tokio::sync::{Notify, mpsc, oneshot, watch};
+use tokio::sync::{Notify, mpsc, oneshot};
 
 use crate::connect::{self, DaemonInfo};
 use crate::error::ConnectError;
-use crate::frame_io::{FrameError, encode_frame, read_frame, write_raw};
+use crate::frame_io::{encode_frame, write_raw};
+use crate::reader::read_loop;
+use crate::state::{CLOSED, Completion, Shared, Sink};
 
-const CLOSED: &str = "daemon connection closed";
-
-struct State {
-    pending: HashMap<u32, oneshot::Sender<Response>>,
-    next_id: u32,
-    closed: bool,
-}
-
-/// State shared by the client handles and the reader and writer tasks.
-struct Shared {
-    state: Mutex<State>,
-    closed_tx: watch::Sender<bool>,
-}
-
-impl Shared {
-    fn lock(&self) -> MutexGuard<'_, State> {
-        self.state
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-    }
-
-    /// Marks the connection ended and fails everything in flight.
-    fn fail(&self) {
-        let drained: Vec<_> = {
-            let mut st = self.lock();
-            st.closed = true;
-            st.pending.drain().collect()
-        };
-        for (_, tx) in drained {
-            let _ = tx.send(Err(CLOSED.to_string()));
-        }
-        self.closed_tx.send_replace(true);
-    }
-}
-
-struct Inner {
-    shared: Arc<Shared>,
+pub(crate) struct Inner {
+    pub(crate) shared: Arc<Shared>,
     /// Encoded frames for the writer task. Dropping it ends the writer.
     tx: mpsc::UnboundedSender<Vec<u8>>,
     /// Tells the reader task to stop when the last handle is dropped.
@@ -62,11 +30,49 @@ impl Drop for Inner {
     }
 }
 
+impl Inner {
+    /// Registers a request (and its stream slot, if any) and queues its
+    /// frame. Registration comes first, so nothing the daemon answers can
+    /// beat it.
+    pub(crate) fn open(
+        &self,
+        kind: FrameKind,
+        payload: &[u8],
+        completion: Completion,
+        sink: Option<Sink>,
+    ) -> Result<(u32, u64), String> {
+        if u32::try_from(payload.len()).is_ok_and(|n| n <= MAX_FRAME_LEN) {
+            // fits
+        } else {
+            return Err(format!(
+                "request of {} bytes exceeds the frame limit of {MAX_FRAME_LEN}",
+                payload.len()
+            ));
+        }
+        let (id, token) = self.shared.register(completion, sink)?;
+        if self.tx.send(encode_frame(kind, id, payload)).is_err() {
+            self.shared.unregister(id);
+            return Err(CLOSED.to_string());
+        }
+        Ok((id, token))
+    }
+
+    /// Queues a payload-less frame; a dead writer is ignored, the reader
+    /// ends everything on its own.
+    pub(crate) fn send_empty(&self, kind: FrameKind, channel: u32) {
+        let _ = self.tx.send(encode_frame(kind, channel, &[]));
+    }
+}
+
 /// A connection to skeind. Cheap to clone and share; usable from many tasks
 /// at once. Dropping the last handle closes the connection.
 #[derive(Clone)]
 pub struct Client {
-    inner: Arc<Inner>,
+    pub(crate) inner: Arc<Inner>,
+}
+
+pub(crate) fn encode_request(request: &Request) -> Result<Vec<u8>, String> {
+    serde_json::to_vec(request).map_err(|e| format!("cannot encode request: {e}"))
 }
 
 impl Client {
@@ -81,20 +87,12 @@ impl Client {
 
     /// Starts the reader and writer tasks over a handshaken stream. Must be
     /// called inside a tokio runtime.
-    fn from_stream<S>(stream: S, info: DaemonInfo) -> Self
+    pub(crate) fn from_stream<S>(stream: S, info: DaemonInfo) -> Self
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
         let (read_half, mut write_half) = tokio::io::split(stream);
-        let (closed_tx, _) = watch::channel(false);
-        let shared = Arc::new(Shared {
-            state: Mutex::new(State {
-                pending: HashMap::new(),
-                next_id: 0,
-                closed: false,
-            }),
-            closed_tx,
-        });
+        let shared = Arc::new(Shared::new());
         let (tx, mut rx) = mpsc::unbounded_channel::<Vec<u8>>();
         let stop = Arc::new(Notify::new());
 
@@ -112,7 +110,7 @@ impl Client {
             let _ = write_half.shutdown().await;
         });
 
-        // The one reader: routes response frames by channel.
+        // The one reader: routes frames by channel.
         let reader_shared = Arc::clone(&shared);
         let reader_stop = Arc::clone(&stop);
         tokio::spawn(async move {
@@ -146,6 +144,10 @@ impl Client {
         &self.inner.info.instance_id
     }
 
+    pub(crate) fn downgrade(&self) -> Weak<Inner> {
+        Arc::downgrade(&self.inner)
+    }
+
     /// Sends a request. The request is queued when this is called; the
     /// returned future only waits for the answer and does not borrow `self`.
     /// A dropped connection resolves it to `Err("daemon connection closed")`.
@@ -155,92 +157,106 @@ impl Client {
     /// (never sent) or an undecodable response.
     #[allow(clippy::needless_pass_by_value)] // the API takes ownership
     pub fn request(&self, request: Request) -> impl Future<Output = Response> + Send + 'static {
-        let rx = self.start(&request);
-        async move {
-            match rx {
-                Ok(rx) => rx.await.unwrap_or_else(|_| Err(CLOSED.to_string())),
-                Err(e) => Err(e),
-            }
-        }
+        answer(self.call(FrameKind::Request, &request))
+    }
+
+    /// Like [`request`](Self::request), as a `RequestNow` frame: the daemon
+    /// runs it synchronously, in arrival order.
+    #[allow(clippy::needless_pass_by_value)] // the API takes ownership
+    pub fn request_ordered(
+        &self,
+        request: Request,
+    ) -> impl Future<Output = Response> + Send + 'static {
+        answer(self.call(FrameKind::RequestNow, &request))
+    }
+
+    /// Sends a `RequestNow` request and blocks the calling thread until the
+    /// answer arrives or `timeout` passes (then
+    /// `Err("daemon did not answer in time")`). Must not be called from an
+    /// async context: it parks the thread on a std channel.
+    ///
+    /// # Errors
+    /// As [`request`](Self::request), plus the timeout above.
+    #[allow(clippy::needless_pass_by_value)] // the API takes ownership
+    pub fn request_now_blocking(&self, request: Request, timeout: Duration) -> Response {
+        let (tx, rx) = std_mpsc::channel();
+        let done: Completion = Box::new(move |r| {
+            let _ = tx.send(r);
+        });
+        self.send_request(FrameKind::RequestNow, &request, done, None)?;
+        wait_blocking(&rx, timeout).unwrap_or_else(|t| Err(t.into()))
     }
 
     /// Resolves once the connection has ended (dropped, or a protocol
     /// error). A reconnecting layer waits on this.
     pub fn closed(&self) -> impl Future<Output = ()> + Send + 'static {
-        let mut rx = self.inner.shared.closed_tx.subscribe();
+        let mut rx = self.inner.shared.subscribe_closed();
         async move {
             let _ = rx.wait_for(|closed| *closed).await;
         }
     }
 
-    fn start(&self, request: &Request) -> Result<oneshot::Receiver<Response>, String> {
-        let payload =
-            serde_json::to_vec(request).map_err(|e| format!("cannot encode request: {e}"))?;
-        if u32::try_from(payload.len()).is_ok_and(|n| n <= MAX_FRAME_LEN) {
-            // fits
-        } else {
-            return Err(format!(
-                "request of {} bytes exceeds the frame limit of {MAX_FRAME_LEN}",
-                payload.len()
-            ));
-        }
+    /// Queues `request` with an async completion.
+    fn call(
+        &self,
+        kind: FrameKind,
+        request: &Request,
+    ) -> Result<oneshot::Receiver<Response>, String> {
         let (otx, orx) = oneshot::channel();
-        let id = {
-            let mut st = self.inner.shared.lock();
-            if st.closed {
-                return Err(CLOSED.to_string());
-            }
-            // Non-zero, and not one still in flight; wraps safely.
-            let mut id = st.next_id;
-            loop {
-                id = id.wrapping_add(1);
-                if id != 0 && !st.pending.contains_key(&id) {
-                    break;
-                }
-            }
-            st.next_id = id;
-            st.pending.insert(id, otx);
-            id
-        };
-        let frame = encode_frame(FrameKind::Request, id, &payload);
-        if self.inner.tx.send(frame).is_err() {
-            self.inner.shared.lock().pending.remove(&id);
-            return Err(CLOSED.to_string());
-        }
+        let done: Completion = Box::new(move |r| {
+            let _ = otx.send(r);
+        });
+        self.send_request(kind, request, done, None)?;
         Ok(orx)
+    }
+
+    /// Encodes and queues a request frame; the stream slot, if any, is
+    /// registered with it.
+    pub(crate) fn send_request(
+        &self,
+        kind: FrameKind,
+        request: &Request,
+        done: Completion,
+        sink: Option<Sink>,
+    ) -> Result<(u32, u64), String> {
+        let payload = encode_request(request)?;
+        self.inner.open(kind, &payload, done, sink)
     }
 }
 
-async fn read_loop<R: AsyncRead + Unpin>(r: &mut R, shared: &Shared) {
-    loop {
-        let frame = match read_frame(r).await {
-            Ok(f) => f,
-            Err(FrameError::Io(e)) => {
-                tracing::debug!("skeind connection ended: {e}");
-                return;
-            }
-            Err(FrameError::Wire(e)) => {
-                tracing::warn!("skeind protocol error: {e}");
-                return;
-            }
-        };
-        let channel = frame.header.channel;
-        match frame.header.kind {
-            kind @ (FrameKind::ResponseJson | FrameKind::ResponseBytes) => {
-                let response = decode_response(kind, &frame.payload)
-                    .unwrap_or_else(|e| Err(format!("undecodable response: {e}")));
-                let tx = shared.lock().pending.remove(&channel);
-                if let Some(tx) = tx {
-                    let _ = tx.send(response);
-                } else {
-                    tracing::warn!("response on unknown channel {channel}, ignored");
-                }
-            }
-            // #796 adds the event and PTY frames (0x20 and up) here.
-            other => {
-                tracing::warn!("unexpected {other:?} frame from skeind, closing");
-                return;
-            }
-        }
+/// Waits for a queued request's answer.
+pub(crate) async fn answer(rx: Result<oneshot::Receiver<Response>, String>) -> Response {
+    match rx {
+        Ok(rx) => rx.await.unwrap_or_else(|_| Err(CLOSED.to_string())),
+        Err(e) => Err(e),
+    }
+}
+
+/// The daemon did not answer within the blocking call's timeout.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TimedOut;
+
+/// The text a timed-out blocking call returns.
+const TIMED_OUT: &str = "daemon did not answer in time";
+
+impl From<TimedOut> for String {
+    fn from(_: TimedOut) -> Self {
+        TIMED_OUT.to_string()
+    }
+}
+
+/// The blocking wait behind the `*_blocking` calls.
+///
+/// On a timeout the pending entry is deliberately kept until the late
+/// response or the disconnect: freeing the id early could deliver a late
+/// response to a reused id.
+pub(crate) fn wait_blocking(
+    rx: &std_mpsc::Receiver<Response>,
+    timeout: Duration,
+) -> Result<Response, TimedOut> {
+    match rx.recv_timeout(timeout) {
+        Ok(r) => Ok(r),
+        Err(std_mpsc::RecvTimeoutError::Timeout) => Err(TimedOut),
+        Err(std_mpsc::RecvTimeoutError::Disconnected) => Ok(Err(CLOSED.to_string())),
     }
 }

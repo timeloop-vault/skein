@@ -119,7 +119,15 @@ will tell you:
     │                                #   two-step version parse, the response envelope
     │                                #   (encode_response/decode_response, not Reply's serde
     │                                #   form) and Endpoint. Golden tests pin the wire form;
-    │                                #   changing it bumps PROTO_VERSION
+    │                                #   changing it bumps PROTO_VERSION (2 since #796).
+    │                                #   #796 added wire/stream.rs (StreamKind,
+    │                                #   `Request::stream_kind`, Subscribe, StreamItem and
+    │                                #   the stream codecs), the kinds RequestNow 0x20,
+    │                                #   StreamJson/StreamBytes/StreamEnd/StreamClose
+    │                                #   0x21-0x24, Subscribe 0x30 and Event 0x31, and
+    │                                #   streams.rs (PtyEvent, ClaudeEvent, OpencodeEvent,
+    │                                #   BackgroundKind, OutcomeStatus, moved here from the
+    │                                #   daemon and skein-harness)
     ├── crates/skein-daemon/         # The Tauri-free server side (#580): `cargo tree -p
     │   └── src/                     #   skein-daemon` lists no tauri. Depends on skein-proto,
     │                                #   skein-harness, skein-git. Holds db/ (the sqlite layer),
@@ -211,6 +219,14 @@ will tell you:
     │                                #   listeners (listener_win/listener_unix), connection.rs
     │                                #   (hello, then requests handed over in arrival order, one writer, 256 in flight) and
     │                                #   frame_io.rs
+    │                                #   #796 added transport/outgoing.rs (one queue and
+    │                                #   writer per connection; stream items and events
+    │                                #   never block, past MAX_STREAM_BACKLOG the
+    │                                #   connection is closed), streams.rs (the channel
+    │                                #   table and the socket StreamSink) and events.rs
+    │                                #   (the subscription); event_seq.rs got
+    │                                #   subscribers (`EventSubscriber`, `subscribe_live`,
+    │                                #   `unsubscribe`)
     │                                #   #733 added prompt_delivery/ (the ONE deliverer: the
     │                                #   `skein-delivery` worker owns DeliveryCore; gate.rs is
     │                                #   the send gate, a port of canSendPrompt, with
@@ -254,7 +270,7 @@ will tell you:
     │                                #   EventSink once in `Daemon::build`: one per-daemon seq written
     │                                #   into every payload as a top-level `seq`, a bounded in-memory
     │                                #   replay log, `subscribe(instance, since)` answering events or
-    │                                #   gap; no client calls it until the link, #796). See
+    │                                #   gap; socket clients subscribe live since #796). See
     │                                #   docs/skeind-event-sink.md
     │                                #   See docs/skeind-crates.md
     ├── crates/skein-review/         # The review model (#211 D3/D4, #212 D6). Tauri-free, pure.
@@ -323,11 +339,16 @@ will tell you:
     │                                #   with "daemon connection closed" when the link drops.
     │                                #   Depends on skein-proto, tokio and (Windows) skein-pipe;
     │                                #   MUST NOT depend on skein-daemon, so a tray helper or CLI
-    │                                #   can reuse it
+    │                                #   can reuse it. Since #796: request_stream (a
+    │                                #   StreamReceiver of raw StreamItems), request_ordered
+    │                                #   and request_now_blocking (RequestNow), subscribe
+    │                                #   (an EventReceiver) and closed()
     ├── crates/skeind/               # The daemon binary (#795): a thin main. args.rs (--identifier,
     │                                #   --data-dir, --resource-dir, all required, no defaults),
     │                                #   run.rs (mirrors setup/embed.rs, claims the socket first, attaches once built),
-    │                                #   seams.rs (DroppedEvents #796, NoClient and NoCapture #797).
+    │                                #   seams.rs (DroppedEvents, only the in-process sink under
+    │                                #   the SeqEventSink since #796: socket clients get events
+    │                                #   through its subscribers; NoClient and NoCapture #797).
     │                                #   No lock file yet (#798): never run it on a data dir an
     │                                #   app is using
     ├── app/
@@ -683,6 +704,11 @@ will tell you:
     │       │                                   #   daemon's ClientRequests / WebviewCapture seams.
     │       │                                   #   See docs/skeind-event-sink.md,
     │       │                                   #   skeind-stream-sink.md and skeind-paths.md
+    │       ├── src/socket_link.rs, socket_events.rs # A DaemonLink over skein-client's Client (#795;
+    │       │                                   #   #796: streams via socket_link/forward.rs, and
+    │       │                                   #   request_now, blocking up to 10 s) and a daemon
+    │       │                                   #   event subscription forwarded into the app's
+    │       │                                   #   EventSink. Unused until the cutover, #800
     │       └── src/harness_action_event.rs     # "harness-action" live broadcast (live rows only)
     ├── docs/
     │   ├── audit-2026-07-03.md      # Full-codebase audit; §5 = structural backlog. Predates

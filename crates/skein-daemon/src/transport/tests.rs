@@ -4,10 +4,21 @@
 //! behaviour and permissions are in the sibling modules.
 
 mod client_failure;
+mod e2e_events;
+mod e2e_frames;
+mod e2e_latency;
+mod e2e_pty;
 mod in_flight;
+mod lifecycle;
+mod ordered;
 mod perms;
 mod protocol;
+mod streams;
+mod subscribe;
+mod subscribe_raw;
 mod support;
+mod support_e2e;
+mod support_streams;
 
 use std::time::Duration;
 
@@ -36,7 +47,7 @@ async fn hello_succeeds_and_the_client_sees_build_and_instance_id() {
     let s = serve(FakeLink::answering(Ok(Reply::Json(Value::Null))));
     let client = connect(s.endpoint()).await;
     assert_eq!(client.build(), "build-under-test");
-    assert_eq!(client.instance_id(), "instance-under-test");
+    assert_eq!(client.instance_id(), s.events.instance_id());
 }
 
 #[tokio::test]
@@ -190,18 +201,35 @@ async fn the_real_dispatcher_answers_over_the_socket_as_it_does_in_process() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_request_that_needs_a_stream_is_refused_pointing_at_796_and_the_connection_lives() {
+async fn the_real_dispatcher_opens_a_stream_over_the_socket_and_the_connection_lives() {
     let dir = tempfile::TempDir::new().unwrap();
     let dispatcher = crate::dispatch::test_support::test_dispatcher(dir.path());
     let s = serve(std::sync::Arc::new(InProcessLink::new(dispatcher)));
     let client = connect(s.endpoint()).await;
 
-    let watch = Request::Design(skein_proto::request::DesignRequest::WatchStart {
-        room_id: "r".into(),
+    let watched = tempfile::TempDir::new().unwrap();
+    let watch = Request::Git(skein_proto::request::GitRequest::WatchStart {
+        path: watched.path().to_string_lossy().into_owned(),
+        skip_ignored: None,
     });
-    let err = within("watch", client.request(watch)).await.unwrap_err();
-    assert!(err.contains("#796"), "{err}");
-    assert!(err.contains("needs a stream"), "{err}");
+    let (answer, mut ticks) = client.request_stream(watch, false).unwrap();
+    let opened = within("watch", answer).await;
+    assert!(opened.is_ok(), "{opened:?}");
+
+    // A change in the folder arrives as a unit item (the watcher debounces,
+    // so keep touching until one comes).
+    let mut tick = None;
+    for n in 0..100 {
+        std::fs::write(watched.path().join("f.txt"), n.to_string()).unwrap();
+        if let Ok(item) = tokio::time::timeout(Duration::from_millis(300), ticks.recv()).await {
+            tick = item;
+            break;
+        }
+    }
+    assert_eq!(
+        tick,
+        Some(skein_proto::wire::StreamItem::Json(b"null".to_vec()))
+    );
 
     let after = within("load", client.request(Request::Rooms(RoomsRequest::Load))).await;
     assert!(after.is_ok(), "{after:?}");

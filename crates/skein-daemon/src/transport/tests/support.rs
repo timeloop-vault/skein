@@ -17,6 +17,9 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::task::JoinHandle;
 
 use crate::dispatch::ClientStream;
+use crate::event_seq::SeqEventSink;
+use crate::event_sink::EventSink;
+use crate::transport::connection::Shared;
 use crate::transport::{DaemonLink, HelloInfo, SocketServer};
 
 /// Long enough for a loaded CI machine, short enough that a hang fails.
@@ -62,8 +65,26 @@ pub fn test_endpoint() -> TestEndpoint {
 pub fn info() -> HelloInfo {
     HelloInfo {
         build: "build-under-test".to_owned(),
-        instance_id: "instance-under-test".to_owned(),
     }
+}
+
+/// An event sink that keeps nothing.
+struct NoEvents;
+
+impl EventSink for NoEvents {
+    fn emit_json(&self, _event: &str, _payload: String) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// A fresh sequencing sink over a no-op sink.
+pub fn events() -> Arc<SeqEventSink> {
+    SeqEventSink::new(Arc::new(NoEvents))
+}
+
+/// What one connection shares, for tests that serve a bare stream.
+pub fn shared(handler: Arc<dyn DaemonLink>) -> Arc<Shared> {
+    Arc::new(Shared::new(handler, events(), info()))
 }
 
 pub fn app_hello() -> Hello {
@@ -123,6 +144,8 @@ impl DaemonLink for FakeLink {
 pub struct Served {
     pub ep: TestEndpoint,
     pub task: JoinHandle<()>,
+    /// The sink the server stamps and subscribes from.
+    pub events: Arc<SeqEventSink>,
 }
 
 impl Served {
@@ -142,9 +165,28 @@ pub fn serve(handler: Arc<dyn DaemonLink>) -> Served {
 }
 
 pub fn serve_on(ep: TestEndpoint, handler: Arc<dyn DaemonLink>) -> Served {
-    let server = SocketServer::bind(&ep.endpoint, handler, info()).unwrap();
+    serve_with(ep, handler, events(), None)
+}
+
+/// A sequencing sink whose replay log keeps at most `max_events`.
+pub fn events_with_caps(max_events: usize) -> Arc<SeqEventSink> {
+    SeqEventSink::with_caps(Arc::new(NoEvents), max_events, usize::MAX)
+}
+
+/// [`serve_on`] with its own event sink and, optionally, a stream backlog cap.
+pub fn serve_with(
+    ep: TestEndpoint,
+    handler: Arc<dyn DaemonLink>,
+    events: Arc<SeqEventSink>,
+    backlog_cap: Option<usize>,
+) -> Served {
+    let mut server =
+        SocketServer::bind(&ep.endpoint, handler, info(), Arc::clone(&events)).unwrap();
+    if let Some(cap) = backlog_cap {
+        server = server.with_backlog_cap(cap);
+    }
     let task = tokio::spawn(server.serve());
-    Served { ep, task }
+    Served { ep, task, events }
 }
 
 pub async fn connect(endpoint: &Endpoint) -> skein_client::Client {

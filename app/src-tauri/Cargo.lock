@@ -4329,6 +4329,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "skein-proto",
  "thiserror 2.0.18",
 ]
 

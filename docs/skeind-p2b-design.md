@@ -585,7 +585,9 @@ socket yet.
   profile must be refused before it builds anything. A client that connects
   between the claim and the attach waits for its hello reply until the
   attach. `seams.rs` holds the stand-ins for what the socket does not carry
-  yet: `DroppedEvents` (the event stream, #796), `NoClient` (design
+  yet: `DroppedEvents` (the event stream; since slice 7 it is only the
+  in-process sink, and socket clients get events through subscribers, see
+  "Slice 7 as built (#796)"), `NoClient` (design
   verbs and `files.dirty` refuse `no_client`, #797) and `NoCapture` (the
   webview capture, #797).
 - App, in `socket_link.rs`. `SocketLink` implements `DaemonLink` over a
@@ -609,14 +611,15 @@ The request id is non-zero and unique among that client's requests in
 flight. Two limits apply. A hello or its reply is at most 64 KiB
 (`MAX_HELLO_LEN`). Any other frame is at most 64 MiB (`MAX_FRAME_LEN`). An
 unknown kind or a longer length is a protocol error, found from the header
-alone, before any payload is read. Kinds from `0x20` up are reserved for
-#796 (events and PTY channels) and nothing defines them.
+alone, before any payload is read. Slice 6 defined only the five kinds
+above. The kinds from `0x20` up came with #796 (see "Slice 7 as built
+(#796)").
 
 ### The hello
 
 The client sends the first frame, within 5 seconds of connecting:
 
-    {"protoVersion": 1, "clientKind": "app", "capabilities": ["design"]}
+    {"protoVersion": 2, "clientKind": "app", "capabilities": ["design"]}
 
 `clientKind` is `app`, `tray` or `cli`. A capability is `design`,
 `capture` or `filesDirty`: which daemon-to-client requests this client can
@@ -624,15 +627,15 @@ answer. The daemon records them per connection and reads them from #797 on.
 
 The daemon answers with one `HelloReply`, tagged by `status`:
 
-    {"status":"ok","protoVersion":1,"build":"0.2.9","instanceId":"..."}
-    {"status":"refused","protoVersion":1,"clientProtoVersion":2,"message":"..."}
+    {"status":"ok","protoVersion":2,"build":"0.2.9","instanceId":"..."}
+    {"status":"refused","protoVersion":2,"clientProtoVersion":1,"message":"..."}
 
 The `instanceId` is the one `SeqEventSink` already holds (#757), new on
 every daemon start. A `refused` reply is followed by a close. Its message
 names both versions.
 
-The rule is an exact match of `PROTO_VERSION`, which stays 1 and has its
-first user here. Any incompatible change to the header, the kinds, the
+The rule is an exact match of `PROTO_VERSION`, which was 1 in slice 6 and
+is 2 since slice 7, and has its first user here. Any incompatible change to the header, the kinds, the
 hello, `Request` or the response envelope bumps it.
 
 Some parts are frozen across all versions, so a mismatch can always be
@@ -757,21 +760,22 @@ What holds today:
   arrived. Completion order is not guaranteed, and responses are matched by
   channel.
 - At most 256 requests per connection are in flight (`MAX_IN_FLIGHT`). The
-  outgoing queue holds 256 too. A client at the cap is not read until one
+  outgoing queue held 256 too in slice 6; since slice 7 the request's
+  permit travels with its response instead. A client at the cap is not read until one
   of its requests finishes, so its next request waits unread in the OS
   buffer. Nothing is refused or dropped.
 - One writer per connection. A response too long for one frame becomes an
   error response.
 - A protocol error closes that connection only: an unknown kind, an
   over-long length, a first frame that is not a hello, a frame after the
-  hello that is not a request, or a request on channel 0. Bad JSON in a
+  hello that is not a request (since slice 7: not one of `Request`,
+  `RequestNow`, `Subscribe` or `StreamClose`), or a frame on channel 0. Bad JSON in a
   request is not one. It is answered with an error on its channel and the
   connection stays.
 - When the connection drops, every pending and later `request` on the
   client resolves to `Err("daemon connection closed")`. It does not hang.
-- A request that needs a stream, and `request_now`, answer an error until
-  #796. The dispatcher already says "needs a stream"; the connection adds
-  the pointer to #796. `SocketLink` does the same for both.
+- A request that needs a stream, and `request_now`, answered an error in
+  slice 6, with a pointer to #796. Done in slice 7, see below.
 
 ### Decision: how the client crate names the stream types
 
@@ -781,12 +785,15 @@ knows nothing of `ClientStream`, `PtyEvent`, `ClaudeEvent` or
 `OpencodeEvent`. The adapter that implements `DaemonLink` over a `Client`
 lives in the app (`SocketLink`), the one crate that sees both. When #796
 adds streams, the stream event types move to `skein-proto` with it, and the
-client crate gets a typed receive path built on them.
+client crate gets a typed receive path built on them. Done in slice 7: the
+types moved, and the client hands out raw `StreamItem`s that the app
+decodes (see below).
 
 ### Left for later
 
 - #796: the event stream and PTY channels over the socket, streaming
-  requests and `request_now`.
+  requests and `request_now`. Done in slice 7, see "Slice 7 as built
+  (#796)".
 - #797: daemon-to-client requests (the design verbs, `files.dirty`, the
   capture), routed by the capabilities recorded at hello.
 - #798: the lock file, a stop request and daemon logging. There is no lock
@@ -796,7 +803,9 @@ client crate gets a typed receive path built on them.
   Known limits until then: two daemons starting at the same instant on Unix
   can both judge the socket stale (the lock file closes this). Only Ctrl+C
   is handled, so a SIGTERM skips the exit flush. A per-connection writer
-  stuck on a client that never reads is not timed out.
+  stuck on a client that never reads is not timed out (slice 7 bounds
+  what stream traffic can pile up behind it, see "The outgoing queue and a
+  slow client").
 - #799: the tray helper.
 - #800: the app starting `skeind` and the cutover. The `SocketLink` is
   unused until then. Known limits: the pipe name hashes the data dir string
@@ -815,6 +824,297 @@ Unix listener and every `#[cfg(unix)]` test were written but never compiled
 or run, because the build machine has no C cross-compiler for the daemon's
 dependencies. They need a run on macOS or in CI before they can be relied
 on.
+
+## Slice 7 as built (#796)
+
+The socket now carries per-call streams (PTY output and the others), the
+broadcast event subscription and synchronous requests. The app still runs
+its daemon in process. Nothing in production uses the socket until #800.
+
+- Wire, in `skein-proto`. `wire/frame.rs` has the seven new kinds.
+  `wire/stream.rs` has `Request::stream_kind()`, `Subscribe`, `StreamItem`
+  and the codecs (`encode_pty_event`, `encode_json_item` and their
+  inverses). `streams.rs` holds the stream item types. `PROTO_VERSION` is 2.
+- Daemon, in `skein-daemon` `transport/`. `outgoing.rs` is the one queue
+  and writer of a connection. `streams.rs` is the channel table and the
+  socket `StreamSink`. `events.rs` is the subscription. `connection.rs`
+  routes the new frames. In `event_seq.rs`, `SeqEventSink` gained
+  subscribers: the `EventSubscriber` trait, `subscribe_live` and
+  `unsubscribe`.
+- Client, in `skein-client`. `request_stream` and its blocking form,
+  `request_ordered` and `request_now_blocking`, `subscribe`, and
+  `closed()` for a reconnecting layer. `reader.rs` routes frames by
+  channel, `state.rs` holds the pending requests and open streams.
+- App. `SocketLink` carries streams and `request_now`; a forwarder task
+  (`socket_link/forward.rs`) decodes each item and hands it to the
+  command's sink. `socket_events.rs` (`subscribe_into`) replays and
+  forwards events into the app's event sink.
+- `skeind`. `run.rs` passes the daemon's `SeqEventSink` to `attach`, so the
+  hello's instance id and the subscriptions are the sink's own. `HelloInfo`
+  now has only `build`. `DroppedEvents` stays as the in-process sink
+  under the `SeqEventSink`.
+
+### The new frames
+
+| Kind | Byte | Direction | Payload | Channel |
+| --- | --- | --- | --- | --- |
+| `RequestNow` | `0x20` | client to daemon | JSON `Request` | the client's request id |
+| `StreamJson` | `0x21` | daemon to client | one stream item, JSON | the id of the request that opened the stream |
+| `StreamBytes` | `0x22` | daemon to client | one stream item, raw bytes | same |
+| `StreamEnd` | `0x23` | daemon to client | empty | same |
+| `StreamClose` | `0x24` | client to daemon | empty | the stream's id |
+| `Subscribe` | `0x30` | client to daemon | JSON `{instanceId, since}` | a fresh request id |
+| `Event` | `0x31` | daemon to client | JSON `LoggedEvent` | the subscribe's id |
+
+`PROTO_VERSION` is 2. The golden tests in `wire/tests.rs` and
+`wire/tests_stream.rs` pin the new kind bytes and payloads. A frame is
+valid only after the hello, on a non-zero channel. From the client the
+daemon accepts `Request`, `RequestNow`, `Subscribe` and `StreamClose`.
+
+### Streams
+
+A request opens a stream when `Request::stream_kind()` says so. Six
+requests do:
+
+| Request | Stream kind | Items |
+| --- | --- | --- |
+| runner `EnsureRunning` | `Pty` | `PtyEvent` |
+| harness events `ClaudeAttach` | `Claude` | `ClaudeEvent` |
+| harness events `OpencodeAttach` | `Opencode` | `OpencodeEvent` |
+| git `WatchStart` | `Unit` | `()` |
+| git `HeadWatchStart` | `Unit` | `()` |
+| design `WatchStart` | `Unit` | `()` |
+
+The stream uses the request's own channel, whether the request came as a
+`Request` or a `RequestNow`. Items may arrive before the response. The
+client registers the stream before it writes the request, so none is
+unrouted.
+
+- PTY output is a `StreamBytes` frame whose payload is the chunk's bytes:
+  no base64 and no JSON. Every other item is a `StreamJson` frame. For a PTY
+  that means `Exit` and `Grid` are JSON, and `Data` is bytes. A `Unit` item
+  is JSON `null`.
+- Exactly one `StreamEnd` ends a stream, and it is the last STREAM frame on
+  the channel: nothing follows it from the sink. The daemon sends it when it
+  drops the sink, or at once when the client sends `StreamClose`. The
+  request's own response is independent of the stream: it may arrive before
+  or after the items, and before or after the `StreamEnd`.
+- The client closes a stream by sending `StreamClose`, which it does when its
+  `StreamReceiver` is dropped before the end. Frames that arrive for it
+  before the `StreamEnd` are dropped.
+- The channel id is held until `StreamEnd`, on both sides. The client keeps
+  the id reserved until both the response and the `StreamEnd` have arrived,
+  and does not reuse an id that an open stream holds. The daemon answers an
+  error to a request on a channel that already has a stream or a
+  subscription (and sends no `StreamEnd`, which belongs to the stream that
+  owns the channel).
+- A stream-opening request refused by the connection itself (malformed JSON,
+  or its channel already has a stream) gets an error response and no
+  `StreamEnd` of its own.
+- An error response from the handler does not skip the end. The handler
+  drops the sink, so the stream still gets its one `StreamEnd`; when it
+  refuses and drops its sink first, the `StreamEnd` precedes the error
+  response.
+- An item over `MAX_FRAME_LEN` is refused to its sender, not written.
+
+The stream item types moved to `skein-proto` (`streams.rs`), as slice 6
+decided: `PtyEvent`, `ClaudeEvent`, `OpencodeEvent`, and with them
+`BackgroundKind` and `OutcomeStatus`. `skein-daemon` re-exports them at
+the old paths. `skein-harness` now depends on `skein-proto`, because its
+background-task code uses those two types. The client hands out raw
+`StreamItem`s and never names the typed events; the app decodes them.
+
+### Synchronous requests
+
+A `RequestNow` frame is run in the read loop, and its response is queued
+before the next frame is read. A keystroke and a resize sent one after the
+other therefore reach the PTY in that order, which a plain `Request`
+(handed over in order, completed in any order) does not promise.
+
+The client has `request_ordered` (async) and `request_now_blocking`, which
+parks the calling thread and answers `Err("daemon did not answer in time")`
+after its timeout. `SocketLink::request_now` calls the blocking form with
+`SYNC_TIMEOUT`, 10 seconds, so a sync Tauri command blocks its thread for
+at most that long. It must not be called from async code.
+
+### The event subscription
+
+The client sends `Subscribe {instanceId, since}` on a fresh channel. The
+daemon calls `SeqEventSink::subscribe_live`, which takes the replay and
+registers the subscriber under one hold of the sink's state lock. The
+subscriber's floor is the replay's `seq`. An event is delivered live only
+if its seq is above the floor. That closes a race: an event stamped before
+the subscription but delivered after it has a seq at or below the floor,
+and is in the replay, so it is skipped live and not sent twice.
+
+- The answer is `ResponseJson` `{"ok": <Replay>}`: `Events` (the events
+  after `since`, and the daemon's `seq`) or `Gap`. A `Gap` is answered when
+  the instance id is another daemon's, `since` is older than the log, or
+  `since` is ahead of the daemon.
+- A `Gap` still goes live. The subscriber is registered with the daemon's
+  current seq as its floor. The client then re-reads its snapshots; the
+  rooms load returns the seq its rooms are valid at, and the client drops
+  events at or below it.
+- Events kept out of the log (`harness-action`) are never in a replay. They
+  arrive live only. The exception: one stamped before the subscription and
+  delivered after it is neither replayed nor sent live. The client's
+  backfill from sqlite covers it, which is why these events are unlogged in
+  the first place.
+- The response frame is written before the first `Event` frame. The sink
+  starts delivering when the subscriber registers, so the subscriber is
+  `Buffering` until the response is queued, then flushes what waited and
+  switches to `Open`, under one lock.
+- One subscription per connection. A second `Subscribe` is answered with an
+  error and a `StreamEnd`, as is a malformed one.
+- `StreamClose` on the subscription's channel unsubscribes and ends it with
+  one `StreamEnd`.
+- An event over `MAX_FRAME_LEN` is logged and not sent to the client.
+- The subscription does not replace the in-process path: the sink still
+  hands every event to the real `EventSink` first.
+
+### The outgoing queue and a slow client
+
+A connection has one queue and one writer task. The guarantees are
+statements about order: a subscription's response before its first event,
+`StreamEnd` the last stream frame on its channel, items in the order they were sent. Two
+queues drained by a `select!` could not keep them, so there is one.
+
+- The permit of a request travels with its queued response and is released
+  when the writer has written it. At most `MAX_IN_FLIGHT` (256) responses
+  are unanswered or unwritten, so responses cannot flood the queue. A frame
+  is read first and a permit awaited only for `Request`, `RequestNow` and
+  `Subscribe`, so one frame may be held while a client at the cap waits;
+  `StreamClose` needs no permit and is processed as soon as it is read.
+- Stream items, events and `StreamEnd` are queued without ever waiting. A
+  PTY reader thread, the watcher and the event sink must not block on a
+  client. The bytes queued and not yet written are counted.
+- Past `MAX_STREAM_BACKLOG`, 64 MiB, the connection is marked dead and
+  closed. The client sees the connection end and reconnects. It then gets a
+  gap on subscribe and a redraw on a PTY attach.
+
+### Disconnect
+
+When a connection ends, every sink goes dead and the subscriber is removed
+from the `SeqEventSink`. Later sends from a sink fail. When the client only
+half-closed, its answered-but-unwritten responses get `DRAIN_TIMEOUT`
+(30 s) to drain; then the writer is aborted and the connection task
+returns. A PTY keeps running,
+because only a stop ends it. For #800: nothing tells the `HarnessRunner`
+that the view is gone. It still counts the view as attached until a
+detach or the next `ensure_running`, so the cutover has to detach on a
+disconnect or on reconnect.
+
+### The flows
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant S as Connection task
+    participant E as SeqEventSink
+    participant D as Dispatcher
+    C->>S: 1 connect and Hello
+    S-->>C: 2 HelloReply ok with instanceId
+    C->>S: 3 Subscribe on channel A with instanceId and since
+    S->>E: 4 subscribe_live, replay and register under one lock
+    E-->>S: 5 Replay
+    alt events
+        S-->>C: 6 response Events, then the buffered events
+    else gap
+        S-->>C: 6x response Gap
+        C->>S: 6y Request rooms load, answered with its seq
+    end
+    E->>S: 7 a live event
+    S-->>C: 7 Event frame on channel A
+    C->>S: 8 Request EnsureRunning on channel B
+    S->>D: 9 handler.request with a Pty stream
+    D-->>S: 10 Response with the attach id
+    S-->>C: 10 response on channel B
+    D-->>S: 11 PTY output
+    S-->>C: 11 StreamBytes on channel B
+    C->>S: 12 RequestNow Pty Write on channel C
+    S-->>C: 13 response on channel C
+    D-->>S: 14 echo of the write
+    S-->>C: 14 StreamBytes on channel B
+    C->>S: 15 StreamClose on channel B
+    S-->>C: 16 StreamEnd on channel B
+```
+
+Figure 7: an event subscription and a PTY stream on one connection.
+Renders section "Slice 7 as built (#796)"; the text is authoritative
+(non-normative).
+
+1. The client connects and sends the hello.
+2. The daemon answers `ok` with its instance id, which is the sink's.
+3. The client sends `Subscribe` with the instance id it knows and the last
+   seq it saw.
+4. The connection task calls `subscribe_live`. The replay and the
+   registration happen under one lock.
+5. The sink returns the `Replay` and the subscription id.
+6. The response is written first. With `Events`, the events that arrived
+   meanwhile follow it, in order.
+   - 6x. With `Gap` nothing is replayed.
+   - 6y. The client re-reads its snapshots. The rooms load answers with the
+     seq its rooms are valid at.
+7. From here each event above the floor is an `Event` frame on channel A.
+8. The client sends `EnsureRunning` as a `Request` on channel B.
+9. The connection task opens a `Pty` stream on channel B and passes it to
+   the handler with the request.
+10. The response carries the attach id. Output may arrive before it.
+11. PTY output is a `StreamBytes` frame on channel B.
+12. The client sends a PTY write as a `RequestNow` on channel C. The daemon
+    runs it in the read loop before it reads the next frame.
+13. Its response is on channel C.
+14. The terminal echoes the input, as a `StreamBytes` frame on channel B.
+15. The client sends `StreamClose` on channel B.
+16. The daemon answers with the one `StreamEnd`, and channel B is free.
+
+### Keystroke echo latency
+
+Measured by the ignored test `keystroke_echo_latency`
+(`transport/tests/e2e_latency.rs`): the time from one `Pty` write of a
+single character to its echo arriving on the PTY stream, for the same
+shell PTY. "In process" is `InProcessLink::request_now` with a channel
+sink, the path the app uses today. "Socket" is a `RequestNow` frame and
+the client's stream receiver. Each figure is the range over three runs
+of 300 samples, after 20 warm-up samples, in microseconds.
+
+| Machine | Path | p50 | p95 |
+| --- | --- | --- | --- |
+| Windows 11, x64, named pipe | in process | 326 to 360 | 433 to 519 |
+| Windows 11, x64, named pipe | socket | 582 to 724 | 751 to 1555 |
+| macOS, arm64, unix socket | in process | 757 to 802 | 995 to 1050 |
+| macOS, arm64, unix socket | socket | 1519 to 1577 | 1742 to 1856 |
+
+The socket adds 0.26 to 0.36 ms at the median on Windows and 0.72 to
+0.78 ms on macOS. The numbers are from debug builds on machines that were
+also running other work, so they bound the cost and do not predict a
+release build. There is no "before" for the socket path: it did not carry
+PTY input or output before this slice. The in-process path is unchanged
+by it.
+
+### Left for later
+
+- #797: daemon-to-client requests (the design verbs, `files.dirty`, the
+  capture), routed by the capabilities recorded at hello.
+- #798: the lock file, a stop request and daemon logging. A writer stuck
+  on a client that never reads is still not timed out. A client that
+  never reads while the daemon streams to it is closed once the stream
+  backlog passes the cap, and the stuck writer is aborted with the
+  connection. A client that never reads but receives only responses is
+  limited by the 256 permits and never closed.
+- #799: the tray helper.
+- #800: the cutover. The reconnect policy, the snapshot re-read on a gap,
+  and the detach on disconnect.
+- #810: not part of this slice.
+
+### Verified on
+
+Windows and macOS. The whole gate ran on both: fmt, clippy and tests for
+the workspace and for `app/src-tauri`, then tsc, vitest and biome. The
+transport tests, the end-to-end tests among them, ran five times in a row
+on each. On macOS that includes the Unix listener, the Unix shell
+branches of the end-to-end tests and the socket permission tests. Linux
+was not run; it shares the Unix code with macOS.
 
 ## The event stream
 

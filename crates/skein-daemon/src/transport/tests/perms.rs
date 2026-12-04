@@ -6,7 +6,7 @@ use skein_proto::wire::Endpoint;
 
 #[cfg(unix)]
 use super::support::serve_on;
-use super::support::{FakeLink, connect, info, serve, test_endpoint};
+use super::support::{FakeLink, connect, events, info, serve, test_endpoint};
 use crate::transport::SocketServer;
 
 fn null_link() -> std::sync::Arc<FakeLink> {
@@ -92,7 +92,7 @@ mod windows {
     #[tokio::test]
     async fn a_second_server_on_the_same_pipe_name_is_refused_as_another_skeind() {
         let s = serve(null_link());
-        let err = SocketServer::bind(s.endpoint(), null_link(), info())
+        let err = SocketServer::bind(s.endpoint(), null_link(), info(), events())
             .err()
             .expect("the pipe is taken");
         assert!(err.to_string().contains("another skeind"), "{err}");
@@ -157,7 +157,7 @@ mod unix {
         fs::set_permissions(run, fs::Permissions::from_mode(0o755)).unwrap();
         assert_eq!(mode(run), 0o755);
 
-        let _server = SocketServer::bind(&ep.endpoint, null_link(), info()).unwrap();
+        let _server = SocketServer::bind(&ep.endpoint, null_link(), info(), events()).unwrap();
         assert_eq!(mode(run), 0o700);
         assert_eq!(mode(&sock), 0o600);
     }
@@ -167,7 +167,7 @@ mod unix {
         let dir = tempfile::Builder::new().prefix("sk").tempdir().unwrap();
         fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o755)).unwrap();
         let ep = Endpoint::Socket(dir.path().join("s.sock"));
-        let err = SocketServer::bind(&ep, null_link(), info())
+        let err = SocketServer::bind(&ep, null_link(), info(), events())
             .err()
             .expect("refused");
         assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{err}");
@@ -187,14 +187,14 @@ mod unix {
 
         let s = serve_on(ep, null_link());
         let client = connect(s.endpoint()).await;
-        assert_eq!(client.instance_id(), "instance-under-test");
+        assert_eq!(client.instance_id(), s.events.instance_id());
         assert_eq!(mode(&sock), 0o600);
     }
 
     #[tokio::test]
     async fn binding_while_another_server_listens_fails_with_addr_in_use() {
         let s = serve(null_link());
-        let err = SocketServer::bind(s.endpoint(), null_link(), info())
+        let err = SocketServer::bind(s.endpoint(), null_link(), info(), events())
             .err()
             .expect("the socket is taken");
         assert_eq!(err.kind(), io::ErrorKind::AddrInUse, "{err}");
@@ -209,7 +209,7 @@ mod unix {
         let sock = socket_path(&ep.endpoint).to_owned();
         fs::create_dir_all(sock.parent().unwrap()).unwrap();
         fs::write(&sock, b"precious").unwrap();
-        let err = SocketServer::bind(&ep.endpoint, null_link(), info())
+        let err = SocketServer::bind(&ep.endpoint, null_link(), info(), events())
             .err()
             .expect("refused");
         assert_eq!(err.kind(), io::ErrorKind::AlreadyExists, "{err}");
@@ -224,7 +224,7 @@ async fn binding_an_endpoint_of_the_other_oss_kind_is_an_error() {
     } else {
         Endpoint::Pipe(r"\\.\pipe\nope".into())
     };
-    let err = SocketServer::bind(&other, null_link(), info())
+    let err = SocketServer::bind(&other, null_link(), info(), events())
         .err()
         .expect("refused");
     assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);

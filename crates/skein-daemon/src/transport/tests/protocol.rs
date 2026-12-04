@@ -10,8 +10,8 @@ use skein_proto::{Reply, Request};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::support::{
-    FakeLink, Raw, connect, expect_closed, info, raw_connect, raw_handshake, read_response, serve,
-    within, write_frame, write_raw_frame, write_request,
+    FakeLink, Raw, connect, expect_closed, raw_connect, raw_handshake, read_response, serve,
+    shared, within, write_frame, write_raw_frame, write_request,
 };
 use crate::transport::connection::serve_connection;
 
@@ -49,7 +49,7 @@ where
 async fn a_frame_that_is_not_a_request_after_hello_closes_that_connection() {
     closes_only_the_offender(async |raw| {
         // A second hello.
-        write_frame(raw, FrameKind::Hello, 0, b"{\"protoVersion\":1}").await;
+        write_frame(raw, FrameKind::Hello, 0, b"{\"protoVersion\":2}").await;
     })
     .await;
     closes_only_the_offender(async |raw| {
@@ -74,8 +74,8 @@ async fn an_unknown_frame_kind_closes_that_connection() {
     })
     .await;
     closes_only_the_offender(async |raw| {
-        // Reserved for #796: unknown until then.
-        write_raw_frame(raw, 0x20, 1, 0, b"").await;
+        // Not a frame kind at all.
+        write_raw_frame(raw, 0x40, 1, 0, b"").await;
     })
     .await;
 }
@@ -123,7 +123,7 @@ async fn a_first_frame_that_is_not_a_hello_or_has_no_version_closes_that_connect
     }
     // A hello that names the right version but is not a hello.
     let mut raw = raw_connect(s.endpoint()).await;
-    let body = br#"{"protoVersion":1,"clientKind":"toaster"}"#;
+    let body = br#"{"protoVersion":2,"clientKind":"toaster"}"#;
     write_raw_frame(
         &mut raw,
         FrameKind::Hello as u8,
@@ -197,7 +197,7 @@ async fn a_client_that_sends_no_hello_is_closed_after_the_hello_timeout() {
     let (mut client, server) = tokio::io::duplex(1024);
     let handler: Arc<dyn crate::transport::DaemonLink> =
         FakeLink::answering(Ok(Reply::Json(Value::Null)));
-    let task = tokio::spawn(serve_connection(server, handler, Arc::new(info())));
+    let task = tokio::spawn(serve_connection(server, shared(handler)));
 
     let started = tokio::time::Instant::now();
     let mut rest = Vec::new();
@@ -216,10 +216,72 @@ async fn a_client_that_sends_no_hello_is_closed_after_the_hello_timeout() {
     let (mut client, server) = tokio::io::duplex(1024);
     let handler: Arc<dyn crate::transport::DaemonLink> =
         FakeLink::answering(Ok(Reply::Json(Value::Null)));
-    let task = tokio::spawn(serve_connection(server, handler, Arc::new(info())));
+    let task = tokio::spawn(serve_connection(server, shared(handler)));
     client.write_all(&[0x01, 0, 0]).await.unwrap();
     let mut rest = Vec::new();
     client.read_to_end(&mut rest).await.unwrap();
     assert_eq!(rest.len(), 0);
     task.await.unwrap();
+}
+
+/// A handler that never answers.
+struct NeverLink;
+
+impl crate::transport::DaemonLink for NeverLink {
+    fn request(
+        &self,
+        _request: Request,
+        _stream: Option<crate::dispatch::ClientStream>,
+    ) -> futures_util::future::BoxFuture<'static, skein_proto::Response> {
+        Box::pin(std::future::pending())
+    }
+
+    fn request_now(
+        &self,
+        _request: Request,
+        _stream: Option<crate::dispatch::ClientStream>,
+    ) -> skein_proto::Response {
+        Err("not used".to_owned())
+    }
+}
+
+/// A client that half-closes while a handler never answers does not hold the
+/// connection task for ever: the drain gives up after `DRAIN_TIMEOUT` (30 s,
+/// virtual here, the clock being paused).
+#[tokio::test(start_paused = true)]
+async fn a_half_closed_client_with_a_never_answered_request_is_dropped_after_the_drain_timeout() {
+    let (mut client, server) = tokio::io::duplex(64 * 1024);
+    let task = tokio::spawn(serve_connection(server, shared(Arc::new(NeverLink))));
+
+    let frame = |kind: FrameKind, channel: u32, body: &[u8]| {
+        let mut buf = vec![kind as u8];
+        buf.extend_from_slice(&channel.to_be_bytes());
+        buf.extend_from_slice(&u32::try_from(body.len()).unwrap().to_be_bytes());
+        buf.extend_from_slice(body);
+        buf
+    };
+    let hello = serde_json::to_vec(&super::support::app_hello()).unwrap();
+    client
+        .write_all(&frame(FrameKind::Hello, 0, &hello))
+        .await
+        .unwrap();
+    let mut head = [0u8; skein_proto::wire::HEADER_LEN];
+    client.read_exact(&mut head).await.unwrap();
+    let len = skein_proto::wire::FrameHeader::decode(&head).unwrap().len;
+    let mut reply = vec![0u8; len as usize];
+    client.read_exact(&mut reply).await.unwrap();
+
+    let body = serde_json::to_vec(&ping()).unwrap();
+    client
+        .write_all(&frame(FrameKind::Request, 1, &body))
+        .await
+        .unwrap();
+    client.shutdown().await.unwrap();
+
+    let started = tokio::time::Instant::now();
+    tokio::time::timeout(Duration::from_secs(60), task)
+        .await
+        .expect("serve_connection returned")
+        .unwrap();
+    assert!(started.elapsed() >= Duration::from_secs(29));
 }

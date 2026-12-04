@@ -16,6 +16,7 @@ pub mod room_commands;
 pub mod room_mutations;
 pub mod rooms;
 pub mod spawn_env;
+pub mod streams;
 pub mod wire;
 
 pub use events::{LoggedEvent, Replay, Sequenced};
@@ -23,4 +24,4 @@ pub use request::{Reply, Request, RequestName, Response};
 pub use wire::{Endpoint, FrameHeader, FrameKind, WireError};
 
 /// The protocol version the `hello` handshake carries (#795); exact match.
-pub const PROTO_VERSION: u32 = 1;
+pub const PROTO_VERSION: u32 = 2;

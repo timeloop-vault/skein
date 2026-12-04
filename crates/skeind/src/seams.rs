@@ -5,7 +5,9 @@ use skein_daemon::agent_api::client::{ClientRequests, Rect, Shot, WebviewCapture
 use skein_daemon::agent_api::state::AgentRequest;
 use skein_daemon::event_sink::EventSink;
 
-/// Drops every event. The socket event stream is #796.
+/// The sink for "no in-process client": drops every event. Socket clients
+/// get events through the `SeqEventSink`'s subscribers (#796), which sit in
+/// front of this sink and are fed whether or not it keeps anything.
 pub struct DroppedEvents;
 
 impl EventSink for DroppedEvents {

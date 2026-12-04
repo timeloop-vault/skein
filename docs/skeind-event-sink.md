@@ -3,9 +3,9 @@
 A daemon has no `AppHandle` (#575). Until #577, every module that
 told the UI something took a Tauri handle and called `emit`. Now they
 take an `EventSink` instead. The Tauri build plugs in `TauriEventSink`,
-so the webview receives the same bytes as before. A network transport
-(#580 onward) will implement the same trait later, with no change to
-the producers. Streams opened by one call are covered by
+so the webview receives the same bytes as before. The socket (#796) does
+not implement the trait: socket clients subscribe on `SeqEventSink`
+instead, see "On the socket" below, and the producers did not change. Streams opened by one call are covered by
 [skeind-stream-sink.md](skeind-stream-sink.md) (#578).
 
 Figure: how a server-side event reaches a client. Renders
@@ -68,8 +68,8 @@ can tell which ones it already has. Design:
 Figure: the seq on one event, a snapshot, and a replay request. Renders
 `event_seq.rs`, `room_store/mod.rs` and `skein-proto/src/events.rs`;
 non-normative, the text is authoritative. Steps 1 to 3 are live. Step 4
-arrives with the link in slice 7 (#796); no client calls `subscribe`
-yet.
+is carried by the socket since slice 7 (#796), see "On the socket". The
+app does not call it yet: that is the cutover, #800.
 
 ```mermaid
 sequenceDiagram
@@ -146,8 +146,27 @@ with a higher seq. Each snapshot holds this in its own way:
   below that seq is already in the set. `mailHeldMirror.ts` filters its
   buffer by it.
 
-### Not in this slice
+### On the socket (#796)
 
-No client calls `subscribe` yet; that arrives with the link in slice 7
-(#796). Until then a webview reload takes fresh snapshots and applies
-the tail by seq.
+`SeqEventSink` has live subscribers. `EventSubscriber::deliver(&LoggedEvent)`
+returns `false` when the receiver is gone, and the sink then drops it.
+`subscribe_live(instance, since, subscriber)` takes the replay and
+registers the subscriber under one hold of the state lock, and returns the
+`Replay` and a `SubscriptionId`; `unsubscribe(id)` removes it. The floor
+is the replay's `seq`, and the sink delivers live only events above it, so
+an event stamped before the subscription but delivered after it is not
+sent twice. A `Gap` registers too: the client re-reads its snapshots and
+continues live. `harness-action` is never logged, so it reaches a
+subscriber live only.
+
+`deliver` hands the event to the inner sink first, then to the
+subscribers, outside the state lock. The socket's subscriber turns each
+event into an `Event` frame (`transport/events.rs`); it never blocks the
+producer. The wire side is in
+[skeind-p2b-design.md](skeind-p2b-design.md), "Slice 7 as built (#796)".
+`skeind` has no in-process client, so its inner sink is `DroppedEvents`.
+In the app, `socket_events.rs` forwards a subscription's events into the
+`TauriEventSink`, so the webview still sees the same events.
+
+Nothing in the app subscribes in production until #800. Until then a
+webview reload takes fresh snapshots and applies the tail by seq.

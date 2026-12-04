@@ -17,5 +17,8 @@ tokio = { version = "1", features = ["net", "io-util", "sync", "rt", "time", "ma
 serde_json = "1"
 tracing = "0.1"
 
+[dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "io-util", "time", "macros"] }
+
 [target.'cfg(windows)'.dependencies]
 skein-pipe = { path = "../skein-pipe" }
