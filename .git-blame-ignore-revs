@@ -3,3 +3,5 @@
 cecf99cf2dc5778099eaa163564d65121e570ad3
 # chore(#501): enable and apply biome css formatter (#531)
 1067283ed40cb157caf25f3b10a92894a1c13171
+# chore(#859): add .gitattributes and normalise CRLF files to LF (#863)
+7a2d3e7b283cac74700607d043ba2cc58b107535
