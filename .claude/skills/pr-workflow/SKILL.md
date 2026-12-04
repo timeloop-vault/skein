@@ -155,10 +155,14 @@ bash .githooks/pre-commit          # rebases bypass the hook
 git push --force-with-lease origin <branch>
 ```
 
-GitHub auto-retargets a child PR's base to `main` when its parent merges
-and the branch is deleted, so the base usually needs no manual change —
-but the rebase is still required. (This is why §8 deletes the parent's
-remote branch right after the merge.)
+When a PR is merged and its head branch is deleted (this repo's
+auto-delete does that at merge), GitHub retargets open PRs based on that
+branch to the merged PR's base ([GitHub changelog, 2020-05-19][retarget]).
+So the base needs no manual change — but the rebase is still required:
+after a squash merge the child branch still carries the parent's
+original commits.
+
+[retarget]: https://github.blog/changelog/2020-05-19-pull-request-retargeting/
 
 Repeat after each merge in the stack. The rebased child's head changed,
 so it needs a fresh sign-off before it can merge (§8).
@@ -305,11 +309,19 @@ Read the output. Any `STOP` line means nothing was merged: fix what it
 names and run the whole block again from the top. `mergeable` can read
 `UNKNOWN` for a short while after a push — re-run, don't override.
 Only `"state":"MERGED"` with a merge commit in the last line means it
-merged; then, as its own step:
+merged. This repo has `delete_branch_on_merge` on, so GitHub deletes the
+remote head branch when the PR merges. Then, as its own step, a
+read-only check:
 
 ```bash
-git push origin --delete <branch>                # remote only; "remote ref does not exist" is harmless
+git ls-remote --heads origin <branch>    # prints nothing = gone (expected)
 ```
+
+GitHub's delete can land a moment after the merge returns, so if it
+still prints the branch, re-run it once. Only if it still prints the
+branch then, delete it with
+`git push origin --delete <branch>` and say so in the report. Never
+report a remote branch as left behind without running that check.
 
 `pull/<n>/head` in the fetch guarantees the head object is local, so
 `merge-base --is-ancestor` can answer (1 = behind, 128 = the head
@@ -322,14 +334,13 @@ keeps that window as short as it can be.
 
 ⚠️ **Do not pass `--delete-branch`.** It deletes the local branch too,
 and that branch is checked out in the room's worktree; the worktree-sweep
-skill removes it later. Delete only the remote, after the merge is
-verified — GitHub's auto-delete may already have done it, which is fine.
-Exit 0 from `gh pr merge` is not proof: read the state back.
+skill removes it later; the remote branch needs no flag, GitHub deletes
+it at merge. Exit 0 from `gh pr merge` is not proof: read the state back.
 
-**Stacks:** merge bottom-up only. After each merge and remote-branch
-delete (which retargets the child to `main`), do the §5 rebase on the
-next PR and push. Its head changed, so it needs its own fresh sign-off
-on the new head before it can merge.
+**Stacks:** merge bottom-up only. After each merge, GitHub's auto-delete
+of the parent branch retargets the child PR's base to `main`; still do
+the §5 rebase on the next PR and push. Its head changed, so it needs its
+own fresh sign-off on the new head before it can merge.
 
 **Report:** in a Skein room working for a director, `landed` means
 merged — give the merge commit sha — not "PR opened".
