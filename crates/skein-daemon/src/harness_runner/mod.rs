@@ -34,6 +34,7 @@ mod notices;
 mod phase_tap;
 mod record;
 mod run_shell;
+mod shutdown;
 
 pub use self::record::{SESSION_REPORT_ORIGIN, SessionReport};
 
@@ -198,6 +199,8 @@ pub struct HarnessRunner {
     /// Set by `request_reconcile` (boot preparation done); until then the
     /// worker starts nothing. Stops and `reconcile_now` are unaffected.
     starts_armed: std::sync::atomic::AtomicBool,
+    /// Set once by `begin_shutdown` (#798), never cleared: nothing starts.
+    shutting_down: std::sync::atomic::AtomicBool,
     /// Test-only: while set the worker starts nothing (`reconcile_now` still
     /// does), so a test drives the starts itself.
     #[cfg(test)]
@@ -310,6 +313,7 @@ impl HarnessRunner {
             applied: Mutex::new(HashMap::new()),
             poke: Arc::new(Poke::default()),
             starts_armed: std::sync::atomic::AtomicBool::new(false),
+            shutting_down: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
             worker_paused: std::sync::atomic::AtomicBool::new(false),
             spawns: Mutex::new(HashMap::new()),
@@ -381,6 +385,12 @@ impl HarnessRunner {
     ) -> Result<EnsureOutcome, EnsureError> {
         let gate = self.spawn_gate(&req.harness_id);
         let _one_at_a_time = gate.lock();
+        // Under the gate, not before it: `stop_all` waits on the gate of every
+        // spawn in flight, so a spawn that gets past this check is one it
+        // waits for, and one that gets the gate later sees the flag.
+        if self.is_shutting_down() {
+            return Err(EnsureError::Refused(Refusal::ShuttingDown));
+        }
 
         if let Some(argv) = &req.run_shell {
             self.switch_to_shell(req, argv)?;
@@ -555,6 +565,11 @@ impl HarnessRunner {
         let refusal = match lookup(&rooms, &room_id, &req.harness_id) {
             Err(refusal) => Some(refusal),
             Ok((_, h, _)) if !h.wants_run() => Some(Refusal::Stopped),
+            // `begin_shutdown` came while this was spawning. `stop_all` waits
+            // for our gate, so it would stop this process anyway; stopping it
+            // here too (under the gate, `entries` lock not held across the
+            // kill) tells the caller it did not start.
+            Ok(_) if self.is_shutting_down() => Some(Refusal::ShuttingDown),
             Ok(_) => None,
         };
         if let Some(refusal) = refusal {

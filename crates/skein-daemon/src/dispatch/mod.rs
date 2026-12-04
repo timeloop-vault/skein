@@ -4,7 +4,7 @@
 //!
 //! Groups: rooms, git, fs, spawn env, resume, hermes profile, harness argv,
 //! review surface, review, phase, delivery, runner, pty, harness events,
-//! hermes actions, harness log, todos, agent API and design.
+//! hermes actions, harness log, todos, agent API, design and daemon.
 //!
 //! Adding a command group: a file in `skein-proto`'s `request/`, a module
 //! here that takes the group's request enum, and one arm in [`Dispatcher::dispatch`].
@@ -30,6 +30,7 @@ use crate::harness_events_claude::{ClaudeEvent, ClaudeEventsManager};
 use crate::harness_events_opencode::{OpencodeEvent, OpencodeEventsManager};
 use crate::harness_phase::PhaseService;
 use crate::harness_runner::HarnessRunner;
+use crate::lifecycle::Lifecycle;
 use crate::opencode_sidecar::OpencodeSidecarManager;
 use crate::prompt_delivery::DeliveryHandle;
 use crate::pty::{PtyEvent, PtyManager};
@@ -39,6 +40,7 @@ use crate::stream_sink::StreamSink;
 use crate::watcher::WatcherManager;
 
 mod agent_api;
+mod daemon;
 mod delivery;
 mod design;
 mod fs;
@@ -60,6 +62,8 @@ mod todos;
 
 #[cfg(test)]
 mod agent_log_todos_tests;
+#[cfg(test)]
+mod daemon_tests;
 #[cfg(test)]
 mod design_tests;
 #[cfg(test)]
@@ -130,6 +134,8 @@ pub struct Dispatcher {
     pub(crate) agent_endpoint: AgentApiEndpoint,
     /// The agent API's state (the same `Arc`); `None` when it never bound.
     pub(crate) agent_api: Option<Arc<AgentApiState>>,
+    /// The stop signal (the same `Arc`; #798).
+    pub(crate) lifecycle: Arc<Lifecycle>,
 }
 
 impl Dispatcher {
@@ -157,6 +163,7 @@ impl Dispatcher {
             hermes_actions: d.hermes_actions.clone(),
             agent_endpoint: d.agent_endpoint.clone(),
             agent_api: d.agent_api.clone(),
+            lifecycle: Arc::clone(&d.lifecycle),
         }
     }
 
@@ -234,6 +241,10 @@ impl Dispatcher {
                     agent_api::dispatch(&this, r).await
                 }
                 Request::Design(r) => design::dispatch(&this, name, r, stream).await,
+                Request::Daemon(r) => {
+                    reject_stream(name, stream.as_ref())?;
+                    daemon::dispatch(&this, &r)
+                }
             }
         }
         .boxed()

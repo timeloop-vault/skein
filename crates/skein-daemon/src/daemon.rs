@@ -31,6 +31,7 @@ use crate::harness_phase::{
 };
 use crate::harness_runner::{HarnessRunner, RunnerDeps};
 use crate::harness_work_hermes::{HermesWorkAttacher, HermesWorkManager};
+use crate::lifecycle::Lifecycle;
 use crate::opencode_sidecar::OpencodeSidecarManager;
 use crate::paths::Paths;
 use crate::prompt_delivery::daemon_env::unread_for;
@@ -201,6 +202,8 @@ pub struct Daemon {
     pub agent_api_server: Option<ServerFuture>,
     /// The design preview's serve loop; `None` when the bind failed.
     pub preview_server: Option<ServerFuture>,
+    /// The stop signal and stopping state (#798); shared with the dispatcher.
+    pub lifecycle: Arc<Lifecycle>,
 }
 
 impl Daemon {
@@ -567,6 +570,7 @@ impl Daemon {
             preview_endpoint,
             agent_api_server,
             preview_server,
+            lifecycle: Arc::new(Lifecycle::new()),
         })
     }
 }

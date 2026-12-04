@@ -156,6 +156,9 @@ impl HarnessRunner {
     /// the attempt is recorded, so only a spec change or a client's ensure
     /// tries again.
     fn start_wanted(&self) {
+        if self.is_shutting_down() {
+            return;
+        }
         let todo: Vec<Todo> = {
             let rooms = self.store.rooms();
             let applied = self.applied.lock();

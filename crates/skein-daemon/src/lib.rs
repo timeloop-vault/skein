@@ -27,6 +27,8 @@ pub mod harness_log;
 pub mod harness_phase;
 pub mod harness_runner;
 pub mod hermes_profile;
+pub mod instance_lock;
+pub mod lifecycle;
 pub use skein_proto::harness_kind;
 pub mod harness_work_hermes;
 pub mod ignore_filter;

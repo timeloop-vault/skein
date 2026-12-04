@@ -8,7 +8,7 @@
 use std::fs::{self, DirBuilder, Permissions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, PermissionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use skein_proto::wire::Endpoint;
 use tokio::net::{UnixListener, UnixStream};
@@ -17,6 +17,7 @@ use super::listener::wrong_endpoint;
 
 pub(super) struct Bound {
     listener: UnixListener,
+    path: PathBuf,
 }
 
 impl Bound {
@@ -52,7 +53,19 @@ impl Bound {
             )
         })?;
         fs::set_permissions(path, Permissions::from_mode(0o600))?;
-        Ok(Self { listener })
+        Ok(Self {
+            listener,
+            path: path.clone(),
+        })
+    }
+
+    /// Stops listening and removes the socket file, so a later client finds
+    /// nothing there rather than a dead socket.
+    pub(super) fn close(self) {
+        drop(self.listener);
+        if let Err(e) = fs::remove_file(&self.path) {
+            tracing::debug!(error = %e, "could not remove the socket file");
+        }
     }
 
     pub(super) async fn accept(&mut self) -> io::Result<UnixStream> {

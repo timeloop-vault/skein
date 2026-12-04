@@ -13,6 +13,7 @@ mod lifecycle;
 mod ordered;
 mod perms;
 mod protocol;
+mod shutdown;
 mod streams;
 mod subscribe;
 mod subscribe_raw;

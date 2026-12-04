@@ -527,6 +527,20 @@ fn todos_requests_round_trip() {
 }
 
 #[test]
+fn daemon_requests_round_trip() {
+    let req = Request::Daemon(DaemonRequest::Stop);
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "daemon", "request": {"type": "stop"}})
+    );
+    assert_eq!(req.name(), "daemon.stop");
+    assert_eq!(
+        round_trip(&Request::Daemon(DaemonRequest::Status)),
+        json!({"group": "daemon", "request": {"type": "status"}})
+    );
+}
+
+#[test]
 fn agent_api_requests_round_trip_with_camel_case_fields() {
     let req = Request::AgentApi(AgentApiRequest::RequestComplete {
         id: "i".into(),

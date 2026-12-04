@@ -31,6 +31,11 @@ impl Bound {
         })
     }
 
+    /// Stops listening: the waiting instance is dropped.
+    pub(super) fn close(self) {
+        drop(self.next);
+    }
+
     /// Waits for a client, then makes the next instance before handing the
     /// connected one off, so a pipe is always listening.
     pub(super) async fn accept(&mut self) -> io::Result<NamedPipeServer> {
