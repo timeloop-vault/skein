@@ -1312,7 +1312,6 @@ answers. Renders section "Slice 8 as built (#797)"; the text is authoritative
   another client. Closes done by a person never ask the other clients, so
   today a Files harness closed in one client does not ask the others about
   their buffers.
-- #798: the lock file, a stop request and daemon logging.
 - #799: the tray helper. It will connect with kind `tray` and no
   capabilities.
 - #800: the cutover. The app connects as a socket client with `app_hello()`
