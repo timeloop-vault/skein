@@ -35,7 +35,10 @@ pub struct State {
     pub streams: HashMap<u32, Slot>,
     next_id: u32,
     next_token: u64,
-    closed: bool,
+    pub closed: bool,
+    /// Where incoming daemon calls go; set once by `take_calls`.
+    pub calls: Option<mpsc::UnboundedSender<crate::calls::IncomingCall>>,
+    pub calls_taken: bool,
 }
 
 /// State shared by the client handles and the reader and writer tasks.
@@ -54,6 +57,8 @@ impl Shared {
                 next_id: 0,
                 next_token: 0,
                 closed: false,
+                calls: None,
+                calls_taken: false,
             }),
             closed_tx,
         }
@@ -160,14 +165,16 @@ impl Shared {
     /// Marks the connection ended and fails everything in flight: pending
     /// requests get an error, every stream and subscription ends.
     pub fn fail(&self) {
-        let (drained, streams) = {
+        let (drained, streams, calls) = {
             let mut st = self.lock();
             st.closed = true;
+            let calls = st.calls.take();
             let pending: Vec<_> = st.pending.drain().collect();
             let streams: Vec<_> = st.streams.drain().collect();
-            (pending, streams)
+            (pending, streams, calls)
         };
         drop(streams);
+        drop(calls);
         for (_, completion) in drained {
             completion(Err(CLOSED.to_string()));
         }

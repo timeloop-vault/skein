@@ -8,7 +8,9 @@ pub const MAX_FRAME_LEN: u32 = 64 * 1024 * 1024;
 pub const MAX_HELLO_LEN: u32 = 64 * 1024;
 
 /// What a frame carries. Frozen across versions: the header and kinds
-/// `0x01`/`0x02`. Kinds `0x20` and above came with #796 (protocol version 2).
+/// `0x01`/`0x02`. Kinds `0x20` and above came with #796 (protocol version 2), and
+/// kinds `0x40`-`0x42` came with #797 (protocol version 4): an older peer reads them as an
+/// unknown kind, a protocol error, hence the version bump.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum FrameKind {
@@ -45,6 +47,16 @@ pub enum FrameKind {
     Subscribe = 0x30,
     /// Daemon to client, JSON `LoggedEvent`; channel is the subscribe's id.
     Event = 0x31,
+    /// Daemon to client, JSON `ClientCall`; channel is a daemon-allocated,
+    /// non-zero call id. The client answers with `ClientReplyJson` or
+    /// `ClientReplyBytes` on the same channel.
+    ClientCall = 0x40,
+    /// Client to daemon, JSON envelope as for `ResponseJson`; same channel
+    /// as the call.
+    ClientReplyJson = 0x41,
+    /// Client to daemon, raw bytes (a PNG for a capture); same channel as
+    /// the call.
+    ClientReplyBytes = 0x42,
 }
 
 impl TryFrom<u8> for FrameKind {
@@ -64,6 +76,9 @@ impl TryFrom<u8> for FrameKind {
             0x24 => Ok(Self::StreamClose),
             0x30 => Ok(Self::Subscribe),
             0x31 => Ok(Self::Event),
+            0x40 => Ok(Self::ClientCall),
+            0x41 => Ok(Self::ClientReplyJson),
+            0x42 => Ok(Self::ClientReplyBytes),
             other => Err(WireError::UnknownKind(other)),
         }
     }

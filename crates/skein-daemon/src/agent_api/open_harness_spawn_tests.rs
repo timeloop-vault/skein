@@ -99,7 +99,7 @@ pub(super) fn clientless_state(daemon: &Daemon) -> AgentApiState {
             })
             .is_ok()
     );
-    assert!(!state.has_client());
+    assert!(!state.has_view_client());
     state
 }
 

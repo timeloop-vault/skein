@@ -30,6 +30,7 @@ mod review;
 mod review_surface;
 pub(crate) use skein_daemon::room_paths;
 mod setup;
+mod socket_calls;
 mod socket_events;
 mod socket_link;
 #[cfg(test)]

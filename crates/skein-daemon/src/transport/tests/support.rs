@@ -189,6 +189,20 @@ pub fn serve_with(
     Served { ep, task, events }
 }
 
+/// [`serve_on`] with a client router connected clients are registered in.
+pub fn serve_with_clients(
+    ep: TestEndpoint,
+    handler: Arc<dyn DaemonLink>,
+    clients: Arc<crate::client_router::ClientRouter>,
+) -> Served {
+    let events = events();
+    let server = SocketServer::bind(&ep.endpoint, handler, info(), Arc::clone(&events))
+        .unwrap()
+        .with_clients(clients);
+    let task = tokio::spawn(server.serve());
+    Served { ep, task, events }
+}
+
 pub async fn connect(endpoint: &Endpoint) -> skein_client::Client {
     within(
         "connect",

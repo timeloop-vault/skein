@@ -84,13 +84,15 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
 
     let link: Arc<dyn DaemonLink> =
         Arc::new(InProcessLink::new(Arc::new(Dispatcher::from_daemon(&d))));
-    let server = claimed.attach(
-        link,
-        HelloInfo {
-            build: build_info::version().to_string(),
-        },
-        Arc::clone(&d.event_seq),
-    );
+    let server = claimed
+        .attach(
+            link,
+            HelloInfo {
+                build: build_info::version().to_string(),
+            },
+            Arc::clone(&d.event_seq),
+        )
+        .with_clients(Arc::clone(&d.clients));
 
     if let Some(s) = d.agent_api_server.take() {
         tokio::spawn(s);

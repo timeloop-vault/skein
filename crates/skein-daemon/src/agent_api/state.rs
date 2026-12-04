@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde::Serialize;
 
-use super::client::{ClientRequests, WebviewCapture};
+use crate::client_router::ClientRouter;
 use crate::db::Database;
 use crate::spawn_settings::SpawnSettings;
 
@@ -106,7 +106,7 @@ impl Drop for PendingRequestGuard<'_> {
 
 /// Shared by every route.
 ///
-/// `events`, `spawn_env`, `client` and `capture` are optional for the same
+/// `events`, `spawn_env` and `clients` are optional for the same
 /// reason they are in the harness-event managers: a unit test has a
 /// `Database` but no running app to emit through, read settings from or
 /// capture a window of.
@@ -124,12 +124,10 @@ pub struct AgentApiState {
     pub link_scheme: Option<String>,
     /// The live spawn settings (#327, #534). `None` in a unit test.
     pub spawn_env: Option<Arc<crate::spawn_env::state::SpawnEnvState>>,
-    /// Delivers a request only the webview can answer (see
-    /// [`Self::request_frontend`]). `None` in a unit test.
-    pub client: Option<Arc<dyn ClientRequests>>,
-    /// Native capture of the main webview (`get_design_screenshot`).
-    /// `None` in a unit test.
-    pub capture: Option<Arc<dyn WebviewCapture>>,
+    /// The clients a request only they can answer is routed to, and the
+    /// screenshot capture (see [`Self::request_frontend`]). `None` in a
+    /// unit test.
+    pub clients: Option<Arc<ClientRouter>>,
     /// Where the Claude permission and Hermes hooks are also fed to the
     /// daemon's phase machine (#732). `None` in a unit test.
     pub(crate) phase_tap: Option<super::phase_tap::PhaseTap>,
@@ -257,8 +255,7 @@ pub struct AgentApiStateArgs {
     pub link_scheme: Option<String>,
     pub events: crate::event_sink::SharedEventSink,
     pub spawn_env: Arc<crate::spawn_env::state::SpawnEnvState>,
-    pub client: Arc<dyn ClientRequests>,
-    pub capture: Arc<dyn WebviewCapture>,
+    pub clients: Arc<ClientRouter>,
     pub phase_tap: super::phase_tap::PhaseTap,
 }
 
@@ -270,8 +267,7 @@ impl AgentApiState {
             link_scheme: args.link_scheme,
             events: Some(args.events),
             spawn_env: Some(args.spawn_env),
-            client: Some(args.client),
-            capture: Some(args.capture),
+            clients: Some(args.clients),
             phase_tap: Some(args.phase_tap),
             mail_hook: std::sync::OnceLock::new(),
             daemon_handles: std::sync::OnceLock::new(),
@@ -297,8 +293,7 @@ impl AgentApiState {
             link_scheme: None,
             events: None,
             spawn_env: None,
-            client: None,
-            capture: None,
+            clients: None,
             phase_tap: None,
             mail_hook: std::sync::OnceLock::new(),
             daemon_handles: std::sync::OnceLock::new(),
@@ -532,49 +527,6 @@ impl AgentApiState {
                 "agent request {id} ({kind}) timed out after {timeout:?}"
             )),
         }
-    }
-
-    /// Ask the webview a question only it can answer, and await the
-    /// reply.
-    ///
-    /// Every other signal in this module is one-way: Skein tells the UI
-    /// something changed and moves on regardless of whether anyone was
-    /// listening. This one is different on purpose — the caller needs
-    /// the answer to proceed, so a missing webview or a timeout must be
-    /// a loud `Err`, never a request that silently never completes. If
-    /// the returned future is itself dropped before answering — an
-    /// axum handler cancelled by client disconnect (#330) — the pending
-    /// entry is still cleaned up, via [`PendingRequestGuard`] inside
-    /// [`Self::await_response`].
-    ///
-    /// In a test with [`Self::set_test_frontend`] set, this answers
-    /// straight from that hook instead of touching the event sink or the pending
-    /// map at all — there is no webview to cancel mid-wait, so none of
-    /// that plumbing is exercised on this path (it has its own direct
-    /// coverage elsewhere in this module's tests).
-    pub async fn request_frontend(
-        &self,
-        kind: &str,
-        args: serde_json::Value,
-        timeout: Duration,
-    ) -> Result<serde_json::Value, String> {
-        #[cfg(test)]
-        if let Some(f) = self.test_frontend.lock().as_ref() {
-            return f(kind, &args);
-        }
-        let Some(client) = self.client.as_ref() else {
-            return Err("no webview is listening for agent requests".to_owned());
-        };
-        let (id, rx) = self.register();
-        if let Err(e) = client.send(&AgentRequest {
-            id: id.clone(),
-            kind: kind.to_owned(),
-            args,
-        }) {
-            self.pending_requests.lock().remove(&id);
-            return Err(format!("no webview is listening for agent requests: {e}"));
-        }
-        self.await_response(&id, rx, timeout, kind).await
     }
 
     /// Deliver the frontend's answer to a pending [`Self::request_frontend`]

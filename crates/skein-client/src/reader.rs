@@ -1,14 +1,16 @@
 //! The reader task: routes every frame the daemon sends by channel.
 
 use skein_proto::LoggedEvent;
-use skein_proto::wire::{FrameKind, StreamItem, decode_response};
+use skein_proto::wire::{ClientCall, FrameKind, StreamItem, decode_response};
 use tokio::io::AsyncRead;
 
+use crate::calls::{FrameTx, refuse};
 use crate::frame_io::{FrameError, read_frame};
 use crate::state::Shared;
 
-/// Reads until the stream ends or the daemon breaks the protocol.
-pub async fn read_loop<R: AsyncRead + Unpin>(r: &mut R, shared: &Shared) {
+/// Reads until the stream ends or the daemon breaks the protocol. `writer`
+/// is the frame queue the daemon's calls are answered through.
+pub async fn read_loop<R: AsyncRead + Unpin>(r: &mut R, shared: &Shared, writer: &FrameTx) {
     loop {
         let frame = match read_frame(r).await {
             Ok(f) => f,
@@ -39,6 +41,10 @@ pub async fn read_loop<R: AsyncRead + Unpin>(r: &mut R, shared: &Shared) {
                 Ok(event) => shared.route_event(channel, event),
                 Err(e) => tracing::warn!("undecodable event on channel {channel}: {e}"),
             },
+            FrameKind::ClientCall => match serde_json::from_slice::<ClientCall>(&frame.payload) {
+                Ok(call) => shared.deliver_call(call, channel, writer),
+                Err(e) => refuse(writer, channel, &format!("malformed client call: {e}")),
+            },
             // Client-to-daemon kinds (and the hello, long done) are never
             // valid from the daemon.
             other @ (FrameKind::Hello
@@ -46,7 +52,9 @@ pub async fn read_loop<R: AsyncRead + Unpin>(r: &mut R, shared: &Shared) {
             | FrameKind::Request
             | FrameKind::RequestNow
             | FrameKind::StreamClose
-            | FrameKind::Subscribe) => {
+            | FrameKind::Subscribe
+            | FrameKind::ClientReplyJson
+            | FrameKind::ClientReplyBytes) => {
                 tracing::warn!("unexpected {other:?} frame from skeind, closing");
                 return;
             }

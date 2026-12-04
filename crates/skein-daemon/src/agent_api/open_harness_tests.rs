@@ -309,7 +309,7 @@ async fn open_harness_stores_the_harness_and_leaves_the_active_one_alone() {
     let f = fixture();
     let (state, store, caller) =
         with_store(&f, vec![room("r1", vec![harness("h1", "claude", "main")])]);
-    assert!(!state.has_client(), "this test runs with no client");
+    assert!(!state.has_view_client(), "this test runs with no client");
     let out = verbs::open_harness(
         &state,
         &caller,

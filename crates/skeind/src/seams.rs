@@ -16,9 +16,10 @@ impl EventSink for DroppedEvents {
     }
 }
 
-/// Reports no client attached, so design verbs and `files.dirty` refuse
-/// `no_client` as they do with no window. Daemon-to-client requests over the
-/// socket are #797.
+/// Reports no in-process client (skeind has no window of its own). Socket
+/// clients are not affected: the daemon's `ClientRouter` sends design verbs
+/// and `files.dirty` to connected peers by the capabilities they announced in
+/// their hello (#797), and refuses with no webview listening when none did.
 pub struct NoClient;
 
 impl ClientRequests for NoClient {
@@ -31,7 +32,8 @@ impl ClientRequests for NoClient {
     }
 }
 
-/// Refuses every capture. Capture through a connected client is #797.
+/// Refuses every in-process capture. A connected client that announced
+/// `capture` answers screenshots through the router instead (#797).
 pub struct NoCapture;
 
 impl WebviewCapture for NoCapture {

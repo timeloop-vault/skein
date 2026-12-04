@@ -17,9 +17,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::design::{
-    SHOW_ELEMENT_TIMEOUT, ask, bad_arguments, caller_room, check_reveal, guard_write, pick_harness,
-    with_harness_id,
+    SHOW_ELEMENT_TIMEOUT, bad_arguments, caller_room, check_reveal, guard_write, pick_harness,
 };
+use super::design_ask::{ask, with_harness_id};
 use super::review::parse_scope;
 use super::{VerbError, VerbResult, internal};
 use crate::agent_api::auth::Caller;

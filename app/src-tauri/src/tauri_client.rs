@@ -1,6 +1,10 @@
 //! The Tauri implementations of the agent API's client seams
 //! (`agent_api/client.rs`, #582): the main webview's screenshot and the
 //! agent-request event.
+//!
+//! These serve both the in-process seam and, when the app is a socket client
+//! of skeind (#797), the daemon's calls: `socket_calls::serve_calls` drives
+//! the same two impls.
 
 use tauri::{AppHandle, Manager as _};
 

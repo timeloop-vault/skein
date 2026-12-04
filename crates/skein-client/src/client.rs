@@ -113,10 +113,11 @@ impl Client {
         // The one reader: routes frames by channel.
         let reader_shared = Arc::clone(&shared);
         let reader_stop = Arc::clone(&stop);
+        let reader_tx = tx.clone();
         tokio::spawn(async move {
             let mut read_half = read_half;
             tokio::select! {
-                () = read_loop(&mut read_half, &reader_shared) => {}
+                () = read_loop(&mut read_half, &reader_shared, &reader_tx) => {}
                 () = reader_stop.notified() => {}
             }
             reader_shared.fail();

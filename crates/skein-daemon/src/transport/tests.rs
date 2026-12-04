@@ -3,6 +3,7 @@
 //! the real dispatcher, concurrency. Protocol errors, the client's failure
 //! behaviour and permissions are in the sibling modules.
 
+mod client_calls;
 mod client_failure;
 mod e2e_events;
 mod e2e_frames;

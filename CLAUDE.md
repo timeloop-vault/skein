@@ -119,7 +119,7 @@ will tell you:
     │                                #   two-step version parse, the response envelope
     │                                #   (encode_response/decode_response, not Reply's serde
     │                                #   form) and Endpoint. Golden tests pin the wire form;
-    │                                #   changing it bumps PROTO_VERSION (2 since #796).
+    │                                #   changing it bumps PROTO_VERSION (2 since #796, 3 since #798, 4 since #797).
     │                                #   #796 added wire/stream.rs (StreamKind,
     │                                #   `Request::stream_kind`, Subscribe, StreamItem and
     │                                #   the stream codecs), the kinds RequestNow 0x20,
@@ -130,7 +130,10 @@ will tell you:
     │                                #   daemon and skein-harness)
     │                                #   #798 added lifecycle.rs (DaemonStatus, RunningHarness)
     │                                #   and the request group `daemon` (status, stop);
-    │                                #   PROTO_VERSION is 3
+    │                                #   (PROTO_VERSION 3)
+    │                                #   #797 added wire/client_call.rs (ClientCall, the kinds
+    │                                #   ClientCall 0x40 and ClientReplyJson/Bytes 0x41/0x42,
+    │                                #   which bump PROTO_VERSION to 4; png_size)
     ├── crates/skein-daemon/         # The Tauri-free server side (#580): `cargo tree -p
     │   └── src/                     #   skein-daemon` lists no tauri. Depends on skein-proto,
     │                                #   skein-harness, skein-git. Holds db/ (the sqlite layer),
@@ -282,6 +285,12 @@ will tell you:
     │                                #   dispatch/daemon.rs (status, stop), harness_runner/
     │                                #   shutdown.rs (begin_shutdown, stop_all: no record
     │                                #   changes) and transport/shutdown.rs (+ `serve_until`)
+    │                                #   #797 added client_router/ (ClientRouter: the in-process
+    │                                #   client counts as every capability while attached, socket
+    │                                #   peers by their hello capabilities; design.* first success,
+    │                                #   files.dirty every capable client must answer, capture one
+    │                                #   at a time), agent_api/client_ask.rs (the asks through it)
+    │                                #   and transport/client_calls.rs (ClientCall out, reply in)
     │                                #   See docs/skeind-crates.md
     ├── crates/skein-review/         # The review model (#211 D3/D4, #212 D6). Tauri-free, pure.
     │   └── src/{content,hunks,      #   content+hunks: classify what is on disk
@@ -352,13 +361,17 @@ will tell you:
     │                                #   can reuse it. Since #796: request_stream (a
     │                                #   StreamReceiver of raw StreamItems), request_ordered
     │                                #   and request_now_blocking (RequestNow), subscribe
-    │                                #   (an EventReceiver) and closed()
+    │                                #   (an EventReceiver) and closed(). Since #797: take_calls
+    │                                #   (calls.rs), a CallReceiver of IncomingCalls, each
+    │                                #   answered once with `reply` (a dropped one answers an error)
     ├── crates/skeind/               # The daemon binary (#795): a thin main. args.rs (--identifier,
     │                                #   --data-dir, --resource-dir, --log-dir (#798), all required, no defaults),
     │                                #   run.rs (mirrors setup/embed.rs, takes the lock, then claims the socket first, attaches once built),
     │                                #   seams.rs (DroppedEvents, only the in-process sink under
     │                                #   the SeqEventSink since #796: socket clients get events
-    │                                #   through its subscribers; NoClient and NoCapture #797).
+    │                                #   through its subscribers; NoClient and NoCapture mean
+    │                                #   "no in-process client" since #797: the ClientRouter
+    │                                #   serves the socket clients, run.rs passes Daemon.clients).
     │                                #   #798: signals.rs (SIGTERM/SIGINT/SIGHUP, the Windows
     │                                #   console events), shutdown.rs (the stop sequence, exit 0),
     │                                #   logging.rs (skeind.log.* in --log-dir + stderr). It holds

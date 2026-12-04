@@ -2,9 +2,10 @@
 //! handshake, then the frame loop. Generic over the stream, so the named pipe
 //! and the Unix socket share all of it.
 //!
-//! After the hello a client may send `Request`, `RequestNow`, `StreamClose`
-//! and `Subscribe`, each on a non-zero channel; anything else closes the
-//! connection. Streams are in `streams`, the event subscription in `events`,
+//! After the hello a client may send `Request`, `RequestNow`, `StreamClose`,
+//! `Subscribe` and, answering a daemon call (#797), `ClientReplyJson` and
+//! `ClientReplyBytes`, each on a non-zero channel; anything else closes the
+//! connection. Replies take no permit; see `client_calls`. Streams are in `streams`, the event subscription in `events`,
 //! the writer and its queue in `outgoing`.
 
 use std::sync::Arc;
@@ -19,11 +20,13 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::DaemonLink;
+use super::client_calls::{ConnectionSender, handle_reply};
 use super::events::{LiveSub, subscribe};
 use super::frame_io::{read_frame, write_frame};
 use super::outgoing::{MAX_STREAM_BACKLOG, Outbox, fit, write_loop};
 use super::shutdown::{CloseSignal, await_writer};
 use super::streams::{self, Entry, Table};
+use crate::client_router::ClientRouter;
 use crate::event_seq::SeqEventSink;
 
 /// How long a new connection has to send its hello.
@@ -54,6 +57,8 @@ pub(super) struct Shared {
     pub(super) backlog_cap: usize,
     /// Fired when the server shuts down.
     pub(super) close: CloseSignal,
+    /// Where connected clients are registered for the daemon's calls (#797).
+    pub(super) clients: Option<Arc<ClientRouter>>,
 }
 
 impl Shared {
@@ -68,14 +73,14 @@ impl Shared {
             info,
             backlog_cap: MAX_STREAM_BACKLOG,
             close: CloseSignal::new(),
+            clients: None,
         }
     }
 }
 
-/// What a connection said about itself in its hello. #797 routes
-/// daemon-to-client requests by it; nothing reads it yet.
+/// What a connection said about itself in its hello; #797 routes
+/// daemon-to-client calls by it.
 #[derive(Debug)]
-#[expect(dead_code, reason = "capabilities are read by #797's request routing")]
 struct Peer {
     kind: ClientKind,
     capabilities: Vec<Capability>,
@@ -119,6 +124,14 @@ where
         table: Arc::new(Table::default()),
     };
     let mut live: Option<LiveSub> = None;
+    // Dropped with the rest of the teardown: pending calls then fail at once.
+    let peer_handle = shared.clients.as_ref().map(|router| {
+        router.add_peer(
+            peer.kind,
+            peer.capabilities,
+            Arc::new(ConnectionSender::new(Arc::clone(&outbox))),
+        )
+    });
 
     loop {
         let next = tokio::select! {
@@ -138,6 +151,10 @@ where
         match header.kind {
             FrameKind::StreamClose => {
                 conn.stream_close(channel, &mut live);
+                continue;
+            }
+            FrameKind::ClientReplyJson | FrameKind::ClientReplyBytes => {
+                handle_reply(peer_handle.as_ref(), header.kind, channel, &payload);
                 continue;
             }
             FrameKind::Request | FrameKind::RequestNow | FrameKind::Subscribe => {}
@@ -176,6 +193,7 @@ where
     }
 
     // Disconnect: every sink and the subscriber go dead, the table is dropped.
+    drop(peer_handle);
     let hard = outbox.is_dead();
     outbox.kill();
     if let Some(sub) = live.take() {

@@ -23,6 +23,7 @@ use crate::agent_api::client::{ClientRequests, WebviewCapture};
 use crate::dispatch::{ClientStream, Dispatcher};
 use crate::event_sink::SharedEventSink;
 
+mod client_calls;
 mod connection;
 mod events;
 mod frame_io;

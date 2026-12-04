@@ -4,13 +4,15 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use super::client::ClientRequests;
+use super::client::{ClientRequests, Rect, Shot, WebviewCapture};
 use super::design_tests::{design_room, folder};
 use super::state::{AgentApiState, AgentRequest};
 use super::tests::{
     agent_api_state, agent_api_state_with_room_records, caller_for, fixture, harness, room, save,
 };
 use super::verbs::{self, DesignTargetArgs, VerbError};
+use crate::client_router::ClientRouter;
+use skein_proto::wire::Capability;
 
 /// Counts the requests it is handed; fails each one so no answer is awaited.
 struct Fake {
@@ -42,8 +44,19 @@ impl ClientRequests for Fake {
     }
 }
 
+impl WebviewCapture for Fake {
+    fn capture(
+        &self,
+        _rect: Rect,
+        _scale: f64,
+        _done: Box<dyn FnOnce(Result<Shot, String>) + Send>,
+    ) -> Result<(), String> {
+        Err("no capture in this test".to_owned())
+    }
+}
+
 fn with_client(mut state: AgentApiState, client: &Arc<Fake>) -> AgentApiState {
-    state.client = Some(client.clone());
+    state.clients = Some(Arc::new(ClientRouter::new(client.clone(), client.clone())));
     state
 }
 
@@ -56,9 +69,11 @@ fn has_client_needs_an_attached_client() {
     let f = fixture();
     let fake = Fake::new(false);
     let state = with_client(agent_api_state(&f), &fake);
-    assert!(!state.has_client());
+    assert!(!state.has_client_for(Capability::Design));
+    assert!(!state.has_view_client());
     fake.attached.store(true, Ordering::SeqCst);
-    assert!(state.has_client());
+    assert!(state.has_client_for(Capability::Design));
+    assert!(state.has_view_client());
 }
 
 #[tokio::test]

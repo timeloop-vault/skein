@@ -30,8 +30,9 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use skein_proto::wire::Capability;
 
-use super::shared::frontend_error;
+use super::design_ask::{ask, log_outcome, with_harness_id};
 use super::{VerbError, VerbResult, internal};
 use crate::agent_api::auth::Caller;
 use crate::agent_api::state::AgentApiState;
@@ -160,15 +161,6 @@ pub struct ListDesignHarnessesOut {
     pub harnesses: Vec<DesignHarnessOut>,
 }
 
-fn log_outcome(verb: &str, caller_room: &str, harness: &str, outcome: &str) {
-    tracing::info!(
-        caller_room = %caller_room,
-        harness = %harness,
-        outcome = %outcome,
-        "agent_api: {verb}"
-    );
-}
-
 /// The caller's own room, refused when archived.
 pub(super) fn caller_room(state: &AgentApiState, caller: &Caller) -> VerbResult<Room> {
     let room = state
@@ -258,60 +250,9 @@ pub(super) fn guard_write(
     Ok(())
 }
 
-/// The refusal for a verb that needs the Skein window when none is
-/// attached (D4, #734). `Refused` (403), like the other "the pane cannot
-/// answer" refusals (`not_visible`, `not_mounted`).
-fn no_client() -> VerbError {
-    VerbError::Refused("no_client: this verb needs the Skein window, and none is attached".into())
-}
-
-/// Ask the frontend, mapping its error string the way `open_harness` does.
-/// With no client attached it refuses `no_client` without asking, so this
-/// is the one shared point for that rule; callers have already run their
-/// argument checks, kill switch, rate cap and harness resolution.
-pub(super) async fn ask(
-    state: &AgentApiState,
-    verb: &str,
-    caller: &Caller,
-    harness_id: &str,
-    kind: &str,
-    args: Value,
-    timeout: Duration,
-) -> VerbResult<Value> {
-    if !state.has_client() {
-        log_outcome(verb, &caller.room_id, harness_id, "no_client");
-        return Err(no_client());
-    }
-    match state.request_frontend(kind, args, timeout).await {
-        Ok(v) => {
-            log_outcome(verb, &caller.room_id, harness_id, "ok");
-            Ok(v)
-        }
-        Err(e) => {
-            let err = frontend_error(&e);
-            log_outcome(verb, &caller.room_id, harness_id, err.message());
-            Err(err)
-        }
-    }
-}
-
-/// The frontend's object with `harnessId` added, so a caller that relied
-/// on the single-harness default learns which one answered.
-pub(super) fn with_harness_id(mut answer: Value, harness_id: &str) -> VerbResult<Value> {
-    match answer.as_object_mut() {
-        Some(obj) => {
-            obj.entry("harnessId").or_insert_with(|| json!(harness_id));
-            Ok(answer)
-        }
-        None => Err(VerbError::Unavailable(
-            "the app returned an unexpected (non-object) answer".into(),
-        )),
-    }
-}
-
 /// Mounted/ready per harness, or `None` when the webview can't say.
 async fn pane_status(state: &AgentApiState, room_id: &str) -> Option<Vec<(String, bool, bool)>> {
-    if !state.has_client() {
+    if !state.has_client_for(Capability::Design) {
         return None;
     }
     let v = state

@@ -64,6 +64,8 @@ pub(super) fn daemon(
     let link: Arc<dyn DaemonLink> =
         Arc::new(InProcessLink::new(Arc::new(Dispatcher::from_daemon(&d))));
     app.manage(link);
+    // #797: empty until the app is a socket client (#800).
+    app.manage(crate::socket_calls::SocketAgentCalls::new());
     // #698: the Windows updater exits without RunEvent::Exit; this guard's
     // Drop (via cleanup_before_exit) stops the sidecars on that path.
     app.resources_table()

@@ -6,6 +6,7 @@
 //! `RequestNow` form, and the event subscription (`subscribe`). Depends on
 //! `skein-proto` only, never on `skein-daemon`.
 
+mod calls;
 mod client;
 mod connect;
 mod error;
@@ -17,6 +18,7 @@ mod subscribe;
 #[cfg(test)]
 mod tests;
 
+pub use calls::{CallReceiver, IncomingCall};
 pub use client::Client;
 pub use error::ConnectError;
 pub use streams::StreamReceiver;

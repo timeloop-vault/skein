@@ -17,6 +17,7 @@ use crate::agent_api::AgentApiState;
 use crate::agent_api::phase_tap::PhaseTap;
 use crate::agent_api::state::{AgentApiEndpoint, AgentApiStateArgs};
 use crate::boot_resume::BootResume;
+use crate::client_router::ClientRouter;
 use crate::db::Database;
 use crate::design::PreviewState;
 use crate::design::entries::PreviewEndpoint;
@@ -195,6 +196,9 @@ pub struct Daemon {
     pub event_seq: Arc<SeqEventSink>,
     /// `None` when the agent API listener failed to bind.
     pub agent_api: Option<Arc<AgentApiState>>,
+    /// Where the agent API's client requests go; the socket server adds its
+    /// connections as peers (#797).
+    pub clients: Arc<ClientRouter>,
     pub agent_endpoint: AgentApiEndpoint,
     pub preview: Arc<PreviewState>,
     pub preview_endpoint: PreviewEndpoint,
@@ -400,6 +404,7 @@ impl Daemon {
             client,
             capture,
         } = transport;
+        let clients = Arc::new(ClientRouter::new(client, capture));
         // #757: every broadcast event is stamped by this one sink; nothing
         // below holds the raw transport sink.
         let event_seq = SeqEventSink::new(raw_events);
@@ -434,8 +439,7 @@ impl Daemon {
                     link_scheme,
                     events,
                     spawn_env,
-                    client,
-                    capture,
+                    clients: Arc::clone(&clients),
                     phase_tap: PhaseTap {
                         service: Arc::clone(&phase),
                         rooms: Arc::clone(&rooms),
@@ -565,6 +569,7 @@ impl Daemon {
             events: state.events,
             event_seq,
             agent_api,
+            clients,
             agent_endpoint,
             preview,
             preview_endpoint,

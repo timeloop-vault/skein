@@ -34,6 +34,7 @@
 //! | `verbs/room_close.rs` | How an agent archives a room it created (#411). |
 //! | `verbs/harness_control.rs` | How an agent opens or closes a harness in a room (#411). |
 //! | `verbs/design.rs` | How an agent reads and drives a room's design pane (#512). |
+//! | `verbs/design_ask.rs` | Asking the clients for a design verb (#797). |
 //! | `verbs/design_changes.rs` | `show_changes`: outline the elements a diff scope touches (#547). |
 //! | `verbs/design_screenshot.rs` | `get_design_screenshot` and `show_design_pane`: see the preview, make it visible (#552). |
 //! | `verbs/list_rooms.rs` | `list_rooms`: filtered, ordered, paged room listing (#356, #612). |
@@ -48,6 +49,7 @@
 mod close_apply;
 mod context_status;
 mod design;
+mod design_ask;
 mod design_changes;
 mod design_screenshot;
 mod find_rooms;
