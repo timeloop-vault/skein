@@ -65,9 +65,9 @@ flowchart TD
   `PROTO_VERSION: u32 = 1`, the `Room`/`Harness` family (`rooms`),
   `HarnessEvent`/`HarnessAction` (`harness_log`), `HarnessKind`
   (`harness_kind`), `PendingDto`/`TranscriptStatDto` (`resume`) and
-  `DropReason` (`spawn_env`). There is no `hello` handshake (#584) and no
-  wire framing; framing waits for the transport phase (#585/#582, open
-  question 9 in skeind-recon.md).
+  `DropReason` (`spawn_env`). Since #795 it also has `wire/`: the frame,
+  the hello and its reply, the response envelope and the endpoint name
+  (pure, no tokio; see skeind-p2b-design.md, "Slice 6 as built").
 - `crates/skein-daemon` is the Tauri-free server side. `cargo tree -p
   skein-daemon` lists no tauri. It depends on skein-proto, skein-harness
   skein-git, skein-review and skein-procprio. Part 2 added portable-pty,
@@ -162,7 +162,8 @@ seams from phases 1a to 1c: `event_sink`, `stream_sink` and `paths`.
 - `transport.rs`: `InProcessTransport { events, client, capture }`, the
   daemon-to-client half. Since #794 it also has the client-to-daemon half,
   the `DaemonLink` trait (`request`, `request_now`) and `InProcessLink`.
-  The socket link is #795.
+  The socket link is #795: `transport.rs` is now `transport/mod.rs`, with
+  the socket server beside it.
 - `build_info` gained `set_commit`/`commit` and `profile_for_identifier`.
 
 ### Added by #794
@@ -176,6 +177,24 @@ seams from phases 1a to 1c: `event_sink`, `stream_sink` and `paths`.
 - The app's 100 daemon-bound commands are forwarders over the managed
   link (`commands/link.rs`). `setup/embed.rs` manages the link, the
   database, the sidecar manager and the spawn environment state.
+
+### Added by #795
+
+- `skein-proto` `wire/`: `frame` (the 9-byte header, `FrameKind`, the two
+  length limits), `hello` (`Hello`, `HelloReply`, the two-step version
+  parse), `response` (`encode_response`, `decode_response`), `endpoint`
+  (`Endpoint::for_profile`) and `error`. Golden tests pin the wire form.
+- `skein-daemon` `transport/`: `transport.rs` became `transport/mod.rs`
+  (content unchanged). New in it are `SocketServer` (`claim`, `attach`, `serve`; `bind` is both), the listeners
+  (`listener_win.rs`, `listener_unix.rs`), `connection.rs`, `frame_io.rs`
+  and the tests.
+- Three new workspace crates. `skein-pipe` holds the Win32 calls for an
+  owner-only named pipe (the fifth crate allowed `unsafe`; empty on other
+  OSes). `skein-client` is the connecting side and must not depend on
+  `skein-daemon`. `skeind` is the binary: `args.rs`, `run.rs` and
+  `seams.rs` (stand-ins until #796 and #797).
+- The app has `socket_link.rs`, a `DaemonLink` over a `Client`, unused until
+  the cutover (#800).
 
 ### Added by #734
 
@@ -283,5 +302,6 @@ tests can build databases.
 ## Next
 
 - #582 is done: the agent API and the in-process transport are in
-  skein-daemon. Phase 1 ends here. What follows is a real transport
-  (sockets, #585) and the handshake (#584).
+  skein-daemon. Phase 1 ends here. The socket transport and the
+  handshake landed in #795. What follows is the event stream and PTY
+  channels over the socket (#796).

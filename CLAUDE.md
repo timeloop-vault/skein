@@ -52,9 +52,10 @@ will tell you:
 - **React 18 + strict TypeScript** UI (Vite); xterm.js for terminals,
   react-virtuoso for the activity feed, CodeMirror 6 for the file
   editor (#185)
-- **Nine Rust workspace crates** — `skein-git`, `skein-harness`,
+- **Twelve Rust workspace crates** — `skein-git`, `skein-harness`,
   `skein-review`, `skein-procprio`, `skein-sysload`, `skein-webshot`,
-  `skein-winnotify`, `skein-proto`, `skein-daemon` — plus
+  `skein-winnotify`, `skein-proto`, `skein-daemon`, `skein-pipe`,
+  `skein-client`, `skeind` — plus
   `app/src-tauri`, which is deliberately **excluded** from the
   workspace. Every cargo command therefore needs running twice; see
   Conventions
@@ -112,8 +113,13 @@ will tell you:
     │                                #   PendingDto/TranscriptStatDto (resume), DropReason
     │                                #   (spawn_env), events.rs (#757: Sequenced/LoggedEvent/Replay, the
     │                                #   event seq envelope), request/ (#794: Request, one enum per
-    │                                #   command group, Reply, Response) and PROTO_VERSION. No
-    │                                #   handshake (#584), no framing (transport phase, #585/#582)
+    │                                #   command group, Reply, Response) and PROTO_VERSION.
+    │                                #   #795 added wire/ (pure, no tokio): the 9-byte frame
+    │                                #   header and FrameKind, Hello/HelloReply with the
+    │                                #   two-step version parse, the response envelope
+    │                                #   (encode_response/decode_response, not Reply's serde
+    │                                #   form) and Endpoint. Golden tests pin the wire form;
+    │                                #   changing it bumps PROTO_VERSION
     ├── crates/skein-daemon/         # The Tauri-free server side (#580): `cargo tree -p
     │   └── src/                     #   skein-daemon` lists no tauri. Depends on skein-proto,
     │                                #   skein-harness, skein-git. Holds db/ (the sqlite layer),
@@ -200,6 +206,11 @@ will tell you:
     │                                #   passes beside its request) and, in transport.rs, the
     │                                #   `DaemonLink` trait (`request`, and `request_now` for
     │                                #   commands that must stay sync) with `InProcessLink`
+    │                                #   #795 made transport.rs transport/ (mod.rs is the old
+    │                                #   file) and added SocketServer (claim, attach, serve; bind = both), the
+    │                                #   listeners (listener_win/listener_unix), connection.rs
+    │                                #   (hello, then requests handed over in arrival order, one writer, 256 in flight) and
+    │                                #   frame_io.rs
     │                                #   #733 added prompt_delivery/ (the ONE deliverer: the
     │                                #   `skein-delivery` worker owns DeliveryCore; gate.rs is
     │                                #   the send gate, a port of canSendPrompt, with
@@ -282,7 +293,8 @@ will tell you:
     │                                #   INotificationActivationCallback so Action Center/cold-start
     │                                #   clicks work, foreground-window recovery. With
     │                                #   skein-webshot, skein-sysload and skein-procprio, one of
-    │                                #   the workspace's FOUR crates allowed `unsafe`: each has its
+    │                                #   the workspace's FIVE crates allowed `unsafe` (with
+    │                                #   skein-pipe): each has its
     │                                #   own `[lints]` table (not
     │                                #   `workspace = true`) setting `unsafe_code = "allow"` and
     │                                #   clippy `undocumented_unsafe_blocks = "deny"`, so every
@@ -299,6 +311,25 @@ will tell you:
     │                                #   above; the unsafe is Windows-only. Also ends a spawned
     │                                #   harness PTY child's whole process tree (#190): a Windows
     │                                #   job object with kill-on-close, a Unix process-group signal
+    ├── crates/skein-pipe/           # Owner-only Windows named pipe (#795): the user's SID, a
+    │                                #   protected one-ACE DACL with the owner set explicitly,
+    │                                #   remote clients rejected, first-instance flag, and the
+    │                                #   DACL/owner read-back the client checks. Empty on other
+    │                                #   OSes. The fifth crate allowed `unsafe`, same terms as
+    │                                #   skein-winnotify, above
+    ├── crates/skein-client/         # The connecting side of skeind's socket (#795): Client::
+    │                                #   connect (hello, owner check on Windows), request()
+    │                                #   multiplexed by channel id, every pending request fails
+    │                                #   with "daemon connection closed" when the link drops.
+    │                                #   Depends on skein-proto, tokio and (Windows) skein-pipe;
+    │                                #   MUST NOT depend on skein-daemon, so a tray helper or CLI
+    │                                #   can reuse it
+    ├── crates/skeind/               # The daemon binary (#795): a thin main. args.rs (--identifier,
+    │                                #   --data-dir, --resource-dir, all required, no defaults),
+    │                                #   run.rs (mirrors setup/embed.rs, claims the socket first, attaches once built),
+    │                                #   seams.rs (DroppedEvents #796, NoClient and NoCapture #797).
+    │                                #   No lock file yet (#798): never run it on a data dir an
+    │                                #   app is using
     ├── app/
     │   ├── src/                     # React + TS UI
     │   │   ├── App.tsx              # The root component (~750 LOC) — hook wiring
@@ -1365,7 +1396,7 @@ the agent API from a shell harness); macOS isn't covered yet.
 ## Conventions
 
 - **Rust:** edition 2024. `unsafe_code = "forbid"` (except
-  skein-winnotify, skein-webshot, skein-sysload and skein-procprio, see Layout;
+  skein-winnotify, skein-webshot, skein-sysload, skein-procprio and skein-pipe, see Layout;
   skein-daemon keeps `forbid` although it has its own `[lints]` table, which
   also allows `missing_errors_doc`/`missing_panics_doc` because it is app code
   moved as-is). Clippy pedantic
@@ -1397,7 +1428,7 @@ the agent API from a shell harness); macOS isn't covered yet.
   repos; `crates/skein-harness` has ~250 in-module tests;
   `crates/skein-review` has ~50; `crates/skein-daemon` has ~2,700
   in-module tests on Windows (db persistence, spawn-env merging, resume
-  probes, harness JSONL/SSE parsers, pty, the agent API, …); `crates/skein-proto` has 24 (harness_kind, the room wire types);
+  probes, harness JSONL/SSE parsers, pty, the agent API, …); `crates/skein-proto` has ~75 (harness_kind, the room wire types, the request and wire golden tests);
   `app/src-tauri` has ~70 in-module unit tests that run on Windows
   (the client-only code: open requests, CLI shim, updater proxy, terminal paths, perf); in both, more sit
   in source `cfg`-gated per OS (#202). All run in the hook

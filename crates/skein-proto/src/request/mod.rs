@@ -133,10 +133,10 @@ impl Request {
 
 /// What a request answers with on success.
 ///
-/// Its serde form is not yet a wire contract: `Bytes` serializes as a JSON
-/// number array today, and the in-process link never serializes a reply at
-/// all. The socket framing (#795) carries bytes as binary frames and decides
-/// the reply envelope.
+/// Its serde form is NOT the wire form: `Bytes` serializes as a JSON number
+/// array and the in-process link never serializes a reply at all. On the
+/// socket, `skein_proto::wire::encode_response` / `decode_response` carry
+/// bytes as a raw `ResponseBytes` frame and JSON in an `{"ok":..}` envelope.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "kind", content = "value", rename_all = "camelCase")]
 pub enum Reply {
@@ -147,9 +147,9 @@ pub enum Reply {
 
 /// A request's outcome; the error is the command's own message.
 ///
-/// Like [`Reply`], this is not a wire contract yet: it serializes as a plain
-/// `Result` (`{"Ok":...}` / `{"Err":...}`), which the socket framing (#795)
-/// may replace with its own envelope.
+/// Like [`Reply`], its serde form (a plain `Result`, `{"Ok":...}` /
+/// `{"Err":...}`) is never the wire form: the socket uses the `{"ok":..}` /
+/// `{"err":".."}` envelope of `skein_proto::wire`.
 pub type Response = Result<Reply, String>;
 
 #[cfg(test)]

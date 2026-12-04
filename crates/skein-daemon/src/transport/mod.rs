@@ -5,7 +5,9 @@
 //!
 //! Client to daemon (#794): [`DaemonLink`], one request in, one response out.
 //! [`InProcessLink`] runs it on the [`Dispatcher`] in the same process; the
-//! socket link is #795.
+//! socket server (#795) serves any [`DaemonLink`] to other processes: [`SocketServer`]
+//! in `listener`, the per-connection hello and request loop in `connection`,
+//! frame reading and writing in `frame_io`.
 //!
 //! [`Dispatcher`]: crate::dispatch::Dispatcher
 
@@ -18,6 +20,20 @@ use skein_proto::{Request, Response};
 use crate::agent_api::client::{ClientRequests, WebviewCapture};
 use crate::dispatch::{ClientStream, Dispatcher};
 use crate::event_sink::SharedEventSink;
+
+mod connection;
+mod frame_io;
+mod listener;
+#[cfg(unix)]
+mod listener_unix;
+#[cfg(windows)]
+mod listener_win;
+
+pub use connection::HelloInfo;
+pub use listener::{ClaimedEndpoint, SocketServer};
+
+#[cfg(test)]
+mod tests;
 
 /// What the daemon needs from its embedder to talk back to the client.
 pub struct InProcessTransport {

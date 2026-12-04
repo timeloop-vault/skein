@@ -543,8 +543,278 @@ Left as it was. `open_request.rs` still reads the database from the
 app. The daemon-to-client half (`ClientRequests`, `WebviewCapture` and
 the `EventSink`) is unchanged. The link trait is in `skein-daemon`, not
 in the client crate, because `ClientStream` names daemon event types
-(`PtyEvent`, `ClaudeEvent`, `OpencodeEvent`). Slice 6 (#795) has to
-decide how the client crate names them.
+(`PtyEvent`, `ClaudeEvent`, `OpencodeEvent`). Slice 6 (#795) decided
+how the client crate names them; see "Slice 6 as built (#795)".
+
+## Slice 6 as built (#795)
+
+The daemon now has a binary and a local socket, and the app has a client
+for it. The app still runs its daemon in process. Nothing ships over the
+socket yet.
+
+- Wire, in `skein-proto` `wire/`. Pure data and pure functions: serde and
+  `serde_json`, no tokio. Everything both sides must agree on lives here:
+  the frame, the hello, the response envelope and the endpoint name.
+- Pipe, in the new `skein-pipe`. The fifth crate allowed `unsafe`, on the
+  same terms as `skein-procprio`. It holds the Win32 calls for an
+  owner-only named pipe: the user's SID, a security descriptor, reading the
+  DACL and owner back. `skein-daemon` and `skein-client` keep `forbid`, so
+  the raw calls cannot live in them. The crate is empty on other OSes.
+- Server, in `skein-daemon` `transport/`. `transport.rs` became
+  `transport/mod.rs` with its content unchanged. New beside it:
+  `SocketServer` (`claim`, then `attach`, then `serve`; `bind` is both in
+  one call), a listener per OS
+  (`listener_win.rs`, `listener_unix.rs`), `connection.rs` (the hello and
+  the request loop) and `frame_io.rs`. The handler is an
+  `Arc<dyn DaemonLink>`, so the real `InProcessLink` plugs in and a test
+  can plug in a fake.
+- Client, in the new `skein-client`. `Client::connect(&Endpoint, Hello)`
+  and `client.request(Request)`. It depends on `skein-proto`, tokio and, on
+  Windows only, `skein-pipe`. It does not depend on `skein-daemon`, so a
+  tray helper, a CLI or a mobile bridge can reuse it without the engines.
+- Binary, in the new `skeind`. A thin `main`. `args.rs` parses three
+  required arguments with no defaults: `--identifier`, `--data-dir` and
+  `--resource-dir`. `run.rs` mirrors `setup/embed.rs` step for step, with
+  one change of order. It claims the endpoint first
+  (`SocketServer::claim`), before the spawn environment and
+  `Daemon::build`. Then it builds the `Daemon` and wraps its dispatcher in
+  an `InProcessLink`. Then it attaches the handler (`ClaimedEndpoint::attach`),
+  before anything starts harnesses, serves until Ctrl+C, and flushes the
+  rooms. The claim comes first because building the daemon revokes every
+  agent token and sweeps the opencode sidecars. A second `skeind` on a live
+  profile must be refused before it builds anything. A client that connects
+  between the claim and the attach waits for its hello reply until the
+  attach. `seams.rs` holds the stand-ins for what the socket does not carry
+  yet: `DroppedEvents` (the event stream, #796), `NoClient` (design
+  verbs and `files.dirty` refuse `no_client`, #797) and `NoCapture` (the
+  webview capture, #797).
+- App, in `socket_link.rs`. `SocketLink` implements `DaemonLink` over a
+  `Client`. It is in the app because `DaemonLink` and `ClientStream` belong
+  to `skein-daemon`. Nothing builds it until the cutover (#800).
+
+### The frame
+
+Every frame has a 9-byte header, big-endian, then the payload: the kind
+(`u8`), the channel (`u32`) and the payload length (`u32`).
+
+| Kind | Byte | Direction | Payload | Channel |
+| --- | --- | --- | --- | --- |
+| `Hello` | `0x01` | client to daemon | JSON | 0 |
+| `HelloReply` | `0x02` | daemon to client | JSON | 0 |
+| `Request` | `0x10` | client to daemon | JSON `Request` | the client's request id |
+| `ResponseJson` | `0x11` | daemon to client | JSON envelope | the request's id |
+| `ResponseBytes` | `0x12` | daemon to client | raw bytes | the request's id |
+
+The request id is non-zero and unique among that client's requests in
+flight. Two limits apply. A hello or its reply is at most 64 KiB
+(`MAX_HELLO_LEN`). Any other frame is at most 64 MiB (`MAX_FRAME_LEN`). An
+unknown kind or a longer length is a protocol error, found from the header
+alone, before any payload is read. Kinds from `0x20` up are reserved for
+#796 (events and PTY channels) and nothing defines them.
+
+### The hello
+
+The client sends the first frame, within 5 seconds of connecting:
+
+    {"protoVersion": 1, "clientKind": "app", "capabilities": ["design"]}
+
+`clientKind` is `app`, `tray` or `cli`. A capability is `design`,
+`capture` or `filesDirty`: which daemon-to-client requests this client can
+answer. The daemon records them per connection and reads them from #797 on.
+
+The daemon answers with one `HelloReply`, tagged by `status`:
+
+    {"status":"ok","protoVersion":1,"build":"0.2.9","instanceId":"..."}
+    {"status":"refused","protoVersion":1,"clientProtoVersion":2,"message":"..."}
+
+The `instanceId` is the one `SeqEventSink` already holds (#757), new on
+every daemon start. A `refused` reply is followed by a close. Its message
+names both versions.
+
+The rule is an exact match of `PROTO_VERSION`, which stays 1 and has its
+first user here. Any incompatible change to the header, the kinds, the
+hello, `Request` or the response envelope bumps it.
+
+Some parts are frozen across all versions, so a mismatch can always be
+named: the 9-byte header, the kinds `0x01` and `0x02`, and the
+`protoVersion` field of both hello messages. Both sides therefore parse in
+two steps. Step one reads only `protoVersion` (`peek_proto_version`, other
+fields ignored). Only when it matches does step two parse the full message.
+A future hello with new required fields still gets a named refusal.
+
+### The wire form is a contract
+
+A response is not the serde form of `Reply`. The envelope is its own thing,
+in `wire/response.rs`. `Ok(Reply::Json(v))` is a `ResponseJson` frame with
+`{"ok": v}`. `Err(message)` is a `ResponseJson` frame with
+`{"err": "message"}`. `Ok(Reply::Bytes(b))` is a `ResponseBytes` frame
+with the bytes as they are: no base64, no JSON. `encode_response` and
+`decode_response` are the only way to cross it, and the doc comments on
+`Reply` and `Response` in `request/mod.rs` now say so.
+
+The golden tests in `wire/tests.rs` pin the exact bytes of the header, the
+kind values, the limits, the JSON text of the hello and both replies, a
+`Request`, and both envelopes. They also pin the pipe name and the socket
+path. A change to any of them needs a `PROTO_VERSION` bump, and the failing
+golden test is the reminder.
+
+### The endpoint
+
+`Endpoint::for_profile(identifier, data_dir)` picks the name for the OS.
+Both forms are computed on every OS and unit-tested everywhere.
+
+- Windows: the pipe `\\.\pipe\<identifier>.skeind.<h>`. `<h>` is 16
+  lowercase hex digits of FNV-1a 64 over the data dir path. The hash is
+  hand written, not `DefaultHasher`, so the daemon and every client always
+  agree. It keeps two data dirs with one profile apart, and two Windows
+  users apart.
+- Unix: the socket `<data_dir>/run/skeind.sock`.
+
+### Permissions
+
+Authentication is filesystem permissions (D7). There is no token.
+
+- Windows. Every pipe instance is created with a protected DACL that has
+  one ACE: full access for the current user's SID, and nothing else. The
+  owner is set explicitly to that SID, because an elevated administrator's
+  token can default the owner to the Administrators group, which would fail
+  the client's own check. The first instance is created with
+  `first_pipe_instance`, so a squatter's pipe of the same name is never
+  adopted: a second `skeind` fails to bind. Remote clients are rejected.
+  After opening, the client reads the pipe's owner and refuses unless it is
+  the current user (`ConnectError::NotOwner`), so a squatter never
+  receives a request.
+- Unix. `run/` is created with mode 0700, and its mode is fixed if it
+  exists. Only a directory named `run` is ever created or tightened. Any
+  other parent of the socket is refused (`InvalidInput`). The socket is set to 0600 after bind. A stale socket file is
+  removed, but not when something still listens on it (another `skeind`
+  owns it, `AddrInUse`) and not when the path is not a socket at all. The
+  client does no owner check here: the socket sits in a 0700 directory its
+  user owns. No `unsafe`.
+
+The tests: `skein-pipe/src/tests.rs` and `transport/tests/perms.rs` read
+the DACL back on Windows (protected, one allow ACE, the user's SID, every
+instance including those made after a client came and went, the first
+instance exclusive, a default-security pipe differs) and the client's owner
+check. On Unix, `perms.rs` asserts the 0700 and 0600 modes, the tightening
+of a 0755 `run/`, the stale file and the two refusals.
+
+### The request path and its limits
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant S as Connection task
+    participant W as Writer task
+    participant D as Dispatcher
+    C->>S: 1 connect to the pipe or socket
+    C->>S: 2 Hello frame with protoVersion
+    alt versions match
+        S-->>C: 3 HelloReply ok, build and instanceId
+        C->>S: 4 Request frame on channel N
+        S->>D: 5 handler.request, no stream
+        D-->>S: 6 Response
+        S->>W: 7 encoded response
+        W-->>C: 8 ResponseJson or ResponseBytes on channel N
+    else versions differ
+        S-->>C: 3x HelloReply refused, names both versions
+        Note over S,C: 3y the daemon closes the connection
+    end
+```
+
+Figure 6: connect, hello and one request through the socket. Renders
+section "Slice 6 as built (#795)"; the text is authoritative
+(non-normative).
+
+1. The client opens the pipe or the socket. On Windows it checks the
+   pipe's owner first.
+2. It sends the hello. It waits at most 5 seconds for the reply, and the
+   daemon waits at most 5 seconds for the hello.
+3. On a match the daemon answers `ok` with its build and instance id. The
+   daemon reads only `protoVersion` first, then the full hello.
+   - 3x. On a mismatch it answers `refused`, naming both versions.
+   - 3y. It then closes. The client reports `ConnectError::VersionMismatch`
+     with both versions and the message.
+4. The client sends a `Request` frame. The channel is its request id, and a
+   pending map waits for the answer.
+5. The connection task decodes the request and calls
+   `handler.request(request, None)` in its read loop, which reaches the
+   dispatcher. The call is made there, not in a spawned task, so requests
+   reach the handler in arrival order. It then spawns one task to await the
+   answer.
+6. The dispatcher returns a `Response`.
+7. The spawned task encodes it with `encode_response` and hands it to the
+   connection's one writer.
+8. The writer writes the frame whole, on the request's channel, so frames
+   never interleave. The client's one reader finds the pending entry by
+   channel and completes the call.
+
+What holds today:
+
+- One task per request awaits the answer, so a slow request does not hold
+  up a fast one. Many clients may be connected at once.
+- Order. Requests on one connection reach the handler in the order they
+  arrived. Completion order is not guaranteed, and responses are matched by
+  channel.
+- At most 256 requests per connection are in flight (`MAX_IN_FLIGHT`). The
+  outgoing queue holds 256 too. A client at the cap is not read until one
+  of its requests finishes, so its next request waits unread in the OS
+  buffer. Nothing is refused or dropped.
+- One writer per connection. A response too long for one frame becomes an
+  error response.
+- A protocol error closes that connection only: an unknown kind, an
+  over-long length, a first frame that is not a hello, a frame after the
+  hello that is not a request, or a request on channel 0. Bad JSON in a
+  request is not one. It is answered with an error on its channel and the
+  connection stays.
+- When the connection drops, every pending and later `request` on the
+  client resolves to `Err("daemon connection closed")`. It does not hang.
+- A request that needs a stream, and `request_now`, answer an error until
+  #796. The dispatcher already says "needs a stream"; the connection adds
+  the pointer to #796. `SocketLink` does the same for both.
+
+### Decision: how the client crate names the stream types
+
+Slice 5 left this open. The answer is that it does not name them.
+`skein-client` has its own request API (`Client::request(Request)`) and
+knows nothing of `ClientStream`, `PtyEvent`, `ClaudeEvent` or
+`OpencodeEvent`. The adapter that implements `DaemonLink` over a `Client`
+lives in the app (`SocketLink`), the one crate that sees both. When #796
+adds streams, the stream event types move to `skein-proto` with it, and the
+client crate gets a typed receive path built on them.
+
+### Left for later
+
+- #796: the event stream and PTY channels over the socket, streaming
+  requests and `request_now`.
+- #797: daemon-to-client requests (the design verbs, `files.dirty`, the
+  capture), routed by the capabilities recorded at hello.
+- #798: the lock file, a stop request and daemon logging. There is no lock
+  file yet. Never run `skeind` on a data dir that an app is using: two
+  daemons on one `skein.db` erase each other's rooms. Only the endpoint
+  name guards against a second daemon, and only for one identifier.
+  Known limits until then: two daemons starting at the same instant on Unix
+  can both judge the socket stale (the lock file closes this). Only Ctrl+C
+  is handled, so a SIGTERM skips the exit flush. A per-connection writer
+  stuck on a client that never reads is not timed out.
+- #799: the tray helper.
+- #800: the app starting `skeind` and the cutover. The `SocketLink` is
+  unused until then. Known limits: the pipe name hashes the data dir string
+  as given, so the app and `skeind` must pass the identical spelling (case,
+  trailing separator). On Windows another local process could create the
+  pipe name first, which `skeind` reports as "another skeind" and the
+  client refuses through its owner check. A very long user name can push
+  `<data_dir>/run/skeind.sock` past the unix socket path limit (104 bytes on
+  macOS, 108 on Linux), which now fails with a message naming the path.
+
+### Not verified on Windows
+
+The Windows side was built and tested. `skein-proto`, `skein-pipe` and
+`skein-client` type-check for Linux and macOS targets. The `skein-daemon`
+Unix listener and every `#[cfg(unix)]` test were written but never compiled
+or run, because the build machine has no C cross-compiler for the daemon's
+dependencies. They need a run on macOS or in CI before they can be relied
+on.
 
 ## The event stream
 
