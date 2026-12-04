@@ -5,6 +5,26 @@ set -e
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
 
+# macOS gives a terminal an open-files soft limit of 256, and the workspace
+# tests (thousands of them, on parallel threads in one process) run out of
+# descriptors: TooManyOpenFiles and sqlite "disk I/O error" (#862). Raise the
+# soft limit for this hook only, up to the hard limit and never above it; a
+# refusal is not fatal. Windows (Git Bash) has no such limit, so it is skipped.
+case "$(uname -s)" in
+Darwin | Linux)
+    fd_want=10240
+    fd_soft=$(ulimit -Sn)
+    fd_hard=$(ulimit -Hn)
+    if [ "$fd_hard" != unlimited ] && [ "$fd_hard" -lt "$fd_want" ]; then
+        fd_want=$fd_hard
+    fi
+    if [ "$fd_soft" != unlimited ] && [ "$fd_soft" -lt "$fd_want" ]; then
+        ulimit -Sn "$fd_want" 2>/dev/null ||
+            echo "note: could not raise the open-files limit from $fd_soft (#862)"
+    fi
+    ;;
+esac
+
 # A fresh worktree (every Skein room) has no app/node_modules, and the tsc
 # step below would only find out after minutes of cargo work (#834). Install
 # up front when node_modules is missing or older than package-lock.json; npm
