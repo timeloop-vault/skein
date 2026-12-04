@@ -7,6 +7,7 @@ use std::time::Duration;
 use serde::Deserialize;
 use skein_proto::room_commands::RoomCommand;
 use skein_proto::rooms::Room;
+use skein_proto::wire::Capability;
 
 use super::shared::frontend_error;
 use super::{VerbError, VerbResult};
@@ -42,8 +43,10 @@ struct DirtyHarness {
 /// `harnesses`.
 ///
 /// Nothing is asked when none of them is a `files` harness, or when no client
-/// is attached (nothing can be unsaved then). A client that is attached but
-/// does not answer refuses the close: an unanswered question is never a yes.
+/// can hold buffers (nothing can be unsaved then). Every client that can must
+/// answer: one that is attached but does not, times out or disconnects refuses
+/// the close, since an unanswered question is never a yes. Their dirty lists
+/// are merged.
 pub(super) async fn refuse_unsaved_files(
     state: &AgentApiState,
     harnesses: &[Harness],
@@ -53,23 +56,26 @@ pub(super) async fn refuse_unsaved_files(
         .filter(|h| h.kind == "files")
         .map(|h| h.id.as_str())
         .collect();
-    if ids.is_empty() || !state.has_client() {
+    if ids.is_empty() || !state.has_client_for(Capability::FilesDirty) {
         return Ok(());
     }
-    let reply = state
-        .request_frontend(
+    let replies = state
+        .request_frontend_all(
             FILES_DIRTY,
             serde_json::json!({ "harnessIds": ids }),
             FILES_DIRTY_TIMEOUT,
         )
         .await
         .map_err(|e| frontend_error(&e))?;
-    let answer: FilesDirtyAnswer = serde_json::from_value(reply).map_err(|e| {
-        VerbError::Unavailable(format!(
-            "the app returned an unexpected answer for files.dirty: {e}"
-        ))
-    })?;
-    let names: Vec<String> = answer.dirty.into_iter().flat_map(|d| d.names).collect();
+    let mut names: Vec<String> = Vec::new();
+    for reply in replies {
+        let answer: FilesDirtyAnswer = serde_json::from_value(reply).map_err(|e| {
+            VerbError::Unavailable(format!(
+                "a client returned an unexpected answer for files.dirty: {e}"
+            ))
+        })?;
+        names.extend(answer.dirty.into_iter().flat_map(|d| d.names));
+    }
     if names.is_empty() {
         Ok(())
     } else {

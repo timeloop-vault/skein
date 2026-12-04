@@ -16,6 +16,7 @@ use super::listener_unix::Bound;
 #[cfg(windows)]
 use super::listener_win::Bound;
 use super::shutdown::SHUTDOWN_FLUSH_TIMEOUT;
+use crate::client_router::ClientRouter;
 use crate::event_seq::SeqEventSink;
 
 /// A bound endpoint plus what each connection needs.
@@ -31,6 +32,13 @@ impl SocketServer {
     #[must_use]
     pub(crate) fn with_backlog_cap(mut self, cap: usize) -> Self {
         self.shared.backlog_cap = cap;
+        self
+    }
+
+    /// Routes the daemon's calls to connected clients through `clients` (#797).
+    #[must_use]
+    pub fn with_clients(mut self, clients: Arc<ClientRouter>) -> Self {
+        self.shared.clients = Some(clients);
         self
     }
 }

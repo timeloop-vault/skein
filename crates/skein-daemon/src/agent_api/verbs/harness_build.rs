@@ -337,7 +337,7 @@ pub(super) async fn store_harness(
 /// A failed spawn does not undo the record; the harness reads as exited, as a
 /// failed spawn from a view does.
 pub(super) async fn spawn_without_client(state: &AgentApiState, room_id: &str, harness: &Harness) {
-    if state.has_client()
+    if state.has_view_client()
         || !HarnessKind::from_name(&harness.kind).is_some_and(HarnessKind::has_pty)
     {
         return;

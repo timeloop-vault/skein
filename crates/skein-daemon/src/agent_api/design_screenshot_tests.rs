@@ -262,3 +262,37 @@ fn the_specs_carry_the_annotations_and_the_exception_wording() {
     let d = pane["description"].as_str().unwrap();
     assert!(d.contains("SWITCH THE ACTIVE ROOM") && d.contains("permission"));
 }
+
+#[tokio::test(start_paused = true)]
+async fn the_screenshot_is_taken_from_the_client_that_gave_the_rect() {
+    use skein_proto::request::Reply;
+    use skein_proto::wire::{Capability, ClientKind};
+
+    use crate::client_router::tests::support::{FakeLocal, peer, png, router};
+
+    let f = fixture();
+    let dir = folder();
+    save(&f.db, &[design_room("A", &dir, &["d1"])]);
+    let caller = caller_for(&f.db, "A", Some("A-claude"));
+    let mut state = super::tests::agent_api_state(&f);
+    let r = router(&FakeLocal::new(false));
+    state.clients = Some(std::sync::Arc::clone(&r));
+    let both = [Capability::Design, Capability::Capture];
+    let (a, _ha) = peer(&r, ClientKind::App, &both);
+    let (b, hb) = peer(&r, ClientKind::App, &both);
+    let a_args = args(json!({}));
+    let (out, (), ()) = tokio::join!(
+        verbs::get_design_screenshot(&state, &caller, &a_args, true),
+        // Only b answers where the preview is; b alone is asked to capture.
+        b.answer(
+            &hb,
+            0,
+            Ok(Reply::Json(json!({ "visible": true, "devicePixelRatio": 1,
+                "rect": { "x": 0, "y": 0, "width": 20, "height": 10 } })))
+        ),
+        b.answer(&hb, 1, Ok(Reply::Bytes(png(20, 10)))),
+    );
+    assert_eq!(out.unwrap()["width"], json!(20));
+    assert_eq!(a.calls(), 1, "a was only asked where the preview is");
+    assert_eq!(b.calls(), 2);
+}

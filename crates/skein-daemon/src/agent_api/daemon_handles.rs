@@ -54,20 +54,6 @@ impl AgentApiState {
         self.daemon_handles.get().map(|h| &h.verb_lock)
     }
 
-    /// Whether a client is attached and able to answer
-    /// [`Self::request_frontend`] right now ([`ClientRequests::is_attached`]).
-    /// In a unit test, a test frontend counts as attached.
-    ///
-    /// [`ClientRequests::is_attached`]: super::client::ClientRequests::is_attached
-    #[must_use]
-    pub fn has_client(&self) -> bool {
-        #[cfg(test)]
-        if self.test_frontend.lock().is_some() {
-            return true;
-        }
-        self.client.as_ref().is_some_and(|c| c.is_attached())
-    }
-
     /// The injection bundle paths, for agent discovery.
     #[must_use]
     pub fn harness_config(&self) -> Option<&HarnessConfig> {

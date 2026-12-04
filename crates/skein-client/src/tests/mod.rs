@@ -3,6 +3,7 @@
 //! (`Client::from_stream` takes a handshaken stream).
 
 mod basics;
+mod calls;
 mod streams;
 mod subscribe;
 

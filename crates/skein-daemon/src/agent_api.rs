@@ -44,6 +44,7 @@
 
 pub mod auth;
 pub mod client;
+mod client_ask;
 pub mod daemon_handles;
 mod element;
 mod element_source;
@@ -58,6 +59,8 @@ pub mod state;
 pub mod token_lifecycle;
 pub mod verbs;
 
+#[cfg(test)]
+mod client_ask_tests;
 #[cfg(test)]
 mod client_attached_tests;
 #[cfg(test)]

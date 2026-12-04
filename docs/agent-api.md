@@ -679,10 +679,12 @@ HEAD. Only then does the daemon archive it in the room store (origin
 `daemon-agent`), exactly like the user's own close — no confirm dialog,
 and no webview needed (#734). The one thing only a client can know is
 whether a `files` harness holds unsaved buffers, so when the room has
-one and a client is attached, the daemon asks it (`files.dirty`, 5 s)
-and refuses `unsaved_files` if any buffer is dirty. With no client
-attached nothing can be unsaved and the close proceeds; a client that
-is attached but does not answer refuses the close. A room with no
+one and a client that can hold buffers is attached, the daemon asks
+every such client (`files.dirty`, 5 s each, #797) and refuses
+`unsaved_files` if any buffer is dirty in any of them. With no such
+client attached nothing can be unsaved and the close proceeds; a client
+that is attached but does not answer (an error, a timeout, a
+disconnect) refuses the close. A room with no
 `files` harness asks nothing. The archive also revokes the room's token
 (see Identity).
 
@@ -985,10 +987,12 @@ Refusals (a code, then a reason):
 | `disabled` | `open_design_entry`, `set_design_device`, `show_element`, `invoke_element`, `show_changes`, `get_design_screenshot`, `show_design_pane` | the Design tools are off: `disabled: the Design tools are turned off in Skein's Settings` (the dispatcher refuses first, with its own wording; see "Tool groups") |
 | `rate_limited` | `open_design_entry`, `set_design_device`, `show_element`, `invoke_element`, `show_changes`, `get_design_screenshot`, `show_design_pane` | more than 10 combined calls per calling room per minute (own bucket, `design_control`, separate from `open_harness`/`close_harness`); the guard runs before harness/entry validation, so refused attempts count against the budget |
 
-"No client" means the daemon has no client seam to ask, or the seam
-reports itself not attached; the Skein app reports attached while it has
-at least one window, so with every window closed the design verbs
-refuse `no_client`. A window that exists but times out or drops the
+"No client" means no client that declared the design capability can be
+asked: the in-process seam reports itself not attached, and no socket
+client announced `design` (#797). The Skein app reports attached while
+it has at least one window, so with every window closed the design verbs
+refuse `no_client`. Every capable client is asked and the first success
+wins. A window that exists but times out or drops the
 request is still a 409 (unavailable). Since #734 the
 design verbs are the only agent verbs that ask a client, besides the
 `files.dirty` question `close_room`/`close_harness` can put (see

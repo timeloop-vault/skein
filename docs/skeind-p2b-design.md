@@ -438,7 +438,9 @@ Capabilities say which daemon-to-client requests this client can
 answer. The set is the design pane, the webview capture, and Files
 buffers. With several clients, the daemon asks the ones that declared
 the capability and takes the first answer. With none, it refuses
-`no_client`, as it does today.
+`no_client`, as it does today. Two requests do not take "the first
+answer": `files.dirty` needs every capable client to answer, and the
+capture asks one client at a time. See "Slice 8 as built (#797)".
 
 Request dispatch. One dispatcher in the daemon, `dispatch(Request) ->
 Response` (built in slice 5, see "Slice 5 as built (#794)"). The
@@ -795,7 +797,8 @@ decodes (see below).
   requests and `request_now`. Done in slice 7, see "Slice 7 as built
   (#796)".
 - #797: daemon-to-client requests (the design verbs, `files.dirty`, the
-  capture), routed by the capabilities recorded at hello.
+  capture), routed by the capabilities recorded at hello. Done in slice 8,
+  see "Slice 8 as built (#797)".
 - #798: the lock file, a stop request and daemon logging. Done in slice 9,
   see "Slice 9 as built (#798)". The limits listed here are closed there:
   the lock guards the data dir, SIGTERM and the other signals run the exit
@@ -1089,7 +1092,8 @@ by it.
 ### Left for later
 
 - #797: daemon-to-client requests (the design verbs, `files.dirty`, the
-  capture), routed by the capabilities recorded at hello.
+  capture), routed by the capabilities recorded at hello. Done in slice 8,
+  see "Slice 8 as built (#797)".
 - #798: the lock file, a stop request and daemon logging. Done in slice 9,
   see "Slice 9 as built (#798)". A client that never reads while the
   daemon streams to it is closed once the stream backlog passes the cap,
@@ -1111,10 +1115,222 @@ on each. On macOS that includes the Unix listener, the Unix shell
 branches of the end-to-end tests and the socket permission tests. Linux
 was not run; it shares the Unix code with macOS.
 
+## Slice 8 as built (#797)
+
+The daemon can now ask a client something over the socket, and it asks only
+the clients that said at hello they can answer. The app still runs its daemon
+in process; nothing in production uses the socket until #800.
+
+### The new frames
+
+`PROTO_VERSION` is 4. Three frame kinds, in `skein-proto` `wire/frame.rs`:
+
+- `ClientCall` (0x40), daemon to client. JSON. The channel is a call id the
+  daemon allocates per peer, never 0.
+- `ClientReplyJson` (0x41) and `ClientReplyBytes` (0x42), client to daemon, on
+  the same channel. The payload is the response envelope of the other
+  responses (`encode_client_reply`), so an error is the same `Err(message)`.
+  A screenshot answers with bytes.
+
+The payload of a call is `ClientCall` (`wire/client_call.rs`):
+
+- `{"call":"agent","id":…,"kind":…,"args":…}` is a request the webview
+  answers: a `design.*` verb or `files.dirty`. `id` is the daemon's
+  agent-request id.
+- `{"call":"capture","rect":{x,y,width,height},"scale":…}` is a screenshot of
+  a rectangle of the webview, in CSS pixels. The answer is the PNG; the daemon
+  reads its size from the PNG header (`png_size`) and does not trust a
+  reported one.
+
+`ClientCall::capability()` names the capability a client needs: `design.*` is
+`design`, `files.dirty` is `filesDirty`, `capture` is `capture`. An agent kind
+that no capability covers is refused before anything is sent.
+
+### Who is asked
+
+The `ClientRouter` (`skein-daemon` `client_router/`) holds two kinds of
+client:
+
+- The in-process client, the app's own webview through the `ClientRequests` and
+  `WebviewCapture` seams. It counts as having every capability, and only
+  while its seam says it is attached (a window exists).
+- Socket peers. A connection registers itself after its hello with the
+  hello's kind and capabilities, and the router keeps the peers in connection
+  order. Dropping the `PeerHandle` removes the peer.
+
+A client never sees a call it did not declare. A tray (no capabilities) is
+never asked a webview question.
+
+| Request | Capability | Who is asked | How the answers combine |
+| --- | --- | --- | --- |
+| `design.*` | `design` | every capable client at once | the first success wins; if all fail, the one client's own error, else the refusal of the client that refused, else every failure labelled |
+| `files.dirty` | `filesDirty` | every capable client at once | all must answer. Any dirty buffer, error, timeout or disconnect refuses the close; the dirty lists are merged |
+| capture | `capture` | the one client that answered `design.capture_target` (see below) | its PNG, or its failure; no other client is tried |
+
+The mutating design verbs (`open_design_entry`, `set_design_device`,
+`invoke_element`, `show_element`) reach every capable client, so each client's
+preview applies them; only the first answer is returned to the agent.
+
+With no capable client the verbs refuse `no_client`, as before. The one
+exception is `files.dirty`: with no client that can hold buffers nothing can
+be unsaved, so the close goes ahead.
+
+`spawn_without_client` (what `create_room` and `open_harness` ask) counts a
+client that can mount views: the attached in-process client, or a socket peer
+of kind `app`. A tray or a CLI does not count, so the daemon still starts the
+harness itself.
+
+### Two deviations from "The protocol"
+
+"The protocol" says the daemon asks the clients that declared a capability
+and takes the first answer. That holds for the design verbs. Two requests
+differ, decided on 2026-12-04.
+
+- `files.dirty` needs every answer. A first "clean" answer could let a close
+  discard unsaved edits that only another client holds in memory. So every
+  Files-capable client must answer, and a dirty buffer, a failure, a timeout
+  or a disconnect refuses the close. It is the veto pattern of an OS
+  shutdown: an unanswered question is never a yes.
+- The screenshot is captured from the client that answered
+  `design.capture_target`, and from no other. That ask is first-success across
+  the capable clients and now also names who answered (`Responder::Local` or
+  `Responder::Peer(id)`, `request_frontend_from`); the rectangle and the pixel
+  ratio belong to that client's webview, so applying them to another client's
+  would shoot the wrong pixels. `ClientRouter::capture_from` captures from
+  exactly that responder, one call with the 3 s peer limit, and fails as
+  unavailable when it has gone, was never able to capture, or (the in-process
+  client) is no longer attached. It never falls back to another client.
+  The older order, the in-process client first and then the peers in
+  connection order with a fall to the next on failure (`WebviewCapture` for
+  `ClientRouter`, which also continues to the peers when the local capture
+  fails later through its `done`), no longer has a caller in the daemon; it
+  stays as the router's `WebviewCapture` implementation.
+
+Failures a client reports about itself (no window, "this client does not
+answer calls", "the client dropped the call") are unavailability, like a
+timeout, not refusals. The three phrases are constants in `skein-proto`
+(`CLIENT_NO_WINDOW`, `CLIENT_NOT_ANSWERING`, `CLIENT_DROPPED_CALL`) used by
+the client and by the daemon's `is_unavailable`.
+
+A `ClientReply` frame shares the connection's read loop with requests, so at
+the 256-in-flight cap a reply can queue behind requests and be delayed past the
+call's timeout. A `files.dirty` question that times out that way refuses the
+close, as any unanswered question does.
+
+### Disconnect
+
+When a peer's connection closes, its handle drops. Every call still waiting on
+it fails at once with "the client disconnected", so a design verb falls to the
+next client and a `files.dirty` refuses. A client that stays connected but
+never answers is bounded by the caller's timeout (5 s for `files.dirty`),
+and the call's pending entry is removed when the wait ends or is dropped. A
+reply for a channel nothing waits on, or one that does not decode, is logged
+and ignored; the connection stays.
+
+### The client side
+
+`skein-client` has `take_calls` (`calls.rs`): the client takes a
+`CallReceiver` once and answers each `IncomingCall` with `reply`. An
+`IncomingCall` dropped without an answer replies "the client dropped the
+call", so the daemon never waits on it. A call that arrives when nobody took
+the receiver, or after it was dropped, is answered with an error.
+
+In the app (`socket_calls.rs`), when the app is a socket client (#800), it
+connects with `app_hello()`: kind `app` and the capabilities `design`,
+`capture` and `filesDirty`. It emits an `Agent` call to the webview as the
+usual `skein://agent-request` and answers it when the webview calls
+`agent_request_complete`. A `Capture` is answered with the PNG of the native
+capture. Unused until #800.
+
+### The transport touch
+
+Slice 9 (#798) works on the transport in parallel, so this slice kept to it
+lightly. The new code is `transport/client_calls.rs` (`ConnectionSender`, the
+`PeerSender` that queues a `ClientCall` on the connection's outbox, and
+`handle_reply`). `connection.rs` changed by a few lines: it registers the peer
+after the hello, has an arm for the two reply kinds, and drops the handle at
+teardown. `SocketServer::with_clients` in `listener.rs` hands the server the
+router, and `skeind` `run.rs` passes `Daemon.clients`. A server with no router
+ignores replies. In `skeind`, `seams.rs`'s `NoClient` and `NoCapture` now mean
+"no in-process client"; the router serves the socket clients.
+
+### The flow
+
+```mermaid
+sequenceDiagram
+    participant V as Verb
+    participant R as ClientRouter
+    participant W as In-process webview
+    participant A as Socket app client
+    participant T as Socket tray
+    V->>R: 1 ask design.state
+    R->>R: 2 pick the capable clients, skip the tray
+    par in-process leg
+        R->>W: 3a skein://agent-request
+        W-->>R: 4a agent_request_complete
+    and socket leg
+        R->>A: 3b ClientCall agent on channel N
+        A-->>R: 4b ClientReplyJson on channel N
+    end
+    R-->>V: 5 first success wins
+    V->>R: 6 ask files.dirty
+    R->>W: 7a agent request
+    R->>A: 7b ClientCall agent on channel M
+    W-->>R: 8a dirty, none
+    A-->>R: 8b dirty, one file
+    R-->>V: 9 every answer in, merged, close refused
+    Note over R,T: the tray declared no capability, so it is never sent a call
+    Note over R,A: if A disconnects first, its call fails at once and the close is refused
+```
+
+Figure 9: the router asking the clients that can answer, and combining the
+answers. Renders section "Slice 8 as built (#797)"; the text is authoritative
+(non-normative).
+
+1. A verb asks the router for a request kind, for example a `design.state` of
+   the room's design harness.
+2. The router maps the kind to a capability and takes the capable clients:
+   the in-process client when attached, then the peers that announced it.
+   The tray announced nothing, so it is skipped.
+3. It asks them all at once. 3a: the in-process client gets the usual
+   `skein://agent-request`. 3b: a socket client gets a `ClientCall` frame on a
+   channel the daemon allocated.
+4. 4a: the webview answers with `agent_request_complete`. 4b: the socket
+   client answers with a `ClientReplyJson` on the same channel.
+5. For a design verb the first success is the answer; the other legs are
+   dropped and their pending entries removed.
+6. Later, a close of a room with a Files harness asks `files.dirty`.
+7. The same two legs are sent, to every client that declared `filesDirty`.
+8. Each client answers with the harnesses that hold unsaved buffers.
+9. The close waits for every answer, merges the lists and refuses with
+   `unsaved_files` if any is not empty. A leg that fails, times out or
+   disconnects refuses it too, as the last note says.
+
+### Left for later
+
+- #869: a client keeps its unsaved buffers when a harness is closed from
+  another client. Closes done by a person never ask the other clients, so
+  today a Files harness closed in one client does not ask the others about
+  their buffers.
+- #799: the tray helper. It will connect with kind `tray` and no
+  capabilities.
+- #800: the cutover. The app connects as a socket client with `app_hello()`
+  and the app side of this slice starts to run.
+
+### Verified on
+
+Windows: `cargo test --workspace` is green, among it the six end-to-end socket
+tests in `transport/tests/client_calls.rs` (a design client answers, a tray
+is never called, a `files.dirty` client is not asked a design question,
+`files.dirty` collects every answer and one error fails all, a disconnect
+mid-call fails the ask promptly, and a capture client answers with a PNG).
+
+macOS: pending.
+
 ## Slice 9 as built (#798)
 
 The daemon now owns its data dir, can be asked to stop, stops cleanly and
-logs to its own file. `PROTO_VERSION` is 3.
+logs to its own file. `PROTO_VERSION` went to 3 here (4 since #797).
 
 ### The lock
 

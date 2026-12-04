@@ -30,10 +30,7 @@ pub(super) fn known_kind_names() -> Vec<&'static str> {
 /// folder, a bad branch, …), which the caller could fix and retry, so
 /// it is [`VerbError::Refused`].
 pub(super) fn frontend_error(message: &str) -> VerbError {
-    if message.contains("no webview is listening")
-        || message.contains("timed out after")
-        || message.contains("dropped the request")
-    {
+    if crate::client_router::is_unavailable(message) {
         VerbError::Unavailable(message.to_owned())
     } else {
         VerbError::Refused(message.to_owned())
@@ -76,5 +73,20 @@ mod kind_tests {
         assert!(is_known_kind("remote"));
         assert!(!is_known_kind("bogus"));
         assert_eq!(known_kind_names().len(), ALL.len());
+    }
+
+    #[test]
+    fn client_cannot_answer_messages_map_to_unavailable() {
+        use skein_proto::wire::{CLIENT_DROPPED_CALL, CLIENT_NO_WINDOW, CLIENT_NOT_ANSWERING};
+        for message in [CLIENT_NO_WINDOW, CLIENT_NOT_ANSWERING, CLIENT_DROPPED_CALL] {
+            assert!(
+                matches!(frontend_error(message), VerbError::Unavailable(_)),
+                "{message}"
+            );
+        }
+        assert!(matches!(
+            frontend_error("bad branch"),
+            VerbError::Refused(_)
+        ));
     }
 }

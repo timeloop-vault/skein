@@ -1,0 +1,237 @@
+//! The clients connected over the socket, and the calls made of them (#797).
+//!
+//! A peer is registered with [`ClientRouter::add_peer`] and lives as long as
+//! its [`PeerHandle`]. Each call gets a channel id the peer's reply is matched
+//! by; dropping the handle fails every call still waiting on that peer at once.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use parking_lot::Mutex;
+use skein_proto::request::Response;
+use skein_proto::wire::{Capability, ClientCall, ClientKind};
+use tokio::sync::oneshot;
+
+use super::ClientRouter;
+
+/// What a peer's connection offers the router: send one call frame. Must not
+/// block; the reply arrives later through [`PeerHandle::complete`].
+pub trait PeerSender: Send + Sync {
+    /// Queue `call` for the client on `channel` (never 0).
+    ///
+    /// # Errors
+    /// The call could not be queued, for instance because the connection is
+    /// closing.
+    fn send_call(&self, channel: u32, call: &ClientCall) -> Result<(), String>;
+}
+
+/// Why a call to a peer produced no answer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CallError {
+    /// The connection went away before or while the call was waiting.
+    Disconnected,
+    /// No reply within the caller's timeout.
+    TimedOut(Duration),
+    /// The call could not be queued on the connection.
+    Send(String),
+}
+
+impl std::fmt::Display for CallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Disconnected => f.write_str("the client disconnected"),
+            Self::TimedOut(d) => write!(f, "timed out after {d:?}"),
+            Self::Send(e) => write!(f, "no webview is listening for agent requests: {e}"),
+        }
+    }
+}
+
+type Pending = oneshot::Sender<Result<Response, CallError>>;
+
+#[derive(Default)]
+struct PeerState {
+    last_channel: u32,
+    closed: bool,
+    pending: HashMap<u32, Pending>,
+}
+
+/// One connected client.
+pub(crate) struct Peer {
+    pub(super) id: u64,
+    kind: ClientKind,
+    capabilities: Vec<Capability>,
+    sender: Arc<dyn PeerSender>,
+    state: Mutex<PeerState>,
+}
+
+/// The peers in connection order, shared by the router and every handle.
+pub(super) type PeerList = Arc<Mutex<Vec<Arc<Peer>>>>;
+
+/// Removes a call's pending entry when the awaiting future ends or is dropped.
+///
+/// After [`PeerHandle::complete`] already took the entry the removal finds
+/// nothing, which is harmless. It could only remove another call's entry if
+/// the channel had been reissued meanwhile, and channels are allocated
+/// sequentially (skipping those in use) and do not wrap in practice.
+struct CallGuard<'a> {
+    peer: &'a Peer,
+    channel: u32,
+}
+
+impl Drop for CallGuard<'_> {
+    fn drop(&mut self) {
+        self.peer.state.lock().pending.remove(&self.channel);
+    }
+}
+
+impl Peer {
+    pub(crate) fn kind(&self) -> ClientKind {
+        self.kind
+    }
+
+    pub(crate) fn has(&self, capability: Capability) -> bool {
+        self.capabilities.contains(&capability)
+    }
+
+    /// How an error names this peer.
+    pub(crate) fn label(&self) -> String {
+        format!(
+            "{} client {}",
+            format!("{:?}", self.kind).to_lowercase(),
+            self.id
+        )
+    }
+
+    /// Calls still waiting for a reply.
+    #[cfg(test)]
+    pub(crate) fn pending_len(&self) -> usize {
+        self.state.lock().pending.len()
+    }
+
+    fn register(&self) -> Result<(u32, oneshot::Receiver<Result<Response, CallError>>), CallError> {
+        let mut state = self.state.lock();
+        if state.closed {
+            return Err(CallError::Disconnected);
+        }
+        let mut channel = state.last_channel;
+        loop {
+            channel = channel.wrapping_add(1);
+            if channel != 0 && !state.pending.contains_key(&channel) {
+                break;
+            }
+        }
+        state.last_channel = channel;
+        let (tx, rx) = oneshot::channel();
+        state.pending.insert(channel, tx);
+        Ok((channel, rx))
+    }
+
+    /// Send `call` and wait up to `timeout` for the reply. The pending entry
+    /// is gone on every exit, including this future being dropped (see
+    /// `CallGuard` for why removing it twice is harmless).
+    pub(crate) async fn call(
+        self: Arc<Self>,
+        call: ClientCall,
+        timeout: Duration,
+    ) -> Result<Response, CallError> {
+        let (channel, rx) = self.register()?;
+        let _guard = CallGuard {
+            peer: &self,
+            channel,
+        };
+        self.sender
+            .send_call(channel, &call)
+            .map_err(CallError::Send)?;
+        match tokio::time::timeout(timeout, rx).await {
+            Ok(Ok(outcome)) => outcome,
+            Ok(Err(_)) => Err(CallError::Disconnected),
+            Err(_) => Err(CallError::TimedOut(timeout)),
+        }
+    }
+
+    /// Mark the peer gone and fail everything waiting on it.
+    fn close(&self) {
+        let pending = {
+            let mut state = self.state.lock();
+            state.closed = true;
+            std::mem::take(&mut state.pending)
+        };
+        for tx in pending.into_values() {
+            let _ = tx.send(Err(CallError::Disconnected));
+        }
+    }
+}
+
+/// A registered peer. Dropping it removes the peer from the router and fails
+/// its pending calls with "the client disconnected".
+pub struct PeerHandle {
+    peer: Arc<Peer>,
+    list: PeerList,
+}
+
+impl PeerHandle {
+    /// The id [`super::Responder::Peer`] names this client by.
+    #[must_use]
+    pub fn id(&self) -> u64 {
+        self.peer.id
+    }
+
+    /// Deliver the client's reply to the call on `channel`. A channel nothing
+    /// waits on (never issued, timed out, cancelled) is logged and ignored.
+    pub fn complete(&self, channel: u32, response: Response) {
+        let tx = self.peer.state.lock().pending.remove(&channel);
+        if let Some(tx) = tx {
+            let _ = tx.send(Ok(response));
+        } else {
+            tracing::warn!(
+                peer = self.peer.id,
+                channel,
+                "client reply for a call nobody is waiting on"
+            );
+        }
+    }
+}
+
+impl Drop for PeerHandle {
+    fn drop(&mut self) {
+        self.list.lock().retain(|p| p.id != self.peer.id);
+        self.peer.close();
+    }
+}
+
+impl ClientRouter {
+    /// Register a connected client. It receives calls for the capabilities it
+    /// announced, in connection order, until the returned handle is dropped.
+    pub fn add_peer(
+        &self,
+        kind: ClientKind,
+        capabilities: Vec<Capability>,
+        sender: Arc<dyn PeerSender>,
+    ) -> PeerHandle {
+        let peer = Arc::new(Peer {
+            id: self
+                .next_peer
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            kind,
+            capabilities,
+            sender,
+            state: Mutex::new(PeerState::default()),
+        });
+        self.peers.lock().push(Arc::clone(&peer));
+        PeerHandle {
+            peer,
+            list: Arc::clone(&self.peers),
+        }
+    }
+
+    /// The connected peers that announced `capability`, in connection order.
+    pub(crate) fn peers_with(&self, capability: Capability) -> Vec<Arc<Peer>> {
+        self.peers
+            .lock()
+            .iter()
+            .filter(|p| p.has(capability))
+            .cloned()
+            .collect()
+    }
+}

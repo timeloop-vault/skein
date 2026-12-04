@@ -58,6 +58,10 @@ pub async fn mail_last_status_by_room(
 /// that must not be masked by whatever placeholder `ok` value came
 /// along with it. `ok: None` with no `error` completes with `null`,
 /// for requests whose answer is "done", not a value.
+///
+/// A request that reached this client over the daemon's socket (#797) is
+/// waiting in `SocketAgentCalls`: it is answered there, by the same rule
+/// (`socket_calls::completion`). Any other id goes over the link.
 #[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
 pub fn agent_request_complete(
@@ -65,7 +69,12 @@ pub fn agent_request_complete(
     ok: Option<serde_json::Value>,
     error: Option<String>,
     link: tauri::State<'_, Link>,
+    calls: tauri::State<'_, crate::socket_calls::SocketAgentCalls>,
 ) -> Result<serde_json::Value, String> {
+    if let Some(call) = calls.take(&id) {
+        call.reply(crate::socket_calls::completion(ok, error));
+        return Ok(serde_json::Value::Null);
+    }
     now_json(
         &link,
         api(AgentApiRequest::RequestComplete { id, ok, error }),

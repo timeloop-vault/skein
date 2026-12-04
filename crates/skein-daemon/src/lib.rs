@@ -6,6 +6,7 @@ pub mod agent_endpoint;
 pub mod agents;
 pub mod boot_resume;
 pub mod build_info;
+pub mod client_router;
 pub mod context_limits;
 pub mod daemon;
 pub mod db;

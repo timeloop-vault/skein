@@ -24,11 +24,13 @@ use base64::Engine as _;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::design::{ask, caller_room, guard_write, pick_harness, with_harness_id};
+use super::design::{caller_room, guard_write, pick_harness};
+use super::design_ask::{ask, ask_from, with_harness_id};
 use super::{DesignTargetArgs, VerbError, VerbResult};
 use crate::agent_api::auth::Caller;
 use crate::agent_api::client::{Rect, Shot};
 use crate::agent_api::state::AgentApiState;
+use crate::client_router::Responder;
 
 const CAPTURE_TARGET_TIMEOUT: Duration = Duration::from_secs(5);
 const SHOW_PANE_TIMEOUT: Duration = Duration::from_secs(10);
@@ -166,15 +168,23 @@ pub fn build_output(
     }))
 }
 
-/// Capture `rect` of the main webview: start it through the seam, wait for
-/// the result on a oneshot, give up after [`CAPTURE_TIMEOUT`].
-async fn grab(state: &AgentApiState, rect: Rect, scale: f64) -> Result<Shot, String> {
-    let capture = state
-        .capture
+/// Capture `rect` of the main webview of `responder`, the client that gave the
+/// rectangle (never another one, whose layout and pixel ratio differ): start
+/// it through the router, wait for the result on a oneshot, give up after
+/// [`CAPTURE_TIMEOUT`].
+async fn grab(
+    state: &AgentApiState,
+    responder: Responder,
+    rect: Rect,
+    scale: f64,
+) -> Result<Shot, String> {
+    let clients = state
+        .clients
         .clone()
         .ok_or_else(|| "no window is available".to_owned())?;
     let (tx, rx) = tokio::sync::oneshot::channel();
-    capture.capture(
+    clients.capture_from(
+        responder,
         rect,
         scale,
         Box::new(move |result| {
@@ -204,7 +214,7 @@ pub async fn get_design_screenshot(
     )?;
     let room = caller_room(state, caller)?;
     let harness = pick_harness(&room, args.harness.as_deref())?;
-    let answer = ask(
+    let (responder, answer) = ask_from(
         state,
         "get_design_screenshot",
         caller,
@@ -221,7 +231,7 @@ pub async fn get_design_screenshot(
         target.rect.height,
         args.max_edge,
     );
-    let shot = grab(state, target.rect, scale)
+    let shot = grab(state, responder, target.rect, scale)
         .await
         .map_err(|e| capture_failed(&e))?;
     build_output(&harness.id, &target, scale, &shot)
