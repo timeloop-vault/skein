@@ -1283,7 +1283,7 @@ sequenceDiagram
     Note over R,A: if A disconnects first, its call fails at once and the close is refused
 ```
 
-Figure 8: the router asking the clients that can answer, and combining the
+Figure 9: the router asking the clients that can answer, and combining the
 answers. Renders section "Slice 8 as built (#797)"; the text is authoritative
 (non-normative).
 
