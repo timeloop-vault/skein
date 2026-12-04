@@ -10,6 +10,7 @@ members = [
     "crates/skein-proto",
     "crates/skein-review",
     "crates/skein-sysload",
+    "crates/skein-tray",
     "crates/skein-webshot",
     "crates/skein-winnotify",
     "crates/skeind",

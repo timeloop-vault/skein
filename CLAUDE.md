@@ -52,10 +52,10 @@ will tell you:
 - **React 18 + strict TypeScript** UI (Vite); xterm.js for terminals,
   react-virtuoso for the activity feed, CodeMirror 6 for the file
   editor (#185)
-- **Twelve Rust workspace crates** — `skein-git`, `skein-harness`,
+- **Thirteen Rust workspace crates** — `skein-git`, `skein-harness`,
   `skein-review`, `skein-procprio`, `skein-sysload`, `skein-webshot`,
   `skein-winnotify`, `skein-proto`, `skein-daemon`, `skein-pipe`,
-  `skein-client`, `skeind` — plus
+  `skein-client`, `skeind`, `skein-tray` — plus
   `app/src-tauri`, which is deliberately **excluded** from the
   workspace. Every cargo command therefore needs running twice; see
   Conventions
@@ -377,6 +377,17 @@ will tell you:
     │                                #   logging.rs (skeind.log.* in --log-dir + stderr). It holds
     │                                #   `<data-dir>/skeind.lock` and refuses to start when an
     │                                #   app or another skeind has it
+    ├── crates/skein-tray/           # The tray-icon helper (#799, D4): a `clientKind: tray` client of
+    │                                #   skeind with no capabilities, its own binary `skein-tray`.
+    │                                #   Pure lib modules (args, link, menu, state) plus session.rs
+    │                                #   (the socket side); the thin OS shell is shell.rs + shell/.
+    │                                #   Five required args: --identifier, --data-dir, --log-dir,
+    │                                #   --scheme, --label. tray-icon on the tao event loop (no Tauri,
+    │                                #   no webview). Depends on skein-client and skein-proto and MUST
+    │                                #   NOT depend on skein-daemon or app/src-tauri. Exits 0 when its
+    │                                #   socket closes, 1 when the daemon is unreachable, 2 on bad
+    │                                #   args. Nothing starts it until #800. See docs/skeind-p2b-design.md,
+    │                                #   "Slice 10 as built (#799)"
     ├── app/
     │   ├── src/                     # React + TS UI
     │   │   ├── App.tsx              # The root component (~750 LOC) — hook wiring

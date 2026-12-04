@@ -160,9 +160,9 @@ remote host of #585.
   helper on launch when the daemon is up and the helper is not, and the
   helper exits when its socket closes.
 - Proposed, not confirmed: the app starts both `skeind` and the helper.
-- Proposed, to be confirmed in its slice: the helper is a small
-  windowless Tauri binary, because Tauri's tray support is already a
-  dependency of the app.
+- Decided in its slice (#799), by Stefan on 2026-12-04: not a windowless
+  Tauri binary but `tray-icon` on the `tao` event loop, a plain workspace
+  binary. See "Slice 10 as built (#799)".
 - Risk: Linux tray support depends on the desktop environment.
 
 ### D5. The daemon starts what the app starts today
@@ -263,7 +263,8 @@ the socket mode are tested per OS.
 
 - The engine's gate (T-1). `alacritty_terminal` is decided (T3), but
   nothing has been run; see the terminal doc.
-- The tray helper's toolkit, and its behaviour on Linux desktops.
+- The tray helper's behaviour on Linux desktops. Its toolkit is decided,
+  see "Slice 10 as built (#799)"; no Linux desktop has been tried yet.
 - Where the stop-on-quit option is stored (see "Settings and state").
 - How phase inputs from several clients combine. Proposed: a keystroke
   from any client counts; focus mute holds while any client reports
@@ -803,7 +804,7 @@ decodes (see below).
   see "Slice 9 as built (#798)". The limits listed here are closed there:
   the lock guards the data dir, SIGTERM and the other signals run the exit
   flush, and the connection writers are bounded on close.
-- #799: the tray helper.
+- #799: the tray helper. Done in slice 10, see "Slice 10 as built (#799)".
 - #800: the app starting `skeind` and the cutover. The `SocketLink` is
   unused until then. Known limits: the pipe name hashes the data dir string
   as given, so the app and `skeind` must pass the identical spelling (case,
@@ -1101,7 +1102,7 @@ by it.
   never reads but receives only responses is limited by the 256 permits
   and never closed while the daemon runs; on shutdown its writer is
   aborted after the close timeout.
-- #799: the tray helper.
+- #799: the tray helper. Done in slice 10, see "Slice 10 as built (#799)".
 - #800: the cutover. The reconnect policy, the snapshot re-read on a gap,
   and the detach on disconnect.
 - #810: not part of this slice.
@@ -1312,8 +1313,8 @@ answers. Renders section "Slice 8 as built (#797)"; the text is authoritative
   another client. Closes done by a person never ask the other clients, so
   today a Files harness closed in one client does not ask the others about
   their buffers.
-- #799: the tray helper. It will connect with kind `tray` and no
-  capabilities.
+- #799: the tray helper. It connects with kind `tray` and no
+  capabilities. Done in slice 10, see "Slice 10 as built (#799)".
 - #800: the cutover. The app connects as a socket client with `app_hello()`
   and the app side of this slice starts to run.
 
@@ -1496,7 +1497,8 @@ section "Slice 9 as built (#798)"; the text is authoritative
 
 ### Left for later
 
-- #799: the tray helper reads `status` and sends `stop`.
+- #799: the tray helper reads `status` and sends `stop`. Done in slice 10,
+  see "Slice 10 as built (#799)".
 - #800: the app starting `skeind`, passing `--log-dir`, stop on quit and
   the update flow. It also removes the embedded lock in `setup/embed.rs`.
 - The Windows console-close path has no automated test. The signal
@@ -1519,6 +1521,259 @@ macOS: fmt, clippy and every Rust test of the workspace and of
 the removed socket file). The frontend checks (tsc, vitest, biome) ran
 there on the same change before the review fixes, which touched no
 frontend file.
+
+## Slice 10 as built (#799)
+
+The tray helper exists as its own process. It is a client of `skeind`
+that shows an icon, the number of running harnesses and a menu to open
+Skein or stop the daemon. Nothing starts it yet: that is #800.
+
+### What it is
+
+The crate is `crates/skein-tray` and the binary is `skein-tray`. It
+connects as `clientKind: tray` and declares no capabilities, so the daemon
+never routes a client request to it. It depends on `skein-client` and
+`skein-proto`. It does not depend on `skein-daemon` or on the app, so the
+helper carries none of the engines.
+
+The code has two halves. The library holds everything that decides
+anything, and it is pure or close to it:
+
+- `args`: the launch arguments, parsed by hand.
+- `link`: the `<scheme>://open` link.
+- `menu`: what the menu shows for a given state.
+- `state`: how an update changes the state, and whether the menu has to be
+  rebuilt.
+- `session`: the socket side. It connects, polls and relays a stop. It has
+  no GUI, so the end-to-end test drives it (see "The test").
+- `logging`: `skein-tray.log.YYYY-MM-DD` in `--log-dir`, rotated daily,
+  and stderr. `RUST_LOG` overrides the default `info` filter.
+
+The binary adds a thin OS shell (`shell.rs` and `shell/`): the event loop,
+the icon, the native menu items, and a thread that runs the session on its
+own tokio runtime. No test creates it. On Windows the binary has no
+console. On macOS it is an accessory app, with no Dock icon.
+
+### Decision: the toolkit
+
+Decided by Stefan, 2026-12-04. D4 proposed a windowless Tauri binary, "to
+be confirmed in its slice". It is confirmed the other way.
+
+**Decision.** `tray-icon` on the `tao` event loop. The helper is a plain
+workspace binary: no webview, no Tauri runtime, and no `unsafe` in our
+code.
+
+**Reason.** A Tauri binary would pull the whole runtime and a webview
+stack into a process that only draws an icon.
+
+**Consequence.** The versions of `tray-icon` (0.28) and `tao` (0.38) are
+the workspace lockfile's own. The app is outside the workspace and has its
+own lockfile, which pins older ones (0.25 and 0.37), so the two drift
+apart. The icon is the app's 32x32
+PNG, embedded at build time from `app/src-tauri/icons`. That is a file
+path, not a dependency.
+
+### Arguments
+
+`--identifier`, `--data-dir`, `--log-dir`, `--scheme` and `--label`. All
+five are required and none has a default, so the helper never guesses
+which profile's daemon it belongs to. `--identifier` and `--data-dir` name
+the endpoint, the same way `skeind` does. A value may not be empty or
+given twice. `--scheme` must look like a URL scheme.
+
+The scheme and the label are arguments because `skeind` is not told the
+build's deep-link scheme or display name. Whoever starts the helper passes
+them. That is the cutover (#800).
+
+### The menu
+
+```text
+Skein (local)                      greyed: the label
+------------------------------
+2 harnesses running                greyed: the count
+Stop refused: <reason>             greyed, only while a notice is set
+Open Skein
+------------------------------
+Stop Skein daemon  >
+    Room one · Shell               greyed, one line per running harness
+    Room two · Claude
+    ------------------------------
+    Stop daemon and 2 harnesses
+```
+
+The count line reads `Connecting…` until the first status, then
+`No harnesses running`, `1 harness running` or `N harnesses running`. The
+hover text is `<label>: <count line>`. With nothing running the submenu
+holds only `Stop daemon`.
+
+Decided by Stefan, 2026-12-04: Stop sits behind a submenu that lists the
+running harnesses. This is the "a stop names the running harnesses first"
+rule of D3. The user opens the submenu, sees what will end, and clicks
+once more on the one item with a count in it. Two deliberate clicks, and
+no dialog library in a helper that has no window.
+
+### The count
+
+The helper polls the `daemon` group's `status` every 3 s (`session::POLL`),
+and once straight away on connect. It does not read the event stream, because no
+event is guaranteed for every change of the running set. The menu is
+rebuilt only when the state changed: an open menu would flicker or close on
+a rebuild that showed nothing new.
+
+### Stop
+
+A click on `Stop daemon` sends the `stop` request. The reply names the
+harnesses it is about to end. The helper logs their names and shows the
+list in the menu. Then the daemon shuts down (slice 9), the socket closes,
+and the helper exits.
+
+An embedded daemon refuses `stop` (nobody listens for it). The refusal
+shows as a notice line, `Stop refused: <reason>`, and the helper keeps
+running. A status never clears a notice: it stays until the user next
+clicks `Open Skein` or `Stop daemon` (cleared before the action runs) or a
+newer notice replaces it.
+
+Every request has a 10 s timeout (`session::REQUEST_TIMEOUT`), so a daemon
+that stops answering cannot block the session. A status that times out logs
+a warning and shows `The Skein daemon is not answering` once, and polling
+goes on. A stop that times out shows `Stop sent, but the daemon did not
+answer`.
+
+Exit codes:
+
+- 0: the socket closed. This is the normal end, after a stop and also when
+  the daemon dies.
+- 1: the daemon could not be reached (it is not running, or the session
+  thread could not start), or logging could not start.
+- 2: bad arguments, printed on stderr.
+
+### Open Skein
+
+`Open Skein` hands `<scheme>://open` to the OS opener. That is the link
+the app already answers by raising its window (#255). Nothing from
+`app/src-tauri` is linked. If the opener fails, the helper logs a warning
+and shows `Could not open Skein: <reason>` as a notice.
+
+### Linux
+
+The default backend is AppIndicator over GTK 3. If the icon cannot be
+created, the helper logs a warning and runs without one until the socket
+closes. The daemon works without the icon.
+
+**No Linux desktop environment was tried in this slice, because none was
+available, and the helper was not built on Linux.** The Linux code path is
+the library's own default, read but not run.
+
+The backend needs, to build, the GTK 3 and AppIndicator development
+packages: `libgtk-3-dev` and `libappindicator3-dev` (or
+`libayatana-appindicator3-dev`) on Debian and Ubuntu. To run, it needs the
+matching libraries (GTK 3 and `libappindicator` or `libayatana-appindicator`)
+and a desktop that hosts AppIndicator icons. This is from the `tray-icon`
+README.
+
+What the workflows already install for the Tauri app: `release.yml` and the
+`clippy-tauri` and `build-app` jobs of `ci.yml` install `libgtk-3-dev` and
+`libappindicator3-dev` (among others), so the helper's build needs
+nothing new there. The `test` job of `ci.yml` runs
+`cargo test --workspace` and `cargo clippy --workspace` on `ubuntu-22.04`
+and used to install no system packages. With `skein-tray` in the workspace
+it would fail to build, so this change adds the same install step to it
+(the `clippy-tauri` package list). That step was not run.
+
+### The test
+
+`crates/skeind/tests/tray.rs` runs the helper's session against the real
+`skeind` binary. One test starts a daemon with a running shell harness and
+checks that the first update equals what the daemon reports, and that
+dropping the command sender ends the session with `Closed` and nothing
+after it. The other sends `Stop` and checks the reply, then `Closed`, and
+that the daemon exits 0.
+
+It lives in the `skeind` crate because only that crate's tests are given
+the path of the built `skeind` binary, and its `tests/common` helpers
+start it. The `skein-tray` crate holds the unit tests of the pure modules.
+
+### The flows
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant H as skein-tray
+    participant D as skeind
+    participant O as OS opener
+    participant A as Skein app
+    H->>D: 1 connect, hello with clientKind tray and no capabilities
+    D-->>H: 2 hello reply
+    loop every 3 s
+        H->>D: 3 request status
+        D-->>H: 4 running harnesses
+    end
+    U->>H: 5 click Open Skein
+    H->>O: 6 open scheme://open
+    O->>A: 7 raise the window
+    U->>H: 8 click Stop daemon in the submenu
+    H->>D: 9 request stop
+    D-->>H: 10 reply with the running harnesses
+    D->>D: 11 shut down, harnesses stopped
+    D-->>H: 12 socket closes
+    H->>H: 13 exit 0
+```
+
+Figure 10: the tray helper's life as a client of skeind. Renders section
+"Slice 10 as built (#799)", and `crates/skein-tray/src/session.rs` and
+`shell.rs`; the text is authoritative (non-normative).
+
+1. The helper connects and says it is a `tray` client with no capabilities.
+2. The daemon accepts the hello.
+3. The first status is read at once, then every 3 s.
+4. Each reply refreshes the count, and the menu changes only if it differs.
+5. The user clicks `Open Skein`.
+6. The helper asks the OS to open `<scheme>://open`.
+7. The OS hands the link to the app, which raises its window.
+8. The user opens the submenu, which lists the running harnesses, and
+   clicks `Stop daemon`.
+9. The helper sends `stop`.
+10. The reply names the harnesses about to end. They are logged.
+11. The daemon runs the shutdown of slice 9.
+12. The daemon closes the connection after the reply is delivered.
+13. The helper sees the close and exits 0.
+
+### Left for later
+
+- #800: the app bundles the helper and starts it after the daemon, passing
+  `--identifier`, `--data-dir`, `--log-dir`, `--scheme` and `--label`. It
+  restarts the helper on launch when the daemon is up and the helper is
+  not.
+- A try on a Linux desktop (GNOME with and without the AppIndicator
+  extension, KDE), and the system packages in the workspace CI job.
+
+### Verified on
+
+Windows and macOS. The whole gate ran on both: fmt, clippy and tests for
+the workspace and for `app/src-tauri`, then tsc, vitest and biome. That
+includes the two tests in `crates/skeind/tests/tray.rs` against a real
+`skeind`.
+
+Windows, live: the helper ran against an isolated `skeind` with one shell
+harness running. It connected and stayed up with no icon warning in its
+log. When the daemon process was ended, the helper exited by itself
+within seconds. Started with no daemon, it exited with code 1.
+
+macOS: the binary builds. Run over ssh with no daemon, it exited with
+code 1. The icon was not run there, because a tray icon needs a GUI
+session.
+
+Windows, on screen (the gate renders no pixels, so Stefan looked,
+2026-12-04): the icon shows in the notification area with the tooltip
+"Skein (tray test): 1 harness running". The menu and the stop submenu
+match the shape above. Open Skein brought the running release app to
+the front. Stop daemon and 1 harness ended the test daemon and its
+harness, and the icon went away; the helper's log names the harness and
+then the socket closing.
+
+macOS, on screen: not confirmed by a person when this was written.
+
+Linux was not built and no desktop environment was tried.
 
 ## The event stream
 

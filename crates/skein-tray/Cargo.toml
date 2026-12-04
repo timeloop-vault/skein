@@ -1,0 +1,27 @@
+[package]
+name = "skein-tray"
+version = "0.1.0"
+description = "The Skein tray-icon helper: a client of the skeind daemon that owns only the icon and its menu."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json = "1"
+skein-client = { path = "../skein-client" }
+skein-proto = { path = "../skein-proto" }
+tokio = { version = "1", features = ["rt", "macros", "time", "sync"] }
+tracing = "0.1"
+tracing-appender = "0.2"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tray-icon = "0.28"
+tao = "0.38"
+open = "5"
+png = "0.18"
+
+[[bin]]
+name = "skein-tray"
+path = "src/main.rs"
