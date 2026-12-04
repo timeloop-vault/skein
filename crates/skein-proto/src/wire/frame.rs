@@ -8,7 +8,7 @@ pub const MAX_FRAME_LEN: u32 = 64 * 1024 * 1024;
 pub const MAX_HELLO_LEN: u32 = 64 * 1024;
 
 /// What a frame carries. Frozen across versions: the header and kinds
-/// `0x01`/`0x02`. Kinds `0x20` and above are reserved for #796.
+/// `0x01`/`0x02`. Kinds `0x20` and above came with #796 (protocol version 2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum FrameKind {
@@ -22,6 +22,29 @@ pub enum FrameKind {
     ResponseJson = 0x11,
     /// Daemon to client, the raw `Reply::Bytes` payload; same channel.
     ResponseBytes = 0x12,
+    /// Client to daemon, JSON `Request`; channel is the request id. The
+    /// daemon runs it synchronously, in arrival order, before reading the
+    /// next frame, and answers with `ResponseJson` / `ResponseBytes`.
+    RequestNow = 0x20,
+    /// Daemon to client, one stream item as JSON; channel is the id of the
+    /// request that opened the stream.
+    StreamJson = 0x21,
+    /// Daemon to client, one stream item as raw bytes (PTY output: no
+    /// base64, no JSON); same channel.
+    StreamBytes = 0x22,
+    /// Daemon to client, empty; same channel. Exactly one per stream and
+    /// the last frame on that channel; the id is free again after it.
+    StreamEnd = 0x23,
+    /// Client to daemon, empty; channel is the stream's id. The client
+    /// stops listening; the daemon answers with `StreamEnd`.
+    StreamClose = 0x24,
+    /// Client to daemon, JSON `Subscribe`; channel is a fresh request id.
+    /// Answered with `ResponseJson` `{"ok": <Replay>}`, after which the
+    /// channel is a stream of `Event` frames until `StreamClose` /
+    /// `StreamEnd`.
+    Subscribe = 0x30,
+    /// Daemon to client, JSON `LoggedEvent`; channel is the subscribe's id.
+    Event = 0x31,
 }
 
 impl TryFrom<u8> for FrameKind {
@@ -34,6 +57,13 @@ impl TryFrom<u8> for FrameKind {
             0x10 => Ok(Self::Request),
             0x11 => Ok(Self::ResponseJson),
             0x12 => Ok(Self::ResponseBytes),
+            0x20 => Ok(Self::RequestNow),
+            0x21 => Ok(Self::StreamJson),
+            0x22 => Ok(Self::StreamBytes),
+            0x23 => Ok(Self::StreamEnd),
+            0x24 => Ok(Self::StreamClose),
+            0x30 => Ok(Self::Subscribe),
+            0x31 => Ok(Self::Event),
             other => Err(WireError::UnknownKind(other)),
         }
     }

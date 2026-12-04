@@ -2,13 +2,16 @@
 //! response envelope and endpoint naming. Pure and synchronous; reading and
 //! writing frames over a transport is the other crates' job.
 //!
-//! Kinds `0x20` and above are reserved for #796 (events, PTY channels).
+//! Kinds `0x20` and above (#796) carry synchronous requests, per-call
+//! streams (PTY output, adapter events) and the event subscription; their
+//! payload types and codecs are in `stream`.
 
 pub mod endpoint;
 pub mod error;
 pub mod frame;
 pub mod hello;
 pub mod response;
+pub mod stream;
 
 pub use endpoint::Endpoint;
 pub use error::WireError;
@@ -18,6 +21,12 @@ pub use hello::{
     peek_proto_version, refused_message, refused_reply,
 };
 pub use response::{decode_response, encode_response};
+pub use stream::{
+    StreamItem, StreamKind, Subscribe, decode_json_item, decode_pty_event, encode_json_item,
+    encode_pty_event,
+};
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_stream;

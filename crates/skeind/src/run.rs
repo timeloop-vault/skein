@@ -56,8 +56,8 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         link,
         HelloInfo {
             build: build_info::version().to_string(),
-            instance_id: d.event_seq.instance_id().to_string(),
         },
+        Arc::clone(&d.event_seq),
     );
 
     if let Some(s) = d.agent_api_server.take() {

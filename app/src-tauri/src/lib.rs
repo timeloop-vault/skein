@@ -30,7 +30,10 @@ mod review;
 mod review_surface;
 pub(crate) use skein_daemon::room_paths;
 mod setup;
+mod socket_events;
 mod socket_link;
+#[cfg(test)]
+mod socket_test_support;
 pub(crate) use skein_daemon::stream_sink;
 mod tauri_client;
 mod tauri_event_sink;

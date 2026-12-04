@@ -14,10 +14,14 @@ use skein_proto::{Reply, Request, Response};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Semaphore;
 
-use super::support::{FakeLink, raw_connect, raw_handshake, read_response, serve, within};
+use super::support::{
+    FakeLink, raw_connect, raw_handshake, read_response, serve, within, write_frame, write_request,
+};
+use super::support_streams::{ensure_running, eventually};
 use crate::dispatch::ClientStream;
 use crate::transport::DaemonLink;
 use crate::transport::connection::MAX_IN_FLIGHT;
+use skein_proto::streams::PtyEvent;
 
 fn read_file(path: &str) -> Request {
     Request::Fs(FsRequest::ReadFileText { path: path.into() })
@@ -112,6 +116,84 @@ impl DaemonLink for GatedLink {
     fn request_now(&self, _request: Request, _stream: Option<ClientStream>) -> Response {
         Err("not used".to_owned())
     }
+}
+
+/// Keeps the stream of a stream-opening request (answering it at once) and
+/// holds every other request until the test opens the gate.
+struct StreamKeepingLink {
+    gate: Arc<Semaphore>,
+    outstanding: Arc<AtomicUsize>,
+    stream: parking_lot::Mutex<Option<ClientStream>>,
+}
+
+impl DaemonLink for StreamKeepingLink {
+    fn request(
+        &self,
+        _request: Request,
+        stream: Option<ClientStream>,
+    ) -> BoxFuture<'static, Response> {
+        if stream.is_some() {
+            *self.stream.lock() = stream;
+            return async { Ok(Reply::Json(json!("opened"))) }.boxed();
+        }
+        self.outstanding.fetch_add(1, Ordering::SeqCst);
+        let gate = Arc::clone(&self.gate);
+        async move {
+            gate.acquire().await.unwrap().forget();
+            Ok(Reply::Json(json!("done")))
+        }
+        .boxed()
+    }
+
+    fn request_now(&self, _request: Request, _stream: Option<ClientStream>) -> Response {
+        Err("not used".to_owned())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stream_close_is_processed_at_the_in_flight_cap() {
+    let link = Arc::new(StreamKeepingLink {
+        gate: Arc::new(Semaphore::new(0)),
+        outstanding: Arc::new(AtomicUsize::new(0)),
+        stream: parking_lot::Mutex::new(None),
+    });
+    let s = serve(link.clone());
+    let mut raw = raw_connect(s.endpoint()).await;
+    raw_handshake(&mut raw).await;
+
+    write_request(&mut raw, 1, &ensure_running()).await;
+    assert_eq!(read_response(&mut raw).await.0, 1);
+    eventually("the stream reaches the handler", || {
+        link.stream.lock().is_some()
+    })
+    .await;
+
+    let mut all = Vec::new();
+    for n in 0..MAX_IN_FLIGHT {
+        all.extend(request_frame(
+            u32::try_from(n).unwrap() + 2,
+            &read_file("x"),
+        ));
+    }
+    raw.write_all(&all).await.unwrap();
+    raw.flush().await.unwrap();
+    within("cap reached", async {
+        while link.outstanding.load(Ordering::SeqCst) < MAX_IN_FLIGHT {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await;
+
+    write_frame(&mut raw, FrameKind::StreamClose, 1, &[]).await;
+    let ClientStream::Pty(sink) = link.stream.lock().take().unwrap() else {
+        panic!("not a pty stream")
+    };
+    // None of the held requests has been released.
+    eventually("the close is processed", || {
+        sink.send(PtyEvent::Data { chunk: "x".into() }).is_err()
+    })
+    .await;
+    assert_eq!(link.outstanding.load(Ordering::SeqCst), MAX_IN_FLIGHT);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

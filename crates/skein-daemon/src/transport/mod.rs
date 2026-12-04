@@ -6,8 +6,10 @@
 //! Client to daemon (#794): [`DaemonLink`], one request in, one response out.
 //! [`InProcessLink`] runs it on the [`Dispatcher`] in the same process; the
 //! socket server (#795) serves any [`DaemonLink`] to other processes: [`SocketServer`]
-//! in `listener`, the per-connection hello and request loop in `connection`,
-//! frame reading and writing in `frame_io`.
+//! in `listener`, the per-connection hello and frame loop in `connection`,
+//! frame reading and writing in `frame_io`. Since #796 a connection also
+//! carries per-call streams (`streams`), the event subscription (`events`)
+//! and `RequestNow`; `outgoing` is its one writer queue.
 //!
 //! [`Dispatcher`]: crate::dispatch::Dispatcher
 
@@ -22,12 +24,15 @@ use crate::dispatch::{ClientStream, Dispatcher};
 use crate::event_sink::SharedEventSink;
 
 mod connection;
+mod events;
 mod frame_io;
 mod listener;
 #[cfg(unix)]
 mod listener_unix;
 #[cfg(windows)]
 mod listener_win;
+mod outgoing;
+mod streams;
 
 pub use connection::HelloInfo;
 pub use listener::{ClaimedEndpoint, SocketServer};

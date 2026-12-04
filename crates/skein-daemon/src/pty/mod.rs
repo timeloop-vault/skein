@@ -80,7 +80,6 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use portable_pty::{ChildKiller, CommandBuilder, PtySize, native_pty_system};
-use serde::Serialize;
 
 use crate::agent_endpoint::HarnessIdentity;
 use crate::harness_config::HarnessConfig;
@@ -88,25 +87,7 @@ use crate::harness_kind::HarnessKind;
 use crate::spawn_settings::SpawnSettings;
 use crate::stream_sink::StreamSink;
 
-/// Events the PTY reader thread streams to the frontend. Tagged so the
-/// JS side can branch on `kind`: `data` chunks become terminal output,
-/// `exit` triggers the "Press Enter for shell, R to retry" UX.
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum PtyEvent {
-    Data {
-        chunk: String,
-    },
-    Exit {
-        code: Option<u32>,
-    },
-    /// The grid size a frame stream is drawn at. Frames mode only: sent on
-    /// attach and before the redraw of a size change.
-    Grid {
-        rows: u16,
-        cols: u16,
-    },
-}
+pub use skein_proto::streams::PtyEvent;
 
 /// Errors a PTY operation can produce. Stringly-typed because they all
 /// flow back to the frontend as `Result<_, String>` anyway.

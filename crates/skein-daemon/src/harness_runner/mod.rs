@@ -777,7 +777,7 @@ impl HarnessRunner {
     /// Test-only: stop (or resume) the worker's own starts. Resuming also
     /// arms it, as a finished boot preparation would.
     #[cfg(test)]
-    fn pause_worker(&self, paused: bool) {
+    pub(crate) fn pause_worker(&self, paused: bool) {
         if !paused {
             self.starts_armed
                 .store(true, std::sync::atomic::Ordering::SeqCst);

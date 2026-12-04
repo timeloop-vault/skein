@@ -1,37 +1,71 @@
-//! One client connection of the socket server (#795): the hello handshake,
-//! then the request loop. Generic over the stream, so the named pipe and the
-//! Unix socket share all of it.
+//! One client connection of the socket server (#795, #796): the hello
+//! handshake, then the frame loop. Generic over the stream, so the named pipe
+//! and the Unix socket share all of it.
+//!
+//! After the hello a client may send `Request`, `RequestNow`, `StreamClose`
+//! and `Subscribe`, each on a non-zero channel; anything else closes the
+//! connection. Streams are in `streams`, the event subscription in `events`,
+//! the writer and its queue in `outgoing`.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use futures_util::FutureExt;
-use futures_util::future::BoxFuture;
 use skein_proto::wire::{
-    Capability, ClientKind, FrameKind, HelloReply, MAX_FRAME_LEN, encode_response, parse_hello,
+    Capability, ClientKind, FrameHeader, FrameKind, HelloReply, encode_response, parse_hello,
     peek_proto_version, refused_reply,
 };
 use skein_proto::{PROTO_VERSION, Request, Response};
-use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt, WriteHalf};
-use tokio::sync::{Semaphore, mpsc};
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::DaemonLink;
+use super::events::{LiveSub, subscribe};
 use super::frame_io::{read_frame, write_frame};
+use super::outgoing::{MAX_STREAM_BACKLOG, Outbox, fit, write_loop};
+use super::streams::{self, Entry, Table};
+use crate::event_seq::SeqEventSink;
 
 /// How long a new connection has to send its hello.
 const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Requests one connection may have in flight (read, not yet answered into
-/// the writer's queue); also the capacity of its outgoing queue.
+/// How long answered-but-unwritten responses get to drain after the client
+/// half-closed; then the writer is aborted and the connection is dropped.
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Requests one connection may have in flight (read, not yet written to the
+/// client).
 pub(super) const MAX_IN_FLIGHT: usize = 256;
 
-/// What the daemon says about itself in its hello reply.
+/// What the daemon says about itself in its hello reply; the instance id is
+/// the event sink's own.
 #[derive(Debug, Clone)]
 pub struct HelloInfo {
     /// The build version string.
     pub build: String,
-    /// The daemon's instance id (`SeqEventSink::instance_id`).
-    pub instance_id: String,
+}
+
+/// What every connection of a server shares.
+pub(super) struct Shared {
+    pub(super) handler: Arc<dyn DaemonLink>,
+    pub(super) events: Arc<SeqEventSink>,
+    pub(super) info: HelloInfo,
+    /// Bytes of stream frames a connection may have queued; tests lower it.
+    pub(super) backlog_cap: usize,
+}
+
+impl Shared {
+    pub(super) fn new(
+        handler: Arc<dyn DaemonLink>,
+        events: Arc<SeqEventSink>,
+        info: HelloInfo,
+    ) -> Self {
+        Self {
+            handler,
+            events,
+            info,
+            backlog_cap: MAX_STREAM_BACKLOG,
+        }
+    }
 }
 
 /// What a connection said about itself in its hello. #797 routes
@@ -43,74 +77,205 @@ struct Peer {
     capabilities: Vec<Capability>,
 }
 
-/// One encoded response on its way to the writer task.
-type Outgoing = (FrameKind, u32, Vec<u8>);
-
 /// Serves one connection until it ends. A protocol error closes this
 /// connection only.
-pub(super) async fn serve_connection<S>(
-    stream: S,
-    handler: Arc<dyn DaemonLink>,
-    info: Arc<HelloInfo>,
-) where
+pub(super) async fn serve_connection<S>(stream: S, shared: Arc<Shared>)
+where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     let (mut reader, mut writer) = tokio::io::split(stream);
 
-    let Some(peer) = handshake(&mut reader, &mut writer, &info).await else {
+    let Some(peer) = handshake(&mut reader, &mut writer, &shared).await else {
         return;
     };
     tracing::debug!(kind = ?peer.kind, "socket client connected");
 
-    // Backpressure. At most MAX_IN_FLIGHT requests are between "read from the
-    // client" and "response handed to the writer"; the permit is taken
-    // BEFORE the next frame is read, so a client at the cap is simply not
-    // read until one finishes. The outgoing queue has the same capacity, so
-    // a response's send never waits on queue space (every queued response
-    // still holds its permit); a stalled writer still blocks the tasks, which
-    // stops the read loop through the permits. No deadlock: each permit
-    // holder awaits only its handler and then `send`, and `send` fails at
-    // once when the writer is gone (client disconnected), so the permit is
-    // always released and the read loop, if it was waiting for one, goes on
-    // to see the disconnect.
+    // Backpressure. At most MAX_IN_FLIGHT requests are between "accepted" and
+    // "response written". A frame is read first; only the kinds that produce a
+    // response (`Request`, `RequestNow`, `Subscribe`) then await a permit,
+    // which travels with the response to the writer and is released after the
+    // write (see `outgoing`). So a client at the cap is not read further once
+    // one more frame is buffered: that one frame is held in memory while its
+    // permit is awaited. A `StreamClose` needs no permit and is processed as
+    // soon as it is read. No deadlock: a permit holder awaits only its handler
+    // and then a queue push that never waits, a failed writer drops its queue,
+    // permits included, and the permit wait ends when the connection dies.
     let permits = Arc::new(Semaphore::new(MAX_IN_FLIGHT));
-    let (tx, rx) = mpsc::channel::<Outgoing>(MAX_IN_FLIGHT);
-    tokio::spawn(write_loop(writer, rx));
+    let (outbox, rx) = Outbox::new(shared.backlog_cap);
+    let outbox = Arc::new(outbox);
+    let mut dead = outbox.watch_dead();
+    let mut writer_task = tokio::spawn(write_loop(writer, rx, Arc::clone(&outbox)));
+    let conn = Conn {
+        shared: Arc::clone(&shared),
+        outbox: Arc::clone(&outbox),
+        table: Arc::new(Table::default()),
+    };
+    let mut live: Option<LiveSub> = None;
 
     loop {
-        let Ok(permit) = Arc::clone(&permits).acquire_owned().await else {
+        let next = tokio::select! {
+            biased;
+            _ = dead.wait_for(|d| *d) => break,
+            next = next_frame(&mut reader) => next,
+        };
+        let Some((header, payload)) = next else {
             break;
         };
-        let (header, payload) = match read_frame(&mut reader).await {
-            Ok(Some(frame)) => frame,
-            Ok(None) => break,
-            Err(e) => {
-                tracing::warn!(error = %e, "socket client protocol error, closing");
-                break;
-            }
-        };
-        if header.kind != FrameKind::Request || header.channel == 0 {
-            tracing::warn!(kind = ?header.kind, channel = header.channel, "unexpected frame after hello, closing");
+        if header.channel == 0 {
+            tracing::warn!(kind = ?header.kind, "frame on channel 0 after hello, closing");
             break;
         }
-        // Ordering guarantee: requests are handed to the handler in arrival
-        // order (the call happens here, in the read loop). Completion order
-        // is not guaranteed; responses are matched by channel.
-        let pending = start_request(handler.as_ref(), &payload);
-        let tx = tx.clone();
-        tokio::spawn(async move {
-            let response = pending.await;
-            let (kind, body) = fit(encode_response(&response));
-            // The writer is gone when the client disconnected: drop quietly.
-            let _ = tx.send((kind, header.channel, body)).await;
-            drop(permit);
-        });
+        let channel = header.channel;
+        match header.kind {
+            FrameKind::StreamClose => {
+                conn.stream_close(channel, &mut live);
+                continue;
+            }
+            FrameKind::Request | FrameKind::RequestNow | FrameKind::Subscribe => {}
+            other => {
+                tracing::warn!(kind = ?other, channel, "unexpected frame after hello, closing");
+                break;
+            }
+        }
+        let permit = tokio::select! {
+            biased;
+            _ = dead.wait_for(|d| *d) => break,
+            permit = Arc::clone(&permits).acquire_owned() => match permit {
+                Ok(p) => p,
+                Err(_) => break,
+            },
+        };
+        match header.kind {
+            // Ordering guarantee: requests are handed to the handler in
+            // arrival order (the call happens here, in the read loop), and a
+            // `RequestNow` is completed here too. Completion order of plain
+            // requests is not guaranteed; responses are matched by channel.
+            FrameKind::Request => conn.request(channel, &payload, permit, false),
+            FrameKind::RequestNow => conn.request(channel, &payload, permit, true),
+            FrameKind::Subscribe => subscribe(
+                &shared.events,
+                &outbox,
+                &conn.table,
+                &mut live,
+                channel,
+                &payload,
+                permit,
+            ),
+            _ => unreachable!("only permit-taking kinds get here"),
+        }
+    }
+
+    // Disconnect: every sink and the subscriber go dead, the table is dropped.
+    let hard = outbox.is_dead();
+    outbox.kill();
+    if let Some(sub) = live.take() {
+        sub.close(&shared.events);
+    }
+    conn.table.clear();
+    if hard {
+        // The client is gone or too slow to be written to: do not wait.
+        writer_task.abort();
+    } else {
+        // A clean end (the client closed its side): let what was answered
+        // reach it. Every permit back means every response is written. The
+        // wait ends early when the writer fails, and after DRAIN_TIMEOUT
+        // (a handler that never answers must not hold this task forever);
+        // then the writer is aborted.
+        let all = u32::try_from(MAX_IN_FLIGHT).unwrap_or(u32::MAX);
+        tokio::select! {
+            drained = permits.acquire_many(all) => {
+                if drained.is_ok() {
+                    outbox.finish();
+                } else {
+                    writer_task.abort();
+                }
+            }
+            _ = &mut writer_task => {}
+            () = tokio::time::sleep(DRAIN_TIMEOUT) => {
+                tracing::debug!("socket client left responses unwritten, giving up on them");
+                writer_task.abort();
+            }
+        }
     }
     tracing::debug!("socket client disconnected");
 }
 
+/// Reads one frame; `None` ends the connection.
+async fn next_frame<R: AsyncRead + Unpin>(reader: &mut R) -> Option<(FrameHeader, Vec<u8>)> {
+    match read_frame(reader).await {
+        Ok(Some(frame)) => Some(frame),
+        Ok(None) => None,
+        Err(e) => {
+            tracing::warn!(error = %e, "socket client protocol error, closing");
+            None
+        }
+    }
+}
+
+/// What the frame handlers of one connection work with.
+struct Conn {
+    shared: Arc<Shared>,
+    outbox: Arc<Outbox>,
+    table: Arc<Table>,
+}
+
+impl Conn {
+    /// Decodes one request and hands it to the handler NOW; its response is
+    /// queued when it completes (at once for `now`).
+    fn request(&self, channel: u32, payload: &[u8], permit: OwnedSemaphorePermit, now: bool) {
+        let request: Request = match serde_json::from_slice(payload) {
+            Ok(r) => r,
+            Err(e) => {
+                self.respond(channel, &Err(format!("malformed request: {e}")), permit);
+                return;
+            }
+        };
+        let stream = match request.stream_kind() {
+            None => None,
+            Some(kind) => match streams::open(kind, channel, &self.outbox, &self.table) {
+                Ok(s) => Some(s),
+                Err(e) => {
+                    self.respond(channel, &Err(e), permit);
+                    return;
+                }
+            },
+        };
+        if now {
+            let response = self.shared.handler.request_now(request, stream);
+            self.respond(channel, &response, permit);
+            return;
+        }
+        let pending = self.shared.handler.request(request, stream);
+        let outbox = Arc::clone(&self.outbox);
+        tokio::spawn(async move {
+            let response = pending.await;
+            let (kind, body) = fit(encode_response(&response));
+            outbox.send_response(kind, channel, body, permit);
+        });
+    }
+
+    fn respond(&self, channel: u32, response: &Response, permit: OwnedSemaphorePermit) {
+        let (kind, body) = fit(encode_response(response));
+        self.outbox.send_response(kind, channel, body, permit);
+    }
+
+    /// The client stops listening to `channel`; a channel with nothing open
+    /// can be a close racing the `StreamEnd`, and is ignored.
+    fn stream_close(&self, channel: u32, live: &mut Option<LiveSub>) {
+        match self.table.remove(channel) {
+            Some(Entry::Stream(state)) => state.end(),
+            Some(Entry::Subscription) => {
+                if let Some(sub) = live.take_if(|s| s.channel() == channel) {
+                    sub.close(&self.shared.events);
+                }
+            }
+            None => tracing::warn!(channel, "StreamClose for a channel with nothing open"),
+        }
+    }
+}
+
 /// Reads the hello within [`HELLO_TIMEOUT`] and answers it; `None` closes.
-async fn handshake<R, W>(reader: &mut R, writer: &mut W, info: &HelloInfo) -> Option<Peer>
+async fn handshake<R, W>(reader: &mut R, writer: &mut W, shared: &Shared) -> Option<Peer>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
@@ -156,8 +321,8 @@ where
     };
     let reply = HelloReply::Ok {
         proto_version: PROTO_VERSION,
-        build: info.build.clone(),
-        instance_id: info.instance_id.clone(),
+        build: shared.info.build.clone(),
+        instance_id: shared.events.instance_id().to_owned(),
     };
     if !send_hello_reply(writer, &reply).await {
         return None;
@@ -175,56 +340,4 @@ async fn send_hello_reply<W: AsyncWrite + Unpin>(writer: &mut W, reply: &HelloRe
     write_frame(writer, FrameKind::HelloReply, 0, &body)
         .await
         .is_ok()
-}
-
-/// Decodes one request and hands it to the handler NOW, returning the
-/// future of its response; bad JSON is a ready error response.
-fn start_request(handler: &dyn DaemonLink, payload: &[u8]) -> BoxFuture<'static, Response> {
-    let request: Request = match serde_json::from_slice(payload) {
-        Ok(r) => r,
-        Err(e) => {
-            let response = Err(format!("malformed request: {e}"));
-            return async move { response }.boxed();
-        }
-    };
-    // No stream over the socket until #796; the dispatcher already answers
-    // "<name> needs a stream" for those, which only needs the pointer.
-    let fut = handler.request(request, None);
-    async move {
-        fut.await.map_err(|e| {
-            if e.ends_with("needs a stream") {
-                format!("{e}; streams are not available over the socket yet (#796)")
-            } else {
-                e
-            }
-        })
-    }
-    .boxed()
-}
-
-/// A response too long for one frame becomes an error response.
-fn fit((kind, body): (FrameKind, Vec<u8>)) -> (FrameKind, Vec<u8>) {
-    if u32::try_from(body.len()).is_ok_and(|n| n <= MAX_FRAME_LEN) {
-        return (kind, body);
-    }
-    let too_long: Response = Err(format!(
-        "response of {} bytes exceeds the {MAX_FRAME_LEN} byte frame limit",
-        body.len()
-    ));
-    encode_response(&too_long)
-}
-
-/// The one writer of a connection, so frames never interleave. Ends when
-/// every sender is gone or the stream fails.
-async fn write_loop<S>(mut writer: WriteHalf<S>, mut rx: mpsc::Receiver<Outgoing>)
-where
-    S: AsyncWrite + Unpin,
-{
-    while let Some((kind, channel, body)) = rx.recv().await {
-        if let Err(e) = write_frame(&mut writer, kind, channel, &body).await {
-            tracing::debug!(error = %e, "socket write failed, dropping responses");
-            return;
-        }
-    }
-    let _ = writer.shutdown().await;
 }

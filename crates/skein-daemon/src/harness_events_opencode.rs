@@ -26,7 +26,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use serde::Serialize;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
@@ -34,110 +33,7 @@ use crate::db::Database;
 use crate::harness_actions_opencode;
 use connection::run_adapter;
 
-/// Semantic events emitted to the frontend. Mirrors the shape of
-/// `ClaudeEvent` so the translator in `harnessEvents.ts` can keep
-/// the same policy structure.
-///
-/// We keep this slightly richer than the state machine needs today —
-/// `SessionCreated` carries the sessionID so the frontend can take
-/// over session-id capture from chapter 5's sqlite snapshot-poll.
-/// L7 (cross-harness activity feed) will want `ToolUseStart` /
-/// `MessageDelta` for the "h1b just used the Edit tool" line.
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum OpencodeEvent {
-    /// SSE connected. Fires on every successful (re)connect, not just
-    /// the first; the frontend relies on that to re-arm the
-    /// authoritative source that `SessionEnd` detached.
-    Connected,
-    /// Assumed-idle baseline emitted after each (re)connect. Not an
-    /// observed transition: opencode sends no baseline, so this is a
-    /// guess the frontend applies quietly (no notification), unlike a
-    /// real `session.status idle`, which stays `SessionIdle`.
-    SessionBaselineIdle,
-    /// opencode created a session in-process. Frontend uses
-    /// `session_id` to capture the auto-allocated id for resume
-    /// (replaces the chapter 5 sqlite snapshot-poll path).
-    ///
-    /// `parent_id` is `/event`'s own root/child signal (#116): a
-    /// subagent (task-tool) child session always carries its parent's
-    /// id here; a root session never does. Carried verbatim — `null`
-    /// on the wire, not omitted — so the frontend can tell "root" from
-    /// "we don't know yet" without a second round trip.
-    SessionCreated {
-        session_id: String,
-        parent_id: Option<String>,
-    },
-    /// A user-role message landed in a session known to be a ROOT
-    /// (#116). The frontend's cue to follow opencode's own `/new` and
-    /// in-TUI `/sessions` picker switches onto the resumed/new session
-    /// — the picker publishes nothing to `/event` itself
-    /// (sst/opencode#5409), so the first observable sign of a switch
-    /// is this user message. Never fires for a subagent's own child
-    /// session, which also gets user-role messages but must never be
-    /// followed. Independent of `UserMessageAgent` below — this fires
-    /// whether or not opencode stamped an `agent`/`mode` field.
-    RootSessionPrompted { session_id: String },
-    /// `session.status` with `status.type === "busy"`.
-    SessionBusy,
-    /// `session.status` with `status.type === "idle"`. The "Claude
-    /// is done, awaiting user" signal.
-    SessionIdle,
-    /// Streaming model output. Aggregated by the frontend — many
-    /// per turn, treated as "still running."
-    MessageDelta,
-    /// Tool call started. Currently unused for state policy; will
-    /// power the L7 activity feed.
-    ToolUseStart { name: String },
-    /// A user message was recorded, and opencode stamped it with the
-    /// agent it was sent to (#248). The closest thing opencode exposes to
-    /// "which agent is this harness on": the user can switch agent
-    /// mid-session (Tab, `switch_agent`, `@` mentions), and every user
-    /// message records the one selected when it was sent.
-    ///
-    /// User messages only. An assistant message reports the agent that
-    /// *produced* it, and a compaction turn reports `compaction` — which
-    /// is not an agent anyone picked. `session_id` is carried because
-    /// `/event` is instance-wide: a subagent's child session reports its
-    /// own agent on the same stream, and only the frontend knows which
-    /// session is the harness's own.
-    UserMessageAgent { session_id: String, agent: String },
-    /// A permission dialog opened for a tool call — opencode's
-    /// equivalent of Claude Code's `PermissionRequest` hook (#86). The
-    /// harness is blocked until the user answers. Not filtered by
-    /// session: a subagent's child session blocks the same turn just as
-    /// much as the harness's own.
-    PermissionAsked {
-        request_id: String,
-        session_id: String,
-    },
-    /// The dialog above was answered — `allow`, `deny` or `once` all
-    /// land here, since all three unblock the harness the same way.
-    PermissionReplied {
-        request_id: String,
-        session_id: String,
-    },
-    /// opencode's `question` tool blocked mid-turn on user input.
-    /// Distinct from a permission dialog (a different tool, no
-    /// allow/deny/patterns), but the same "harness cannot proceed"
-    /// consequence for the activity phase.
-    QuestionAsked {
-        request_id: String,
-        session_id: String,
-    },
-    /// The question above was answered (`question.replied`) or
-    /// dismissed (`question.rejected`) — both unblock the harness, so
-    /// both collapse to one event here.
-    QuestionResolved {
-        request_id: String,
-        session_id: String,
-    },
-    /// Server disconnected after a successful connect. Frontend
-    /// falls back to L2a until the next reconnect succeeds. Initial
-    /// cold-connect failures don't fire this — that case is normal
-    /// while opencode is still binding its port.
-    SessionEnd,
-}
+pub use skein_proto::streams::OpencodeEvent;
 
 /// One live adapter. Holds the cancellation signal (dropping fires
 /// it via the `Notify` so the background task wakes up and exits)

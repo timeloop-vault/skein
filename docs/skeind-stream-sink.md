@@ -5,8 +5,8 @@ A daemon cannot import `tauri::ipc` (#575). `EventSink` (#577, see
 `StreamSink<T>` covers the stream one call opens: PTY output, harness
 events, watcher ticks. Each command is now a thin Tauri wrapper that
 wraps its `ipc::Channel` in a `TauriChannelSink` and calls a Tauri-free
-`_impl`. A network transport (#580 onward) will implement the same
-trait later, with no change to the impls.
+`_impl`. The socket (#796) implements the same trait, with no change to
+the impls, see "On the socket" below.
 
 Figure: the stream path and the binary-read path. Renders
 `stream_sink.rs` and `tauri_stream_sink.rs` in `app/src-tauri/src`;
@@ -20,8 +20,8 @@ flowchart LR
     E --> S["StreamSink (stream_sink.rs, Tauri-free)"]
     S --> T
     T --> C["Webview Channel.onmessage"]
-    S -.-> N["Network transport (#580+)"]
-    N -.-> R["Remote client"]
+    S -.-> N["Socket sink (transport/streams.rs, #796)"]
+    N -.-> R["Socket client"]
     B["_impl returns Vec of u8"] --> W2["Wrapper wraps in ipc::Response"]
     W2 --> C2["Webview invoke result"]
 ```
@@ -45,7 +45,37 @@ flowchart LR
 `Vec<u8>`; only the wrappers build `tauri::ipc::Response`. Decision for
 this phase: bytes in, bytes out, in-process only. Deferred: whether the
 wire carries binary frames or base64 in JSON (recon open question 9),
-to be decided with the transport (#580 onward).
+to be decided with the transport (#580 onward). Decided for streams in
+#796: a PTY chunk is a raw `StreamBytes` frame. Binary reads still travel
+in a response: `ResponseBytes` carries `Reply::Bytes` as it is, no
+base64.
+
+## On the socket (#796)
+
+`transport/streams.rs` has `SocketSink<T>`, the `StreamSink<T>` of a
+stream opened by a request on the socket. The connection chooses it from
+`Request::stream_kind()` and passes it to the handler as a `ClientStream`
+variant (`Unit`, `Pty`, `Claude`, `Opencode`). The command sees the same
+trait as with Tauri.
+
+- Encoding. A `PtyEvent::Data` is a `StreamBytes` frame with the chunk's
+  bytes. The other `PtyEvent`s, `ClaudeEvent`, `OpencodeEvent` and `()` are
+  `StreamJson` frames. The codecs are in `skein-proto` `wire/stream.rs`.
+- `send` never blocks. It queues on the connection's outgoing queue and
+  fails when the stream has ended, the connection is gone, an item is over
+  the frame limit, or the connection's backlog passed its cap (which also
+  closes the connection). A failed send is handled as the table above
+  says, per command.
+- Dropping the sink ends the stream with exactly one `StreamEnd`. The
+  client's `StreamClose` ends it too, and later sends fail.
+- On the client side the app's `SocketLink` decodes each item and calls the
+  command's own sink from a forwarder task, so the Tauri channel sink and
+  the engines are unchanged.
+- The six requests that open a stream are every row above except
+  `hermes_work_attach`, which `stream_kind()` does not list.
+
+The wire is in [skeind-p2b-design.md](skeind-p2b-design.md), "Slice 7 as
+built (#796)".
 
 ## Deliberate leftovers
 

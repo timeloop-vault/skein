@@ -17,6 +17,10 @@ pub enum WireError {
     BadJson(serde_json::Error),
     /// A frame of this kind is not a response.
     WrongKind(FrameKind),
+    /// A raw-bytes stream item that should have been UTF-8 text was not.
+    BadUtf8,
+    /// A raw-bytes stream item arrived on a stream whose items are JSON.
+    UnexpectedBytes,
 }
 
 impl fmt::Display for WireError {
@@ -30,7 +34,9 @@ impl fmt::Display for WireError {
                 )
             }
             Self::BadJson(e) => write!(f, "bad JSON in frame payload: {e}"),
-            Self::WrongKind(kind) => write!(f, "{kind:?} frame is not a response"),
+            Self::WrongKind(kind) => write!(f, "{kind:?} frame is not the kind expected here"),
+            Self::BadUtf8 => write!(f, "stream item bytes are not valid UTF-8"),
+            Self::UnexpectedBytes => write!(f, "raw bytes on a stream of JSON items"),
         }
     }
 }

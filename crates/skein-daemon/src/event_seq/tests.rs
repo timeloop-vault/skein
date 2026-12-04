@@ -183,3 +183,135 @@ fn inner_error_is_returned_and_event_stays_logged() {
     let st = sink.stamp("a", "{}".into());
     assert_eq!(sink.deliver("a", st), Err("boom".to_owned()));
 }
+
+#[derive(Default)]
+struct Sub {
+    got: Mutex<Vec<u64>>,
+    alive_for: Mutex<Option<usize>>,
+    calls: Mutex<usize>,
+}
+
+impl EventSubscriber for Sub {
+    fn deliver(&self, event: &LoggedEvent) -> bool {
+        self.got.lock().unwrap().push(event.seq);
+        let mut calls = self.calls.lock().unwrap();
+        *calls += 1;
+        self.alive_for.lock().unwrap().is_none_or(|n| *calls < n)
+    }
+}
+
+fn live(sink: &Arc<SeqEventSink>, since: u64) -> (Replay, SubscriptionId, Arc<Sub>) {
+    let sub = Arc::new(Sub::default());
+    let (r, id) = sink.subscribe_live(sink.instance_id(), since, sub.clone());
+    (r, id, sub)
+}
+
+fn emit(sink: &SeqEventSink, n: usize) {
+    for _ in 0..n {
+        sink.emit_json("a", "{}".into()).unwrap();
+    }
+}
+
+fn got(s: &Sub) -> Vec<u64> {
+    s.got.lock().unwrap().clone()
+}
+
+#[test]
+fn replay_then_live_exactly_once() {
+    let (sink, _) = make(None, false);
+    emit(&sink, 3);
+    let (r, _, sub) = live(&sink, 1);
+    assert_eq!(seqs(&r), vec![2, 3]);
+    assert_eq!(got(&sub), Vec::<u64>::new());
+    emit(&sink, 1);
+    assert_eq!(got(&sub), vec![4]);
+}
+
+#[test]
+fn stamped_before_subscribe_delivered_after_is_not_duplicated() {
+    let (sink, _) = make(None, false);
+    emit(&sink, 1);
+    let a = sink.stamp("a", "{}".into());
+    let (r, _, sub) = live(&sink, a.seq - 1);
+    assert_eq!(seqs(&r), vec![a.seq]);
+    sink.deliver("a", a).unwrap();
+    assert_eq!(got(&sub), Vec::<u64>::new());
+    emit(&sink, 1);
+    assert_eq!(got(&sub), vec![3]);
+}
+
+#[test]
+fn gaps_register_live() {
+    let (sink, _) = make(Some((2, usize::MAX)), false);
+    emit(&sink, 5);
+    let cases: [(&str, u64); 3] = [("other", 4), ("", 0), ("", 9)];
+    let mut subs = Vec::new();
+    for (inst, since) in cases {
+        let inst = if inst.is_empty() {
+            sink.instance_id()
+        } else {
+            inst
+        };
+        let sub = Arc::new(Sub::default());
+        let (r, _) = sink.subscribe_live(inst, since, sub.clone());
+        assert_eq!(r, Replay::Gap { seq: 5 });
+        subs.push(sub);
+    }
+    emit(&sink, 1);
+    for s in subs {
+        assert_eq!(got(&s), vec![6]);
+    }
+}
+
+#[test]
+fn unlogged_event_arrives_live_with_its_seq() {
+    let (sink, _) = make(None, false);
+    let (_, _, sub) = live(&sink, 0);
+    sink.emit_json("harness-action", "{}".into()).unwrap();
+    assert_eq!(got(&sub), vec![1]);
+}
+
+#[test]
+fn false_removes_and_unsubscribe_stops_and_floors_differ() {
+    let (sink, _) = make(None, false);
+    let (_, _, quitter) = live(&sink, 0);
+    *quitter.alive_for.lock().unwrap() = Some(2);
+    let (_, id, stopped) = live(&sink, 0);
+    emit(&sink, 3);
+    assert_eq!(got(&quitter), vec![1, 2]);
+    sink.unsubscribe(id);
+    emit(&sink, 1);
+    assert_eq!(got(&stopped), vec![1, 2, 3]);
+    let (_, _, late) = live(&sink, 0);
+    emit(&sink, 1);
+    assert_eq!(got(&late), vec![5]);
+    assert_eq!(got(&quitter), vec![1, 2]);
+}
+
+#[test]
+fn inner_error_still_reaches_subscribers() {
+    let (sink, _) = make(None, true);
+    let (_, _, sub) = live(&sink, 0);
+    assert_eq!(sink.emit_json("a", "{}".into()), Err("boom".to_owned()));
+    assert_eq!(got(&sub), vec![1]);
+}
+
+#[test]
+fn concurrent_emit_and_subscribe_loses_and_duplicates_nothing() {
+    let (sink, _) = make(None, false);
+    let handles: Vec<_> = (0..8)
+        .map(|_| {
+            let s = sink.clone();
+            std::thread::spawn(move || emit(&s, 200))
+        })
+        .collect();
+    std::thread::yield_now();
+    let (r, _, sub) = live(&sink, 0);
+    for h in handles {
+        h.join().unwrap();
+    }
+    let mut all = seqs(&r);
+    all.extend(got(&sub));
+    all.sort_unstable();
+    assert_eq!(all, (1..=1600).collect::<Vec<_>>());
+}

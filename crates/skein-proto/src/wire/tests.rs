@@ -35,6 +35,13 @@ fn header_decode_round_trips() {
         FrameKind::Request,
         FrameKind::ResponseJson,
         FrameKind::ResponseBytes,
+        FrameKind::RequestNow,
+        FrameKind::StreamJson,
+        FrameKind::StreamBytes,
+        FrameKind::StreamEnd,
+        FrameKind::StreamClose,
+        FrameKind::Subscribe,
+        FrameKind::Event,
     ] {
         let h = FrameHeader::new(kind, 0xdead_beef, 1234);
         assert_eq!(FrameHeader::decode(&h.encode()).unwrap(), h);
@@ -62,24 +69,31 @@ fn frame_kind_values_are_pinned() {
         (0x10, FrameKind::Request),
         (0x11, FrameKind::ResponseJson),
         (0x12, FrameKind::ResponseBytes),
+        (0x20, FrameKind::RequestNow),
+        (0x21, FrameKind::StreamJson),
+        (0x22, FrameKind::StreamBytes),
+        (0x23, FrameKind::StreamEnd),
+        (0x24, FrameKind::StreamClose),
+        (0x30, FrameKind::Subscribe),
+        (0x31, FrameKind::Event),
     ] {
+        assert_eq!(kind as u8, byte);
         assert_eq!(FrameKind::try_from(byte).unwrap(), kind);
     }
 }
 
 #[test]
 fn unknown_kind_is_an_error() {
-    // 0x20 and up is reserved for #796 and unknown to this version.
-    for byte in [0x00, 0x03, 0x0f, 0x13, 0x20, 0xff] {
+    for byte in [0x00, 0x03, 0x0f, 0x13, 0x1f, 0x25, 0x2f, 0x32, 0xff] {
         assert!(matches!(
             FrameKind::try_from(byte),
             Err(WireError::UnknownKind(b)) if b == byte
         ));
     }
-    let b = [0x20, 0, 0, 0, 1, 0, 0, 0, 0];
+    let b = [0x25, 0, 0, 0, 1, 0, 0, 0, 0];
     assert!(matches!(
         FrameHeader::decode(&b),
-        Err(WireError::UnknownKind(0x20))
+        Err(WireError::UnknownKind(0x25))
     ));
 }
 
@@ -128,10 +142,10 @@ fn hello_kinds_have_the_smaller_limit() {
 #[test]
 fn hello_json_is_pinned() {
     let hello = Hello::new(ClientKind::App, vec![Capability::Design]);
-    let literal = r#"{"protoVersion":1,"clientKind":"app","capabilities":["design"]}"#;
+    let literal = r#"{"protoVersion":2,"clientKind":"app","capabilities":["design"]}"#;
     assert_eq!(serde_json::to_string(&hello).unwrap(), literal);
     assert_eq!(parse_hello(literal.as_bytes()).unwrap(), hello);
-    assert_eq!(PROTO_VERSION, 1);
+    assert_eq!(PROTO_VERSION, 2);
     assert_eq!(hello.proto_version, PROTO_VERSION);
 }
 
@@ -145,25 +159,25 @@ fn hello_names_every_kind_and_capability() {
             Capability::FilesDirty,
         ],
     );
-    let literal = r#"{"protoVersion":1,"clientKind":"tray","capabilities":["design","capture","filesDirty"]}"#;
+    let literal = r#"{"protoVersion":2,"clientKind":"tray","capabilities":["design","capture","filesDirty"]}"#;
     assert_eq!(serde_json::to_string(&hello).unwrap(), literal);
     assert_eq!(parse_hello(literal.as_bytes()).unwrap(), hello);
     let cli = Hello::new(ClientKind::Cli, vec![]);
-    let literal = r#"{"protoVersion":1,"clientKind":"cli","capabilities":[]}"#;
+    let literal = r#"{"protoVersion":2,"clientKind":"cli","capabilities":[]}"#;
     assert_eq!(serde_json::to_string(&cli).unwrap(), literal);
     // capabilities may be absent
-    let parsed = parse_hello(br#"{"protoVersion":1,"clientKind":"cli"}"#).unwrap();
+    let parsed = parse_hello(br#"{"protoVersion":2,"clientKind":"cli"}"#).unwrap();
     assert_eq!(parsed, cli);
 }
 
 #[test]
 fn hello_reply_ok_json_is_pinned() {
     let reply = HelloReply::Ok {
-        proto_version: 1,
+        proto_version: 2,
         build: "0.2.9".into(),
         instance_id: "abc123".into(),
     };
-    let literal = r#"{"status":"ok","protoVersion":1,"build":"0.2.9","instanceId":"abc123"}"#;
+    let literal = r#"{"status":"ok","protoVersion":2,"build":"0.2.9","instanceId":"abc123"}"#;
     assert_eq!(serde_json::to_string(&reply).unwrap(), literal);
     assert_eq!(parse_hello_reply(literal.as_bytes()).unwrap(), reply);
 }
@@ -171,12 +185,12 @@ fn hello_reply_ok_json_is_pinned() {
 #[test]
 fn hello_reply_refused_json_is_pinned() {
     let reply = HelloReply::Refused {
-        proto_version: 1,
+        proto_version: 2,
         client_proto_version: 7,
         message: "nope".into(),
     };
     let literal =
-        r#"{"status":"refused","protoVersion":1,"clientProtoVersion":7,"message":"nope"}"#;
+        r#"{"status":"refused","protoVersion":2,"clientProtoVersion":7,"message":"nope"}"#;
     assert_eq!(serde_json::to_string(&reply).unwrap(), literal);
     assert_eq!(parse_hello_reply(literal.as_bytes()).unwrap(), reply);
 }
@@ -213,8 +227,8 @@ fn peek_rejects_payloads_without_a_version() {
 
 #[test]
 fn refusal_names_both_versions() {
-    let m = refused_message(1, 4242);
-    assert!(m.contains('1') && m.contains("4242"), "{m}");
+    let m = refused_message(2, 4242);
+    assert!(m.contains('2') && m.contains("4242"), "{m}");
     let m = refused_message(31337, 2);
     assert!(m.contains("31337") && m.contains('2'), "{m}");
 }
@@ -302,7 +316,18 @@ fn bytes_reply_is_a_raw_frame() {
 
 #[test]
 fn decode_response_rejects_non_response_kinds() {
-    for kind in [FrameKind::Hello, FrameKind::HelloReply, FrameKind::Request] {
+    for kind in [
+        FrameKind::Hello,
+        FrameKind::HelloReply,
+        FrameKind::Request,
+        FrameKind::RequestNow,
+        FrameKind::StreamJson,
+        FrameKind::StreamBytes,
+        FrameKind::StreamEnd,
+        FrameKind::StreamClose,
+        FrameKind::Subscribe,
+        FrameKind::Event,
+    ] {
         assert!(matches!(
             decode_response(kind, br#"{"ok":1}"#),
             Err(WireError::WrongKind(k)) if k == kind
