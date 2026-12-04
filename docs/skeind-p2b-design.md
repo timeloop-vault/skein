@@ -1760,8 +1760,8 @@ log. When the daemon process was ended, the helper exited by itself
 within seconds. Started with no daemon, it exited with code 1.
 
 macOS: the binary builds. Run over ssh with no daemon, it exited with
-code 1. The icon was not run there, because a tray icon needs a GUI
-session.
+code 1. Over ssh the icon cannot be shown, because a tray icon needs a
+GUI session.
 
 Windows, on screen (the gate renders no pixels, so Stefan looked,
 2026-12-04): the icon shows in the notification area with the tooltip
@@ -1771,7 +1771,14 @@ the front. Stop daemon and 1 harness ended the test daemon and its
 harness, and the icon went away; the helper's log names the harness and
 then the socket closing.
 
-macOS, on screen: not confirmed by a person when this was written.
+macOS, on screen (Stefan ran the helper in Terminal against an isolated
+`skeind` with one shell harness, 2026-12-04): the icon shows in the menu
+bar, in colour. The menu and the stop submenu match the shape above.
+Open Skein opened the release app. Stop daemon and 1 harness ended the
+test daemon and its harness, and the helper's log names the harness and
+then the socket closing. While the helper ran, `lsappinfo` listed it as
+type `UIElement` and it was not in the visible process list, so it has
+no Dock icon.
 
 Linux was not built and no desktop environment was tried.
 
