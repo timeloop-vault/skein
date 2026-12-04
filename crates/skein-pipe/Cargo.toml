@@ -1,0 +1,36 @@
+[package]
+name = "skein-pipe"
+version = "0.1.0"
+description = "Safe wrappers over the Win32 calls for an owner-only Windows named pipe (skeind's local socket)."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+# Like skein-procprio and skein-winnotify, a deliberate exception to the
+# workspace's `unsafe_code = "forbid"`: the security-descriptor and
+# token calls cannot be made safe. Every unsafe block must carry a
+# `// SAFETY:` comment (`undocumented_unsafe_blocks = "deny"`). On other
+# OSes the crate is empty.
+[lints.rust]
+unsafe_code = "allow"
+
+[lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+too_many_lines = "allow"
+undocumented_unsafe_blocks = "deny"
+
+# Same major as the windows crate already locked, so one copy resolves.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", default-features = false, features = [
+    "std",
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_System_Threading",
+] }
+tokio = { version = "1", features = ["net"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+tokio = { version = "1", features = ["net", "macros", "rt"] }

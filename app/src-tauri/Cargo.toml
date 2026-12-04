@@ -67,6 +67,7 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync"
 # ring is already in the lockfile via other transitive deps.
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 skein-daemon = { path = "../../crates/skein-daemon" }
+skein-client = { path = "../../crates/skein-client" }
 skein-git = { path = "../../crates/skein-git" }
 skein-proto = { path = "../../crates/skein-proto" }
 skein-harness = { path = "../../crates/skein-harness" }

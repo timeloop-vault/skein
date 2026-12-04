@@ -18,7 +18,7 @@ parking_lot = "0.12"
 tracing = "0.1"
 dunce = "1.0.5"
 notify-debouncer-mini = "0.7"
-tokio = { version = "1", features = ["rt", "fs", "net", "time", "sync", "macros"] }
+tokio = { version = "1", features = ["rt", "fs", "net", "time", "sync", "macros", "io-util"] }
 futures-util = { version = "0.3", default-features = false }
 # The design preview server (#433, moved here by #581).
 axum = "0.8"
@@ -40,6 +40,10 @@ skein-procprio = { path = "../skein-procprio" }
 reqwest = { version = "0.13", default-features = false, features = ["stream", "json"] }
 tempfile = { version = "3", optional = true }
 
+[target.'cfg(windows)'.dependencies]
+# The owner-only named pipe of the socket server (#795).
+skein-pipe = { path = "../skein-pipe" }
+
 [features]
 # Exposes db::test_support to app/src-tauri's tests; never in a normal build.
 test-support = ["dep:tempfile"]
@@ -47,7 +51,9 @@ test-support = ["dep:tempfile"]
 [dev-dependencies]
 tempfile = "3"
 git2.workspace = true
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync", "test-util"] }
+# The socket server's tests drive it through the real client (#795).
+skein-client = { path = "../skein-client" }
 anyhow = "1"
 reqwest = { version = "0.13", default-features = false, features = ["stream"] }
 

@@ -1,0 +1,21 @@
+[package]
+name = "skein-client"
+version = "0.1.0"
+description = "The connecting side of skeind's local socket."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+# Must never depend on skein-daemon: a tray helper, a CLI and a mobile
+# bridge reuse this crate.
+[dependencies]
+skein-proto = { path = "../skein-proto" }
+tokio = { version = "1", features = ["net", "io-util", "sync", "rt", "time", "macros"] }
+serde_json = "1"
+tracing = "0.1"
+
+[target.'cfg(windows)'.dependencies]
+skein-pipe = { path = "../skein-pipe" }

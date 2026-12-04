@@ -47,7 +47,7 @@ impl WebviewCapture for NoClient {
 /// handle comes from that one daemon, so a test seeds `d.db` (or `d.rooms`)
 /// and the runner, phase service and the rest see the same data. The room
 /// store is never loaded, so the runner's worker starts nothing.
-pub(super) fn test_dispatcher(data_dir: &Path) -> Arc<Dispatcher> {
+pub(crate) fn test_dispatcher(data_dir: &Path) -> Arc<Dispatcher> {
     let paths = Paths {
         data_dir: data_dir.to_path_buf(),
         resource_dir: Err("no bundle in tests".to_owned()),

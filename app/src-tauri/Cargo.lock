@@ -4241,6 +4241,7 @@ dependencies = [
  "rustls",
  "serde",
  "serde_json",
+ "skein-client",
  "skein-daemon",
  "skein-git",
  "skein-harness",
@@ -4271,6 +4272,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "skein-client"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "skein-pipe",
+ "skein-proto",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "skein-daemon"
 version = "0.1.0"
 dependencies = [
@@ -4290,6 +4302,7 @@ dependencies = [
  "serde_json",
  "skein-git",
  "skein-harness",
+ "skein-pipe",
  "skein-procprio",
  "skein-proto",
  "skein-review",
@@ -4317,6 +4330,14 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.18",
+]
+
+[[package]]
+name = "skein-pipe"
+version = "0.1.0"
+dependencies = [
+ "tokio",
+ "windows",
 ]
 
 [[package]]
