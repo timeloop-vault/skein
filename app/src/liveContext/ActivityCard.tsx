@@ -53,6 +53,18 @@ const TAIL_THRESHOLD_PX = 30;
 /// is plausibly ongoing.
 const BURST_LIVE_MS = 5000;
 
+/// The tail sentinel becomes Virtuoso's Footer (it renders after the
+/// last item). Module-level so its identity is stable; the idle state
+/// arrives through Virtuoso's `context`.
+const TailFooter = ({ context }: { context?: { tailIdle: boolean } | undefined }) => (
+	<div className={`lc-tail${context?.tailIdle ? " idle" : ""}`}>
+		<span className="blinker" />
+		{context?.tailIdle ? "idle" : "tailing — new rows appear live"}
+	</div>
+);
+
+const TAIL_COMPONENTS = { Footer: TailFooter };
+
 export const ActivityCardBody = ({
 	actions,
 	liveIds,
@@ -240,21 +252,6 @@ export const ActivityCardBody = ({
 		markSeenBottom();
 	};
 
-	// The tail sentinel becomes Virtuoso's Footer (it renders after the
-	// last item). Memoised so it only re-creates when the idle state
-	// flips, not on every scroll tick.
-	const tailComponents = useMemo(
-		() => ({
-			Footer: () => (
-				<div className={`lc-tail${tailIdle ? " idle" : ""}`}>
-					<span className="blinker" />
-					{tailIdle ? "idle" : "tailing — new rows appear live"}
-				</div>
-			),
-		}),
-		[tailIdle],
-	);
-
 	// One feed item → its element. Virtuoso owns the key (computeItemKey)
 	// and the positioning, so nothing here carries a key except the
 	// expanded-burst constituents (a list within one item).
@@ -352,7 +349,8 @@ export const ActivityCardBody = ({
 				atBottomStateChange={setAtBottom}
 				initialTopMostItemIndex={Math.max(0, items.length - 1)}
 				increaseViewportBy={400}
-				components={tailComponents}
+				components={TAIL_COMPONENTS}
+				context={{ tailIdle }}
 			/>
 			{!atBottom && newCount > 0 && (
 				<button type="button" className="lc-newbelow" onClick={jumpToLatest}>

@@ -18,7 +18,7 @@ const nextId = makeIdFactory();
 /**
  * Keys a diagram's `%%{init}%%` or frontmatter `config:` may not override (both
  * go through mermaid's addDirective -> sanitize, which deletes listed keys at
- * any depth). First six = mermaid 11.17's defaults. `themeVariables`/`look`/
+ * any depth). First six = mermaid 12.x's defaults. `themeVariables`/`look`/
  * `theme` are locked because their values reach `<style>` and rough.js attrs.
  */
 export const MERMAID_SECURE_KEYS = [
@@ -47,6 +47,9 @@ export function mermaidConfig(dark: boolean): MermaidConfig {
 		startOnLoad: false,
 		securityLevel: "strict",
 		theme: dark ? "dark" : "default",
+		// mermaid 12 defaults to the bundled ELK layout; keep 11.x's look.
+		layout: "dagre",
+		look: "classic",
 		htmlLabels: false,
 		flowchart: { htmlLabels: false },
 		secure: MERMAID_SECURE_KEYS,
