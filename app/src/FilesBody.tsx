@@ -16,8 +16,9 @@
 // quit).
 
 import { invoke } from "@tauri-apps/api/core";
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FileTree } from "./FileTree.tsx";
+import { joinRootRel, leafOfRel, parentOfRel, registerFilesPane } from "./filesControl.ts";
 import { ImageView } from "./ImageView.tsx";
 import { MarkdownPreview } from "./mdPreview/MarkdownPreview.tsx";
 import { MdModeSwitch } from "./mdPreview/MdModeSwitch.tsx";
@@ -54,6 +55,21 @@ export const FilesBody = ({ harnessId, cwd, visible }: FilesBodyProps) => {
 		openFile,
 		closeBuffer,
 	} = useFileBuffers(harnessId, visible);
+	const [subPath, setSubPath] = useState("");
+
+	// #873 (and #399 later): `openInRoomFiles` hands over a path relative to
+	// the root. Navigate the tree to its folder and open/activate the tab —
+	// openFile only adds or activates, so dirty buffers are never replaced.
+	// Registering consumes an open parked while this body was unmounted.
+	const openRel = useRef((_rel: string) => {});
+	openRel.current = (rel) => {
+		setSubPath(parentOfRel(rel));
+		void openFile(joinRootRel(cwd, rel), leafOfRel(rel));
+	};
+	useEffect(
+		() => registerFilesPane(harnessId, { openPath: (rel) => openRel.current(rel) }),
+		[harnessId],
+	);
 
 	const activeTab = tabs.find((t) => t.path === active) ?? null;
 	const isMd = !!active && !activeTab?.isImage && isMarkdownPath(active);
@@ -85,6 +101,8 @@ export const FilesBody = ({ harnessId, cwd, visible }: FilesBodyProps) => {
 						visible={visible}
 						activePath={active}
 						onOpenFile={(p, n) => void openFile(p, n)}
+						subPath={subPath}
+						setSubPath={setSubPath}
 					/>
 				}
 				second={

@@ -50,6 +50,7 @@ export function createXterm(
 	caps: Pick<HarnessCapabilities, "opensClickedLinks" | "localPaths">,
 	linkPolicy: LinkPolicy,
 	cwd: string,
+	roomId: string,
 ): { term: Terminal; fit: FitAddon } {
 	const term = new Terminal({
 		fontFamily: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
@@ -166,7 +167,7 @@ export function createXterm(
 		activate: (event, uri) => handleUriClick(event, uri),
 	};
 	if (caps.localPaths) {
-		term.registerLinkProvider(pathLinkProvider(term, cwd, isModifierClick));
+		term.registerLinkProvider(pathLinkProvider(term, cwd, isMac, roomId));
 	}
 
 	// Trackpad scrolling in a mouse-tracking TUI: one wheel report per

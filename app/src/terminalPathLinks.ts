@@ -15,23 +15,55 @@
 // Unlike URL clicks on Windows/Linux, this never stands aside for the CLI
 // (#269): that deferral exists because Claude Code opens the URLs it
 // renders as links, and nothing shows it doing the same for a plain path.
+//
+// Binding (#873, pathClick.ts): Cmd/Ctrl-click opens externally; Cmd/Ctrl+
+// Shift-click opens the file in the room's Files harness (openInRoomFiles),
+// falling back to the external open when that declines (a directory, a path
+// outside the room, no handler). Not Ctrl+Alt: AltGr is Ctrl+Alt on the
+// Swedish layout. Mouse modifiers are not in shortcuts.ts BINDINGS, which is
+// keyboard-only.
+//
+// Mouse tracking (#269): xterm forwards a mousedown to the PTY unless
+// SelectionService.shouldForceSelection(ev) (CoreBrowserTerminal.ts:786).
+// That is true for Shift on Windows/Linux (SelectionService.ts:442), so the
+// CLI never sees a Ctrl+Shift click there. On macOS it is Alt-only
+// (:438-439), so a Cmd+Shift click while tracking is on is still forwarded;
+// Cmd is never forwarded as a modifier (#571) but the click itself is.
 
 import { invoke } from "@tauri-apps/api/core";
 import type { ILink, ILinkProvider, Terminal } from "@xterm/xterm";
+import { openInRoomFiles } from "./filesControl.ts";
+import { pathClickAction } from "./pathClick.ts";
 import { pathLinks, rowsAround } from "./terminalPathText.ts";
 
 export function pathLinkProvider(
 	term: Terminal,
 	cwd: string,
-	isModifierClick: (event: MouseEvent) => boolean,
+	isMac: boolean,
+	roomId: string,
 ): ILinkProvider {
-	const open = (event: MouseEvent, path: string) => {
-		if (!isModifierClick(event)) return;
-		event.preventDefault();
+	const openExternal = (path: string) => {
 		console.info("[skein] open path:", path);
 		invoke("open_terminal_path", { path }).catch((err: unknown) => {
 			console.warn("[skein] open path failed:", path, String(err));
 		});
+	};
+	const open = (event: MouseEvent, path: string) => {
+		const action = pathClickAction(event, isMac);
+		if (!action) return;
+		event.preventDefault();
+		if (action === "external") {
+			openExternal(path);
+			return;
+		}
+		openInRoomFiles(roomId, path)
+			.then((opened) => {
+				if (!opened) openExternal(path);
+			})
+			.catch((err: unknown) => {
+				console.warn("[skein] open in Files failed:", path, String(err));
+				openExternal(path);
+			});
 	};
 	return {
 		provideLinks(y, callback) {

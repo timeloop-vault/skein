@@ -15,6 +15,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { joinRootRel as joinPath } from "./filesControl.ts";
 
 interface DirEntryDto {
 	name: string;
@@ -33,6 +34,10 @@ interface FileTreeProps {
 	 *  the selected-row highlight. */
 	activePath: string | null;
 	onOpenFile: (absPath: string, name: string) => void;
+	/** The path *relative* to cwd being listed ("" = cwd itself). Lifted to
+	 *  FilesBody so an open-in-files request (#873) can navigate the tree. */
+	subPath: string;
+	setSubPath: (update: string | ((prev: string) => string)) => void;
 }
 
 const DIR_GLYPH = "▸";
@@ -56,10 +61,14 @@ const formatSize = (bytes: number): string => {
 	return `${(bytes / (1024 * 1024)).toFixed(1)}M`;
 };
 
-export const FileTree = ({ cwd, visible, activePath, onOpenFile }: FileTreeProps) => {
-	// `subPath` is the path *relative* to cwd that we're currently
-	// listing. Starts at "" (the cwd itself).
-	const [subPath, setSubPath] = useState<string>("");
+export const FileTree = ({
+	cwd,
+	visible,
+	activePath,
+	onOpenFile,
+	subPath,
+	setSubPath,
+}: FileTreeProps) => {
 	const [entries, setEntries] = useState<DirEntryDto[] | null>(null);
 	const [error, setError] = useState<string | null>(null);
 
@@ -289,13 +298,6 @@ export const FileTree = ({ cwd, visible, activePath, onOpenFile }: FileTreeProps
 			</div>
 		</div>
 	);
-};
-
-const joinPath = (a: string, b: string): string => {
-	if (!b) return a;
-	const sep = a.includes("\\") && !a.includes("/") ? "\\" : "/";
-	const trimmed = a.replace(/[\\/]+$/, "");
-	return `${trimmed}${sep}${b.replace(/\//g, sep)}`;
 };
 
 const cwdLabel = (cwd: string): string => {

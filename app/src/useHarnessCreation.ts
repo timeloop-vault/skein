@@ -57,7 +57,7 @@ export function useHarnessCreation(
 	// to where they came from, not just "the first terminal".
 	const lastPtyHarnessRef = useRef(new Map<string, string>());
 	// Rooms with a files-harness creation in flight (Mod+E latch).
-	const creatingFilesRef = useRef(new Set<string>());
+	const creatingFilesRef = useRef(new Map<string, Promise<string | undefined>>());
 
 	// A rejected daemon argv call on a user-driven creation: a toast, and
 	// nothing was created (the throw comes before any state change). Agent
@@ -182,6 +182,22 @@ export function useHarnessCreation(
 		}).catch((err: unknown) => reportCreationFailure("add the harness", err, targetRoomId));
 	};
 
+	// Creates the room's Files harness, one at a time per room. The
+	// synchronous latch matters: Mod+E key-repeats faster than a React
+	// commit under load — without it a held key creates duplicates. A
+	// second caller (#873's open-in-files) shares the in-flight creation.
+	const ensureFilesHarness = (rid: string): Promise<string | undefined> => {
+		const inFlight = creatingFilesRef.current.get(rid);
+		if (inFlight) return inFlight;
+		const p = createHarnessInRoom(rid, "files")
+			.then((res) => res?.harnessId)
+			.finally(() => {
+				creatingFilesRef.current.delete(rid);
+			});
+		creatingFilesRef.current.set(rid, p);
+		return p;
+	};
+
 	// #49 phase A: Mod+E = jump to the room's Files harness (creating
 	// one if none exists — decided on the epic) ⇄ back to the PTY
 	// harness the user came from. Reads through refs so the []-dep'd
@@ -214,13 +230,7 @@ export function useHarnessCreation(
 			switchHarnessInRoom(rid, files.id);
 			return;
 		}
-		// Synchronous latch: Mod+E key-repeats faster than a React
-		// commit under load — without it a held key creates duplicates.
-		if (creatingFilesRef.current.has(rid)) return;
-		creatingFilesRef.current.add(rid);
-		void createHarnessInRoom(rid, "files").finally(() => {
-			creatingFilesRef.current.delete(rid);
-		});
+		void ensureFilesHarness(rid);
 	};
 
 	// Returns the new room's identifying fields, not just the id
@@ -320,6 +330,7 @@ export function useHarnessCreation(
 		createHarnessInRoom,
 		pickHarness,
 		toggleFilesHarness,
+		ensureFilesHarness,
 		createRoom,
 		createRoomForUser,
 	};
