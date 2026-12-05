@@ -56,8 +56,8 @@ export function useHarnessCreation(
 	// before Mod+E jumped to a Files harness — so Mod+E toggles back
 	// to where they came from, not just "the first terminal".
 	const lastPtyHarnessRef = useRef(new Map<string, string>());
-	// Rooms with a files-harness creation in flight (Mod+E latch).
-	const creatingFilesRef = useRef(new Map<string, Promise<string | undefined>>());
+	// Harness creations in flight, keyed `kind:roomId` (Mod+E latch, #873/#875).
+	const creatingByKindRef = useRef(new Map<string, Promise<string | undefined>>());
 
 	// A rejected daemon argv call on a user-driven creation: a toast, and
 	// nothing was created (the throw comes before any state change). Agent
@@ -186,17 +186,21 @@ export function useHarnessCreation(
 	// synchronous latch matters: Mod+E key-repeats faster than a React
 	// commit under load — without it a held key creates duplicates. A
 	// second caller (#873's open-in-files) shares the in-flight creation.
-	const ensureFilesHarness = (rid: string): Promise<string | undefined> => {
-		const inFlight = creatingFilesRef.current.get(rid);
+	const ensureHarnessOfKind = (rid: string, kind: HarnessKind): Promise<string | undefined> => {
+		const key = `${kind}:${rid}`;
+		const inFlight = creatingByKindRef.current.get(key);
 		if (inFlight) return inFlight;
-		const p = createHarnessInRoom(rid, "files")
+		const p = createHarnessInRoom(rid, kind)
 			.then((res) => res?.harnessId)
 			.finally(() => {
-				creatingFilesRef.current.delete(rid);
+				creatingByKindRef.current.delete(key);
 			});
-		creatingFilesRef.current.set(rid, p);
+		creatingByKindRef.current.set(key, p);
 		return p;
 	};
+	const ensureFilesHarness = (rid: string) => ensureHarnessOfKind(rid, "files");
+	// #875: the design harness a terminal path click opens an .html file in.
+	const ensureDesignHarness = (rid: string) => ensureHarnessOfKind(rid, "design");
 
 	// #49 phase A: Mod+E = jump to the room's Files harness (creating
 	// one if none exists — decided on the epic) ⇄ back to the PTY
@@ -331,6 +335,7 @@ export function useHarnessCreation(
 		pickHarness,
 		toggleFilesHarness,
 		ensureFilesHarness,
+		ensureDesignHarness,
 		createRoom,
 		createRoomForUser,
 	};

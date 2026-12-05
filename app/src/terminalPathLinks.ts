@@ -18,10 +18,11 @@
 //
 // Binding (#873, pathClick.ts): Cmd/Ctrl-click opens externally; Cmd/Ctrl+
 // Shift-click opens the file in the room's Files harness (openInRoomFiles),
-// falling back to the external open when that declines (a directory, a path
-// outside the room, no handler). Not Ctrl+Alt: AltGr is Ctrl+Alt on the
-// Swedish layout. Mouse modifiers are not in shortcuts.ts BINDINGS, which is
-// keyboard-only.
+// or, for an .html/.htm file (#875, inRoomTarget), in its Design harness
+// (openInRoomDesign). Either falls back to the external open when it
+// declines (a directory, a path outside the room, no handler). Not
+// Ctrl+Alt: AltGr is Ctrl+Alt on the Swedish layout. Mouse modifiers are not
+// in shortcuts.ts BINDINGS, which is keyboard-only.
 //
 // Mouse tracking (#269): xterm forwards a mousedown to the PTY unless
 // SelectionService.shouldForceSelection(ev) (CoreBrowserTerminal.ts:786).
@@ -32,8 +33,9 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type { ILink, ILinkProvider, Terminal } from "@xterm/xterm";
+import { openInRoomDesign } from "./designOpen.ts";
 import { openInRoomFiles } from "./filesControl.ts";
-import { pathClickAction } from "./pathClick.ts";
+import { inRoomTarget, pathClickAction } from "./pathClick.ts";
 import { pathLinks, rowsAround } from "./terminalPathText.ts";
 
 export function pathLinkProvider(
@@ -56,12 +58,14 @@ export function pathLinkProvider(
 			openExternal(path);
 			return;
 		}
-		openInRoomFiles(roomId, path)
+		const target = inRoomTarget(path);
+		const openIn = target === "design" ? openInRoomDesign : openInRoomFiles;
+		openIn(roomId, path)
 			.then((opened) => {
 				if (!opened) openExternal(path);
 			})
 			.catch((err: unknown) => {
-				console.warn("[skein] open in Files failed:", path, String(err));
+				console.warn(`[skein] open in ${target} failed:`, path, String(err));
 				openExternal(path);
 			});
 	};
