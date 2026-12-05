@@ -27,19 +27,24 @@ impl TerminalMode {
         }
     }
 
-    /// Reads `SKEIN_TERMINAL` from the process environment.
+    /// Reads `SKEIN_TERMINAL` from the process environment. In test builds
+    /// it never reads the environment: it answers the mode forced on this
+    /// thread, else `Raw`, so a developer's own variable cannot change a test.
     #[must_use]
     pub fn from_env() -> Self {
         #[cfg(test)]
-        if let Some(mode) = FORCED.with(std::cell::Cell::get) {
-            return mode;
+        {
+            FORCED.with(std::cell::Cell::get).unwrap_or_default()
         }
-        Self::from_value(std::env::var(Self::ENV).ok().as_deref())
+        #[cfg(not(test))]
+        {
+            Self::from_value(std::env::var(Self::ENV).ok().as_deref())
+        }
     }
 
     /// Test-only: what `from_env` answers on this thread from now on, so a
     /// daemon built by the test runs in `mode` without touching the process
-    /// environment (which other tests share).
+    /// environment (which other tests share). Without it tests get `Raw`.
     #[cfg(test)]
     pub(crate) fn force_on_this_thread(mode: Self) {
         FORCED.with(|f| f.set(Some(mode)));
@@ -70,6 +75,11 @@ mod tests {
         }
         assert_eq!(TerminalMode::from_value(None), TerminalMode::Raw);
         assert_eq!(TerminalMode::default(), TerminalMode::Raw);
+    }
+
+    #[test]
+    fn from_env_is_raw_in_tests_unless_forced() {
+        assert_eq!(TerminalMode::from_env(), TerminalMode::Raw);
     }
 
     #[test]
