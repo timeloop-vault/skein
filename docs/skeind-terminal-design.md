@@ -989,7 +989,8 @@ because no notice in scope appears on a running pane.
 - A client `screenReading` input is dropped for every kind while the PTY
   is live in frames mode, including a `null` withdrawal.
 - `TerminalMode::force_on_this_thread` is a test-only override
-  (`pty/frames/mode.rs`).
+  (`pty/frames/mode.rs`). In test builds `from_env` never reads
+  `SKEIN_TERMINAL`: a test gets `Raw` unless it forces a mode (#874).
 
 ### Where it is
 
