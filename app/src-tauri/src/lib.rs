@@ -104,6 +104,7 @@ pub fn run() {
             commands::fs::read_image_bytes,
             terminal_paths::resolve_terminal_paths,
             terminal_paths::open_terminal_path,
+            terminal_paths::files_path_in_room,
             commands::harness_runner::harness_ensure_running,
             commands::harness_runner::harness_stop,
             commands::harness_runner::harness_detach,

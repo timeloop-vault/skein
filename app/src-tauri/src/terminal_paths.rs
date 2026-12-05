@@ -58,6 +58,36 @@ pub async fn open_terminal_path<R: Runtime>(app: AppHandle<R>, path: String) -> 
         .map_err(|e| e.to_string())
 }
 
+/// `Some(rel)` when `path` is an existing regular file inside `root`
+/// (`rel` is `/`-joined, relative to `root`), else `None`.
+#[tauri::command]
+pub async fn files_path_in_room(root: String, path: String) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        file_rel_in_root(Path::new(&root), Path::new(&path))
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Both sides are canonicalized, so symlinks, case and `\\?\` prefixes
+/// compare equal; anything unreadable or missing is `None`.
+fn file_rel_in_root(root: &Path, path: &Path) -> Option<String> {
+    let root = std::fs::canonicalize(root).ok()?;
+    let path = std::fs::canonicalize(path).ok()?;
+    if !std::fs::metadata(&path).ok()?.is_file() {
+        return None;
+    }
+    let rel = path.strip_prefix(&root).ok()?;
+    let parts: Vec<&str> = rel
+        .components()
+        .filter_map(|c| c.as_os_str().to_str())
+        .collect();
+    if parts.is_empty() || parts.len() != rel.components().count() {
+        return None;
+    }
+    Some(parts.join("/"))
+}
+
 fn resolve(cwd: &Path, home: Option<&Path>, candidate: &str) -> Option<PathBuf> {
     let path = match candidate
         .strip_prefix("~/")
@@ -126,6 +156,31 @@ mod tests {
             Some(dir.path().join("sub/shot.png"))
         );
         assert_eq!(resolve(Path::new("/nowhere"), None, "~/sub/shot.png"), None);
+    }
+
+    #[test]
+    fn files_rel_cases() {
+        let dir = tree();
+        let root = dir.path().join("root");
+        std::fs::create_dir_all(root.join("sub/d")).unwrap();
+        std::fs::write(root.join("sub/a.txt"), b"x").unwrap();
+        std::fs::write(dir.path().join("outside.txt"), b"x").unwrap();
+        assert_eq!(
+            file_rel_in_root(&root, &root.join("sub/a.txt")),
+            Some("sub/a.txt".to_string())
+        );
+        assert_eq!(file_rel_in_root(&root, &root.join("sub/d")), None);
+        assert_eq!(
+            file_rel_in_root(&root, &dir.path().join("outside.txt")),
+            None
+        );
+        assert_eq!(file_rel_in_root(&root, &root.join("sub/nope.txt")), None);
+        assert_eq!(file_rel_in_root(&root, &root), None);
+        assert_eq!(
+            file_rel_in_root(&root.join("missing"), &root.join("sub/a.txt")),
+            None
+        );
+        assert_eq!(file_rel_in_root(&root, &root.join("../outside.txt")), None);
     }
 
     #[test]

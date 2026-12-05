@@ -33,6 +33,7 @@ import { useAppUiState } from "./useAppUiState.ts";
 import { useHarnessActions } from "./useHarnessActions.ts";
 import { useHarnessCreation } from "./useHarnessCreation.ts";
 import { useHarnessNotifications } from "./useHarnessNotifications.ts";
+import { useOpenInFiles } from "./useOpenInFiles.ts";
 import { useRenameHarnessProfiles } from "./useRenameHarnessProfiles.ts";
 import { useRoomStripNav } from "./useRoomStripNav.ts";
 import { useRoomsStore } from "./useRoomsStore.ts";
@@ -170,7 +171,8 @@ export default function App() {
 		setShowNewRoom,
 		switchHarnessInRoom,
 	);
-	const { createRoomForUser: createRoom, writeBacks: wb } = creation;
+	const { createRoomForUser: createRoom, writeBacks: wb, ensureFilesHarness } = creation;
+	useOpenInFiles(roomsRef, activeRoomIdRef, switchRoom, switchHarnessInRoom, ensureFilesHarness);
 
 	// #19: the notification engine (badge/toast/OS notifications, permission
 	// and session-start listeners, transition logging) — see

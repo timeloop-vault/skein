@@ -1,0 +1,87 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+	joinRootRel,
+	leafOfRel,
+	parentOfRel,
+	pickFilesHarness,
+	registerFilesPane,
+	requestFilesOpen,
+	resetFilesControl,
+} from "./filesControl.ts";
+import type { Harness } from "./types.ts";
+
+const h = (id: string, kind: string): Harness => ({ id, kind }) as unknown as Harness;
+
+describe("pickFilesHarness", () => {
+	it("prefers the active files harness", () => {
+		const room = {
+			harnesses: [h("a", "files"), h("b", "files"), h("c", "claude")],
+			activeHarnessId: "b",
+		};
+		expect(pickFilesHarness(room)?.id).toBe("b");
+	});
+	it("falls back to the first files harness", () => {
+		const room = {
+			harnesses: [h("c", "claude"), h("a", "files"), h("b", "files")],
+			activeHarnessId: "c",
+		};
+		expect(pickFilesHarness(room)?.id).toBe("a");
+	});
+	it("ignores other non-PTY kinds and returns null when none", () => {
+		const room = { harnesses: [h("d", "design"), h("c", "claude")], activeHarnessId: "d" };
+		expect(pickFilesHarness(room)).toBeNull();
+	});
+});
+
+describe("path helpers", () => {
+	it("joins with the root's separator", () => {
+		expect(joinRootRel("C:\\r\\wt", "src/a/b.ts")).toBe("C:\\r\\wt\\src\\a\\b.ts");
+		expect(joinRootRel("/home/u/wt/", "src/a.ts")).toBe("/home/u/wt/src/a.ts");
+		expect(joinRootRel("C:/r", "x.ts")).toBe("C:/r/x.ts");
+		expect(joinRootRel("/r", "")).toBe("/r");
+	});
+	it("splits parent and leaf", () => {
+		expect(parentOfRel("src/a/b.ts")).toBe("src/a");
+		expect(parentOfRel("b.ts")).toBe("");
+		expect(leafOfRel("src/a/b.ts")).toBe("b.ts");
+		expect(leafOfRel("b.ts")).toBe("b.ts");
+	});
+});
+
+describe("pending opens", () => {
+	beforeEach(resetFilesControl);
+
+	it("opens straight away on a registered pane", () => {
+		const openPath = vi.fn();
+		registerFilesPane("h1", { openPath });
+		requestFilesOpen("h1", "a.ts");
+		expect(openPath).toHaveBeenCalledWith("a.ts");
+	});
+	it("parks an open for an unmounted pane and consumes it once, latest wins", () => {
+		requestFilesOpen("h1", "a.ts");
+		requestFilesOpen("h1", "b.ts");
+		const openPath = vi.fn();
+		const dispose = registerFilesPane("h1", { openPath });
+		expect(openPath).toHaveBeenCalledTimes(1);
+		expect(openPath).toHaveBeenCalledWith("b.ts");
+		dispose();
+		const again = vi.fn();
+		registerFilesPane("h1", { openPath: again });
+		expect(again).not.toHaveBeenCalled();
+	});
+	it("a disposed pane parks the next open", () => {
+		const first = vi.fn();
+		registerFilesPane("h1", { openPath: first })();
+		requestFilesOpen("h1", "c.ts");
+		expect(first).not.toHaveBeenCalled();
+		const second = vi.fn();
+		registerFilesPane("h1", { openPath: second });
+		expect(second).toHaveBeenCalledWith("c.ts");
+	});
+	it("keeps pending opens per harness", () => {
+		requestFilesOpen("h1", "a.ts");
+		const other = vi.fn();
+		registerFilesPane("h2", { openPath: other });
+		expect(other).not.toHaveBeenCalled();
+	});
+});
