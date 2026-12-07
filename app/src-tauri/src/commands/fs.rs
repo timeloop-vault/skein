@@ -37,7 +37,7 @@ pub async fn read_file_text(
 /// Same room scope as the other commands. Refuses a path that is not
 /// one of `skein_review::is_image_path`'s known extensions
 /// (`Err("notimage")`) and a file over
-/// [`skein_review::MAX_IMAGE_BYTES`] (`Err("toolarge:<len>")`).
+/// `skein_review::MAX_IMAGE_BYTES` (`Err("toolarge:<len>")`).
 #[tauri::command]
 pub async fn read_image_bytes(
     path: String,
