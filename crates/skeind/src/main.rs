@@ -19,6 +19,7 @@ mod seams;
 mod shutdown;
 mod signals;
 
+use std::io::Write;
 use std::process::ExitCode;
 
 use args::{Command, USAGE};
@@ -26,43 +27,59 @@ use args::{Command, USAGE};
 /// Unix: leaves the launcher's session and controlling terminal (#894), so a
 /// closing terminal's SIGHUP never reaches the daemon. Returns the failure to
 /// report, if any; it never stops the start. `setsid` fails with EPERM when
-/// the process already leads a process group (started from a shell, say),
-/// which is harmless: nothing to detach from then.
+/// the process already leads a process group (started from a shell, say);
+/// that is expected and harmless, so it is not reported. Any other error is.
 #[cfg(unix)]
 fn detach_session() -> Option<rustix::io::Errno> {
-    rustix::process::setsid().err()
+    rustix::process::setsid()
+        .err()
+        .filter(|e| *e != rustix::io::Errno::PERM)
+}
+
+/// Writes a line to stderr and ignores a failure. The app may exit while
+/// skeind keeps running (#895), which closes the pipe: `eprintln!` would
+/// panic on that, and a daemon must not die of a message nobody reads.
+fn say_err(line: std::fmt::Arguments<'_>) {
+    let _ = writeln!(std::io::stderr(), "{line}");
+}
+
+/// The same for stdout.
+fn say_out(line: std::fmt::Arguments<'_>) {
+    let _ = writeln!(std::io::stdout(), "{line}");
 }
 
 fn main() -> ExitCode {
     #[cfg(unix)]
     if let Some(e) = detach_session() {
-        eprintln!("skeind: warning: cannot start a new session: {e}");
+        say_err(format_args!(
+            "skeind: warning: cannot start a new session: {e}"
+        ));
     }
     match args::parse(std::env::args().skip(1)) {
         Ok(Command::Help) => {
-            println!("{USAGE}");
+            say_out(format_args!("{USAGE}"));
             ExitCode::SUCCESS
         }
         Ok(Command::Version) => {
-            println!("skeind {}", build::VERSION);
+            say_out(format_args!("skeind {}", build::VERSION));
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("skeind: {e}\n\n{USAGE}");
+            say_err(format_args!("skeind: {e}\n\n{USAGE}"));
             ExitCode::from(2)
         }
         Ok(Command::Run(a)) => {
             let rt = match tokio::runtime::Runtime::new() {
                 Ok(rt) => rt,
                 Err(e) => {
-                    eprintln!("skeind: cannot start the runtime: {e}");
+                    say_err(format_args!("skeind: cannot start the runtime: {e}"));
                     return ExitCode::FAILURE;
                 }
             };
             match rt.block_on(run::run(a)) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
-                    eprintln!("skeind: {e}");
+                    say_err(format_args!("skeind: {e}"));
                     ExitCode::FAILURE
                 }
             }

@@ -13,7 +13,7 @@ use tokio::sync::mpsc;
 use super::reconnect::watch_connections;
 use super::state::MismatchKind;
 use super::swap_link::SwapLink;
-use super::{DaemonState, Seams, Timings};
+use super::{ChildWatch, DaemonState, Seams, Timings};
 use crate::socket_calls::app_hello;
 use crate::socket_events::subscribe_into;
 use crate::socket_link::SocketLink;
@@ -257,7 +257,8 @@ impl Supervisor {
             Err(ConnectError::NotRunning) => {}
             Err(e) => return Err(classify(&e)),
         }
-        self.0
+        let watch = self
+            .0
             .seams
             .launcher
             .start_daemon()
@@ -273,10 +274,7 @@ impl Supervisor {
             }
         }
         Err(DaemonState::Failed {
-            message: format!(
-                "skeind did not start within {} s",
-                timings.start_timeout.as_secs()
-            ),
+            message: start_failure(&watch, timings.start_timeout.as_secs()),
         })
     }
 
@@ -332,5 +330,18 @@ impl Supervisor {
             generation,
         };
         Ok((state, Box::pin(closed)))
+    }
+}
+
+/// Why a started skeind never accepted a connection (#895): how it ended and
+/// the end of its stderr when it exited, else the timeout and "still running".
+fn start_failure(watch: &ChildWatch, timeout_secs: u64) -> String {
+    if watch.has_exited() {
+        format!("skeind did not start: {}", watch.describe())
+    } else {
+        format!(
+            "skeind did not start within {timeout_secs} s ({})",
+            watch.describe()
+        )
     }
 }

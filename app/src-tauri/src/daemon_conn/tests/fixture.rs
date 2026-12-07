@@ -17,7 +17,9 @@ use skein_proto::request::DaemonRequest;
 use skein_proto::wire::Endpoint;
 use skein_proto::{Reply, Request, Response};
 
-use crate::daemon_conn::{DaemonProcess, DaemonState, Launcher, Seams, Supervisor, Timings};
+use crate::daemon_conn::{
+    ChildWatch, DaemonProcess, DaemonState, Launcher, Seams, Supervisor, Timings,
+};
 use crate::socket_test_support::{NoEvents, wait_until};
 
 /// The build string the supervisor under test expects.
@@ -159,12 +161,12 @@ struct TestLauncher {
 }
 
 impl Launcher for TestLauncher {
-    fn start_daemon(&self) -> Result<(), String> {
+    fn start_daemon(&self) -> Result<ChildWatch, String> {
         self.daemons.fetch_add(1, Ordering::SeqCst);
         if let Some(build) = self.starts_with.lock().clone() {
             *self.slot.lock() = Some(FakeDaemon::start(&self.endpoint, &build));
         }
-        Ok(())
+        Ok(ChildWatch::default())
     }
 
     fn start_tray(&self) -> Result<(), String> {

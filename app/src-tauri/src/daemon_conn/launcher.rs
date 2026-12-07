@@ -15,7 +15,9 @@ use tauri::{AppHandle, Emitter};
 use super::process::ProfileProcess;
 use super::swap_link::SwapLink;
 use super::{DaemonProcess, Launcher, Seams, Supervisor, Timings};
-use crate::daemon_proc::{ProfileInfo, SidecarNames, app_exe_dir, resolve_path, spawn_detached};
+use crate::daemon_proc::{
+    ChildWatch, ProfileInfo, SidecarNames, app_exe_dir, resolve_path, spawn_detached, spawn_watched,
+};
 use crate::socket_calls::{SocketAgentCalls, serve_calls};
 use crate::tauri_client::{TauriClientRequests, TauriWebviewCapture};
 use crate::tauri_event_sink::TauriEventSink;
@@ -31,12 +33,12 @@ pub(super) struct ProcessLauncher {
 }
 
 impl Launcher for ProcessLauncher {
-    fn start_daemon(&self) -> Result<(), String> {
+    fn start_daemon(&self) -> Result<ChildWatch, String> {
         let path = resolve_path(&self.exe_dir, &self.names.daemon)?;
-        let pid = spawn_detached(&path, &self.info.daemon_args())
+        let (pid, watch) = spawn_watched(&path, &self.info.daemon_args())
             .map_err(|e| format!("cannot start skeind ({}): {e}", path.display()))?;
         tracing::info!(pid, "started skeind");
-        Ok(())
+        Ok(watch)
     }
 
     fn start_tray(&self) -> Result<(), String> {
@@ -57,7 +59,7 @@ impl Launcher for ProcessLauncher {
 struct NoLauncher(String);
 
 impl Launcher for NoLauncher {
-    fn start_daemon(&self) -> Result<(), String> {
+    fn start_daemon(&self) -> Result<ChildWatch, String> {
         Err(self.0.clone())
     }
 

@@ -16,11 +16,13 @@ use skein_tray::{args, instance_lock, logging};
 /// Unix: leaves the launcher's session and controlling terminal (#894), so a
 /// closing terminal's SIGHUP never reaches the helper. Returns the failure to
 /// report, if any; it never stops the start. `setsid` fails with EPERM when
-/// the process already leads a process group (started from a shell, say),
-/// which is harmless: nothing to detach from then.
+/// the process already leads a process group (started from a shell, say);
+/// that is expected and harmless, so it is not reported. Any other error is.
 #[cfg(unix)]
 fn detach_session() -> Option<rustix::io::Errno> {
-    rustix::process::setsid().err()
+    rustix::process::setsid()
+        .err()
+        .filter(|e| *e != rustix::io::Errno::PERM)
 }
 
 fn main() -> ExitCode {
