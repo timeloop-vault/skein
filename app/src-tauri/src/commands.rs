@@ -17,6 +17,8 @@
 //!
 //! - `link` — the `Link` forwarders share: `call_json` / `now_json`.
 //! - `app` — `ping` and `frontend_log` (#362).
+//! - `daemon` — the connection to skeind (#800): state, status, stop, start
+//!   and restart, over the managed `Supervisor`.
 //! - `pty` — write / resize / opencode scan.
 //! - `harness_runner` — ensure-running / stop / detach over the daemon's
 //!   `HarnessRunner` (#731).
@@ -37,6 +39,7 @@
 //!   agent discovery, and the default shell / home / cwd lookups.
 
 pub(crate) mod app;
+pub(crate) mod daemon;
 pub(crate) mod delivery;
 pub(crate) mod fs;
 pub(crate) mod git;

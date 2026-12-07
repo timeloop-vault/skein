@@ -465,6 +465,37 @@ fn take_and_resolve_survives_a_failed_load() {
     });
     assert!(matches!(*PENDING.lock(), Some(Pending::Room { .. })));
 
+    // Take-then-fetch order (the command's): a taken path resolves
+    // against the fetched rooms, nothing taken fetches nothing.
+    *PENDING.lock() = None;
+    let cwd = canonical_string(tmp.path()).unwrap();
+    set_pending(tmp.path().to_path_buf());
+    let taken = take_pending();
+    assert_eq!(*PENDING.lock(), None);
+    let owned = resolve_taken(taken, || Ok(vec![room("r", &cwd, None)]));
+    assert!(matches!(owned, Ok(Some(OpenTarget::Room { .. }))));
+    assert_eq!(resolve_taken(None, must_not_load), Ok(None));
+
+    // A failed fetch restores the taken request...
+    set_pending(tmp.path().to_path_buf());
+    let taken = take_pending();
+    let err = resolve_taken(taken, || Err("down".to_owned()));
+    assert_eq!(err, Err("down".to_owned()));
+    assert_eq!(
+        *PENDING.lock(),
+        Some(Pending::Path(tmp.path().to_path_buf()))
+    );
+
+    // ...but not over a newer request that arrived during the fetch.
+    let taken = take_pending();
+    set_pending(PathBuf::from("/newer"));
+    let err = resolve_taken(taken, || Err("down".to_owned()));
+    assert_eq!(err, Err("down".to_owned()));
+    assert_eq!(
+        *PENDING.lock(),
+        Some(Pending::Path(PathBuf::from("/newer")))
+    );
+
     // Do not leak this static's state into any other test.
     *PENDING.lock() = None;
 }

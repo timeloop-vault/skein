@@ -6,21 +6,13 @@
 //! which `skein-client` must not depend on; the app is the one crate that
 //! sees both.
 //!
-//! Nothing constructs it in production until the cutover (#800): the app
-//! still runs the daemon in-process. Plain requests, streaming commands (a
-//! request with a `ClientStream`, #796) and the synchronous `request_now`
+//! The supervisor (`daemon_conn`) installs it once connected (#800). Plain
+//! requests, streaming commands (a request with a `ClientStream`, #796) and the synchronous `request_now`
 //! path all travel. A stream's items are decoded and handed to the command's
 //! sink by a forwarder task (`forward.rs`) spawned on the runtime handle.
 //! The stream checks the dispatcher makes (`needs a stream`, `does not take
 //! a stream`) are repeated here, so a mismatch never reaches the daemon.
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "nothing builds a SocketLink until the cutover, #800"
-    )
-)]
 mod forward;
 
 use std::future::Future;
@@ -36,36 +28,15 @@ use forward::{forward, kind_of};
 
 /// How long a synchronous request waits for the daemon. A sync Tauri command
 /// blocks its thread, and a wedged daemon must not hang the UI forever.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "nothing builds a SocketLink until the cutover, #800"
-    )
-)]
 const SYNC_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The daemon behind a socket connection.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "nothing builds a SocketLink until the cutover, #800"
-    )
-)]
 pub(crate) struct SocketLink {
     client: Client,
     runtime: tokio::runtime::Handle,
 }
 
 /// Checks the request and its stream agree, the way the dispatcher would.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "nothing builds a SocketLink until the cutover, #800"
-    )
-)]
 fn check_stream(request: &Request, stream: Option<&ClientStream>) -> Result<(), String> {
     let name = request.name_parts();
     match (request.stream_kind(), stream) {
@@ -80,13 +51,6 @@ fn check_stream(request: &Request, stream: Option<&ClientStream>) -> Result<(), 
     }
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "nothing builds a SocketLink until the cutover, #800"
-    )
-)]
 impl SocketLink {
     /// `runtime` is where stream forwarders are spawned, since the sync
     /// callers of `request_now` are not on it.

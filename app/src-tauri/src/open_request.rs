@@ -27,13 +27,15 @@
 
 use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use serde::Serialize;
+use skein_proto::Request;
+use skein_proto::request::RoomsRequest;
 use tauri::{AppHandle, Emitter, Url};
 use tauri_plugin_deep_link::DeepLinkExt;
 
-use crate::db::{Database, Room};
+use crate::commands::link::{Link, call_json};
+use crate::db::Room;
 use crate::git::{IdentityCheck, check_identity};
 use crate::room_paths::{normalize_path_for_match, path_match_kind, strip_verbatim};
 
@@ -479,10 +481,21 @@ fn restore_pending(request: Pending) {
 /// lost (#393): it is logged and handed back to [`restore_pending`], and
 /// the error is returned so the caller can retry — a wholesale rooms-load
 /// failure must not silently drop the folder the user asked to open.
+#[cfg(test)]
 fn take_and_resolve(
     load_rooms: impl FnOnce() -> Result<Vec<Room>, String>,
 ) -> Result<Option<OpenTarget>, String> {
-    let path = match take_pending() {
+    resolve_taken(take_pending(), load_rooms)
+}
+
+/// Resolve a request already taken from the slot. The command takes
+/// first and fetches the rooms only for a path, so a path that arrives
+/// after the take is never resolved against a list fetched for nothing.
+fn resolve_taken(
+    taken: Option<Pending>,
+    load_rooms: impl FnOnce() -> Result<Vec<Room>, String>,
+) -> Result<Option<OpenTarget>, String> {
+    let path = match taken {
         None => return Ok(None),
         // A room link names ids, not a folder: nothing to load or match.
         Some(Pending::Room {
@@ -515,15 +528,36 @@ fn take_and_resolve(
     }
 }
 
+/// Every stored room, archived and retired included, from the daemon over
+/// the link (read-only `rooms list`, #800). A link that answers an error
+/// (daemon not connected) is logged and returned, so the callers' own
+/// failure handling runs.
+async fn fetch_rooms(link: &Link) -> Result<Vec<Room>, String> {
+    let value = call_json(link, Request::Rooms(RoomsRequest::List))
+        .await
+        .inspect_err(|e| tracing::warn!(error = %e, "open request: could not list the rooms"))?;
+    serde_json::from_value(value).map_err(|e| {
+        tracing::warn!(error = %e, "open request: the daemon's rooms did not parse");
+        e.to_string()
+    })
+}
+
 /// Take (clearing) the pending request and resolve it against the
 /// stored rooms. `None` when nothing is pending — a second poke for a
 /// request the first one already took.
 #[tauri::command]
-pub async fn open_request_take(
-    db: tauri::State<'_, Arc<Database>>,
-) -> Result<Option<OpenTarget>, String> {
-    let db = Arc::clone(&db);
-    tauri::async_runtime::spawn_blocking(move || take_and_resolve(|| db.all_rooms()))
+pub async fn open_request_take(link: tauri::State<'_, Link>) -> Result<Option<OpenTarget>, String> {
+    // Take first, then fetch only for a path (the room-link and empty
+    // cases never look at the rooms): a request arriving between a peek
+    // and the take would otherwise meet an empty list. A failed fetch
+    // is restored inside `resolve_taken`.
+    let taken = take_pending();
+    let rooms = if matches!(taken, Some(Pending::Path(_))) {
+        fetch_rooms(&link).await
+    } else {
+        Ok(Vec::new())
+    };
+    tauri::async_runtime::spawn_blocking(move || resolve_taken(taken, || rooms))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -573,12 +607,20 @@ fn resolve_link(
 #[tauri::command]
 pub async fn open_request_resolve_link(
     app: AppHandle,
-    db: tauri::State<'_, Arc<Database>>,
+    link: tauri::State<'_, Link>,
     url: String,
 ) -> Result<Option<OpenTarget>, String> {
-    let db = Arc::clone(&db);
     let schemes = configured_schemes(app.config());
-    tauri::async_runtime::spawn_blocking(move || resolve_link(&url, &schemes, || db.all_rooms()))
+    let needs_rooms = Url::parse(&url)
+        .ok()
+        .and_then(|parsed| link_action(&parsed, &schemes))
+        .is_some_and(|a| matches!(a, LinkAction::Open(_)));
+    let rooms = if needs_rooms {
+        fetch_rooms(&link).await
+    } else {
+        Ok(Vec::new())
+    };
+    tauri::async_runtime::spawn_blocking(move || resolve_link(&url, &schemes, || rooms))
         .await
         .map_err(|e| e.to_string())?
 }

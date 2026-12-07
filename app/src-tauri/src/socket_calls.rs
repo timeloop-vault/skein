@@ -9,8 +9,8 @@
 //! finds the socket call waiting in [`SocketAgentCalls`] and answers it,
 //! otherwise it forwards over the link as before.
 //!
-//! Nothing connects as a socket client until the cutover (#800), so the
-//! registry stays empty in production and the in-process path is untouched.
+//! The app is a socket client of skeind (#800), so this is the only path the
+//! daemon's calls take to the webview.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -35,12 +35,10 @@ use crate::tauri_client::{TauriClientRequests, TauriWebviewCapture};
 const CALL_TTL: Duration = Duration::from_secs(30);
 
 /// How often `serve_calls` reaps expired calls.
-#[allow(dead_code, reason = "used from the cutover, #800")]
 const SWEEP_EVERY: Duration = Duration::from_secs(5);
 
 /// What the app announces when it connects to skeind: a webview that answers
 /// the design verbs and the unsaved-buffers question, and can be captured.
-#[allow(dead_code, reason = "used from the cutover, #800")]
 pub(crate) fn app_hello() -> Hello {
     Hello::new(
         ClientKind::App,
@@ -93,7 +91,6 @@ impl SocketAgentCalls {
         Self(Arc::new(Mutex::new(Pending::new(CALL_TTL))))
     }
 
-    #[allow(dead_code, reason = "used from the cutover, #800")]
     fn insert(&self, id: String, call: IncomingCall) {
         self.0.lock().insert(id, call, Instant::now());
     }
@@ -104,7 +101,6 @@ impl SocketAgentCalls {
         self.0.lock().take(id, Instant::now())
     }
 
-    #[allow(dead_code, reason = "used from the cutover, #800")]
     fn sweep(&self) {
         self.0.lock().sweep(Instant::now());
     }
@@ -121,7 +117,6 @@ pub(crate) fn completion(ok: Option<Value>, error: Option<String>) -> Response {
 
 /// What to do with a call, decided without Tauri.
 #[derive(Debug)]
-#[allow(dead_code, reason = "used from the cutover, #800")]
 enum Plan {
     /// Remember the call under `request.id`, then emit `request`.
     Emit(AgentRequest),
@@ -129,7 +124,6 @@ enum Plan {
     Refuse(&'static str),
 }
 
-#[allow(dead_code, reason = "used from the cutover, #800")]
 fn plan(call: &ClientCall, attached: bool) -> Plan {
     match call {
         ClientCall::Agent { id, kind, args } => {
@@ -147,7 +141,6 @@ fn plan(call: &ClientCall, attached: bool) -> Plan {
     }
 }
 
-#[allow(dead_code, reason = "used from the cutover, #800")]
 fn rect_of(r: CaptureRect) -> Rect {
     Rect {
         x: r.x,
@@ -158,7 +151,6 @@ fn rect_of(r: CaptureRect) -> Rect {
 }
 
 /// Answers the daemon's calls until the connection closes.
-#[allow(dead_code, reason = "used from the cutover, #800")]
 pub(crate) async fn serve_calls(
     mut receiver: CallReceiver,
     requests: Arc<TauriClientRequests>,
@@ -177,7 +169,6 @@ pub(crate) async fn serve_calls(
     }
 }
 
-#[allow(dead_code, reason = "used from the cutover, #800")]
 fn handle(
     incoming: IncomingCall,
     requests: &dyn ClientRequests,
