@@ -20,6 +20,7 @@ mod deferral;
 mod driver;
 pub mod invariants;
 mod io;
+mod launch_watch;
 mod lifecycle;
 pub mod listener;
 pub mod machine;

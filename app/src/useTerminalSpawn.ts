@@ -11,20 +11,16 @@ import { HARNESS_KINDS } from "./data.tsx";
 import { defaultEnsureDeps, detachHarness, ensureRunning, type PtyEvent } from "./harnessEnsure.ts";
 import { showSessionNotice } from "./opencodeSessionNotice.ts";
 import { followOpencodeShell, type OpencodeAdapter } from "./opencodeShellFollow.ts";
-import { createSidecarDeathRecord, watchSidecarExit } from "./opencodeSidecarExit.ts";
 import { sendPhaseInput } from "./phaseInput.ts";
-import { bufferPtyInput } from "./ptyInputBuffer.ts";
 import { forget as forgetLatency, recordEcho } from "./ptyLatency.ts";
 import { shellClaim } from "./shellClaim.ts";
-import { exitedBanner, startFailedBanner } from "./terminalBanners.ts";
+import { startFailedBanner } from "./terminalBanners.ts";
 import { applyEnsureResult, forgetViewState } from "./terminalEnsureApply.ts";
 import { proposeFit } from "./terminalFit.ts";
-import { afterEnsure, createViewFrames, withAttachId } from "./terminalFramesWiring.ts";
+import { createViewFrames } from "./terminalFramesWiring.ts";
 import { attachTerminalInteractions } from "./terminalInteractions.ts";
-import { createNoticeGate } from "./terminalNotices.ts";
 import { attachOutputGate } from "./terminalOutputVisibility.ts";
 import { registerRedrawTarget } from "./terminalRedraw.ts";
-import { repaintPty } from "./terminalRepaint.ts";
 import { createXterm, type LinkPolicy } from "./terminalSetup.ts";
 import { attachAdapters } from "./terminalSpawnAdapters.ts";
 import { agentResolves } from "./terminalSpawnAgent.ts";
@@ -102,7 +98,7 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 		// Created before any other host observer so the reveal flush runs
 		// before the refit.
 		const { gate, detach: detachGate } = attachOutputGate(term, host);
-		// #808: in frames mode the widget follows the daemon's grid; it only proposes sizes.
+		// #808: the widget follows the daemon's grid; it only proposes sizes.
 		const frameView = createViewFrames({
 			term,
 			gate,
@@ -116,9 +112,8 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 		const detachComposition = attachCompositionNote(term, harnessId); // #383
 		// Initial focus: the `visible` effect in LiveTerminal.tsx.
 
-		// Post-exit prompt state, and the program name for the exit line.
+		// Post-exit prompt state.
 		let phase: "running" | "exited" = "running";
-		let programName = cmd[0] ?? "child";
 
 		// Key handling (copy/paste, post-exit prompt, Shift+Enter) and
 		// copy-on-select — see terminalInteractions.ts. `phase` and
@@ -150,9 +145,8 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 				recordEcho(ptyIdRef.current, performance.now()); // #639
 				shellFollow?.onOutput(); // #517
 			} else if (ev.kind === "exit") {
-				handleExit(ev.code);
+				handleExit();
 			} else {
-				notices.observe(ev); // #809: a grid event = frames mode
 				frameView.onGrid(ev.rows, ev.cols); // #808
 			}
 		};
@@ -168,17 +162,10 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 		let detachInputTarget: (() => void) | null = null;
 		let stopOtherAdapter: (() => void) | null = null; // Hermes capture (#624) + opencode v2 SSE (#677), not #517's v1 opencodeAdapter; unmount only
 		let sidecarGeneration: number | undefined; // #676
-		// #731: this mount's attachment (detached on cleanup) and pending repaint.
+		// #731: this mount's attachment (detached on cleanup).
 		let attached: { attachId: number | null | undefined } | null = null;
-		let cancelRepaint: (() => void) | null = null;
-		const notices = createNoticeGate((s) => gate.write(s)); // #809: frames = daemon's
-		const sidecarDied = createSidecarDeathRecord(notices.write);
-		const stopSidecarWatch =
-			harnessKind === "opencode"
-				? watchSidecarExit(harnessId, () => sidecarGeneration, sidecarDied.note)
-				: null;
 
-		const handleExit = (code: number | null) => {
+		const handleExit = () => {
 			if (cancelled) return;
 			phase = "exited";
 			liveRef.current = false;
@@ -189,14 +176,12 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 			// The writer is gone: stop forwarding keys so Enter reaches our handler.
 			dataDisposable?.dispose();
 			dataDisposable = null;
-			// Keep ptyIdRef on the dead entry; the next ensure replaces it.
-			notices.write(exitedBanner(programName, code));
-			notices.write(sidecarDied.take()); // #676: "" unless the sidecar died
+			// Keep ptyIdRef on the dead entry; the next ensure replaces it. The
+			// exit banner and the opencode sidecar line arrive as daemon frames.
 		};
 
 		const startPty = async (cmdToSpawn: string[]) => {
 			if (cancelled) return;
-			programName = cmdToSpawn[0] ?? "child";
 			shellClaim.noteSpawn(harnessId, harnessKind, cmdToSpawn[0]); // #318
 			const resolved = await agentResolves({
 				agent,
@@ -213,10 +198,6 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 			if (!resolved || cancelled) return;
 			phase = "running";
 			const spawnStartedAt = Date.now();
-			// #484: catch xterm's reply to ConPTY's cursor query (portable-pty
-			// 0.9 waits for it), which can arrive before the ensure call resolves.
-			// If unmounted meanwhile, the settle paths below dispose it.
-			const early = bufferPtyInput(term);
 			// #401: re-learned from each attach. A var the user exports inside the
 			// post-exit shell is invisible to Rust and not covered.
 			linkPolicy.mouseClicksDisabled = false;
@@ -239,7 +220,6 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 					defaultEnsureDeps(() => cancelled),
 				);
 				if (!result || cancelled) {
-					early.dispose();
 					// Detach, never kill: the daemon decides when the process stops.
 					if (result) detachHarness(harnessId, result.attachId);
 					return;
@@ -248,13 +228,11 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 				attached = { attachId: result.attachId };
 				attachIdRef.current = result.attachId ?? null;
 				frameView.noteAttachSize(rows, cols);
-				if (result.terminalMode === "frames") frameView.markFrames();
 				ptyIdRef.current = id;
 				liveRef.current = !result.exited;
 				if (result.exited) {
 					// The `exit` event comes through the channel (exit line + shell
-					// prompt); nothing live to feed, so register no input/adapter/repaint.
-					early.dispose();
+					// prompt); nothing live to feed, so register no input/adapter.
 					return;
 				}
 				const applied = applyEnsureResult({ result, harnessId, spawnStartedAt });
@@ -303,29 +281,9 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 					setHint,
 					hintTimerRef,
 				});
-				// No await between taking the buffer and attaching the real
-				// listener, so no reply is lost or sent twice.
-				const buffered = early.takeAndDispose();
 				dataDisposable = attachPtyInput(term, harnessId, id, attachIdRef);
-				// #808: frames mode needs neither the early reply nor the repaint.
-				const after = afterEnsure(frameView, result, buffered);
-				// On a re-attach the buffered cursor reply is not for the running process.
-				if (after.earlyReply !== null) {
-					void invoke("pty_write", withAttachId({ id, data: after.earlyReply }, result.attachId));
-				}
-				if (!resizeObserver)
-					resizeObserver = observeResize(
-						term,
-						fit,
-						host,
-						{ ptyIdRef, attachIdRef },
-						gate,
-						frameView,
-					);
-				// #731: a re-attach starts blank; a one-row resize and back repaints.
-				if (after.repaint) cancelRepaint = repaintPty(term, id, harnessId);
+				if (!resizeObserver) resizeObserver = observeResize(host, frameView);
 			} catch (err: unknown) {
-				early.dispose();
 				if (cancelled) return;
 				gate.write(startFailedBanner(err));
 				phase = "exited";
@@ -339,7 +297,6 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 
 		return () => {
 			cancelled = true;
-			cancelRepaint?.();
 			detachComposition();
 			dataDisposable?.dispose();
 			resizeObserver?.disconnect();
@@ -350,7 +307,6 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 			shellFollow?.dispose();
 			opencodeAdapter.current?.detach();
 			stopOtherAdapter?.();
-			stopSidecarWatch?.();
 			detachInputTarget?.();
 			// Key handling + copy-on-select cleanup — see
 			// terminalInteractions.ts.

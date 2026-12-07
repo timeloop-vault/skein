@@ -191,7 +191,7 @@ export function buildPaletteItems(params: BuildPaletteItemsParams): PaletteItem[
 				paletteItems.push(entry);
 			}
 		}
-		// #808: frames mode only; no shortcut, palette-only.
+		// #808: no shortcut, palette-only.
 		if (activeHarness && canRedraw(activeHarness.id)) {
 			const id = activeHarness.id;
 			paletteItems.push({

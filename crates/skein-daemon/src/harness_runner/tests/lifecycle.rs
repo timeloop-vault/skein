@@ -59,7 +59,7 @@ fn detaching_a_view_does_not_kill_the_process() {
 }
 
 #[test]
-fn a_stale_detach_leaves_the_newer_sink_attached() {
+fn detaching_one_viewer_by_id_leaves_the_other_attached() {
     let fx = Fx::with_shell("byoh");
     let first = Recording::default();
     let out = fx.ensure(false, Some(&first)).unwrap();
@@ -71,7 +71,10 @@ fn a_stale_detach_leaves_the_newer_sink_attached() {
     let new = again.attach_id.expect("attach id");
     assert!(new > old, "ids increase");
 
-    assert!(!fx.runner().detach_view_if("h1", old), "stale id");
+    // Both attaches are viewers of the one frame hub: detaching the first by
+    // its id removes it, once, and leaves the second.
+    assert!(fx.runner().detach_view_if("h1", old), "first viewer");
+    assert!(!fx.runner().detach_view_if("h1", old), "already detached");
     fx.daemon
         .pty
         .write(&id, b"echo skein-stale-detach-731\r\n")

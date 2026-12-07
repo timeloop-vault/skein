@@ -1,12 +1,11 @@
 // #808: per-harness registry of mounted terminals' FrameViews, for the
 // "Redraw terminal" palette item. Registered for the life of the mount (not
 // only while the PTY is live), so an exited pane that is still attached can be
-// redrawn. Whether the terminal is in frames mode is asked live, because the
-// view only learns it after its first frame.
+// redrawn; a pane with no PTY (its start failed) is registered but cannot.
 
 import type { FrameView } from "./terminalFrames.ts";
 
-type RedrawTarget = Pick<FrameView, "isFrames" | "requestRedraw">;
+type RedrawTarget = Pick<FrameView, "canRedraw" | "requestRedraw">;
 
 const targets = new Map<string, RedrawTarget>();
 
@@ -18,15 +17,12 @@ export function registerRedrawTarget(harnessId: string, view: RedrawTarget): () 
 	};
 }
 
-/** True when the harness has a mounted terminal that is in frames mode. */
+/** True when the harness has a mounted terminal that can send the request. */
 export function canRedraw(harnessId: string): boolean {
-	return targets.get(harnessId)?.isFrames() === true;
+	return targets.get(harnessId)?.canRedraw() ?? false;
 }
 
-/** Asks the daemon for a full redraw frame; false when nothing could be asked. */
+/** Asks the daemon for a full redraw frame; false when nothing was sent. */
 export function redrawTerminal(harnessId: string): boolean {
-	const view = targets.get(harnessId);
-	if (!view?.isFrames()) return false;
-	view.requestRedraw();
-	return true;
+	return targets.get(harnessId)?.requestRedraw() ?? false;
 }

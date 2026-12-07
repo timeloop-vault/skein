@@ -21,7 +21,6 @@ use tempfile::TempDir;
 use super::support::{Served, connect, serve_with, test_endpoint, within};
 use crate::dispatch::Dispatcher;
 use crate::dispatch::test_support::test_dispatcher;
-use crate::pty::TerminalMode;
 use crate::pty::engine::{AlacrittyEngine, TerminalEngine};
 use crate::transport::InProcessLink;
 
@@ -92,17 +91,14 @@ pub struct E2e {
 }
 
 impl E2e {
-    /// A dispatcher in `mode`, its store loaded, and (with `shell`) room
+    /// A dispatcher, its store loaded, and (with `shell`) room
     /// `r1` holding one shell harness `h1` that nothing has started yet.
     /// The server is given the dispatcher's own event sink.
-    pub fn start(mode: TerminalMode, shell: bool) -> Self {
+    pub fn start(shell: bool) -> Self {
         let dir = TempDir::new().unwrap();
         let work = dir.path().join("work");
         std::fs::create_dir_all(&work).unwrap();
-        // The mode is read once, at daemon build, on this thread.
-        TerminalMode::force_on_this_thread(mode);
         let d = test_dispatcher(&dir.path().join("data"));
-        TerminalMode::force_on_this_thread(TerminalMode::Raw);
         crate::rooms::load_rooms(&d.db, &d.rooms).unwrap();
         // Only the test starts harnesses (the worker would race it).
         d.harness_runner.pause_worker(true);
@@ -281,12 +277,8 @@ impl Attached {
         }
     }
 
-    pub async fn wait_text(&mut self, needle: &str) {
-        self.read_until(needle, |a| a.text().contains(needle)).await;
-    }
-
-    /// Reads until the screen shows `needle` (frames mode: the stream is VT
-    /// redraws, so the screen, not the bytes, is what to look at).
+    /// Reads until the screen shows `needle` (the stream is VT redraws, so
+    /// the screen, not the bytes, is what to look at).
     pub async fn wait_screen(&mut self, needle: &str) {
         self.read_until(needle, |a| a.screen_has(needle)).await;
     }

@@ -12,10 +12,9 @@ use super::support::within;
 use super::support_e2e::{E2e, ask, execute, room};
 use super::support_streams::emit;
 use crate::event_seq::LOG_MAX_EVENTS;
-use crate::pty::TerminalMode;
 
 fn bare() -> E2e {
-    E2e::start(TerminalMode::Raw, false)
+    E2e::start(false)
 }
 
 async fn create(e: &E2e, client: &skein_client::Client, id: &str, name: &str) {

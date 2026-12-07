@@ -40,7 +40,7 @@ impl EventSink for TestSink {
 struct RecPty {
     live: AtomicBool,
     writes: Mutex<Vec<Vec<u8>>>,
-    /// What the engine says about bracketed paste (`None`: raw mode).
+    /// What the engine says about bracketed paste (`None`: the engine has not said).
     engine_paste: Mutex<Option<bool>>,
 }
 
@@ -340,12 +340,14 @@ fn gate_facts_read_the_stored_record_the_output_tap_and_the_pty() {
     let f = r.env.gate_facts(HARNESS, 5);
     assert!(f.pty_live && f.runs_its_tool);
     assert_eq!((f.last_output_at, f.bracketed_paste), (None, false));
-    r.handle.note_output(HARNESS, "\x1b[?2004h", 1234);
+    r.handle.note_output(HARNESS, 1234);
+    *r.pty.engine_paste.lock() = Some(true);
     let f = r.env.gate_facts(HARNESS, 5);
     assert_eq!((f.last_output_at, f.bracketed_paste), (Some(1234), true));
     // A new process drops the old one's output state.
     r.phase.spawned(HARNESS, ROOM, true);
     r.barrier();
+    *r.pty.engine_paste.lock() = None;
     let f = r.env.gate_facts(HARNESS, 5);
     assert_eq!((f.last_output_at, f.bracketed_paste), (None, false));
     r.pty.live.store(false, Ordering::SeqCst);
@@ -354,24 +356,18 @@ fn gate_facts_read_the_stored_record_the_output_tap_and_the_pty() {
 }
 
 #[test]
-fn gate_facts_prefer_the_engine_paste_flag_over_the_tracker() {
+fn gate_facts_take_the_paste_flag_from_the_engine_alone() {
     use super::env::DeliveryEnv;
     let r = Rig::new(None);
     r.waiting();
-    // The tracker says on; the engine disagrees.
-    r.handle.note_output(HARNESS, "[?2004h", 1234);
-    *r.pty.engine_paste.lock() = Some(false);
-    assert!(!r.env.gate_facts(HARNESS, 5).bracketed_paste);
-    // The tracker says off (nothing seen after a respawn); the engine is on.
-    r.phase.spawned(HARNESS, ROOM, true);
-    r.barrier();
+    r.handle.note_output(HARNESS, 1234);
     *r.pty.engine_paste.lock() = Some(true);
     assert!(r.env.gate_facts(HARNESS, 5).bracketed_paste);
-    // No engine (raw mode): the tracker answers again.
+    *r.pty.engine_paste.lock() = Some(false);
+    assert!(!r.env.gate_facts(HARNESS, 5).bracketed_paste);
+    // No PTY for the harness: off, so the gate refuses a paste that needs it.
     *r.pty.engine_paste.lock() = None;
     assert!(!r.env.gate_facts(HARNESS, 5).bracketed_paste);
-    r.handle.note_output(HARNESS, "[?2004h", 1300);
-    assert!(r.env.gate_facts(HARNESS, 5).bracketed_paste);
 }
 
 #[test]

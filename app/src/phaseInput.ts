@@ -9,8 +9,6 @@ export type RestartSource = "user-restart" | "version-auto-restart";
 export type PhaseInput =
 	| { kind: "input"; data: string; emptyComposer: boolean }
 	| { kind: "muteInducedOutput" }
-	| { kind: "screenReading"; reading: "waiting" | "running" | "unknown" | null }
-	| { kind: "hermesLaunchPoll"; screenWaiting: boolean }
 	| { kind: "launchSignal" }
 	| { kind: "sessionSwitched"; switch: "clear" | "resume" | "fork" | "startup" }
 	/// A start produced no process (agent refused, the daemon returned no child).

@@ -197,8 +197,9 @@ will tell you:
     │                                #   retryable boot preparation, #753: launch, shell claim,
     │                                #   legacy opencode cmd cleanup, #754; spawns nothing; plan.rs, #755, applies
     │                                #   it as per-harness edits)
-    │                                #   and pty/sink_slot (the replaceable output sink;
-    │                                #   #850: on Windows it answers ConPTY's first cursor query itself)
+    │                                #   and pty/sink_slot (the replaceable raw output sink;
+    │                                #   #850: on Windows it answered ConPTY's first cursor query;
+    │                                #   deleted in #810)
     │                                #   #752 added harness_argv/spawn.rs (`spawn_argv`) and
     │                                #   launch.rs (`migrate_launch`): `ensure_running` derives
     │                                #   the argv at spawn from kind, session id, a spawn-time
@@ -257,21 +258,30 @@ will tell you:
     │                                #   #793 added pty/engine/ (the `TerminalEngine` trait, the
     │                                #   alacritty_terminal implementation behind catch_unwind,
     │                                #   the recorded fixtures and the replay test; since #760 the
-    │                                #   frame hub calls it, in frames mode only) and the
+    │                                #   frame hub calls it) and the
     │                                #   alacritty_terminal dependency
     │                                #   #807 added pty/redraw/ (the redraw encoder: grid to
     │                                #   VT-subset frames, per-viewer `ViewerState`)
-    │                                #   #760 added pty/frames/ (TerminalMode from
-    │                                #   `SKEIN_TERMINAL=frames`, read once at daemon start;
-    │                                #   FrameHub: one engine, N viewers, one size owner; the frame
-    │                                #   scheduler) and pty/output_path.rs (the Raw/Frames switch);
-    │                                #   off by default, the raw path is unchanged
-    │                                #   #809 (frames mode only) made the daemon read its own
+    │                                #   #760 added pty/frames/ (FrameHub: one engine, N
+    │                                #   viewers, one size owner; the frame scheduler) and
+    │                                #   pty/output_path.rs (`PtyOutput`, a thin wrapper over the hub)
+    │                                #   #809 made the daemon read its own
     │                                #   screen: harness_phase/screen_reader.rs (the Hermes reader,
-    │                                #   a port of screenPhase.ts), `PtyObserver::wants_screen` /
+    │                                #   once a port of screenPhase.ts), `PtyObserver::wants_screen` /
     │                                #   `screen` / `exit_notice`, the engine's bracketed-paste flag
     │                                #   in `gate_facts` (`PtyPort::bracketed_paste`), and
     │                                #   harness_runner/notices.rs (the exit banner, sidecar line)
+    │                                #   #810 made frames the ONLY terminal path (docs/
+    │                                #   skeind-terminal-design.md, "T-6 as built"): deleted the
+    │                                #   raw path, the `SKEIN_TERMINAL` flag and `TerminalMode`,
+    │                                #   pty/sink_slot, `run_coalescer`, prompt_delivery/paste_mode
+    │                                #   (no PTY reads as no bracketed paste, so the gate refuses)
+    │                                #   and the client screenReading / hermesLaunchPoll inputs.
+    │                                #   Added harness_phase/launch_watch.rs (the Hermes launch
+    │                                #   stand-in: `PhaseMachine::tick` samples the stored reading
+    │                                #   once per `TICK_INTERVAL_MS`, two `waiting` in a row fire
+    │                                #   `L2c3HermesReady`, forecast by `next_deadline`; no client
+    │                                #   needed) and pty/attach.rs (`AttachOutcome`, `ExitRecord`)
     │                                #   #757 added event_seq.rs (SeqEventSink wraps the transport's
     │                                #   EventSink once in `Daemon::build`: one per-daemon seq written
     │                                #   into every payload as a top-level `seq`, a bounded in-memory
@@ -413,12 +423,12 @@ will tell you:
     │   │   │                        #   adapters. Split (#19)
     │   │   │                        #   into useTerminalSpawn.ts (the mount effect — PTY
     │   │   │                        #   attach + L2c adapter attach; harnessEnsure.ts,
-    │   │   │                        #   harnessMounts.ts, terminalRepaint.ts), terminalInteractions.ts
+    │   │   │                        #   harnessMounts.ts), terminalInteractions.ts
     │   │   │                        #   (keys/clipboard/post-exit shell gate), terminalSetup.ts
     │   │   │                        #   (xterm.js Terminal + addon construction),
     │   │   │                        #   useTerminalDrop.ts + terminalDrop.ts (the file-drop
     │   │   │                        #   overlay, asking the daemon's `insert` gate).
-    │   │   │                        #   In frames mode (#808) the widget follows the daemon's
+    │   │   │                        #   Since #808/#810 the widget always follows the daemon's
     │   │   │                        #   `grid` events and only proposes sizes, with no repaint
     │   │   │                        #   (terminalFrames.ts, terminalFramesWiring.ts;
     │   │   │                        #   terminalRedraw.ts = the "Redraw terminal" palette
@@ -426,7 +436,7 @@ will tell you:
     │   │   │                        #   A click on this build's own skein:// link in the terminal is resolved
     │   │   │                        #   in-app (ownLinkOpen.ts, #821) and handled like the OS deep link.
     │   │   │                        #   emulatorGate/ is the test-only replay gate (#793): recorded PTY output
-    │   │   │                        #   replayed through a headless xterm, raw and frames paths compared.
+    │   │   │                        #   replayed through a headless xterm, compared with the daemon's frames.
     │   │   ├── opencodeShellFollow.ts # Follows an opencode restarted from the post-exit
     │   │   │                        #   shell (#517): re-binds sessionId, re-points the SSE port
     │   │   ├── harnessActivity.ts   # The MIRROR of harness phase (spawning/running/idle/
@@ -602,11 +612,12 @@ will tell you:
     │       │                        #   (commands/link.rs); 19 are app-only
     │       ├── (pty/)               # Moved to crates/skein-daemon (#581), re-exported here at
     │       │                        #   the old path (commands/pty.rs keeps the Tauri wrappers).
-    │       │                        #   PtyManager (portable-pty); 4 threads per spawn (raw
-    │       │                        #   reader + coalescer + writer + waiter — the waiter is
+    │       │                        #   PtyManager (portable-pty); 4 threads per spawn (reader +
+    │       │                        #   frame scheduler + writer + waiter — the waiter is
     │       │                        #   load-bearing on Windows ConPTY; #171 split the reader
-    │       │                        #   in two to batch output and gave stdin its own thread
-    │       │                        #   so a wedged child can't block write/resize/kill)
+    │       │                        #   from the batching and gave stdin its own thread
+    │       │                        #   so a wedged child can't block write/resize/kill; since
+    │       │                        #   #810 every PTY has a FrameHub, one engine and N viewers)
     │       ├── pty/procscan.rs      # (in skein-daemon, #581) Scans a PTY's own process descendants (#517): finds an
     │       │                        #   opencode TUI restarted from the post-exit shell
     │       ├── pty/priority.rs      # (in skein-daemon, #581) Applies `SpawnSettings.lower_harness_priority` right after
@@ -873,16 +884,16 @@ will tell you:
   `harness_ensure_running`, which spawns from the stored record (or
   reuses the running process) and returns the spawn result; output
   streams over a per-attach `tauri::ipc::Channel<PtyEvent>` — a tagged
-  enum `{kind:"data",chunk}` / `{kind:"exit",code}` — that is the PTY's
-  replaceable sink. Unmounting a view calls `harness_detach` and never
-  kills; a harness stops when its record is removed, its room is
+  enum `{kind:"data",chunk}` / `{kind:"exit",code}` — that is one
+  viewer's sink (the data are VT-subset frames since #810, not raw
+  bytes). Unmounting a view calls `harness_detach` with its attach id and
+  never kills; the other viewers stay attached. A harness stops when its record is removed, its room is
   archived, or its `desiredRun` is stopped (or `harness_stop`). With no
-  view attached output is dropped (no ring buffer until #584); on
-  Windows' raw path the daemon answers ConPTY's startup cursor query
-  itself, view or not, and strips it from the stream (#850); a re-attached terminal starts blank and forces a repaint
-  with a one-row resize (`terminalRepaint.ts`; in frames mode the
-  attach's first frame is the repaint, and the view passes its attach id
-  and follows `grid`, docs/skeind-terminal-design.md, "T-4 as built").
+  view attached the PTY's one engine still parses the output, keeps the
+  screen and answers device queries (ConPTY's startup cursor query too);
+  an attach starts with a `grid` event and a full redraw frame (no
+  repaint resize), and the view follows `grid` and only proposes sizes
+  (docs/skeind-terminal-design.md, "T-4 as built", "T-6 as built").
   PTYs survive room/harness tab switches: all active rooms and all their
   harnesses stay mounted, hidden with `display:none`. PTYs die with the Skein process. Stopping a harness ends its whole
   process tree, not just the child (#190); the limits are in `pty/tree.rs`. Since #752
@@ -957,9 +968,10 @@ will tell you:
   writes the `harness_events` rows first, so the app writes none) and
   the webview mirrors it; badges, toasts and OS notifications stay in
   the frontend, driven by the mirrored transitions. The inputs only a
-  client can see (keystroke, screen reading, focus mute, launch
-  hook decisions, startFailed, restartRequested; eight inputs, the
-  daemon records its own prompt submits) go back through
+  client can see (keystroke, induced-output mute, launch signal,
+  session switch, startFailed, restartRequested; six inputs since #810,
+  which moved the Hermes screen reading and its launch stand-in into the
+  daemon; the daemon records its own prompt submits) go back through
   `harness_phase_input`. Each source feeds two consumers:
   (a) semantic events → the daemon's phase sinks (the adapter's own, and
   the webview's teed channel, which `harnessEvents.ts` keeps for the

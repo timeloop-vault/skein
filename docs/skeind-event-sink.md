@@ -42,7 +42,6 @@ to a window.
   own echo.
 - `harness_phase/stream.rs`: `skein://harness-phase`, one per changed
   harness (#732).
-- `opencode_sidecar/start.rs`: `skein://opencode-sidecar-exit`.
 - `prompt_delivery/daemon_env.rs`: `skein://delivery-seam` and
   `skein://mail-held` (#733).
 - `agent_api/verbs/room_create/record.rs`: `skein://agent-room-created`.

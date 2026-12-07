@@ -10,11 +10,11 @@ use parking_lot::Mutex;
 use super::notices;
 use crate::harness_kind::HarnessKind;
 use crate::harness_phase::screen_reader::read_hermes;
-use crate::harness_phase::{ClientPhaseInput, PhaseService, ScreenReading};
+use crate::harness_phase::{PhaseService, ScreenReading};
 use crate::pty::PtyObserver;
 
-/// Told every live chunk of a harness's PTY output, on the PTY's coalescer
-/// thread (#733): prompt delivery's paste-mode and quiet tracking. Bound
+/// Told every live chunk of a harness's PTY output, on the PTY's frame
+/// scheduler thread (#733): prompt delivery's paste-mode and quiet tracking. Bound
 /// once, after the runner exists; it must not block.
 pub type OutputTap = Arc<dyn Fn(&str, &str) + Send + Sync>;
 
@@ -36,8 +36,7 @@ pub(super) struct RunnerObserver {
     room_id: String,
     retired: AtomicBool,
     kind: HarnessKind,
-    /// The last screen reading handed to the phase service (frames mode,
-    /// Hermes); the dedup, and whether an exit has anything to withdraw.
+    /// The last screen reading handed to the phase service (Hermes); the dedup, and whether an exit has anything to withdraw.
     last_reading: Mutex<Option<ScreenReading>>,
     /// The process has exited: no reading follows.
     exit_seen: AtomicBool,
@@ -76,10 +75,7 @@ impl RunnerObserver {
         let mut last = self.last_reading.lock();
         self.retired.store(true, Ordering::SeqCst);
         if last.take().is_some() {
-            self.phase.client_input(
-                &self.harness_id,
-                ClientPhaseInput::ScreenReading { reading: None },
-            );
+            self.phase.set_screen_reading(&self.harness_id, None);
         }
     }
 
@@ -87,17 +83,13 @@ impl RunnerObserver {
         !self.retired.load(Ordering::SeqCst)
     }
 
-    /// The process is gone: withdraw the reading this observer delivered (the
-    /// webview sends `null` for a harness that is gone), so a respawn starts
-    /// clean. Nothing was delivered in raw mode, so nothing is sent there.
+    /// The process is gone: withdraw the reading this observer delivered, so
+    /// a respawn starts clean.
     fn clear_screen_reading(&self) {
         let mut last = self.last_reading.lock();
         self.exit_seen.store(true, Ordering::SeqCst);
         if last.take().is_some() && self.live() {
-            self.phase.client_input(
-                &self.harness_id,
-                ClientPhaseInput::ScreenReading { reading: None },
-            );
+            self.phase.set_screen_reading(&self.harness_id, None);
         }
     }
 }
@@ -135,12 +127,8 @@ impl PtyObserver for RunnerObserver {
             return;
         }
         *last = Some(reading);
-        self.phase.client_input(
-            &self.harness_id,
-            ClientPhaseInput::ScreenReading {
-                reading: Some(reading),
-            },
-        );
+        self.phase
+            .set_screen_reading(&self.harness_id, Some(reading));
     }
 
     fn exit_notice(&self, code: Option<u32>) -> Option<Vec<u8>> {

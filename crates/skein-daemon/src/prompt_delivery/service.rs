@@ -12,7 +12,7 @@
 //!   a timeout, for client threads that hold no daemon lock.
 //! - the shared facts ([`note_output`](DeliveryHandle::note_output),
 //!   [`report_client_facts`](DeliveryHandle::report_client_facts)): one short
-//!   mutex in [`Shared`], never the channel (the PTY coalescer must not queue
+//!   mutex in [`Shared`], never the channel (the PTY frame scheduler must not queue
 //!   behind the worker).
 //!
 //! The worker ends when the last handle is dropped.
@@ -179,9 +179,9 @@ impl DeliveryHandle {
         }
     }
 
-    /// A chunk of the harness's PTY output, from the PTY's coalescer thread.
-    pub fn note_output(&self, harness_id: &str, chunk: &str, now_ms: i64) {
-        self.shared.note_output(harness_id, chunk, now_ms);
+    /// The harness's PTY produced output, from the PTY's frame scheduler thread.
+    pub fn note_output(&self, harness_id: &str, now_ms: i64) {
+        self.shared.note_output(harness_id, now_ms);
     }
 
     /// Harness ids whose mail is currently held by the draft guard.

@@ -189,24 +189,20 @@ fn counting_service() -> (super::service::DeliveryHandle, Arc<AtomicU32>) {
 }
 
 #[test]
-fn note_output_feeds_paste_mode_and_last_output() {
+fn note_output_feeds_last_output() {
     let (h, _) = counting_service();
     let s = h.shared();
-    assert_eq!(s.output_facts("h"), (None, false));
-    h.note_output("h", "hello \x1b[?20", 10);
-    assert_eq!(s.output_facts("h"), (Some(10), false));
-    // A sequence split across chunks still turns the mode on.
-    h.note_output("h", "04h", 20);
-    assert_eq!(s.output_facts("h"), (Some(20), true));
-    h.note_output("h", "\x1b[?2004l", 30);
-    assert_eq!(s.output_facts("h"), (Some(30), false));
+    assert_eq!(s.last_output_at("h"), None);
+    h.note_output("h", 10);
+    assert_eq!(s.last_output_at("h"), Some(10));
+    h.note_output("h", 20);
+    assert_eq!(s.last_output_at("h"), Some(20));
     // Other harnesses are independent; spawn and forget reset.
-    assert_eq!(s.output_facts("other"), (None, false));
-    h.note_output("h", "\x1b[?2004h", 40);
+    assert_eq!(s.last_output_at("other"), None);
     h.notify(DeliveryEvent::Spawned {
         harness_id: id("h"),
     });
-    assert_eq!(s.output_facts("h"), (None, false));
+    assert_eq!(s.last_output_at("h"), None);
 }
 
 #[test]

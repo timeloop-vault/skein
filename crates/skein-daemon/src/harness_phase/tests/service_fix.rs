@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 use crate::agent_api::hermes_event::HarnessHermesHook;
 use crate::harness_events_claude::ClaudeEvent;
 use crate::harness_events_opencode::OpencodeEvent;
-use crate::harness_phase::client_input::ClientPhaseInput;
 use crate::harness_phase::service::PhaseService;
 use crate::harness_phase::translate::hermes::HermesHookOutcome;
 use crate::harness_phase::types::ActivityPhase;
@@ -69,12 +68,7 @@ fn a_respawn_forgets_the_old_subagents_so_the_end_of_turn_is_not_deferred() {
 fn a_respawn_drops_the_stored_screen_reading_and_keeps_the_meta() {
     let (s, _) = svc();
     s.spawned("h", "room-1", false);
-    s.client_input(
-        "h",
-        ClientPhaseInput::ScreenReading {
-            reading: Some(ScreenReading::Waiting),
-        },
-    );
+    s.set_screen_reading("h", Some(ScreenReading::Waiting));
     s.with(|i, _| assert!(i.machine.has_screen_state("h")));
     s.spawned("h", "room-1", false);
     s.with(|i, _| {
@@ -120,7 +114,7 @@ fn events_never_create_a_translator() {
 
 #[test]
 fn hermes_inputs_without_a_binding_are_dropped() {
-    let (s, _) = svc();
+    let (s, now) = svc();
     s.spawned("h", "room-1", false);
     let hook = HarnessHermesHook {
         room_id: "room-1".into(),
@@ -130,12 +124,11 @@ fn hermes_inputs_without_a_binding_are_dropped() {
     };
     assert_eq!(s.hermes_hook("h", &hook), HermesHookOutcome::default());
     s.hermes_work("h", &hermes_subagent());
-    s.client_input(
-        "h",
-        ClientPhaseInput::HermesLaunchPoll {
-            screen_waiting: true,
-        },
-    );
+    s.set_screen_reading("h", Some(ScreenReading::Waiting));
+    for _ in 0..3 {
+        now.fetch_add(1_000, Ordering::SeqCst);
+        s.tick_once(&SupervisorFacts::default());
+    }
     assert_eq!(phase(&s, "h"), ActivityPhase::Spawning);
     assert_eq!(s.work_snapshot(["h"])["h"].subagents, 0);
     s.with(|i, _| assert!(i.hermes.is_empty()));

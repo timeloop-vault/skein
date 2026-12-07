@@ -83,7 +83,7 @@ fn an_observer_hears_a_child_with_no_view_attached() {
             Some(Arc::new(seen.clone())),
         )
         .expect("spawn without a sink");
-    // No view: the slot answers ConPTY's cursor query, so the shell starts.
+    // No view: the frame hub's engine answers ConPTY's cursor query, so the shell starts.
     manager
         .write(id, b"echo skein-observed-732\r\n")
         .expect("write");

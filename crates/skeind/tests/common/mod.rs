@@ -30,8 +30,6 @@ impl Daemon {
         // app/src-tauri holds harness-config/, what the manual smoke run used.
         let resource_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../app/src-tauri");
         let child = Command::new(env!("CARGO_BIN_EXE_skeind"))
-            // #874: the daemon must not inherit the developer's terminal mode.
-            .env_remove("SKEIN_TERMINAL")
             .arg("--identifier")
             .arg(identifier)
             .arg("--data-dir")

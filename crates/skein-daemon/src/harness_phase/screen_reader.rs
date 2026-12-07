@@ -1,7 +1,5 @@
 //! The Hermes screen reader (#809): what the engine's rows say about the
-//! harness's turn. Port of `app/src/screenPhase.ts`, which read the xterm
-//! buffer in the webview; in frames mode the daemon reads its own engine
-//! instead. The rules are pinned to captured Hermes v0.21.7 screens in
+//! harness's turn, read from the daemon's own terminal engine. The rules are pinned to captured Hermes v0.21.7 screens in
 //! English; every conjunctive rule falls through to `Unknown` on any doubt.
 //!
 //! Strings are sliced by char, never by byte offset: the box-drawing

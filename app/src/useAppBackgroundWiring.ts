@@ -2,7 +2,6 @@ import { useEffect, useRef } from "react";
 import { useGlobalControlCenterShortcut } from "./controlCenter/useGlobalShortcut.ts";
 import { startPhaseMirror } from "./phaseMirror.ts";
 import { versionNoticeModeFor } from "./prefs.ts";
-import { startScreenReadingFeed } from "./screenPhaseTick.ts";
 import type { NewToast } from "./toastStack.ts";
 import { useAgentRequests } from "./useAgentRequests.ts";
 import { useAgentRoomCreated } from "./useAgentRoomCreated.ts";
@@ -74,12 +73,10 @@ export function useAppBackgroundWiring(a: {
 		versionNoticeModeFor(settings.versionNoticeModes, "claude"),
 	);
 
-	// #732: the daemon owns the harness phase machine; this mirrors its stream
-	// and feeds it the screen readings only the webview can take. Both are
-	// idempotent, so StrictMode's double mount is harmless.
+	// #732: the daemon owns the harness phase machine; this mirrors its stream.
+	// Idempotent, so StrictMode's double mount is harmless.
 	useEffect(() => {
 		void startPhaseMirror();
-		return startScreenReadingFeed();
 	}, []);
 
 	// The webview's half of #328's `skein://agent-request` round trip: the

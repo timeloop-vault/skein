@@ -1,15 +1,11 @@
 // #625: the binding between Hermes shell hooks and the webview (L2c-3).
 // Since #732 the daemon's phase machine hears the hooks itself; the
 // decisions that remain live in `hermesHookAdapter.ts` and this file applies
-// them: session claim/capture, the Rust action-extraction attach, and the
-// launch screen poll (see `LAUNCH_POLL_MS`) the daemon cannot do because it
-// cannot read the screen. Attached only when `harness_ensure_running`
-// reported `hermesHooks: true`.
+// them: session claim/capture and the Rust action-extraction attach.
+// Attached only when `harness_ensure_running` reported `hermesHooks: true`.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import { harnessActivity } from "./harnessActivity.ts";
-import { harnessInput } from "./harnessInputRegistry.ts";
 import { markClaimed, releaseHermesCapture } from "./hermesCapture.ts";
 import {
 	type HermesAdapterState,
@@ -18,29 +14,15 @@ import {
 	initialHermesState,
 	reduceHermesHook,
 } from "./hermesHookAdapter.ts";
-import { sendPhaseInput } from "./phaseInput.ts";
-import type { ScreenPhase } from "./screenPhase.ts";
 
 export const HERMES_HOOK_EVENT = "skein://harness-hermes-hook";
 
-/// Hermes fires no hook at launch (the first is at the first prompt), so
-/// the 15 s launch-silent watchdog would degrade every idle-at-launch
-/// Hermes. While `spawning`, the rendered `ready` status line (two reads
-/// in a row, like the screen-phase tick) stands in as the launch signal.
-const LAUNCH_POLL_MS = 500;
-
 export interface HermesBindingDeps {
 	call: (cmd: string, args: Record<string, unknown>) => Promise<unknown>;
-	readScreen: (harnessId: string) => ScreenPhase;
-	setInterval: (fn: () => void, ms: number) => unknown;
-	clearInterval: (h: unknown) => void;
 }
 
 const defaultDeps: HermesBindingDeps = {
 	call: (cmd, args) => invoke(cmd, args),
-	readScreen: (id) => harnessInput.readScreenPhaseNow(id),
-	setInterval: (fn, ms) => setInterval(fn, ms),
-	clearInterval: (h) => clearInterval(h as ReturnType<typeof setInterval>),
 };
 
 export interface HermesBindingParams {
@@ -90,17 +72,6 @@ export function createHermesBinding(
 	};
 	attachActions(p.boundSessionId ?? null);
 
-	// Launch stand-in: see LAUNCH_POLL_MS. The daemon counts the reads.
-	const poll = deps.setInterval(() => {
-		const phase = harnessActivity.get(harnessId)?.phase;
-		if (disposed || phase !== "spawning") {
-			if (phase !== "spawning") deps.clearInterval(poll);
-			return;
-		}
-		const screenWaiting = deps.readScreen(harnessId) === "waiting";
-		sendPhaseInput(harnessId, { kind: "hermesLaunchPoll", screenWaiting });
-	}, LAUNCH_POLL_MS);
-
 	const apply = (e: HermesEffect) => {
 		switch (e.kind) {
 			case "sessionStarted":
@@ -132,7 +103,6 @@ export function createHermesBinding(
 		dispose() {
 			if (disposed) return;
 			disposed = true;
-			deps.clearInterval(poll);
 			void deps
 				.call("hermes_actions_detach", { harnessId })
 				.catch(warn("hermes_actions_detach", harnessId));

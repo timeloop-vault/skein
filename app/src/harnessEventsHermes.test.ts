@@ -11,8 +11,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { createHermesBinding, type HermesBindingDeps } from "./harnessEventsHermes.ts";
 import { startHermesCapture } from "./hermesCapture.ts";
 import type { HermesHookEvent } from "./hermesHookAdapter.ts";
-import { applyUpdate, resetPhaseMirror } from "./phaseMirror.ts";
-import { phaseUpdate, wireActivity } from "./phaseTestSupport.ts";
+import { resetPhaseMirror } from "./phaseMirror.ts";
 
 const base: HermesHookEvent = {
 	roomId: "r",
@@ -34,19 +33,12 @@ const base: HermesHookEvent = {
 	childSessionId: null,
 };
 
-function setup(screen: "waiting" | "unknown" = "unknown", bound?: string) {
+function setup(bound?: string) {
 	const calls: [string, Record<string, unknown>][] = [];
-	let tickFn: (() => void) | null = null;
 	const deps: HermesBindingDeps = {
 		call: async (cmd, args) => {
 			calls.push([cmd, args]);
 		},
-		readScreen: () => screen,
-		setInterval: (fn) => {
-			tickFn = fn;
-			return 1;
-		},
-		clearInterval: () => {},
 	};
 	const captured: string[] = [];
 	const b = createHermesBinding(
@@ -59,14 +51,8 @@ function setup(screen: "waiting" | "unknown" = "unknown", bound?: string) {
 		},
 		deps,
 	);
-	return { b, calls, captured, tick: () => tickFn?.() };
+	return { b, calls, captured };
 }
-
-const phaseInputs = (): unknown[] =>
-	vi
-		.mocked(invoke)
-		.mock.calls.filter(([cmd]) => cmd === "harness_phase_input")
-		.map(([, args]) => (args as { input: unknown }).input);
 
 beforeEach(() => {
 	resetPhaseMirror();
@@ -75,7 +61,7 @@ beforeEach(() => {
 
 describe("Hermes hook binding", () => {
 	it("attaches a resumed session immediately with resumed: true", () => {
-		const { calls } = setup("unknown", "OLD");
+		const { calls } = setup("OLD");
 		expect(calls[0]).toEqual([
 			"hermes_actions_attach",
 			{ harnessId: "hh", roomId: "r", sessionId: "OLD", hermesProfile: null, resumed: true },
@@ -158,20 +144,5 @@ describe("Hermes hook binding", () => {
 		]);
 		b.handle({ ...base, event: "on_session_start" });
 		expect(calls).toHaveLength(1);
-	});
-
-	it("forwards hermesLaunchPoll while spawning, and stops forwarding after", () => {
-		applyUpdate(phaseUpdate("hh", { view: wireActivity("spawning") }));
-		const ready = setup("waiting");
-		ready.tick();
-		const unknown = setup("unknown");
-		unknown.tick();
-		expect(phaseInputs()).toEqual([
-			{ kind: "hermesLaunchPoll", screenWaiting: true },
-			{ kind: "hermesLaunchPoll", screenWaiting: false },
-		]);
-		applyUpdate(phaseUpdate("hh", { view: wireActivity("running") }));
-		ready.tick();
-		expect(phaseInputs()).toHaveLength(2);
 	});
 });

@@ -1,8 +1,8 @@
 //! A real child with no sink attached at spawn (#731).
 //!
 //! `ConPTY` withholds all child output until the host answers its `ESC[6n`
-//! cursor query (#484). With no view attached, the daemon's `SinkSlot`
-//! answers; this proves it end to end. Without that answer, the child's
+//! cursor query (#484). The frame hub's engine answers it, view or not; this
+//! proves it end to end through the frames a view receives. Without that answer, the child's
 //! output never arrives and `echo` below would time out — not asserted as
 //! a negative test, because "nothing arrived" is only provable by waiting
 //! and would be slow and timing-dependent.
@@ -126,10 +126,8 @@ fn a_pty_spawned_without_a_sink_works_once_a_view_attaches() {
         "no output after re-attach; got {:?}",
         second.text()
     );
-    assert!(
-        !second.text().contains("skein-marker-731"),
-        "the new sink must not replay the old sink's output"
-    );
+    // A re-attach starts from a full repaint of the engine's screen, so the
+    // earlier output may legitimately appear again in its first frame.
 
     manager.kill(id);
     assert!(!manager.is_alive(id));
@@ -137,7 +135,7 @@ fn a_pty_spawned_without_a_sink_works_once_a_view_attaches() {
 
 /// #850: a view that attaches right after spawn and never answers the
 /// cursor query itself (the webview drops xterm's reply for a re-attach)
-/// must not leave the child hung: the slot answers the first query.
+/// must not leave the child hung: the engine answers the first query.
 #[cfg(windows)]
 #[test]
 fn a_view_that_never_answers_the_cursor_query_does_not_hang_the_child() {

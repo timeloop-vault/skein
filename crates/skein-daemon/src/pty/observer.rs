@@ -1,10 +1,9 @@
 //! A tap on one PTY's output and exit (#732).
 //!
-//! The view sink (the [`SinkSlot`](super::sink_slot::SinkSlot)'s `StreamSink`)
-//! comes and goes; the daemon's phase machine must hear every chunk and the
-//! exit whether or not a view is attached. An observer is bound to one spawn
-//! and called from the PTY's own threads, never while the slot's lock is
-//! held, so it may take its own locks but must stay quick.
+//! Views come and go; the daemon's phase machine must hear every chunk and
+//! the exit whether or not a view is attached. An observer is bound to one
+//! spawn and called from the PTY's own threads, never while the hub's lock
+//! is held, so it may take its own locks but must stay quick.
 
 /// Hears one PTY process from start to exit.
 pub trait PtyObserver: Send + Sync {
@@ -13,8 +12,8 @@ pub trait PtyObserver: Send + Sync {
     /// injection was applied. Called on the spawning thread.
     fn started(&self, injected: bool);
 
-    /// One decoded output chunk, as the view sink would get it. Called on the
-    /// coalescer thread.
+    /// One decoded output chunk, as the engine is fed it. Called on the
+    /// frame scheduler's thread.
     fn output(&self, chunk: &str);
 
     /// The child exited. Called once, on the waiter thread. Not repeated for
@@ -22,7 +21,7 @@ pub trait PtyObserver: Send + Sync {
     fn exited(&self, code: Option<u32>);
 
     /// Does this observer read the rendered screen (#809)? Asked at each
-    /// frame cut in frames mode; `false` (the default) costs the hub nothing.
+    /// frame cut; `false` (the default) costs the hub nothing.
     fn wants_screen(&self) -> bool {
         false
     }
@@ -34,7 +33,7 @@ pub trait PtyObserver: Send + Sync {
     fn screen(&self, _rows: &[String]) {}
 
     /// The notice to append to the engine's screen once the child's output
-    /// has ended (#809, T-5): the exit banner. Frames mode only, asked once,
+    /// has ended (#809, T-5): the exit banner. Asked once,
     /// on the waiter thread with no lock held, before
     /// [`exited`](Self::exited); `None` (the default) appends nothing. The
     /// hub knows no wording: the observer's owner supplies it.

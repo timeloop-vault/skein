@@ -360,6 +360,8 @@ impl PhaseMachine {
     /// phase, then the L2b pattern and L2a idle heuristics.
     pub fn tick(&mut self, now_ms: i64) {
         for id in self.order.clone() {
+            // The Hermes launch stand-in; only a `spawning` harness.
+            self.tick_launch_screen(&id, now_ms);
             // #446/#441: see `tickWork` in deferral.ts (work.rs).
             if self.tick_work(&id, now_ms) == TickWork::Handled {
                 continue;

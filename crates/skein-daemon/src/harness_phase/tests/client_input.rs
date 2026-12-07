@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
+use crate::harness_phase::SessionSwitch;
 use crate::harness_phase::client_input::{ClientPhaseInput, RestartSource};
 use crate::harness_phase::service::PhaseService;
 use crate::harness_phase::test_support::RecordingSink;
 use crate::harness_phase::types::ActivityPhase;
-use crate::harness_phase::{ScreenReading, SessionSwitch};
 
 const T0: i64 = 1_000_000;
 
@@ -165,18 +165,6 @@ fn wire_shape_is_camel_case_tagged() {
             switch: SessionSwitch::Fork
         }
     ));
-    let i = parse(r#"{"kind":"screenReading","reading":null}"#);
-    assert!(matches!(
-        i,
-        ClientPhaseInput::ScreenReading { reading: None }
-    ));
-    let i = parse(r#"{"kind":"hermesLaunchPoll","screenWaiting":true}"#);
-    assert!(matches!(
-        i,
-        ClientPhaseInput::HermesLaunchPoll {
-            screen_waiting: true
-        }
-    ));
 }
 
 #[test]
@@ -185,14 +173,6 @@ fn every_frontend_shape_deserializes() {
         parse(r#"{"kind":"muteInducedOutput"}"#),
         ClientPhaseInput::MuteInducedOutput
     ));
-    for (s, want) in [
-        ("waiting", ScreenReading::Waiting),
-        ("running", ScreenReading::Running),
-        ("unknown", ScreenReading::Unknown),
-    ] {
-        let i = parse(&format!(r#"{{"kind":"screenReading","reading":"{s}"}}"#));
-        assert!(matches!(i, ClientPhaseInput::ScreenReading { reading: Some(r) } if r == want));
-    }
     assert!(matches!(
         parse(r#"{"kind":"launchSignal"}"#),
         ClientPhaseInput::LaunchSignal

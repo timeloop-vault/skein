@@ -16,7 +16,6 @@ use tokio::sync::mpsc;
 
 use super::support_e2e::{Attached, E2e, ensure, pty_write};
 use crate::dispatch::ClientStream;
-use crate::pty::TerminalMode;
 use crate::stream_sink::StreamSink;
 use crate::transport::{DaemonLink, InProcessLink};
 
@@ -162,7 +161,7 @@ fn row(name: &str, s: &Stats) {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "measurement, run by hand"]
 async fn keystroke_echo_latency() {
-    let e = E2e::start(TerminalMode::Raw, true);
+    let e = E2e::start(true);
 
     // In process: ensure with a channel-backed sink.
     let (tx, rx) = mpsc::unbounded_channel();

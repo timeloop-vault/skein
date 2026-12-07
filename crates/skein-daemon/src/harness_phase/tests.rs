@@ -15,6 +15,7 @@ mod emit;
 mod invariants;
 mod invariants_runtime;
 mod invariants_state;
+mod launch_watch;
 mod lifecycle;
 mod machine;
 mod output_panic;

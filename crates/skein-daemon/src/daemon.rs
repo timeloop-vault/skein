@@ -38,7 +38,7 @@ use crate::paths::Paths;
 use crate::prompt_delivery::daemon_env::unread_for;
 use crate::prompt_delivery::supervisor_facts::mail_state_for;
 use crate::prompt_delivery::{DaemonEnv, DeliveryHandle, DeliveryService, RunnerPty};
-use crate::pty::{PtyManager, TerminalMode};
+use crate::pty::PtyManager;
 use crate::room_store::RoomStore;
 use crate::spawn_env::state::SpawnEnvState;
 use crate::transport::InProcessTransport;
@@ -138,17 +138,9 @@ impl SharedState {
         // `new` sweeps orphaned sidecars of a crashed Skein before returning,
         // so no new record can be written ahead of it.
         let sidecars = OpencodeSidecarManager::new(Some(paths.data_dir.clone()));
-        // The one place the terminal-mode variable is read (#760).
-        let mode = TerminalMode::from_env();
-        if mode == TerminalMode::Frames {
-            tracing::info!(
-                env = TerminalMode::ENV,
-                "terminal: frames mode (developer flag)"
-            );
-        }
         Ok(Self {
             harness_config,
-            pty: PtyManager::with_terminal_mode(mode),
+            pty: PtyManager::new(),
             sidecars,
             watcher: WatcherManager::new(),
             claude: ClaudeEventsManager::new(Arc::clone(&db), events.clone()),
@@ -357,8 +349,8 @@ fn start_delivery(
     phase.set_listener(handle.phase_listener());
     let tap = handle.clone();
     let clock = phase.clock();
-    runner.set_output_tap(Arc::new(move |id, chunk| {
-        tap.note_output(id, chunk, clock());
+    runner.set_output_tap(Arc::new(move |id, _chunk| {
+        tap.note_output(id, clock());
     }));
     if let Some(api) = agent_api {
         let mail = handle.clone();
@@ -504,7 +496,6 @@ impl Daemon {
             spawn_env: boot_env,
             endpoint: agent_endpoint.clone(),
             harness_config: state.harness_config.clone(),
-            events: state.events.clone(),
             phase: Arc::clone(&phase),
             session_probe: None,
             port_picker: None,
