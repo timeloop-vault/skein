@@ -2585,6 +2585,7 @@ version = "0.1.0"
 dependencies = [
  "open",
  "png",
+ "rustix",
  "serde_json",
  "skein-client",
  "skein-proto",
@@ -2626,6 +2627,7 @@ dependencies = [
 name = "skeind"
 version = "0.1.0"
 dependencies = [
+ "rustix",
  "serde_json",
  "skein-client",
  "skein-daemon",

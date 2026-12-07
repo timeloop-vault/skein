@@ -13,7 +13,19 @@ use std::process::ExitCode;
 use skein_proto::wire::Endpoint;
 use skein_tray::{args, instance_lock, logging};
 
+/// Unix: leaves the launcher's session and controlling terminal (#894), so a
+/// closing terminal's SIGHUP never reaches the helper. Returns the failure to
+/// report, if any; it never stops the start. `setsid` fails with EPERM when
+/// the process already leads a process group (started from a shell, say),
+/// which is harmless: nothing to detach from then.
+#[cfg(unix)]
+fn detach_session() -> Option<rustix::io::Errno> {
+    rustix::process::setsid().err()
+}
+
 fn main() -> ExitCode {
+    #[cfg(unix)]
+    let detach_failure = detach_session();
     let a = match args::parse(std::env::args().skip(1)) {
         Ok(a) => a,
         Err(e) => {
@@ -28,6 +40,10 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    #[cfg(unix)]
+    if let Some(e) = detach_failure {
+        tracing::warn!(error = %e, "cannot start a new session");
+    }
     // Held for the life of the process. A duplicate is the normal case (the
     // app starts the helper on every launch), so it leaves quietly with 0 -
     // after a brief retry, since a restarting daemon's old helper may still be

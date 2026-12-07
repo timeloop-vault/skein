@@ -222,11 +222,11 @@ fn spawn_platform(program: &Path, args: &[OsString]) -> std::io::Result<std::pro
 
 #[cfg(unix)]
 fn spawn_platform(program: &Path, args: &[OsString]) -> std::io::Result<std::process::Child> {
-    use std::os::unix::process::CommandExt;
-
-    // Own process group: a terminal's Ctrl+C or the app's group signals do
-    // not reach it.
-    command(program, args).process_group(0).spawn()
+    // No `process_group(0)` here (#894): a group leader cannot `setsid`, and
+    // the helper (skeind, skein-tray) detaches itself with `setsid` on start,
+    // which gives it its own session and group, out of reach of a terminal's
+    // Ctrl+C, SIGHUP and the app's group signals.
+    command(program, args).spawn()
 }
 
 /// Unix: a child that exits while the app still runs stays a zombie until

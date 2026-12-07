@@ -23,7 +23,21 @@ use std::process::ExitCode;
 
 use args::{Command, USAGE};
 
+/// Unix: leaves the launcher's session and controlling terminal (#894), so a
+/// closing terminal's SIGHUP never reaches the daemon. Returns the failure to
+/// report, if any; it never stops the start. `setsid` fails with EPERM when
+/// the process already leads a process group (started from a shell, say),
+/// which is harmless: nothing to detach from then.
+#[cfg(unix)]
+fn detach_session() -> Option<rustix::io::Errno> {
+    rustix::process::setsid().err()
+}
+
 fn main() -> ExitCode {
+    #[cfg(unix)]
+    if let Some(e) = detach_session() {
+        eprintln!("skeind: warning: cannot start a new session: {e}");
+    }
     match args::parse(std::env::args().skip(1)) {
         Ok(Command::Help) => {
             println!("{USAGE}");
