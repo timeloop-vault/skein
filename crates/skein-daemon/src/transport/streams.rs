@@ -55,10 +55,24 @@ impl Table {
     }
 
     /// Forgets every channel (the connection is gone; the outbox is dead, so
-    /// the streams' later ends send nothing).
+    /// the streams' later ends send nothing) and closes every stream, which
+    /// runs the hooks the daemon left on their sinks (#800).
     pub(super) fn clear(&self) {
-        self.0.lock().clear();
+        let entries: Vec<Entry> = self.0.lock().drain().map(|(_, e)| e).collect();
+        for entry in entries {
+            if let Entry::Stream(state) = entry {
+                state.close();
+            }
+        }
     }
+}
+
+/// The close hook of one stream.
+enum CloseHook {
+    Unset,
+    Set(Box<dyn FnOnce() + Send>),
+    /// The stream was closed from this side; later hooks run at once.
+    Closed,
 }
 
 /// One stream's shared state: the sink and the table both hold it.
@@ -67,9 +81,30 @@ pub(super) struct StreamState {
     table: Arc<Table>,
     channel: u32,
     ended: Mutex<bool>,
+    hook: Mutex<CloseHook>,
 }
 
 impl StreamState {
+    /// The receiver's side is gone (connection ended, or the client sent
+    /// `StreamClose`): runs the daemon's hook, then ends the stream.
+    pub(super) fn close(&self) {
+        let prior = std::mem::replace(&mut *self.hook.lock(), CloseHook::Closed);
+        if let CloseHook::Set(hook) = prior {
+            hook();
+        }
+        self.end();
+    }
+
+    fn set_hook(&self, hook: Box<dyn FnOnce() + Send>) {
+        let mut slot = self.hook.lock();
+        if matches!(*slot, CloseHook::Closed) {
+            drop(slot);
+            hook();
+        } else {
+            *slot = CloseHook::Set(hook);
+        }
+    }
+
     fn send(&self, item: StreamItem) -> Result<(), String> {
         let kind = item.kind();
         let body = item.into_payload();
@@ -115,6 +150,10 @@ impl<T: 'static> StreamSink<T> for SocketSink<T> {
         let encoded = (self.encode)(&item).map_err(|e| e.to_string())?;
         self.state.send(encoded)
     }
+
+    fn on_close(&self, hook: Box<dyn FnOnce() + Send>) {
+        self.state.set_hook(hook);
+    }
 }
 
 impl<T> Drop for SocketSink<T> {
@@ -152,6 +191,7 @@ pub(super) fn open(
         table: Arc::clone(table),
         channel,
         ended: Mutex::new(false),
+        hook: Mutex::new(CloseHook::Unset),
     });
     if !table.claim(channel, Entry::Stream(Arc::clone(&state))) {
         // Never opened, so it must not send an end: the other stream owns

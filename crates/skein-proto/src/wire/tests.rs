@@ -142,10 +142,10 @@ fn hello_kinds_have_the_smaller_limit() {
 #[test]
 fn hello_json_is_pinned() {
     let hello = Hello::new(ClientKind::App, vec![Capability::Design]);
-    let literal = r#"{"protoVersion":4,"clientKind":"app","capabilities":["design"]}"#;
+    let literal = r#"{"protoVersion":5,"clientKind":"app","capabilities":["design"]}"#;
     assert_eq!(serde_json::to_string(&hello).unwrap(), literal);
     assert_eq!(parse_hello(literal.as_bytes()).unwrap(), hello);
-    assert_eq!(PROTO_VERSION, 4);
+    assert_eq!(PROTO_VERSION, 5);
     assert_eq!(hello.proto_version, PROTO_VERSION);
 }
 
@@ -159,25 +159,25 @@ fn hello_names_every_kind_and_capability() {
             Capability::FilesDirty,
         ],
     );
-    let literal = r#"{"protoVersion":4,"clientKind":"tray","capabilities":["design","capture","filesDirty"]}"#;
+    let literal = r#"{"protoVersion":5,"clientKind":"tray","capabilities":["design","capture","filesDirty"]}"#;
     assert_eq!(serde_json::to_string(&hello).unwrap(), literal);
     assert_eq!(parse_hello(literal.as_bytes()).unwrap(), hello);
     let cli = Hello::new(ClientKind::Cli, vec![]);
-    let literal = r#"{"protoVersion":4,"clientKind":"cli","capabilities":[]}"#;
+    let literal = r#"{"protoVersion":5,"clientKind":"cli","capabilities":[]}"#;
     assert_eq!(serde_json::to_string(&cli).unwrap(), literal);
     // capabilities may be absent
-    let parsed = parse_hello(br#"{"protoVersion":4,"clientKind":"cli"}"#).unwrap();
+    let parsed = parse_hello(br#"{"protoVersion":5,"clientKind":"cli"}"#).unwrap();
     assert_eq!(parsed, cli);
 }
 
 #[test]
 fn hello_reply_ok_json_is_pinned() {
     let reply = HelloReply::Ok {
-        proto_version: 4,
+        proto_version: 5,
         build: "0.2.9".into(),
         instance_id: "abc123".into(),
     };
-    let literal = r#"{"status":"ok","protoVersion":4,"build":"0.2.9","instanceId":"abc123"}"#;
+    let literal = r#"{"status":"ok","protoVersion":5,"build":"0.2.9","instanceId":"abc123"}"#;
     assert_eq!(serde_json::to_string(&reply).unwrap(), literal);
     assert_eq!(parse_hello_reply(literal.as_bytes()).unwrap(), reply);
 }
@@ -185,20 +185,20 @@ fn hello_reply_ok_json_is_pinned() {
 #[test]
 fn hello_reply_refused_json_is_pinned() {
     let reply = HelloReply::Refused {
-        proto_version: 4,
+        proto_version: 5,
         client_proto_version: 7,
         message: "nope".into(),
     };
     let literal =
-        r#"{"status":"refused","protoVersion":4,"clientProtoVersion":7,"message":"nope"}"#;
+        r#"{"status":"refused","protoVersion":5,"clientProtoVersion":7,"message":"nope"}"#;
     assert_eq!(serde_json::to_string(&reply).unwrap(), literal);
     assert_eq!(parse_hello_reply(literal.as_bytes()).unwrap(), reply);
 }
 
 #[test]
 fn peek_works_where_the_full_hello_does_not() {
-    let future = br#"{"protoVersion":4,"clientKind":"hologram","capabilities":["telepathy"],"extra":{"a":1}}"#;
-    assert_eq!(peek_proto_version(future).unwrap(), 4);
+    let future = br#"{"protoVersion":5,"clientKind":"hologram","capabilities":["telepathy"],"extra":{"a":1}}"#;
+    assert_eq!(peek_proto_version(future).unwrap(), 5);
     assert!(parse_hello(future).is_err());
 }
 

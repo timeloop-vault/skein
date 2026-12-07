@@ -1,6 +1,8 @@
 //! The stop sequence (#798): what runs once an OS signal or a stop request
 //! arrives.
 //!
+//! The first step is `Daemon::announce_stopping` (`skein://daemon-stopping`).
+//!
 //! Two things run at the same time, and both are bounded:
 //! 1. `Daemon::shutdown` on a blocking thread. Its first step is the room
 //!    flush, so the data that matters is on disk before anything slow
@@ -35,6 +37,10 @@ pub async fn run(
 ) -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!(reason = %stop.reason, "skeind stopping");
 
+    // First, and before the socket is told to close: the event is queued on
+    // every subscribed connection now, so the close's flush window writes it
+    // out and a client can tell this stop from a crash.
+    d.announce_stopping(&stop.reason);
     let harnesses = tokio::task::spawn_blocking(move || d.shutdown());
     let _ = close_socket.send(());
     let (report, served) = tokio::join!(harnesses, serving);

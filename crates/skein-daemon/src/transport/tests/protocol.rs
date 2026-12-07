@@ -49,7 +49,7 @@ where
 async fn a_frame_that_is_not_a_request_after_hello_closes_that_connection() {
     closes_only_the_offender(async |raw| {
         // A second hello.
-        write_frame(raw, FrameKind::Hello, 0, b"{\"protoVersion\":4}").await;
+        write_frame(raw, FrameKind::Hello, 0, b"{\"protoVersion\":5}").await;
     })
     .await;
     closes_only_the_offender(async |raw| {

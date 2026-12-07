@@ -14,11 +14,23 @@ pub trait StreamSink<T>: Send + Sync + 'static {
     /// # Errors
     /// The receiver is gone, or the item could not be delivered.
     fn send(&self, item: T) -> Result<(), String>;
+
+    /// Runs `hook` once when the receiver's side is torn down without the
+    /// daemon having dropped the sink: a socket connection ending, or the
+    /// client closing the stream (#800). The hook must not wait for the sink
+    /// to be dropped. A sink with no such event (the default) never runs it.
+    fn on_close(&self, hook: Box<dyn FnOnce() + Send>) {
+        drop(hook);
+    }
 }
 
 /// A boxed sink is a sink, so a dispatcher can pass the client's stream on.
 impl<T: 'static> StreamSink<T> for Box<dyn StreamSink<T>> {
     fn send(&self, item: T) -> Result<(), String> {
         (**self).send(item)
+    }
+
+    fn on_close(&self, hook: Box<dyn FnOnce() + Send>) {
+        (**self).on_close(hook);
     }
 }
