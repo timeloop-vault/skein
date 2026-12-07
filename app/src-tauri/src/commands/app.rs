@@ -64,7 +64,13 @@ pub(crate) async fn perf_summary_log(
     )
     .await
     .ok()
-    .and_then(|v| serde_json::from_value::<Vec<skein_proto::lifecycle::NamedSpan>>(v).ok())
+    .and_then(|v| {
+        serde_json::from_value::<Vec<skein_proto::lifecycle::NamedSpan>>(v)
+            .inspect_err(|e| {
+                tracing::debug!(error = %e, "perfSpans reply did not parse; drained daemon spans dropped");
+            })
+            .ok()
+    })
     .unwrap_or_default();
     let mut line = crate::perf_spans::drain_and_append(&line, &daemon);
     if let Some(seg) = crate::perf_load::window_segment() {

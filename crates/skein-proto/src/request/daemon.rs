@@ -15,7 +15,7 @@ pub enum DaemonRequest {
     /// is about to end, or an error when it is embedded.
     Stop,
     /// Drain the daemon's perf span aggregates (#892); replies
-    /// `Vec<SpanStat>`. Reading resets them.
+    /// `Vec<NamedSpan>`. Reading resets them.
     PerfSpans,
 }
 
