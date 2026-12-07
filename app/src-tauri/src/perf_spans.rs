@@ -4,10 +4,12 @@
 //! p50/p95 come from a log-linear histogram (`perf_hist`), so they are
 //! upper bounds within 12.5% of the true value, never above the max.
 
-pub(crate) use skein_daemon::perf_spans::{
-    PTY_CHUNK_SEND, PTY_WRITE, REVIEW_DISCOVERY_BATCH, SpanAgg, SpanSnapshot,
-};
+pub(crate) use skein_daemon::perf_spans::{SpanAgg, SpanSnapshot};
+use skein_proto::lifecycle::NamedSpan;
 use std::fmt::Write as _;
+
+/// `pty_write` body (#639): runs on the host UI thread.
+pub(crate) static PTY_WRITE: SpanAgg = SpanAgg::new();
 
 /// Wait of a probe posted to the host main thread (#639).
 pub(crate) static HOST_MAIN_LAG: SpanAgg = SpanAgg::new();
@@ -55,18 +57,62 @@ pub(crate) fn append_main_spans(line: &str, areas: &[(String, SpanSnapshot)]) ->
     out
 }
 
-/// Drain every Rust span area into `line`.
-pub(crate) fn drain_and_append(line: &str) -> String {
+fn snapshot_of(daemon: &[NamedSpan], name: &str) -> SpanSnapshot {
+    daemon
+        .iter()
+        .find(|s| s.name == name)
+        .map(|s| SpanSnapshot {
+            count: s.stat.count,
+            total_us: s.stat.total_us,
+            max_us: s.stat.max_us,
+            p50_us: s.stat.p50_us,
+            p95_us: s.stat.p95_us,
+        })
+        .unwrap_or_default()
+}
+
+/// Drain every Rust span area into `line`. `daemon` is what the daemon
+/// process reported (#892); empty when it could not be asked.
+pub(crate) fn drain_and_append(line: &str, daemon: &[NamedSpan]) -> String {
     let line = append_rust_spans(
         line,
         &[
-            ("reviewDiscovery.batch", REVIEW_DISCOVERY_BATCH.take()),
+            (
+                "reviewDiscovery.batch",
+                snapshot_of(daemon, "reviewDiscovery.batch"),
+            ),
             ("pty.write", PTY_WRITE.take()),
-            ("pty.chunkSend", PTY_CHUNK_SEND.take()),
+            ("pty.chunkSend", snapshot_of(daemon, "pty.chunkSend")),
             ("host.mainLag", HOST_MAIN_LAG.take()),
         ],
     );
     append_main_spans(&line, &crate::perf_cmds::drain())
+}
+
+#[cfg(test)]
+mod daemon_span_tests {
+    use super::*;
+    use skein_proto::lifecycle::SpanStat;
+
+    #[test]
+    fn daemon_spans_land_in_the_old_order_and_absence_is_silent() {
+        let daemon = [NamedSpan {
+            name: "pty.chunkSend".to_owned(),
+            stat: SpanStat {
+                count: 2,
+                total_us: 2_000,
+                max_us: 1_500,
+                p50_us: 500,
+                p95_us: 1_500,
+            },
+        }];
+        let out = drain_and_append("x", &daemon);
+        assert!(
+            out.starts_with("x | pty.chunkSend[wall] n=2 total=2ms max=2ms p50=1ms p95=2ms"),
+            "{out}"
+        );
+        assert!(!drain_and_append("y", &[]).contains("chunkSend"));
+    }
 }
 
 #[cfg(test)]

@@ -141,6 +141,24 @@ async fn stop_replies_with_the_snapshot_and_fires_the_listener() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn perf_spans_drain_the_daemon_aggregates() {
+    let dir = TempDir::new().unwrap();
+    let d = test_dispatcher(dir.path());
+    // The statics are process-wide and other tests record into them, so
+    // only a lower bound holds.
+    crate::perf_spans::REVIEW_DISCOVERY_BATCH.record(Duration::from_micros(700));
+    let reply = json_of(
+        d.dispatch(Request::Daemon(DaemonRequest::PerfSpans), None)
+            .await,
+    );
+    let spans = reply.as_array().unwrap();
+    assert_eq!(spans[0]["name"], "reviewDiscovery.batch");
+    assert!(spans[0]["count"].as_u64().unwrap() >= 1);
+    assert!(spans[0]["maxUs"].as_u64().unwrap() >= 700);
+    assert_eq!(spans[1]["name"], "pty.chunkSend");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn stop_with_no_listener_is_an_error_and_stops_nothing() {
     let dir = TempDir::new().unwrap();
     let d = test_dispatcher(dir.path());

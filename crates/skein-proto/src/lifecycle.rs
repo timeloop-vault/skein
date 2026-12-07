@@ -25,6 +25,27 @@ pub struct DaemonStatus {
     pub running: Vec<RunningHarness>,
 }
 
+/// One named perf span aggregate since the last read (#892): the wire
+/// form of the daemon's `SpanSnapshot`. Times are microseconds.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct SpanStat {
+    pub count: u64,
+    pub total_us: u64,
+    pub max_us: u64,
+    pub p50_us: u64,
+    pub p95_us: u64,
+}
+
+/// A named span in a `PerfSpans` reply.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct NamedSpan {
+    pub name: String,
+    #[serde(flatten)]
+    pub stat: SpanStat,
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
@@ -59,6 +80,28 @@ mod tests {
         );
         let back: DaemonStatus = serde_json::from_value(wire).unwrap();
         assert_eq!(back, status);
+    }
+
+    #[test]
+    fn a_named_span_is_flat_camel_case_on_the_wire() {
+        let span = NamedSpan {
+            name: "reviewDiscovery.batch".to_owned(),
+            stat: SpanStat {
+                count: 4,
+                total_us: 20_400,
+                max_us: 9_600,
+                p50_us: 4_400,
+                p95_us: 9_600,
+            },
+        };
+        let wire = serde_json::to_value(&span).unwrap();
+        assert_eq!(
+            wire,
+            json!({"name": "reviewDiscovery.batch", "count": 4, "totalUs": 20_400,
+                "maxUs": 9_600, "p50Us": 4_400, "p95Us": 9_600})
+        );
+        let back: NamedSpan = serde_json::from_value(wire).unwrap();
+        assert_eq!(back, span);
     }
 
     #[test]

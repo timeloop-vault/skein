@@ -14,6 +14,9 @@ pub enum DaemonRequest {
     /// Ask a standalone daemon to shut down; replies the `DaemonStatus` it
     /// is about to end, or an error when it is embedded.
     Stop,
+    /// Drain the daemon's perf span aggregates (#892); replies
+    /// `Vec<SpanStat>`. Reading resets them.
+    PerfSpans,
 }
 
 impl DaemonRequest {
@@ -23,6 +26,7 @@ impl DaemonRequest {
         match self {
             Self::Status => "status",
             Self::Stop => "stop",
+            Self::PerfSpans => "perfSpans",
         }
     }
 }

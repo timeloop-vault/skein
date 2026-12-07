@@ -542,6 +542,12 @@ fn daemon_requests_round_trip() {
         round_trip(&Request::Daemon(DaemonRequest::Status)),
         json!({"group": "daemon", "request": {"type": "status"}})
     );
+    let perf = Request::Daemon(DaemonRequest::PerfSpans);
+    assert_eq!(
+        round_trip(&perf),
+        json!({"group": "daemon", "request": {"type": "perfSpans"}})
+    );
+    assert_eq!(perf.name(), "daemon.perfSpans");
 }
 
 #[test]
