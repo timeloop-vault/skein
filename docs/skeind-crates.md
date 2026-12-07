@@ -10,7 +10,9 @@ in-process transport that lets the daemon talk back to the client. Behaviour
 is unchanged: the app re-exports every moved module at its old path where it
 still imports it, so no importer changed.
 
-Figure: crate layout at the end of phase 1 (#582), arrows pointing from a crate to
+Since #800 the app is a socket client of the separate `skeind` process
+(the `skeind` and `skein-tray` crates, and `skein-client`, are not drawn
+here; see the section "After #800" below). Figure: crate layout at the end of phase 1 (#582), arrows pointing from a crate to
 what it depends on, with what each of the two sides holds. Renders the
 `[dependencies]` path entries of each `Cargo.toml` and the module lists
 below; non-normative, the manifests and the text are authoritative.
@@ -19,7 +21,7 @@ below; non-normative, the manifests and the text are authoritative.
 flowchart TD
     subgraph OUT["Outside the workspace"]
         APP["app/src-tauri"]
-        STAYS["Stays in the app: opencode_sidecar/exit_guard, terminal_paths, build_info, the tauri_* seam impls, setup/embed, client-only files"]
+        STAYS["Stays in the app: terminal_paths, build_info, daemon_conn, socket_link, socket_events, socket_calls, the tauri_event_sink/stream_sink/client seam impls, client-only files"]
         WRAP["Tauri wrappers: commands/*, resume, agent_api/commands, design/commands, review/commands, review_surface/commands, hermes_profile/commands, harness_actions_hermes"]
     end
     subgraph WS["Cargo workspace"]
@@ -62,7 +64,7 @@ flowchart TD
 
 - `crates/skein-proto` is wire types: plain data that skeind and its
   clients both need to name. serde (and serde_json) only, no logic. It has
-  `PROTO_VERSION: u32 = 2` (1 until #796), the `Room`/`Harness` family (`rooms`),
+  `PROTO_VERSION: u32 = 5` (1 until #796, 2 since #796, 3 since #798, 4 since #797, 5 since #800: the read-only `rooms` request `list`), the `Room`/`Harness` family (`rooms`),
   `HarnessEvent`/`HarnessAction` (`harness_log`), `HarnessKind`
   (`harness_kind`), `PendingDto`/`TranscriptStatDto` (`resume`) and
   `DropReason` (`spawn_env`). Since #795 it also has `wire/`: the frame,
@@ -168,7 +170,10 @@ seams from phases 1a to 1c: `event_sink`, `stream_sink` and `paths`.
   daemon-to-client half. Since #794 it also has the client-to-daemon half,
   the `DaemonLink` trait (`request`, `request_now`) and `InProcessLink`.
   The socket link is #795: `transport.rs` is now `transport/mod.rs`, with
-  the socket server beside it.
+  the socket server beside it. Since #800 only skeind uses
+  `InProcessTransport` and `InProcessLink` (`crates/skeind/src/run.rs`):
+  the in-process link is how the socket server reaches the dispatcher
+  inside skeind. The app uses neither.
 - `build_info` gained `set_commit`/`commit` and `profile_for_identifier`.
 
 ### Added by #794
@@ -180,8 +185,10 @@ seams from phases 1a to 1c: `event_sink`, `stream_sink` and `paths`.
   group, one exhaustive match, and `ClientStream`, the typed sink a
   streaming command passes beside its request.
 - The app's 100 daemon-bound commands are forwarders over the managed
-  link (`commands/link.rs`). `setup/embed.rs` manages the link, the
-  database, the sidecar manager and the spawn environment state.
+  link (`commands/link.rs`). Until #800 `setup/embed.rs` managed the link,
+  the database, the sidecar manager and the spawn environment state; since
+  #800 the managed link is the socket link, swapped by `daemon_conn`
+  (`swap_link.rs`).
 
 ### Added by #795
 
@@ -199,8 +206,8 @@ seams from phases 1a to 1c: `event_sink`, `stream_sink` and `paths`.
   `skein-daemon`. `skeind` is the binary: `args.rs`, `run.rs` and
   `seams.rs` (stand-ins; `DroppedEvents` was one until #796, and `NoClient`
   and `NoCapture` are until #797).
-- The app has `socket_link.rs`, a `DaemonLink` over a `Client`, unused until
-  the cutover (#800).
+- The app has `socket_link.rs`, a `DaemonLink` over a `Client`. It was
+  unused until the cutover; since #800 it is the production path.
 
 ### Added by #796
 
@@ -218,7 +225,8 @@ seams from phases 1a to 1c: `event_sink`, `stream_sink` and `paths`.
 - `skeind`: `run.rs` passes the daemon's `SeqEventSink` to `attach`.
 - The app: `socket_link.rs` carries streams (`socket_link/forward.rs`) and
   `request_now`; `socket_events.rs` forwards a subscription into the app's
-  event sink. Both are unused until the cutover (#800).
+  event sink. Both were unused until the cutover; since #800 they are the
+  production path.
 - Design: skeind-p2b-design.md, "Slice 7 as built (#796)".
 
 ### Added by #734
@@ -241,26 +249,46 @@ seams from phases 1a to 1c: `event_sink`, `stream_sink` and `paths`.
   `hermes_profile/commands.rs` and `harness_actions_hermes.rs`.
 - `agent_api.rs`, a re-export of the daemon's module plus `pub mod
   commands`.
-- `opencode_sidecar/exit_guard.rs`, which implements `tauri::Resource`.
+- (Historical: `opencode_sidecar/exit_guard.rs`, which implemented
+  `tauri::Resource`, is gone since #800.)
 - `terminal_paths.rs` and `build_info.rs` (the app side of the version
   and commit hand-off).
 - Client-only files: `open_request`, `os_notify`, `cli_shim`,
   `setup/{logging,window,menu}`, `updater_proxy`, `perf_cmds` and the other
   perf files.
 - The Tauri impls of the seams: `tauri_event_sink.rs`,
-  `tauri_stream_sink.rs`, `tauri_paths.rs` and `tauri_client.rs`
+  `tauri_stream_sink.rs` and `tauri_client.rs`
   (`TauriClientRequests` and `TauriWebviewCapture`; the only caller of
-  skein-webshot).
-- `setup/embed.rs`, the embed itself (next section). It replaced
-  `shared_state.rs`, `setup/state.rs` and `setup/servers.rs`.
+  skein-webshot). `tauri_paths.rs` is gone since #800.
+- Since #800 also `daemon_conn/`, `daemon_proc.rs`, `socket_link.rs`,
+  `socket_events.rs` and `socket_calls.rs` (see "After #800").
+- (Historical: `setup/embed.rs`, the embed itself, replaced
+  `shared_state.rs`, `setup/state.rs` and `setup/servers.rs`; #800 deleted
+  it.)
 
 The app no longer depends on axum, base64 or futures-util.
 
-## The embed (#582)
+## After #800: the app is a socket client
 
-The app is a client of a daemon that happens to live in its process. The
+#800 deleted the embed described in the next section. The app
+(`skein-app`) no longer holds a daemon. `skeind` is a separate process
+(`crates/skeind/src/run.rs` builds the daemon, its `Paths` from
+`--data-dir`/`--resource-dir`, the `InProcessTransport` and
+`InProcessLink`, and calls `start_rooms` at its own start). The app
+connects over the local socket with `skein-client` (`daemon_conn/`:
+connect, adopt, reconnect; `launcher.rs` spawns skeind and the
+`skein-tray` helper from `daemon_proc.rs`), forwards commands through
+`socket_link.rs`, takes events through `socket_events.rs` into its
+`EventSink`, and answers the daemon's `design.*`, `files.dirty` and
+screenshot calls in `socket_calls.rs`. The three seams that follow
+(events, client requests, capture) now cross the socket. The section below
+is the shape from #582 to #799, kept as history.
+
+## The embed (#582, historical since #800)
+
+The app was a client of a daemon that lived in its process. The
 client-to-daemon direction was direct calls: a Tauri command wrapper took
-the daemon's managed state and called into it. Since #794 it goes through
+the daemon's managed state and called into it. Since #794 it went through
 the `DaemonLink` and the dispatcher (see skeind-p2b-design.md, Figure 5).
 The daemon-to-client
 direction goes through the three seams in `InProcessTransport`, each
@@ -326,8 +354,9 @@ tests can build databases.
 
 ## Next
 
+- #800 is done: the daemon runs detached (see "After #800").
 - #582 is done: the agent API and the in-process transport are in
   skein-daemon. Phase 1 ends here. The socket transport and the
   handshake landed in #795, and the event stream, PTY streams and
-  synchronous requests over the socket in #796. What follows is #797
-  (daemon-to-client requests) and the cutover (#800).
+  synchronous requests over the socket in #796. #797 added
+  daemon-to-client requests and #800 the cutover.

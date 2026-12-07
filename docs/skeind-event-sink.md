@@ -17,7 +17,7 @@ flowchart LR
     M["Moving modules (producers)"] --> S["EventSink (event_sink.rs, Tauri-free)"]
     S --> T["TauriEventSink (tauri_event_sink.rs, emit_str)"]
     T --> W["Webview listen()"]
-    S -.-> N["Network transport (#580+)"]
+    S -.-> N["socket subscribers (#796)"]
     N -.-> R["Remote client"]
     C["Client-only emitters (open_request, os_notify, setup/menu)"] --> W
 ```
@@ -47,10 +47,12 @@ to a window.
 - `agent_api/verbs/room_create/record.rs`: `skein://agent-room-created`.
 
 The `agent_api/` files above are in `crates/skein-daemon` since #582.
-`setup/embed.rs` builds one sink, passes it in the `InProcessTransport`
-to `Daemon::build`, which hands it to the Claude, opencode and Hermes
-managers and to `AgentApiState`, and the app `app.manage`s it for the
-review commands.
+Since #800 skeind's `run.rs` builds the sink (`DroppedEvents`, the inner
+one) and passes it in the `InProcessTransport` to `Daemon::build`, which
+hands it to the Claude, opencode and Hermes managers and to
+`AgentApiState`. Until #800 `setup/embed.rs` in the app did this and the
+app `app.manage`d it for the review commands; the app's own `EventSink`
+(`TauriEventSink`) now only receives what `socket_events.rs` forwards.
 
 `AgentApiState.app` is gone (#582): spawn settings come from a shared
 `Arc<SpawnEnvState>`, and the two things that needed the webview are the
@@ -67,8 +69,8 @@ can tell which ones it already has. Design:
 Figure: the seq on one event, a snapshot, and a replay request. Renders
 `event_seq.rs`, `room_store/mod.rs` and `skein-proto/src/events.rs`;
 non-normative, the text is authoritative. Steps 1 to 3 are live. Step 4
-is carried by the socket since slice 7 (#796), see "On the socket". The
-app does not call it yet: that is the cutover, #800.
+is carried by the socket since slice 7 (#796), see "On the socket". Since
+#800 the app calls it in production, through `socket_events.rs`.
 
 ```mermaid
 sequenceDiagram
@@ -89,8 +91,9 @@ sequenceDiagram
 
 `SeqEventSink` (`event_seq.rs`) wraps the transport's `EventSink`.
 `Daemon::build` wraps it once, hands the wrapper to every producer as
-the `EventSink`, and keeps it as `Daemon.event_seq`; `setup/embed.rs`
-manages that handle for the commands that need it.
+the `EventSink`, and keeps it as `Daemon.event_seq`; skeind's `run.rs` passes that handle to
+the socket server (`attach`). Until #800 `setup/embed.rs` in the app
+managed it for the commands that needed it.
 
 1. The wrapper holds one counter per daemon. Each event takes the next
    seq. The seq is written as a top-level `seq` key of the payload's
@@ -167,5 +170,7 @@ producer. The wire side is in
 In the app, `socket_events.rs` forwards a subscription's events into the
 `TauriEventSink`, so the webview still sees the same events.
 
-Nothing in the app subscribes in production until #800. Until then a
-webview reload takes fresh snapshots and applies the tail by seq.
+Since #800 the app subscribes in production: `daemon_conn`'s adopt step
+subscribes, and on a reconnect the replay (or a gap, which means fresh
+snapshots) is applied by seq. Before #800 nothing in the app subscribed
+and a webview reload took fresh snapshots and applied the tail by seq.

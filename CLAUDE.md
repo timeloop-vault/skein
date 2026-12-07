@@ -59,7 +59,12 @@ will tell you:
   `app/src-tauri`, which is deliberately **excluded** from the
   workspace. Every cargo command therefore needs running twice; see
   Conventions
-- **axum** on the tokio runtime Tauri already runs, for the localhost
+- **Three processes since #800:** the Tauri app (`skein-app`, the
+  webview and OS shell), the daemon `skeind` (rooms, PTYs, phase, the
+  agent API) and the tray helper `skein-tray`. The app reaches skeind
+  over a local socket (owner-only named pipe on Windows, Unix socket
+  elsewhere); there is no embedded mode and no fallback
+- **axum** on skeind's tokio runtime, for the localhost
   agent API + MCP endpoint (#213) — the hyper/http/tower stack under it
   was already locked via reqwest
 - **Biome** lint + format (frontend), **clippy pedantic** `-D warnings`
@@ -119,7 +124,8 @@ will tell you:
     │                                #   two-step version parse, the response envelope
     │                                #   (encode_response/decode_response, not Reply's serde
     │                                #   form) and Endpoint. Golden tests pin the wire form;
-    │                                #   changing it bumps PROTO_VERSION (2 since #796, 3 since #798, 4 since #797).
+    │                                #   changing it bumps PROTO_VERSION (2 since #796, 3 since #798, 4 since #797, 5 since #800:
+    │                                #   the read-only `rooms` request `list`, every stored room).
     │                                #   #796 added wire/stream.rs (StreamKind,
     │                                #   `Request::stream_kind`, Subscribe, StreamItem and
     │                                #   the stream codecs), the kinds RequestNow 0x20,
@@ -167,7 +173,9 @@ will tell you:
     │                                #   constructs every piece and returns the two server
     │                                #   futures) and transport.rs (`InProcessTransport`:
     │                                #   events + client requests + capture; since #794 also
-    │                                #   the `DaemonLink` trait and `InProcessLink`). No `tauri`
+    │                                #   the `DaemonLink` trait and `InProcessLink`; since #800
+    │                                #   only skeind uses them, internally, behind the socket
+    │                                #   server — the app no longer does). No `tauri`
     │                                #   anywhere in it. #734 made create_room, close_room,
     │                                #   open_harness and close_harness run in the daemon
     │                                #   (verbs/{room_create/,room_close,harness_control,
@@ -195,8 +203,9 @@ will tell you:
     │                                #   the worker starts open rooms' wanted harnesses at
     │                                #   daemon start), boot_resume (the
     │                                #   retryable boot preparation, #753: launch, shell claim,
-    │                                #   legacy opencode cmd cleanup, #754; spawns nothing; plan.rs, #755, applies
-    │                                #   it as per-harness edits)
+    │                                #   legacy opencode cmd cleanup, #754; spawns nothing itself — the reconcile
+    │                                #   `start_rooms` runs at skeind start (#800) does; plan.rs,
+    │                                #   #755, applies it as per-harness edits)
     │                                #   and pty/sink_slot (the replaceable raw output sink;
     │                                #   #850: on Windows it answered ConPTY's first cursor query;
     │                                #   deleted in #810)
@@ -290,7 +299,7 @@ will tell you:
     │                                #   docs/skeind-event-sink.md
     │                                #   #798 added instance_lock.rs (the OS lock on
     │                                #   `<data_dir>/skeind.lock`, taken before sqlite opens;
-    │                                #   the embedded app takes it too), lifecycle.rs
+    │                                #   only skeind takes it, since #800), lifecycle.rs
     │                                #   (Lifecycle, StopListener, `Daemon::status`/`shutdown`),
     │                                #   dispatch/daemon.rs (status, stop), harness_runner/
     │                                #   shutdown.rs (begin_shutdown, stop_all: no record
@@ -376,7 +385,8 @@ will tell you:
     │                                #   answered once with `reply` (a dropped one answers an error)
     ├── crates/skeind/               # The daemon binary (#795): a thin main. args.rs (--identifier,
     │                                #   --data-dir, --resource-dir, --log-dir (#798), all required, no defaults),
-    │                                #   run.rs (mirrors setup/embed.rs, takes the lock, then claims the socket first, attaches once built),
+    │                                #   run.rs (takes the lock, then claims the socket first, attaches once built, and calls
+    │                                #   `start_rooms` at its own start, #800),
     │                                #   seams.rs (DroppedEvents, only the in-process sink under
     │                                #   the SeqEventSink since #796: socket clients get events
     │                                #   through its subscribers; NoClient and NoCapture mean
@@ -385,8 +395,8 @@ will tell you:
     │                                #   #798: signals.rs (SIGTERM/SIGINT/SIGHUP, the Windows
     │                                #   console events), shutdown.rs (the stop sequence, exit 0),
     │                                #   logging.rs (skeind.log.* in --log-dir + stderr). It holds
-    │                                #   `<data-dir>/skeind.lock` and refuses to start when an
-    │                                #   app or another skeind has it
+    │                                #   `<data-dir>/skeind.lock` and refuses to start when
+    │                                #   another skeind has it
     ├── crates/skein-tray/           # The tray-icon helper (#799, D4): a `clientKind: tray` client of
     │                                #   skeind with no capabilities, its own binary `skein-tray`.
     │                                #   Pure lib modules (args, link, menu, state) plus session.rs
@@ -396,7 +406,9 @@ will tell you:
     │                                #   no webview). Depends on skein-client and skein-proto and MUST
     │                                #   NOT depend on skein-daemon or app/src-tauri. Exits 0 when its
     │                                #   socket closes, 1 when the daemon is unreachable, 2 on bad
-    │                                #   args. Nothing starts it until #800. See docs/skeind-p2b-design.md,
+    │                                #   args. The app's supervisor starts it on every successful adopt
+    │                                #   (#800; skipped when the build has no scheme); it takes its
+    │                                #   own `<data_dir>/skein-tray.lock`. See docs/skeind-p2b-design.md,
     │                                #   "Slice 10 as built (#799)"
     ├── app/
     │   ├── src/                     # React + TS UI
@@ -595,21 +607,37 @@ will tell you:
     │       │                        #   + the one generate_handler! list, grouped by module
     │       ├── src/setup.rs + setup/ # setup() in order: logging (daily-rotating file in
     │       │                        #   app_log_dir() + stderr, RUST_LOG overrides), managed
-    │       │                        #   state, agent-API/design servers, window, macOS menu.
-    │       │                        #   Since #582 the state and servers are setup/embed.rs:
-    │       │                        #   it builds the InProcessTransport from the app handle,
-    │       │                        #   calls skein-daemon's `Daemon::build`, `app.manage`s
-    │       │                        #   each piece and spawns the two listeners. Since #794 it
-    │       │                        #   also builds the `Dispatcher` and manages the link, not
-    │       │                        #   the pieces: only the link, db, sidecars and spawn env.
-    │       │                        #   Since #798 it first takes the instance lock on the data
-    │       │                        #   dir (until #800 the app stops embedding the daemon)
+    │       │                        #   state, window, macOS menu. Since #800 there is no
+    │       │                        #   embedded daemon, no agent-API/design server and no
+    │       │                        #   instance lock here: setup/connect.rs starts the first
+    │       │                        #   connect to skeind and waits at most 10 s, and never
+    │       │                        #   fails (the app opens with a banner if skeind is down)
+    │       ├── src/daemon_conn/     # Connect, adopt, reconnect, stop/start behind injected
+    │       │                        #   `Seams` (#800). launcher.rs (`ProcessLauncher`: spawns
+    │       │                        #   skeind, and skein-tray unless the build has no scheme),
+    │       │                        #   supervisor.rs (`connect_or_start`: connect, else start
+    │       │                        #   skeind and poll up to 30 s; `adopt` checks the build,
+    │       │                        #   subscribes, installs the `SocketLink`, starts the tray),
+    │       │                        #   reconnect.rs (a crash re-runs connect-or-start, so a
+    │       │                        #   killed skeind is replaced by a new one), restart.rs, lifecycle.rs, state.rs
+    │       │                        #   (`DaemonState`, `skein://daemon-state`), stopping.rs
+    │       │                        #   (`skein://daemon-stopping` sets `Stopped`: no reconnect
+    │       │                        #   until an explicit start), swap_link.rs (the managed link
+    │       │                        #   commands forward through), process.rs (ends a daemon by
+    │       │                        #   pid from `<data_dir>/skeind.pid`)
+    │       ├── src/daemon_proc.rs   # Finds the helpers beside the app exe (the
+    │       │                        #   `bundle.externalBin` names), builds argv, spawns them
+    │       │                        #   detached (`std::process::Command`, not Tauri's sidecar
+    │       │                        #   API). `app/scripts/build-sidecars.mjs` builds them
+    │       │                        #   into the gitignored `binaries/`
     │       ├── src/commands.rs +    # The shell's own commands by domain: pty, harness
     │       │   commands/            #   events, hermes work, harness log rows, rooms, fs,
     │       │                        #   git, spawn env, app. Since #794 the 100 daemon-bound
     │       │                        #   ones are forwarders with the same name and params:
     │       │                        #   build a `Request`, send it over the managed `Link`
-    │       │                        #   (commands/link.rs); 19 are app-only
+    │       │                        #   (commands/link.rs; since #800 the socket link);
+    │       │                        #   commands/daemon.rs: `daemon_state`, `daemon_status`,
+    │       │                        #   `daemon_stop`, `daemon_start`
     │       ├── (pty/)               # Moved to crates/skein-daemon (#581), re-exported here at
     │       │                        #   the old path (commands/pty.rs keeps the Tauri wrappers).
     │       │                        #   PtyManager (portable-pty); 4 threads per spawn (reader +
@@ -708,8 +736,8 @@ will tell you:
     │       │                        #   daemon's: {state,auth,verbs/,mcp,http/,client,
     │       │                        #   *_tests}.rs
     │       │                        #   The agent-facing review API (#213, epic #52 D8):
-    │       │                        #   an axum server on 127.0.0.1:<ephemeral> inside the
-    │       │                        #   Tauri process, exposed as MCP over HTTP so Claude
+    │       │                        #   an axum server on 127.0.0.1:<ephemeral> inside
+    │       │                        #   skeind (since #800), exposed as MCP over HTTP so Claude
     │       │                        #   Code and opencode both consume it. verbs = the nine
     │       │                        #   agent verbs (list/get_comment/get_diff/reply/
     │       │                        #   mark_addressed/review_status, #327's
@@ -745,20 +773,23 @@ will tell you:
     │       ├── src/harness_events_opencode.rs  # SSE client → OpencodeEvent (L2c-2)
     │       ├── src/harness_actions_claude.rs   # JSONL → harness_actions rows (#80)
     │       ├── src/harness_actions_opencode.rs # SSE/opencode.db → harness_actions rows (#80)
-    │       ├── src/tauri_event_sink.rs, tauri_stream_sink.rs, tauri_paths.rs, tauri_client.rs
+    │       ├── src/tauri_event_sink.rs, tauri_stream_sink.rs, tauri_client.rs
     │       │                                   # The Tauri impls of the skein-daemon seams (#577,
-    │       │                                   #   #578, #579): EventSink = broadcast events,
-    │       │                                   #   StreamSink<T> = a stream one call opens, Paths =
-    │       │                                   #   where state lives. tauri_client.rs (#582) adds
+    │       │                                   #   #578): EventSink = broadcast events,
+    │       │                                   #   StreamSink<T> = a stream one call opens (the
+    │       │                                   #   Paths seam is a plain struct built by skeind
+    │       │                                   #   since #800; tauri_paths.rs is gone).
+    │       │                                   #   tauri_client.rs (#582) adds
     │       │                                   #   TauriClientRequests + TauriWebviewCapture, the
     │       │                                   #   daemon's ClientRequests / WebviewCapture seams.
     │       │                                   #   See docs/skeind-event-sink.md,
     │       │                                   #   skeind-stream-sink.md and skeind-paths.md
-    │       ├── src/socket_link.rs, socket_events.rs # A DaemonLink over skein-client's Client (#795;
+    │       ├── src/socket_link.rs, socket_events.rs, socket_calls.rs # The production path since #800: a DaemonLink over skein-client's Client (#795;
     │       │                                   #   #796: streams via socket_link/forward.rs, and
     │       │                                   #   request_now, blocking up to 10 s) and a daemon
     │       │                                   #   event subscription forwarded into the app's
-    │       │                                   #   EventSink. Unused until the cutover, #800
+    │       │                                   #   EventSink; socket_calls.rs answers the daemon's
+    │       │                                   #   `design.*`, `files.dirty` and screenshot client calls
     │       └── src/harness_action_event.rs     # "harness-action" live broadcast (live rows only)
     ├── docs/
     │   ├── audit-2026-07-03.md      # Full-codebase audit; §5 = structural backlog. Predates
@@ -897,7 +928,7 @@ will tell you:
   repaint resize), and the view follows `grid` and only proposes sizes
   (docs/skeind-terminal-design.md, "T-4 as built", "T-6 as built").
   PTYs survive room/harness tab switches: all active rooms and all their
-  harnesses stay mounted, hidden with `display:none`. PTYs die with the Skein process. Stopping a harness ends its whole
+  harnesses stay mounted, hidden with `display:none`. PTYs die with skeind, not the app: quitting the app leaves skeind and its PTYs running unless the `stopDaemonOnQuit` pref (default off) is on. Stopping a harness ends its whole
   process tree, not just the child (#190); the limits are in `pty/tree.rs`. Since #752
   the spawn derives its argv from the record at spawn time
   (`harness_argv/spawn.rs`): `--resume`/`--session` only when a probe run
@@ -1232,7 +1263,7 @@ will tell you:
   repo. `review_viewed` stores the *content hash* the user looked at,
   which is what makes "changed since I last looked" fall out for free.
 - **The agent API** (#213, epic #52 D8): an axum server bound to
-  `127.0.0.1:0` in `setup()`, serving `/mcp` (MCP streamable HTTP —
+  `127.0.0.1:0` in skeind, serving `/mcp` (MCP streamable HTTP —
   what the harnesses talk to) and a plain-JSON `/api/*` mirror of the
   same verbs. The spawn (`ensure_running`, #731) mints (or reuses) the room's bearer token and
   puts `SKEIN_REVIEW_URL` / `SKEIN_REVIEW_TOKEN` / `SKEIN_ROOM_ID` /
@@ -1240,7 +1271,7 @@ will tell you:
   expand `${VAR}` in their MCP config, so the ephemeral port never has
   to be agreed in advance. **The token is the scope** — no request names
   a room — and `X-Skein-Harness` is attribution only, never authority.
-  Tokens are revoked wholesale on every boot: PTYs die with the app, so
+  Tokens are revoked wholesale on every skeind start: PTYs die with skeind, so
   a token that leaked into an old log stops working. Since #734 a
   room's token is also revoked when the room is archived or removed
   (a `RoomStore` observer, `agent_api/token_lifecycle.rs`); a reopened
@@ -1407,10 +1438,12 @@ will tell you:
   a notice when either is gone; one clicked inside a harness terminal is
   resolved in-app through `open_request_resolve_link` instead of the OS
   opener (#821). Single instance matters
-  beyond this: two Skeins on one `skein.db` each hold their own
+  beyond this: two daemons on one `skein.db` each hold their own
   `RoomStore` and overwrite each other's rows without seeing the other's
   changes, and revoke each other's agent
-  tokens. The scheme and the command are per build profile (`skein`,
+  tokens; since #800 `skeind.lock` (taken only by skeind) prevents that,
+  and a second app launch still forwards to the first. Resolution asks
+  skeind for every stored room through the `rooms` `list` request. The scheme and the command are per build profile (`skein`,
   `skein-local`, `skein-dev`). The command installer is macOS/Linux
   only so far: a bundled macOS app is reached through a link via
   `open`, anything else by running the binary detached.

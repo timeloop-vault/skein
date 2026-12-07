@@ -43,7 +43,8 @@ flowchart LR
 `read_image_bytes_impl` (`fs.rs`) and `image_bytes_impl`
 (`review_surface/image.rs`, behind `review_image_bytes`) return
 `Vec<u8>`; only the wrappers build `tauri::ipc::Response`. Decision for
-this phase: bytes in, bytes out, in-process only. Deferred: whether the
+this phase: bytes in, bytes out, in-process only. (That was the phase decision; since #800 the app
+reaches the daemon over the socket, see below.) Deferred: whether the
 wire carries binary frames or base64 in JSON (recon open question 9),
 to be decided with the transport (#580 onward). Decided for streams in
 #796: a PTY chunk is a raw `StreamBytes` frame. Binary reads still travel

@@ -2,7 +2,8 @@
 
 Status: design proposed 2026-11-18. All seven questions were decided by
 Stefan on 2026-11-18 (D1 to D7 below); a few details stay open (see
-"Still open"). Nothing is implemented. Child issues #793 to #801 are filed.
+"Still open"). Slices 1 to 11 are built (through #800); slice 12 (#801)
+is the docs update. Child issues #793 to #801 are filed.
 Epic: #575. Design: docs/skeind-design.md. Recon:
 docs/skeind-recon.md (section 3 for the protocol surface, section 5 for
 the emulator). P2a: docs/skeind-p2-design.md (#583).
@@ -223,7 +224,7 @@ the client.
   It supersedes the P2a wording "a harness starts on its first
   request" for daemon start. The docs slice updates
   `docs/skeind-p2-design.md` and CLAUDE.md's "spawns nothing; a harness
-  starts on its first request" sentence.
+  starts on its first request" sentence (done in #801).
 
 ### D6. An app update stops the daemon
 
@@ -276,7 +277,10 @@ the socket mode are tested per OS.
 - Whether a harness the user had exited (post-exit state) is started
   again at daemon start. Proposed: yes, as an app launch does today.
 
-## Today
+## Today (at design time, before #794-#800)
+
+Note: skeind is now a binary (`crates/skeind`), and `setup/embed.rs` and
+`tauri_paths.rs` were deleted in #800; see "Slice 11 as built (#800)".
 
 The daemon is a library, not a program. `crates/skein-daemon` has no
 `[[bin]]`. The app builds it in `app/src-tauri/src/setup/embed.rs` with
@@ -321,12 +325,14 @@ Events. `EventSink` carries `skein://rooms-changed`, `harness-phase`,
 `mail-changed`, `mail-held`, `review-changed`, `delivery-seam`,
 `agent-room-created`, `agent-request`, `harness-permission`,
 `harness-session-start`, `harness-session-end`, `harness-hermes-hook`
-and `opencode-sidecar-exit`, plus the unprefixed `harness-action`. Only
+plus the unprefixed `harness-action`. (An `opencode-sidecar-exit` event
+was listed here when this section was written; it was removed in #810 and
+nothing emitted it after, #887.) Only
 `skein://harness-phase` has a seq. It is process-wide and sits on
 `PhaseUpdate` (`harness_phase/stream.rs`). `rooms-changed` has none.
 `Room.revision` is per room.
 
-Wire version. `PROTO_VERSION: u32 = 1` exists in
+Wire version. `PROTO_VERSION: u32 = 1` (at design time; 5 since #800) exists in
 `crates/skein-proto/src/lib.rs`. Nothing uses it.
 
 Agent API. An axum server on `127.0.0.1:0` inside the daemon. Tokens
@@ -460,7 +466,8 @@ socket elsewhere.
 
 ## Slice 5 as built (#794)
 
-The request path now exists, in embedded form. A daemon-bound command
+The request path now exists, in embedded form (as built then; since #800
+the app reaches it over the socket). A daemon-bound command
 goes through a link and a dispatcher, never into the daemon's state
 directly.
 
@@ -577,7 +584,7 @@ socket yet.
   tray helper, a CLI or a mobile bridge can reuse it without the engines.
 - Binary, in the new `skeind`. A thin `main`. `args.rs` parses three
   required arguments with no defaults: `--identifier`, `--data-dir` and
-  `--resource-dir`. `run.rs` mirrors `setup/embed.rs` step for step, with
+  `--resource-dir`. `run.rs` mirrors `setup/embed.rs` (deleted in #800) step for step, with
   one change of order. It claims the endpoint first
   (`SocketServer::claim`), before the spawn environment and
   `Daemon::build`. Then it builds the `Daemon` and wraps its dispatcher in
@@ -595,7 +602,8 @@ socket yet.
   webview capture, #797).
 - App, in `socket_link.rs`. `SocketLink` implements `DaemonLink` over a
   `Client`. It is in the app because `DaemonLink` and `ClientStream` belong
-  to `skein-daemon`. Nothing builds it until the cutover (#800).
+  to `skein-daemon`. Nothing built it until the cutover (as built then; since
+#800 it is the app's production link).
 
 ### The frame
 
@@ -638,7 +646,7 @@ every daemon start. A `refused` reply is followed by a close. Its message
 names both versions.
 
 The rule is an exact match of `PROTO_VERSION`, which was 1 in slice 6 and
-is 2 since slice 7, and has its first user here. Any incompatible change to the header, the kinds, the
+is 2 since slice 7 (5 since #800), and has its first user here. Any incompatible change to the header, the kinds, the
 hello, `Request` or the response envelope bumps it.
 
 Some parts are frozen across all versions, so a mismatch can always be
@@ -805,8 +813,9 @@ decodes (see below).
   the lock guards the data dir, SIGTERM and the other signals run the exit
   flush, and the connection writers are bounded on close.
 - #799: the tray helper. Done in slice 10, see "Slice 10 as built (#799)".
-- #800: the app starting `skeind` and the cutover. The `SocketLink` is
-  unused until then. Known limits: the pipe name hashes the data dir string
+- #800: the app starting `skeind` and the cutover. Done in slice 11, see
+  "Slice 11 as built (#800)"; the `SocketLink` was unused until then. Known
+  limits: the pipe name hashes the data dir string
   as given, so the app and `skeind` must pass the identical spelling (case,
   trailing separator). On Windows another local process could create the
   pipe name first, which `skeind` reports as "another skeind" and the
@@ -827,12 +836,13 @@ on.
 
 The socket now carries per-call streams (PTY output and the others), the
 broadcast event subscription and synchronous requests. The app still runs
-its daemon in process. Nothing in production uses the socket until #800.
+its daemon in process (as built then; since #800 the socket is the only
+path, see "Slice 11 as built (#800)").
 
 - Wire, in `skein-proto`. `wire/frame.rs` has the seven new kinds.
   `wire/stream.rs` has `Request::stream_kind()`, `Subscribe`, `StreamItem`
   and the codecs (`encode_pty_event`, `encode_json_item` and their
-  inverses). `streams.rs` holds the stream item types. `PROTO_VERSION` is 2.
+  inverses). `streams.rs` holds the stream item types. `PROTO_VERSION` is 2 (at this slice; 5 since #800).
 - Daemon, in `skein-daemon` `transport/`. `outgoing.rs` is the one queue
   and writer of a connection. `streams.rs` is the channel table and the
   socket `StreamSink`. `events.rs` is the subscription. `connection.rs`
@@ -864,7 +874,7 @@ its daemon in process. Nothing in production uses the socket until #800.
 | `Subscribe` | `0x30` | client to daemon | JSON `{instanceId, since}` | a fresh request id |
 | `Event` | `0x31` | daemon to client | JSON `LoggedEvent` | the subscribe's id |
 
-`PROTO_VERSION` is 2. The golden tests in `wire/tests.rs` and
+`PROTO_VERSION` is 2 (at this slice; 5 since #800). The golden tests in `wire/tests.rs` and
 `wire/tests_stream.rs` pin the new kind bytes and payloads. A frame is
 valid only after the hello, on a non-zero channel. From the client the
 daemon accepts `Request`, `RequestNow`, `Subscribe` and `StreamClose`.
@@ -1104,7 +1114,8 @@ by it.
   aborted after the close timeout.
 - #799: the tray helper. Done in slice 10, see "Slice 10 as built (#799)".
 - #800: the cutover. The reconnect policy, the snapshot re-read on a gap,
-  and the detach on disconnect.
+  and the detach on disconnect. Done in slice 11, see "Slice 11 as built
+  (#800)".
 - #810: not part of this slice.
 
 ### Verified on
@@ -1120,11 +1131,11 @@ was not run; it shares the Unix code with macOS.
 
 The daemon can now ask a client something over the socket, and it asks only
 the clients that said at hello they can answer. The app still runs its daemon
-in process; nothing in production uses the socket until #800.
+in process (as built then; since #800 the app is a socket client).
 
 ### The new frames
 
-`PROTO_VERSION` is 4. Three frame kinds, in `skein-proto` `wire/frame.rs`:
+`PROTO_VERSION` is 4 (at this slice; 5 since #800). Three frame kinds, in `skein-proto` `wire/frame.rs`:
 
 - `ClientCall` (0x40), daemon to client. JSON. The channel is a call id the
   daemon allocates per peer, never 0.
@@ -1241,7 +1252,7 @@ connects with `app_hello()`: kind `app` and the capabilities `design`,
 `capture` and `filesDirty`. It emits an `Agent` call to the webview as the
 usual `skein://agent-request` and answers it when the webview calls
 `agent_request_complete`. A `Capture` is answered with the PNG of the native
-capture. Unused until #800.
+capture. (Unused until #800; since then the app's production path.)
 
 ### The transport touch
 
@@ -1316,7 +1327,7 @@ answers. Renders section "Slice 8 as built (#797)"; the text is authoritative
 - #799: the tray helper. It connects with kind `tray` and no
   capabilities. Done in slice 10, see "Slice 10 as built (#799)".
 - #800: the cutover. The app connects as a socket client with `app_hello()`
-  and the app side of this slice starts to run.
+  and the app side of this slice starts to run. Done in slice 11.
 
 ### Verified on
 
@@ -1331,7 +1342,8 @@ macOS: pending.
 ## Slice 9 as built (#798)
 
 The daemon now owns its data dir, can be asked to stop, stops cleanly and
-logs to its own file. `PROTO_VERSION` went to 3 here (4 since #797).
+logs to its own file. `PROTO_VERSION` went to 3 here (4 since #797, 5
+since #800).
 
 ### The lock
 
@@ -1363,6 +1375,11 @@ dir. In that case the app fails at startup with the lock message, through
 setup's error path and with no dialog. #800 removes the embedded acquire
 when the app stops embedding the daemon.
 
+As built in #800: the embedded acquire is gone with `setup/embed.rs`. Only
+`skeind` takes `<data_dir>/skeind.lock` now (`crates/skeind/src/run.rs`),
+and the app takes none. The tray helper has its own
+`<data_dir>/skein-tray.lock`, only so that one icon shows.
+
 ### The stop request
 
 The `daemon` request group has two commands. Both carry no fields.
@@ -1379,9 +1396,10 @@ order. A harness missing from the store goes last with empty names.
 
 `stop` takes the snapshot first, so the reply names what the stop is about
 to end, then asks the process to stop. The stopping itself is the process's
-own shutdown path. An embedded daemon refuses `stop` with an error, because
-nobody listens for it: only `skeind` calls `Lifecycle::listen`. `status`
-works in both. It is what the tray helper (#799) reads for its count.
+own shutdown path. An embedded daemon refused `stop` with an error, because
+nobody listens for it: only `skeind` calls `Lifecycle::listen` (as built
+then; since #800 no embedded daemon remains, so every daemon honours
+`stop`). `status` is what the tray helper (#799) reads for its count.
 `PROTO_VERSION` went from 2 to 3 for the new group.
 
 ### Shutdown
@@ -1501,6 +1519,7 @@ section "Slice 9 as built (#798)"; the text is authoritative
   see "Slice 10 as built (#799)".
 - #800: the app starting `skeind`, passing `--log-dir`, stop on quit and
   the update flow. It also removes the embedded lock in `setup/embed.rs`.
+  Done in slice 11.
 - The Windows console-close path has no automated test. The signal
   handlers and the bounded steps are written for it, but only a real
   console close exercises the 5 s limit.
@@ -1526,7 +1545,8 @@ frontend file.
 
 The tray helper exists as its own process. It is a client of `skeind`
 that shows an icon, the number of running harnesses and a menu to open
-Skein or stop the daemon. Nothing starts it yet: that is #800.
+Skein or stop the daemon. Nothing started it in this slice; since #800 the
+app does (see "Slice 11 as built (#800)").
 
 ### What it is
 
@@ -1583,7 +1603,7 @@ given twice. `--scheme` must look like a URL scheme.
 
 The scheme and the label are arguments because `skeind` is not told the
 build's deep-link scheme or display name. Whoever starts the helper passes
-them. That is the cutover (#800).
+them. That is the cutover (#800), where the app passes them.
 
 ### The menu
 
@@ -1627,9 +1647,15 @@ harnesses it is about to end. The helper logs their names and shows the
 list in the menu. Then the daemon shuts down (slice 9), the socket closes,
 and the helper exits.
 
-An embedded daemon refuses `stop` (nobody listens for it). The refusal
-shows as a notice line, `Stop refused: <reason>`, and the helper keeps
-running. A status never clears a notice: it stays until the user next
+There is no confirmation beyond the submenu. When the app is open, it hears
+the daemon announce its stop (`skein://daemon-stopping`), goes to its
+`Stopped` state, shows the daemon banner and does not reconnect until the
+user starts the daemon (slice 11).
+
+A daemon that refuses `stop` shows the refusal as a notice line, `Stop
+refused: <reason>`, and the helper keeps running. (In this slice's own
+tests the refusing daemon was the embedded one, which no longer exists
+since #800.) A status never clears a notice: it stays until the user next
 clicks `Open Skein` or `Stop daemon` (cleared before the action runs) or a
 newer notice replaces it.
 
@@ -1743,7 +1769,7 @@ Figure 10: the tray helper's life as a client of skeind. Renders section
 - #800: the app bundles the helper and starts it after the daemon, passing
   `--identifier`, `--data-dir`, `--log-dir`, `--scheme` and `--label`. It
   restarts the helper on launch when the daemon is up and the helper is
-  not.
+  not. Done in slice 11.
 - A try on a Linux desktop (GNOME with and without the AppIndicator
   extension, KDE), and the system packages in the workspace CI job.
 
@@ -1781,6 +1807,78 @@ type `UIElement` and it was not in the visible process list, so it has
 no Dock icon.
 
 Linux was not built and no desktop environment was tried.
+
+## Slice 11 as built (#800)
+
+The cutover. The app no longer embeds a daemon: it finds or starts
+`skeind`, connects over the socket and is only a client. The embedded path
+is deleted (D1): no fallback, no Settings switch. `PROTO_VERSION` is 5.
+
+### Three processes
+
+The Tauri app (`skein-app`), the daemon `skeind` and the tray helper
+`skein-tray`. All three are built from this repo and bundled. The daemon and
+the helper are `bundle.externalBin` entries, found beside the app exe.
+`app/scripts/build-sidecars.mjs <dev|local|release>` runs `cargo build -p
+skeind -p skein-tray` and copies the binaries to
+`app/src-tauri/binaries/<name>-<profile>-<triple>` (gitignored). The names
+per profile are `skeind-dev` and `skein-tray-dev`, `skeind-local` and
+`skein-tray-local`, and `skeind` and `skein-tray` for release. The dev
+profile's `beforeDevCommand` runs the script first.
+
+### The app side
+
+- `daemon_proc.rs` locates the helpers, builds the argv and spawns them
+  detached with `std::process::Command` (not Tauri's sidecar API): on
+  Windows with no-breakaway flags, on Unix in their own process group, so
+  neither dies with the app. `skeind` gets `--identifier`, `--data-dir`,
+  `--resource-dir` and `--log-dir`.
+- `daemon_conn/` holds the connection logic behind injected `Seams`:
+  `supervisor.rs` (`connect_or_start`: connect, else start `skeind` and poll
+  up to 30 s; `adopt` checks the build, subscribes, installs the
+  `SocketLink`, then starts the tray), `launcher.rs`, `reconnect.rs`,
+  `restart.rs`, `lifecycle.rs` (stop, status, start), `state.rs`
+  (`DaemonState`, event `skein://daemon-state`), `stopping.rs`,
+  `swap_link.rs` (the managed link every forwarder goes through) and
+  `process.rs` (ends a daemon by the pid in `<data_dir>/skeind.pid`).
+- `setup/connect.rs` starts the first connect in setup and waits at most
+  10 s. It never fails setup: a daemon that is still coming up shows in the
+  banner (`DaemonBanner.tsx`) and the connect goes on in the background.
+- `commands/daemon.rs`: `daemon_state`, `daemon_status`, `daemon_stop`,
+  `daemon_start`. The frontend has `SettingsDaemon.tsx` and the state
+  mirror (`daemonState.ts`).
+- Kept from earlier slices: `socket_link.rs` (now the production link),
+  `socket_events.rs` (subscribe and replay into the app's event sink) and
+  `socket_calls.rs` (answers `design.*`, `files.dirty` and capture).
+- Deleted: `setup/embed.rs`, `tauri_paths.rs` and
+  `app/src-tauri/src/opencode_sidecar/`.
+
+### Lifecycle choices
+
+- The tray is started by the app each time it adopts a daemon, and skipped
+  when the build has no deep-link scheme.
+- Quit leaves `skeind` running. With the `stopDaemonOnQuit` pref on
+  (default off), quit stops it first: a confirm when harnesses run, a stop
+  capped at 25 s, and it fails open so a stuck daemon cannot block the quit.
+- A stop announced by the daemon (from the tray, say) puts the app in
+  `Stopped`. It does not reconnect from `Stopped`; the user starts the
+  daemon from the banner or Settings. An unannounced socket close is a
+  crash: the app shows a reconnecting state and `reconnect.rs` loops
+  through the same connect-or-start path as boot (`supervisor.rs` `dial`):
+  it connects if a daemon answers, otherwise it starts a new `skeind` (and
+  the tray), with a backoff between failed attempts. Killing a daemon
+  while the app runs therefore brings a new one up within seconds.
+- `PROTO_VERSION` went from 4 to 5 for the read-only `rooms` request `list`
+  (every stored room, archived and retired too), which the app's
+  open-request resolution uses.
+
+### What did not change
+
+`skeind` still builds an `InProcessTransport` and an `InProcessLink`
+itself (`crates/skeind/src/run.rs`): that link is how its socket server
+reaches the dispatcher. The app no longer uses either. `Paths` is a plain
+struct built by `skeind` from its arguments. `skeind` calls `start_rooms`
+at its own start, so open rooms' harnesses start with no client (D5).
 
 ## The event stream
 
@@ -2156,7 +2254,7 @@ flips it. Slice 11 is the cutover.
     `app/src/exitGuard.ts`, `SettingsModal.tsx`,
     `app/src-tauri/tauri.conf.json`, `.github/workflows/release.yml`.
     Depends on T-6, 3, 7, 8, 9 and 10.
-12. **Docs.** CLAUDE.md (including its "spawns nothing; a harness starts
+12. **Docs** (done in #801). CLAUDE.md (including its "spawns nothing; a harness starts
     on its first request" sentence), docs/skeind-p2-design.md (the
     phase 2a "a harness starts on its first request" wording, for
     daemon start), docs/agent-api.md, docs/skeind-crates.md,
