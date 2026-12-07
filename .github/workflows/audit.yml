@@ -1,0 +1,85 @@
+name: Dependency audit
+
+# Weekly, report-only dependency audit (#882, chosen over Dependabot).
+# Runs `npm audit` and `cargo audit` on every lockfile and writes the
+# findings to the run summary. It never opens PRs or issues and never
+# blocks anything: each audit step is `continue-on-error`, so the run
+# stays green and a step that found something is marked in the log.
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch: {}
+
+concurrency:
+  group: audit-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # --- npm: reads package-lock.json only, no install needed ---
+  npm-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: app/package.json
+
+      - name: npm audit
+        working-directory: app
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          {
+            echo '## npm audit (app/package-lock.json)'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          set +e
+          npm audit --package-lock-only 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          status=${PIPESTATUS[0]}
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+  # --- cargo: both lockfiles (the Tauri shell is outside the workspace) ---
+  cargo-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      # Installs a prebuilt binary, so the pinned toolchain file is never used.
+      - name: Install cargo-audit
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+
+      - name: cargo audit (workspace)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          {
+            echo '## cargo audit (Cargo.lock)'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          set +e
+          cargo audit --file Cargo.lock 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          status=${PIPESTATUS[0]}
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
+      - name: cargo audit (tauri shell)
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          {
+            echo '## cargo audit (app/src-tauri/Cargo.lock)'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          set +e
+          cargo audit --file app/src-tauri/Cargo.lock 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
+          status=${PIPESTATUS[0]}
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

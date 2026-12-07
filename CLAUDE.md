@@ -784,7 +784,9 @@ will tell you:
     │                                #   pr-workflow (PRs, stacks, gh traps)
     ├── .githooks/pre-commit         # The de facto gate (CI is manual-trigger only)
     └── .github/workflows/           # ci.yml (workflow_dispatch only), release.yml (tag-driven
-                                     #   3-OS matrix + updater latest.json)
+                                     #   3-OS matrix + updater latest.json), audit.yml (weekly +
+                                     #   dispatch: npm audit + cargo audit on both lockfiles,
+                                     #   report-only, #882)
 
 ## Data flow
 
