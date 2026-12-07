@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Titlebar, type TitlebarProps } from "./AppChrome.tsx";
+import { DaemonBanner } from "./DaemonBanner.tsx";
 import { isMac } from "./shortcuts.ts";
 import "./AppChrome.css";
 import "./boot.css";
@@ -23,6 +24,7 @@ export const AppShell = ({
 		style={{ ["--cfs" as string]: `${chromeFontPt}px` }}
 	>
 		{children}
+		<DaemonBanner />
 	</div>
 );
 

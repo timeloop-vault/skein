@@ -16,6 +16,7 @@ import type { ConfirmDialogRequest } from "./confirmDialog.ts";
 import { getSnapshot, resolveConfirmDialog, subscribe } from "./confirmDialog.ts";
 import { useFocusRestore } from "./useFocusRestore.ts";
 import "./modal.css";
+import "./ConfirmDialog.css";
 
 export const ConfirmDialogHost = () => {
 	const request = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
@@ -86,7 +87,7 @@ const ConfirmDialogBox = ({ request }: { request: ConfirmDialogRequest }) => {
 					<h2>{request.title}</h2>
 				</div>
 				<div className="sk-modal-body">
-					<div className="sk-help">{request.message}</div>
+					<div className="sk-help sk-confirm-message">{request.message}</div>
 				</div>
 				<div className="sk-modal-foot">
 					<button ref={cancelRef} type="button" className="sk-btn" onClick={() => settle(false)}>

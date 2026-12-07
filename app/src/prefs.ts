@@ -41,6 +41,20 @@ export const usePersistedState = <T>(key: string, initial: T): [T, Dispatch<SetS
 export const GLOBAL_CC_SHORTCUT_KEY = "globalCcShortcut";
 export const GLOBAL_CC_SHORTCUT_DEFAULT = true;
 
+// ── Stop the daemon on quit (#800) ──────────────────────────────────
+//
+// A client setting, off by default: a plain quit leaves the daemon and its
+// harnesses running. The quit path reads it straight from storage.
+export const STOP_DAEMON_ON_QUIT_KEY = "stopDaemonOnQuit";
+
+export const getStopDaemonOnQuit = (): boolean => {
+	try {
+		return localStorage.getItem(KEY_PREFIX + STOP_DAEMON_ON_QUIT_KEY) === "true";
+	} catch {
+		return false;
+	}
+};
+
 // ── New Room memory (#226, #231) ───────────────────────────────────
 //
 // The New Room dialog used to start blank every time, so the third room

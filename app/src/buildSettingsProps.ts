@@ -60,6 +60,8 @@ export function buildSettingsProps(
 		globalCcShortcut: s.globalCcShortcut,
 		onGlobalCcShortcut: s.setGlobalCcShortcut,
 		globalCcShortcutFailed,
+		stopDaemonOnQuit: s.stopDaemonOnQuit,
+		onStopDaemonOnQuit: s.setStopDaemonOnQuit,
 		agentCwd,
 		onClose,
 	};

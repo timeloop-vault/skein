@@ -26,6 +26,7 @@ import {
 	type DefaultAgents,
 	GLOBAL_CC_SHORTCUT_DEFAULT,
 	GLOBAL_CC_SHORTCUT_KEY,
+	STOP_DAEMON_ON_QUIT_KEY,
 	usePersistedState,
 	type VersionNoticeModes,
 } from "./prefs.ts";
@@ -70,6 +71,12 @@ export function useAppSettings() {
 	const [notifyToast, setNotifyToast] = usePersistedState<boolean>("notifyToast", true);
 	const [notifyUrgent, setNotifyUrgent] = usePersistedState<boolean>("notifyUrgent", true);
 	const [notifyOs, setNotifyOs] = usePersistedState<boolean>("notifyOs", false);
+	// #800: also stop the daemon on quit. Off by default; the quit path
+	// reads the stored value itself (`getStopDaemonOnQuit`).
+	const [stopDaemonOnQuit, setStopDaemonOnQuit] = usePersistedState<boolean>(
+		STOP_DAEMON_ON_QUIT_KEY,
+		false,
+	);
 	// Per-turn cost hair-lines in the Activity feed (issue #80 D2d-2).
 	// Off by default; toggled from the Activity card head. App-owned so
 	// every room's mounted LiveContext sees the same value.
@@ -191,6 +198,8 @@ export function useAppSettings() {
 		setChromeFontPt,
 		copyOnSelect,
 		setCopyOnSelect,
+		stopDaemonOnQuit,
+		setStopDaemonOnQuit,
 		notifyBadge,
 		setNotifyBadge,
 		notifyToast,
