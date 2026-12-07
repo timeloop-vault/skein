@@ -17,6 +17,10 @@ The daemon is still embedded in the app after #583. Nothing survives a
 UI restart yet. #583 only makes the daemon able to run a harness with
 no client attached. Surviving the restart is #584.
 
+Since #800 the daemon is no longer embedded: skeind is a separate process
+and the app is a socket client (D1 of skeind-p2b-design.md). The
+paragraph above is the state at #583.
+
 ## Today
 
 | Concern | Owner today | Where |
@@ -218,8 +222,10 @@ kinds stay. (As built: see "Slice 6 as built". One new kind,
 
 ## Lifecycle across a UI restart
 
-The daemon is embedded today, so steps 1 to 3 and 6 to 7 describe what
-#583 makes possible; steps 4 and 5 need #584 to be real.
+The daemon was embedded when this was written, so steps 1 to 3 and 6 to 7
+described what #583 made possible and steps 4 and 5 needed #584 to be
+real. Since #800 the daemon is a separate process (skeind), so a UI
+restart leaves it and its harnesses running and all seven steps are real.
 
 ```mermaid
 sequenceDiagram
@@ -692,7 +698,8 @@ Three more pieces: `boot_resume.rs` (boot resume), `pty/sink_slot.rs`
   (`app/src/terminalRepaint.ts`). A plain shell stays blank until its
   next output. Rejected: an interim raw tail buffer in the daemon, and
   staying blank until new output arrives.
-- **Spawn on first request.** The daemon prepares at start and spawns a
+- **Spawn on first request.** (P2a wording; reversed, see the note
+  below.) The daemon prepares at start and spawns a
   harness when a view or a verb first asks for it. A daemon with no
   client resumes nothing by itself. Rejected: spawn everything at daemon
   start. Startup output would be lost until #584 and the size would be a
@@ -1790,9 +1797,11 @@ client's `db_load_rooms` and drops the result. `BootResume` takes a `ready`
 callback, built in `daemon.rs` from a weak reference to the runner. After
 every load that leaves the preparation done, it calls `request_reconcile`.
 A failed preparation calls nothing and the next load retries it. The app
-calls `start_rooms` at the end of setup (`setup/embed.rs`), on the blocking
-pool, because the load probes sessions. A failure there is logged and not
-fatal: the webview's own load and its retry card still apply.
+called `start_rooms` at the end of setup (`setup/embed.rs`), on the blocking
+pool, because the load probes sessions. Since #800 skeind's `run.rs` calls
+it at its own start (`spawn_blocking`), so every open room's wanted
+harnesses start with no client at all. A failure there is logged and not
+fatal: a client's own load and its retry card still apply.
 
 It is safe beside a client's load. Both take the boot barrier, which
 serialises them, and a harness starts at most once per spec, so a view that

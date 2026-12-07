@@ -3,7 +3,7 @@
 Epic #52 exists because the agent could not read review comments.
 #211 gave the diff a lifetime, #212 gave the reviewer somewhere to
 write, and this is the piece that closes the loop: a localhost HTTP
-server inside the running Skein process, exposed as an **MCP endpoint**,
+server inside the `skeind` daemon process (embedded in the Skein app until #800), exposed as an **MCP endpoint**,
 so an agent in a room can read the comments on its own work, answer
 them, and say what it did about them.
 
@@ -13,8 +13,8 @@ see [What it will not do](#what-it-will-not-do).
 ## Shape
 
 ```
-Skein process
- └─ 127.0.0.1:<ephemeral>              bound in setup(), 127.0.0.1 only
+skeind process (the Skein app until #800)
+ └─ 127.0.0.1:<ephemeral>              bound by skeind at start (Daemon::build), 127.0.0.1 only
      ├─ POST   /mcp                    MCP streamable HTTP — the harnesses
      ├─ GET    /mcp                    405: no server→client stream
      ├─ DELETE /mcp                    405: stateless, no sessions
@@ -99,10 +99,12 @@ ever reach the room it was minted for — there is nothing to tamper with.
 carries and never what may be read, so a wrong or missing value costs
 the comment its name and nothing else.
 
-A token lives no longer than the Skein process that handed it out. Every
-PTY dies with the app, so nothing legitimate is still holding one after
-a restart — and a token that ended up in an old transcript stops working
-at the next boot.
+A token lives no longer than the `skeind` process that handed it out
+(until #800 that was the Skein app). Every PTY dies with skeind, so
+nothing legitimate is still holding one after a daemon restart — and a
+token that ended up in an old transcript stops working at the next daemon
+start. Restarting or quitting the app alone does not revoke tokens: skeind
+keeps running, and so do its harnesses.
 
 It also lives no longer than its room stays open (#734). A room-store
 observer revokes a room's token the moment the room is archived or
@@ -1064,9 +1066,9 @@ as every other route.
   forward slashes, one trailing separator stripped, case-folded, on
   every platform, and matched on path-segment boundaries so `foo` never
   matches `foobar`. An empty `path` is refused as an invalid argument.
-- Reads Skein's persisted room table, which the app rewrites on every
-  room change including archive, so the answer reflects live open/
-  archived state for as long as Skein keeps running.
+- Reads Skein's persisted room table, which the daemon's room store
+  rewrites on every room change including archive, so the answer reflects
+  live open/archived state for as long as skeind keeps running.
 - `unreadable_rooms` counts rooms Skein holds but could not read as
   this response was built — a persisted row that failed to parse, or
   one already parked in quarantine (#167) — and so could not be
