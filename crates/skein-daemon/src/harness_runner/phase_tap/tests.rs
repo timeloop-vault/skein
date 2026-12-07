@@ -59,12 +59,7 @@ fn a_reading_is_delivered_when_it_changes_and_not_repeated() {
 
     // Overwrite what the service holds: an unchanged reading must not be
     // re-sent over it.
-    phase.client_input(
-        "h1",
-        ClientPhaseInput::ScreenReading {
-            reading: Some(ScreenReading::Running),
-        },
-    );
+    phase.set_screen_reading("h1", Some(ScreenReading::Running));
     obs.screen(&rows(READY));
     assert_eq!(
         phase.test_screen_reading("h1"),
@@ -95,14 +90,9 @@ fn an_exit_withdraws_the_reading_and_no_later_one_lands() {
 
 #[test]
 fn an_exit_withdraws_nothing_it_never_delivered() {
-    // Raw mode: the webview owns the reading, the observer never sent one.
+    // A reading stored by someone else is not the observer's to withdraw.
     let (phase, obs) = observer(HarnessKind::Hermes);
-    phase.client_input(
-        "h1",
-        ClientPhaseInput::ScreenReading {
-            reading: Some(ScreenReading::Waiting),
-        },
-    );
+    phase.set_screen_reading("h1", Some(ScreenReading::Waiting));
     obs.exited(Some(0));
     assert_eq!(
         phase.test_screen_reading("h1"),

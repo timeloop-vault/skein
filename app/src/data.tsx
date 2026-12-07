@@ -62,10 +62,6 @@ export interface HarnessCapabilities {
 	/// as `mouseClicksDisabled`). True only for `claude`; every other kind
 	/// leaves link-opening to Skein.
 	opensClickedLinks: boolean;
-	/// Is the harness's phase read from its rendered screen (#623)? For a TUI
-	/// that never goes byte-quiet, so L2a idle and L2b tail patterns can't fire.
-	/// True only for `hermes`; gates the per-tick screen snapshot.
-	screenPhase: boolean;
 	/// The #238 seam may only paste into this kind while its terminal is in
 	/// bracketed-paste mode, even for a single line (#625). True only for
 	/// `hermes`: its TUI opens a file-completion popup when a `/` is typed,
@@ -125,7 +121,6 @@ export const HARNESS_KINDS: Record<HarnessKind, HarnessKindMeta> = {
 			submitRetry: true,
 			imagePaste: true,
 			opensClickedLinks: true,
-			screenPhase: false,
 			bracketedPasteRequired: false,
 			localPaths: true,
 		},
@@ -147,7 +142,6 @@ export const HARNESS_KINDS: Record<HarnessKind, HarnessKindMeta> = {
 			submitRetry: false,
 			imagePaste: false,
 			opensClickedLinks: false,
-			screenPhase: false,
 			bracketedPasteRequired: false,
 			localPaths: true,
 		},
@@ -169,13 +163,12 @@ export const HARNESS_KINDS: Record<HarnessKind, HarnessKindMeta> = {
 			submitRetry: false,
 			imagePaste: false,
 			opensClickedLinks: false,
-			screenPhase: false,
 			bracketedPasteRequired: false,
 			localPaths: true,
 		},
 	},
-	// #623 tier A: phase from the rendered screen (screenPhase.ts); #625 adds the
-	// hook adapter (authoritative when hooks attach), #626 the review API entry.
+	// #625: the hook adapter (authoritative when hooks attach); #626: the review
+	// API entry.
 	// Resume (#624): Hermes mints its own session id, captured from its state.db.
 	hermes: {
 		id: "hermes",
@@ -194,7 +187,6 @@ export const HARNESS_KINDS: Record<HarnessKind, HarnessKindMeta> = {
 			submitRetry: false,
 			imagePaste: false,
 			opensClickedLinks: false,
-			screenPhase: true,
 			bracketedPasteRequired: true,
 			localPaths: true,
 		},
@@ -221,7 +213,6 @@ export const HARNESS_KINDS: Record<HarnessKind, HarnessKindMeta> = {
 			submitRetry: false,
 			imagePaste: false,
 			opensClickedLinks: false,
-			screenPhase: false,
 			bracketedPasteRequired: false,
 			localPaths: true,
 		},
@@ -248,7 +239,6 @@ export const HARNESS_KINDS: Record<HarnessKind, HarnessKindMeta> = {
 			submitRetry: false,
 			imagePaste: false,
 			opensClickedLinks: false,
-			screenPhase: false,
 			bracketedPasteRequired: false,
 			localPaths: false,
 		},
@@ -272,7 +262,6 @@ export const HARNESS_KINDS: Record<HarnessKind, HarnessKindMeta> = {
 			submitRetry: false,
 			imagePaste: false,
 			opensClickedLinks: false,
-			screenPhase: false,
 			bracketedPasteRequired: false,
 			localPaths: false,
 		},
@@ -295,7 +284,6 @@ export const HARNESS_KINDS: Record<HarnessKind, HarnessKindMeta> = {
 			submitRetry: false,
 			imagePaste: false,
 			opensClickedLinks: false,
-			screenPhase: false,
 			bracketedPasteRequired: false,
 			localPaths: false,
 		},

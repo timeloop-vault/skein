@@ -2,8 +2,8 @@
 //! each behind its own short mutex: nothing here is held across a call
 //! into another component, so no lock order exists to get wrong.
 //!
-//! - the PTY output tap (paste mode, last output), written from the PTY's
-//!   coalescer thread, never through the worker's channel;
+//! - the PTY output tap (last output time), written from the PTY's
+//!   frame scheduler thread, never through the worker's channel;
 //! - the client's last reported draft and input count;
 //! - the set of harnesses whose mail is held by the draft guard.
 
@@ -12,11 +12,9 @@ use std::collections::{BTreeSet, HashMap};
 use parking_lot::Mutex;
 
 use super::env::DraftState;
-use super::paste_mode::PasteModeTracker;
 
 #[derive(Debug, Default)]
 struct OutputEntry {
-    paste: PasteModeTracker,
     last_output_at: Option<i64>,
 }
 
@@ -50,20 +48,19 @@ pub struct Shared {
 }
 
 impl Shared {
-    pub fn note_output(&self, harness_id: &str, chunk: &str, now_ms: i64) {
+    pub fn note_output(&self, harness_id: &str, now_ms: i64) {
         let mut out = self.output.lock();
         let e = out.entry(harness_id.to_owned()).or_default();
-        e.paste.feed(chunk);
         e.last_output_at = Some(now_ms);
     }
 
-    /// `(last output epoch ms, bracketed paste on)`; `(None, false)` for a
-    /// harness that has produced nothing since its spawn.
-    pub fn output_facts(&self, harness_id: &str) -> (Option<i64>, bool) {
+    /// The last output's epoch ms; `None` for a harness that has produced
+    /// nothing since its spawn.
+    pub fn last_output_at(&self, harness_id: &str) -> Option<i64> {
         self.output
             .lock()
             .get(harness_id)
-            .map_or((None, false), |e| (e.last_output_at, e.paste.is_on()))
+            .and_then(|e| e.last_output_at)
     }
 
     /// Stores a client report unless it is older than the stored one (the

@@ -1,12 +1,11 @@
 //! The Tauri-free half of starting a harness's `opencode serve` sidecar
 //! (#676): the wire shapes, the retry rule and the blocking start. The
-//! `tauri::command`, the start guard and the exit hook (which emits an
-//! event and ends the bound TUI through an `AppHandle`) stay in the app.
+//! `tauri::command` and the start guard stay in the app.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
 
-use super::{ExitNotice, OnExit, OpencodeSidecarManager, SidecarInfo, StartRequest};
+use super::{OnExit, OpencodeSidecarManager, SidecarInfo, StartRequest};
 use crate::agent_endpoint::AgentApiEndpoint;
 use crate::db::Database;
 use crate::harness_config::HarnessConfig;
@@ -21,28 +20,6 @@ pub struct SidecarStartResult {
     pub session_id: String,
     pub generation: u64,
 }
-
-/// Payload of the `skein://opencode-sidecar-exit` event: a sidecar that
-/// exited on its own (never sent after a stop).
-#[derive(Debug, Clone, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SidecarExitPayload {
-    harness_id: String,
-    generation: u64,
-    code: Option<i32>,
-}
-
-impl From<ExitNotice> for SidecarExitPayload {
-    fn from(n: ExitNotice) -> Self {
-        Self {
-            harness_id: n.harness_id,
-            generation: n.generation,
-            code: n.code,
-        }
-    }
-}
-
-pub const EXIT_EVENT: &str = "skein://opencode-sidecar-exit";
 
 /// The managed state a start reads, borrowed from wherever it is stored.
 #[derive(Clone, Copy)]
@@ -130,7 +107,7 @@ mod tests {
     }
 
     #[test]
-    fn start_result_and_exit_payload_are_camel_case() {
+    fn start_result_is_camel_case() {
         let json = serde_json::to_value(SidecarStartResult {
             url: "http://127.0.0.1:1".into(),
             port: 1,
@@ -141,16 +118,6 @@ mod tests {
         assert_eq!(
             json,
             serde_json::json!({"url":"http://127.0.0.1:1","port":1,"sessionId":"ses_a","generation":3})
-        );
-        let json = serde_json::to_value(SidecarExitPayload::from(ExitNotice {
-            harness_id: "h".into(),
-            generation: 2,
-            code: None,
-        }))
-        .unwrap();
-        assert_eq!(
-            json,
-            serde_json::json!({"harnessId":"h","generation":2,"code":null})
         );
     }
 }

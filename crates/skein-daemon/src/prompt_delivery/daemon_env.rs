@@ -5,7 +5,7 @@
 //! Lock order: the worker is the only caller. It reads the phase service
 //! (its lock, briefly), the room store (its lock, briefly), the database and
 //! this module's [`Shared`] mutexes, one at a time; it never holds one while
-//! taking another. The reverse direction (phase hooks, the PTY coalescer, the
+//! taking another. The reverse direction (phase hooks, the PTY frame scheduler, the
 //! client) only ever sends on a channel or takes a single [`Shared`] mutex.
 
 use std::sync::Arc;
@@ -58,8 +58,7 @@ pub trait PtyPort: Send + Sync {
     /// `false` when the write failed.
     fn write(&self, pty_id: &str, bytes: &[u8]) -> bool;
     /// The terminal engine's bracketed-paste flag for the harness's live
-    /// PTY (#809). `None` when there is no live PTY or it has no engine
-    /// (raw mode); the caller then uses its own tracker.
+    /// PTY (#809). `None` when the harness has no live PTY.
     fn bracketed_paste(&self, harness_id: &str) -> Option<bool>;
 }
 
@@ -94,12 +93,10 @@ impl DeliveryEnv for DaemonEnv {
         let kind = record
             .as_ref()
             .and_then(|(_, h)| HarnessKind::from_name(&h.kind));
-        let (last_output_at, tracked_paste) = self.shared.output_facts(harness_id);
-        // Frames mode: the engine knows; raw mode: the tracker (#809).
-        let bracketed_paste = self
-            .pty
-            .bracketed_paste(harness_id)
-            .unwrap_or(tracked_paste);
+        let last_output_at = self.shared.last_output_at(harness_id);
+        // The engine knows; with no PTY the flag reads off, so the gate
+        // refuses anything that needs bracketed paste.
+        let bracketed_paste = self.pty.bracketed_paste(harness_id).unwrap_or(false);
         GateFacts {
             // Without a stored record of a known kind nothing is live: the
             // placeholder kind is never reached past `pty_live`.

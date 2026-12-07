@@ -1,24 +1,20 @@
-//! The activity tick's screen-phase rule (#623). Port of
-//! `app/src/screenPhaseTick.ts`.
+//! The activity tick's screen-phase rule (#623): how a harness's rendered
+//! screen drives its running <-> waiting phase.
 //!
 //! A TUI that never goes byte-quiet (Hermes redraws a clock and a spinner
 //! constantly) can't reach L2a idle or an L2b tail match, so its running <->
 //! waiting comes from the rendered screen.
 //!
-//! In TS the tick calls an injected reader that reads the xterm buffer in the
-//! webview. The daemon has no terminal emulator (#584), so the reading is a
-//! client-to-daemon input instead: [`PhaseMachine::set_screen_reading`] stores
-//! the client's latest reading per harness and the tick uses the stored value
-//! exactly where TS calls the reader (one "read" per tick, the value is not
-//! consumed). `None` is "no client is reporting".
+//! The daemon reads the screen itself, from its own terminal engine, after
+//! each frame cut (`screen_reader.rs`): [`PhaseMachine::set_screen_reading`]
+//! stores the latest reading per harness and the tick uses the stored value
+//! (one "read" per tick, the value is not consumed). `None` is "no reading".
 //!
-//! The 500 ms Hermes launch poll (`harnessEventsHermes.ts`) does not call into
-//! `screenPhaseTick.ts` (it calls `readScreenPhaseNow` on the input registry
-//! directly), so it is not part of this port.
+//! The Hermes launch stand-in (`launch_watch.rs`) samples the same stored
+//! reading while the harness is still `spawning`; it is not part of this
+//! rule.
 
 use std::collections::HashMap;
-
-use serde::{Deserialize, Serialize};
 
 use super::machine::PhaseMachine;
 use super::types::{ActivityPhase, TransitionSource};
@@ -33,12 +29,11 @@ const CONFIRM_READS: u32 = 2;
 /// phase would stay stuck at waiting while the agent works.
 pub const SCREEN_UNKNOWN_RELEASE_TICKS: u32 = 5;
 
-/// What the rendered screen says about the harness's turn (`ScreenPhase` in
-/// `screenPhase.ts`): `waiting` for the input prompt, `running` while a turn
+/// What the rendered screen says about the harness's turn:
+/// `waiting` for the input prompt, `running` while a turn
 /// is in flight, `unknown` when the screen was not positively recognised and
 /// the caller falls back to the byte-stream heuristics.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScreenReading {
     Waiting,
     Running,
@@ -76,7 +71,8 @@ impl Debounce {
     }
 }
 
-/// The module-level maps of `screenPhaseTick.ts` plus the stored readings.
+/// Per-harness screen-rule state: the stored readings, the debounce and the
+/// ownership maps.
 #[derive(Debug, Default)]
 pub(super) struct ScreenState {
     /// The client's latest reading per harness (the injected reader's value).
@@ -91,10 +87,13 @@ pub(super) struct ScreenState {
     /// `TICK_INTERVAL_MS`, so `tick` steps it at most that often and reuses
     /// the claim in between (`deadline.rs`).
     pub(super) last_step: HashMap<String, (i64, bool)>,
+    /// Harnesses whose `waiting` reading stands in for the launch signal
+    /// (`launch_watch.rs`); registered by the Hermes binding.
+    pub(super) launch: HashMap<String, super::launch_watch::LaunchWatch>,
 }
 
 impl ScreenState {
-    /// `forgetScreenPhase`'s extra duty here: the stored reading goes too.
+    /// Drop the stored reading for `id`.
     pub(super) fn forget_reading(&mut self, id: &str) {
         self.readings.remove(id);
     }
@@ -123,9 +122,8 @@ impl PhaseMachine {
     }
 
     /// Drop the screen's claim on `id`'s waiting and its debounce state
-    /// (`clearScreenOwnership`). Also what `forget` calls (TS
-    /// `forgetScreenPhase` is the same function); `forget` additionally drops
-    /// the stored reading, which TS keeps in the registry.
+    /// Also what `forget` calls; `forget` additionally drops the stored
+    /// reading.
     pub(super) fn clear_screen_ownership(&mut self, id: &str) {
         self.screen.debounce.remove(id);
         self.screen.waiting_since.remove(id);
@@ -141,20 +139,16 @@ impl PhaseMachine {
             || self.screen.unknown_ticks.contains_key(id)
     }
 
-    /// `forgetScreenPhase`: ownership plus the stored reading.
+    /// Forget `id`: ownership, the stored reading and the launch watch.
     pub(super) fn forget_screen_phase(&mut self, id: &str) {
         self.clear_screen_ownership(id);
         self.screen.forget_reading(id);
+        self.screen.launch.remove(id);
     }
 
-    /// One non-authoritative harness's tick (`tickScreenPhase`). Returns true
-    /// when the screen gave a positive reading and the caller should skip
-    /// L2a/L2b for this tick.
-    ///
-    /// TS returns false at once when no reader is registered, but the app
-    /// registers one at module load and it answers `unknown` for anything it
-    /// cannot read, so "no client reporting" (`None`) is handled as that
-    /// `unknown` reading.
+    /// One non-authoritative harness's screen tick. Returns true when the
+    /// screen gave a positive reading and the caller should skip L2a/L2b for
+    /// this tick. No stored reading (`None`) is handled as an `unknown` one.
     pub(super) fn tick_screen_phase(&mut self, id: &str, now_ms: i64) -> bool {
         let Some(a_phase) = self.get(id).map(|a| a.phase) else {
             return false;

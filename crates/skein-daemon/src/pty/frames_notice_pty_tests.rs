@@ -1,6 +1,6 @@
 //! Pane notices through a real PTY (#809, T-5): the observer's exit notice and
-//! a queued sidecar notice reach the viewer in frames mode, in a frame before
-//! `Exit`, and never in raw mode.
+//! a queued sidecar notice reach the viewer in a frame before
+//! `Exit`.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 
-use super::frames::TerminalMode;
 use super::{PtyEvent, PtyManager, PtyObserver, SpawnRequest};
 use crate::harness_kind::HarnessKind;
 use crate::spawn_settings::SpawnSettings;
@@ -100,8 +99,8 @@ fn quit(manager: &PtyManager) {
 }
 
 #[test]
-fn frames_mode_appends_the_exit_notice_then_the_queued_one_before_exit() {
-    let manager = PtyManager::with_terminal_mode(TerminalMode::Frames);
+fn appends_the_exit_notice_then_the_queued_one_before_exit() {
+    let manager = PtyManager::new();
     let rec = Rec::default();
     spawn(&manager, &rec);
     let taken = manager.append_notice_bound("h-1", 7, b"\r\nQUEUED-NOTICE\r\n");
@@ -124,16 +123,4 @@ fn frames_mode_appends_the_exit_notice_then_the_queued_one_before_exit() {
     assert!(exit_notice <= queued && queued < exit, "{:?}", rec.events());
     let screen = manager.screen_text("n-1").expect("engine").join("\n");
     assert!(screen.contains("QUEUED-NOTICE"), "{screen}");
-}
-
-#[test]
-fn raw_mode_writes_no_notice() {
-    let manager = PtyManager::new();
-    let rec = Rec::default();
-    spawn(&manager, &rec);
-    assert_eq!(manager.append_notice_bound("h-1", 7, b"QUEUED-NOTICE"), 0);
-    quit(&manager);
-    wait_until("exit", || rec.exited());
-    assert!(rec.index_of("EXIT-NOTICE-").is_none());
-    assert!(rec.index_of("QUEUED-NOTICE").is_none());
 }

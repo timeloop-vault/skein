@@ -20,8 +20,6 @@ vi.mock("./frontendLog.ts", () => ({ logBoth: vi.fn(), logToRust: vi.fn() }));
 import { harnessActivity } from "./harnessActivity.ts";
 import { sendPhaseInput } from "./phaseInput.ts";
 import { resetPhaseMirror } from "./phaseMirror.ts";
-import { mirrorForget, mirrorSet } from "./phaseTestSupport.ts";
-import { setScreenPhaseReader, tickScreenReadings } from "./screenPhaseTick.ts";
 
 const forwarded = () => h.calls.filter((c) => c.cmd === "harness_phase_input").map((c) => c.args);
 
@@ -61,35 +59,6 @@ describe("store methods forward their phase input", () => {
 		harnessActivity.sessionSwitched("d", "fork");
 		expect(forwarded()).toEqual([
 			{ harnessId: "d", input: { kind: "sessionSwitched", switch: "fork" } },
-		]);
-	});
-});
-
-describe("screen reading feed", () => {
-	it("forwards on change only, for running or waiting harnesses, and null on forget", () => {
-		mirrorSet("s", "running");
-		mirrorSet("idle", "idle");
-		let reading: "waiting" | "running" | "unknown" = "running";
-		setScreenPhaseReader(() => reading);
-		h.calls.length = 0;
-
-		tickScreenReadings();
-		tickScreenReadings();
-		reading = "unknown";
-		tickScreenReadings();
-		reading = "running";
-		tickScreenReadings();
-		mirrorForget("s");
-		tickScreenReadings();
-		tickScreenReadings();
-		setScreenPhaseReader(null);
-
-		expect(forwarded().every((a) => a.harnessId === "s")).toBe(true);
-		expect(forwarded().map((a) => (a.input as { reading: unknown }).reading)).toEqual([
-			"running",
-			"unknown",
-			"running",
-			null,
 		]);
 	});
 });

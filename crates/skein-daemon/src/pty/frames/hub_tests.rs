@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use super::hub::FrameHub;
 use super::test_support::{Dead, ERASE_DISPLAY, FULL_REDRAW, Fx, Obs, Rec};
-use crate::pty::sink_slot::{AttachOutcome, ExitRecord};
+use crate::pty::attach::{AttachOutcome, ExitRecord};
 
 #[test]
 fn two_viewers_get_a_grid_then_a_redraw_then_identical_frames() {

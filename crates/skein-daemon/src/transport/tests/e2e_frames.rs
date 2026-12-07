@@ -1,4 +1,4 @@
-//! Frames mode over the socket (#796): a re-attach starts with a redraw of
+//! Frames over the socket (#796): a re-attach starts with a redraw of
 //! what happened while no view was attached, and a counter that runs across
 //! the attach leaves no hole between the snapshot and the live frames. The
 //! stream is fed to a stand-in terminal (the same engine a viewer's grid
@@ -7,13 +7,10 @@
 use serde_json::json;
 
 use super::support_e2e::{Attached, E2e, detach, echo_pair, ordered, pty_write, until};
-use crate::pty::TerminalMode;
 use crate::pty::engine::TerminalEngine;
 
 fn frames() -> E2e {
-    let e = E2e::start(TerminalMode::Frames, true);
-    assert_eq!(e.d.pty.terminal_mode(), TerminalMode::Frames);
-    e
+    E2e::start(true)
 }
 
 /// The numbers of the counter rows on `screen`, top to bottom.

@@ -35,12 +35,13 @@ function setup() {
 		}
 	};
 	const sendResize = vi.fn(() => true);
-	const requestRedraw = vi.fn();
+	const requestRedraw = vi.fn(() => true);
 	const view = createFrameView({
 		term,
 		gate,
 		propose: () => proposed,
 		sendResize,
+		canRedraw: () => true,
 		requestRedraw,
 		timers,
 	});
@@ -59,10 +60,9 @@ function setup() {
 }
 
 describe("createFrameView", () => {
-	it("resizes the terminal to the grid in stream order, and marks frames", () => {
+	it("resizes the terminal to the grid in stream order", () => {
 		const s = setup();
 		s.view.onGrid(30, 100);
-		expect(s.view.isFrames()).toBe(true);
 		expect(s.term.resize).not.toHaveBeenCalled();
 		s.queue[0]?.();
 		expect(s.term.resize).toHaveBeenCalledWith(100, 30);
@@ -75,12 +75,11 @@ describe("createFrameView", () => {
 		expect(s.term.resize).not.toHaveBeenCalled();
 	});
 
-	it("ignores an unusable grid but still marks frames", () => {
+	it("ignores an unusable grid", () => {
 		const s = setup();
 		s.view.onGrid(0, 80);
 		s.view.onGrid(24, 1);
 		expect(s.queue).toHaveLength(0);
-		expect(s.view.isFrames()).toBe(true);
 	});
 
 	it("survives a throwing resize", () => {
@@ -97,7 +96,6 @@ describe("createFrameView", () => {
 
 	it("proposals never resize the terminal and coalesce into one send", () => {
 		const s = setup();
-		s.view.markFrames();
 		s.setProposed({ rows: 30, cols: 100 });
 		s.view.proposeSize();
 		s.advance(40);
@@ -113,7 +111,6 @@ describe("createFrameView", () => {
 
 	it("drops a proposal equal to the last sent", () => {
 		const s = setup();
-		s.view.markFrames();
 		s.setProposed({ rows: 30, cols: 100 });
 		s.view.proposeSize();
 		s.advance(80);
@@ -124,7 +121,6 @@ describe("createFrameView", () => {
 
 	it("before noteAttachSize, a proposal equal to the creation size is still sent", () => {
 		const s = setup();
-		s.view.markFrames();
 		s.view.proposeSize(); // 24x80, equal to the creation size
 		s.advance(80);
 		expect(s.sendResize).toHaveBeenCalledWith(24, 80);
@@ -132,7 +128,6 @@ describe("createFrameView", () => {
 
 	it("noteAttachSize makes an equal proposal a no-op and a different one sent", () => {
 		const s = setup();
-		s.view.markFrames();
 		s.view.noteAttachSize(24, 80);
 		s.view.proposeSize();
 		expect(s.pending.size).toBe(0);
@@ -144,7 +139,6 @@ describe("createFrameView", () => {
 
 	it("a proposal whose send returned false is sent again with the same size", () => {
 		const s = setup();
-		s.view.markFrames();
 		s.sendResize.mockReturnValueOnce(false);
 		s.setProposed({ rows: 30, cols: 100 });
 		s.view.proposeSize();
@@ -158,7 +152,6 @@ describe("createFrameView", () => {
 
 	it("re-reads at fire time and skips when it went back to the last sent", () => {
 		const s = setup();
-		s.view.markFrames();
 		s.view.noteAttachSize(24, 80);
 		s.setProposed({ rows: 30, cols: 100 });
 		s.view.proposeSize();
@@ -167,33 +160,23 @@ describe("createFrameView", () => {
 		expect(s.sendResize).not.toHaveBeenCalled();
 	});
 
-	it("does nothing in raw mode", () => {
+	it("requests a redraw", () => {
 		const s = setup();
-		s.setProposed({ rows: 30, cols: 100 });
-		s.view.proposeSize();
-		s.view.requestRedraw();
-		expect(s.pending.size).toBe(0);
-		expect(s.requestRedraw).not.toHaveBeenCalled();
-		expect(s.view.isFrames()).toBe(false);
-	});
-
-	it("requests a redraw in frames mode", () => {
-		const s = setup();
-		s.view.markFrames();
-		s.view.requestRedraw();
+		expect(s.view.canRedraw()).toBe(true);
+		expect(s.view.requestRedraw()).toBe(true);
 		expect(s.requestRedraw).toHaveBeenCalledOnce();
 	});
 
 	it("dispose clears the timer and silences everything", () => {
 		const s = setup();
-		s.view.markFrames();
 		s.setProposed({ rows: 30, cols: 100 });
 		s.view.proposeSize();
 		s.view.dispose();
 		expect(s.pending.size).toBe(0);
 		s.view.onGrid(40, 120);
 		s.view.proposeSize();
-		s.view.requestRedraw();
+		expect(s.view.requestRedraw()).toBe(false);
+		expect(s.view.canRedraw()).toBe(false);
 		expect(s.queue).toHaveLength(0);
 		expect(s.pending.size).toBe(0);
 		expect(s.requestRedraw).not.toHaveBeenCalled();

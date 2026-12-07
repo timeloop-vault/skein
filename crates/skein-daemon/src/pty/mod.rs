@@ -3,16 +3,14 @@
 //!
 //! Each spawn runs four OS threads:
 //!   - The reader thread does the blocking PTY `read()` and forwards
-//!     raw bytes over an mpsc channel; it never calls `on_event`
-//!     itself, so `recv_timeout` elsewhere can do the batching.
-//!   - The coalescer thread drains that channel and batches bytes into
-//!     `PtyEvent::Data` chunks (#171 slice b): a chunk arriving after a
-//!     quiet spell goes out immediately, so keystroke echo isn't
-//!     delayed, but a sustained firehose (`cargo build` and friends)
-//!     accumulates and flushes at most once per tick, or sooner past a
-//!     byte cap, instead of one IPC message per up-to-8-KB `read()`. It
-//!     flushes whatever is pending when the reader disconnects, before
-//!     it exits — see `run_coalescer`.
+//!     raw bytes over an mpsc channel; it never calls a sink itself, so
+//!     `recv_timeout` elsewhere can do the batching.
+//!   - The frame scheduler thread drains that channel into the PTY's
+//!     `FrameHub` engine and decides when to cut a frame (#760): a chunk
+//!     arriving after a quiet spell is cut immediately, so keystroke echo
+//!     isn't delayed, but a sustained firehose (`cargo build` and
+//!     friends) accumulates and is cut at most once per tick. It cuts
+//!     whatever is pending when the reader disconnects, before it exits.
 //!   - The writer thread (#171 slice d) owns the PTY's stdin and drains
 //!     a `Vec<u8>` channel that `PtyManager::write` only ever sends on.
 //!     The blocking `write_all`/`flush` used to happen under the
@@ -27,9 +25,9 @@
 //! The waiter is load-bearing on Windows: `ConPTY` keeps the reader
 //! pipe open after the child exits, so the read loop alone would never
 //! see EOF on a natural exit. Watching the process handle independently
-//! gets us the exit signal regardless. Ordering the coalescer's
-//! trailing `PtyEvent::Data` ahead of `PtyEvent::Exit` is **guaranteed**
-//! when the coalescer finishes draining within 250 ms of `child.wait()`
+//! gets us the exit signal regardless. Ordering the scheduler's
+//! trailing frame ahead of `PtyEvent::Exit` is **guaranteed**
+//! when the scheduler finishes draining within 250 ms of `child.wait()`
 //! returning — it drops a `Sender<()>` on exit, and the waiter's
 //! `recv_timeout` on the paired receiver returns the instant that
 //! happens, almost always far under the bound. Past 250 ms it degrades
@@ -38,6 +36,7 @@
 //! reader yet, so the waiter gives up waiting and emits `Exit` anyway
 //! rather than hang forever.
 
+mod attach;
 pub mod command;
 pub mod engine;
 pub mod env;
@@ -53,24 +52,22 @@ mod probe;
 pub mod procscan;
 pub mod redraw;
 mod sidecar;
-mod sink_slot;
 mod tree;
 
 use engine::Modes;
 use env::apply_env;
 use output::spawn_pty_writer;
-use output_path::{OutputInit, PtyOutput, SharedMaster, resize_master, spawn_pump, spawn_reader};
+use output_path::{OutputInit, PtyOutput, SharedMaster, spawn_pump, spawn_reader};
 use preview::windows_resolved_program;
 use probe::probe_result;
 
-pub use frames::TerminalMode;
+pub use attach::{AttachOutcome, ExitRecord};
 pub use observer::PtyObserver;
 pub use preview::{EnvPreview, env_preview, harness_program_lookup};
 #[cfg(not(target_os = "windows"))]
 pub use probe::probe_shell;
 pub use probe::{login_shell_path, prewarm_probe, reprobe};
 pub use sidecar::sidecar_env;
-pub use sink_slot::{AttachOutcome, ExitRecord};
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -112,11 +109,13 @@ impl PtyError {
     }
 }
 
-/// One live PTY. We hold the master so we can resize, a channel to the
+/// One live PTY. We hold the master (the hub holds only a weak handle, to
+/// resize through) so dropping the entry closes it, a channel to the
 /// dedicated writer thread for stdin (#171d — `write` never touches the
 /// PTY's own I/O), and the killer so closing the harness doesn't leak
 /// the child.
 struct Pty {
+    #[allow(dead_code, reason = "owns the master: dropping the entry closes it")]
     master: SharedMaster,
     writer_tx: mpsc::Sender<Vec<u8>>,
     killer: Box<dyn ChildKiller + Send + Sync>,
@@ -128,7 +127,7 @@ struct Pty {
     /// The opencode sidecar (#676) this PTY's TUI is attached to; killing
     /// the PTY ends that generation too.
     sidecar: Option<SidecarBinding>,
-    /// Where this PTY's events go (#731); swappable.
+    /// Where this PTY's events go (#731): its frame hub.
     out: PtyOutput,
 }
 
@@ -237,26 +236,11 @@ fn check_cwd(cwd: &Path) -> Result<(), PtyError> {
 #[derive(Default, Clone)]
 pub struct PtyManager {
     inner: Arc<Mutex<HashMap<String, Pty>>>,
-    /// Which output path new PTYs get (#760); `Raw` unless the daemon says so.
-    mode: TerminalMode,
 }
 
 impl PtyManager {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    /// A manager whose PTYs use `mode`'s output path.
-    #[must_use]
-    pub fn with_terminal_mode(mode: TerminalMode) -> Self {
-        Self {
-            mode,
-            ..Self::default()
-        }
-    }
-
-    pub fn terminal_mode(&self) -> TerminalMode {
-        self.mode
     }
 
     /// Spawn `req.cmd` (argv-style) inside `req.cwd` with the given
@@ -492,11 +476,10 @@ impl PtyManager {
 
         // #731: every event goes through the output, attached before the
         // reader starts so no output is lost (#732: the observer hears
-        // `started` first). Raw: a replaceable sink slot; frames (#760): the
-        // hub, the master shared so it can resize the PTY.
+        // `started` first): the frame hub (#760), the master shared so it
+        // can resize the PTY.
         let master = Arc::new(Mutex::new(pair.master));
         let out = PtyOutput::build(OutputInit {
-            mode: self.mode,
             rows,
             cols,
             sink,
@@ -526,7 +509,7 @@ impl PtyManager {
             // reliable way to detect a natural exit on Windows `ConPTY`.
             let code = child.wait().ok().map(|s| s.exit_code());
             tracing::info!(id = %exit_id, code = ?code, "pty exit");
-            // #171: wait for the coalescer to signal it has flushed
+            // #171: wait for the scheduler to signal it has flushed
             // every pending byte, bounded so a stream that never
             // naturally closes can't stall `Exit` forever. This
             // replaces the old unconditional 250 ms sleep — Chapter 7
@@ -535,7 +518,7 @@ impl PtyManager {
             // microsoft/node-pty#72) — with the same 250 ms upper
             // bound, so this path is never *slower* than before, only
             // usually much faster: `Err(Disconnected)` means the
-            // coalescer already drained and exited, so `Exit` fires
+            // scheduler already drained and exited, so `Exit` fires
             // immediately instead of waiting out the rest of the bound.
             //
             // A real timeout still happens: on Windows `ConPTY` the
@@ -550,7 +533,7 @@ impl PtyManager {
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     tracing::warn!(
                         id = %exit_id,
-                        "pty exit: coalescer still draining after 250ms, emitting Exit anyway"
+                        "pty exit: frame scheduler still draining after 250ms, emitting Exit anyway"
                     );
                 }
             }
@@ -587,8 +570,8 @@ impl PtyManager {
         self.write_from(id, None, data)
     }
 
-    /// [`write`](Self::write) on behalf of viewer `viewer` (frames mode:
-    /// input makes that viewer the size owner). `None` is ownership-neutral.
+    /// [`write`](Self::write) on behalf of viewer `viewer` (input makes that
+    /// viewer the size owner). `None` is ownership-neutral.
     pub fn write_from(&self, id: &str, viewer: Option<u64>, data: &[u8]) -> Result<(), PtyError> {
         if let Some(viewer) = viewer
             && let Some(out) = self.output(id)
@@ -608,9 +591,8 @@ impl PtyManager {
         self.resize_from(id, None, rows, cols)
     }
 
-    /// [`resize`](Self::resize) as viewer `viewer` reports it. Raw: the PTY is
-    /// resized whoever asks. Frames: the hub decides; a size that is only
-    /// recorded (a non-owner's) is not an error.
+    /// [`resize`](Self::resize) as viewer `viewer` reports it. The hub
+    /// decides; a size that is only recorded (a non-owner's) is not an error.
     pub fn resize_from(
         &self,
         id: &str,
@@ -618,22 +600,12 @@ impl PtyManager {
         rows: u16,
         cols: u16,
     ) -> Result<(), PtyError> {
-        let (out, master) = {
-            let map = self.inner.lock();
-            let pty = map
-                .get(id)
-                .ok_or_else(|| PtyError(format!("pty_resize: no pty with id {id}")))?;
-            (pty.out.clone(), Arc::clone(&pty.master))
-        };
-        // Never call into the hub with the master lock held: the hub locks
-        // the master from under its own lock.
-        if out.resize(viewer, rows, cols).is_some() {
-            return Ok(());
-        }
-        resize_master(&master, rows, cols).map_err(PtyError)
+        let out = self.output_or(id, "pty_resize")?;
+        out.resize(viewer, rows, cols);
+        Ok(())
     }
 
-    /// Ask for a full redraw for viewer `viewer`. Raw has none: false.
+    /// Ask for a full redraw for viewer `viewer`.
     pub fn request_redraw(&self, id: &str, viewer: u64) -> bool {
         self.output(id).is_some_and(|o| o.request_redraw(viewer))
     }
@@ -659,10 +631,9 @@ impl PtyManager {
         n
     }
 
-    /// Append a pane notice (#809) to every frames-mode PTY bound to this
-    /// sidecar generation: queued until the child exits, or at once when it
-    /// already has. Raw PTYs are skipped (their view writes the notice).
-    /// Returns how many took it.
+    /// Append a pane notice (#809) to every PTY bound to this sidecar
+    /// generation: queued until the child exits, or at once when it already
+    /// has. Returns how many took it.
     pub fn append_notice_bound(&self, harness_id: &str, generation: u64, bytes: &[u8]) -> usize {
         let outs: Vec<PtyOutput> = self
             .inner
@@ -671,11 +642,14 @@ impl PtyManager {
             .filter(|p| binding_matches(p.sidecar.as_ref(), harness_id, generation))
             .map(|p| p.out.clone())
             .collect();
-        outs.iter().filter(|o| o.append_notice(bytes)).count()
+        for o in &outs {
+            o.append_notice(bytes);
+        }
+        outs.len()
     }
 
-    /// Install `sink` as the PTY's output, replacing any current one. If
-    /// the child has already exited the sink is sent `Exit` at once.
+    /// Add `sink` as a viewer of the PTY. If the child has already exited
+    /// the sink is sent `Exit` at once.
     pub fn attach(
         &self,
         id: &str,
@@ -693,8 +667,7 @@ impl PtyManager {
         self.attach_viewer(id, sink, None)
     }
 
-    /// [`attach_tracked`](Self::attach_tracked) with the viewer's size
-    /// (frames mode; raw ignores it).
+    /// [`attach_tracked`](Self::attach_tracked) with the viewer's size.
     pub fn attach_viewer(
         &self,
         id: &str,
@@ -737,15 +710,14 @@ impl PtyManager {
     }
 
     /// The text of each row of the engine's screen. `None` for an unknown id
-    /// and in raw mode, which has no engine (#809).
+    /// (#809).
     pub fn screen_text(&self, id: &str) -> Option<Vec<String>> {
-        self.output(id)?.screen_text()
+        self.output(id).map(|o| o.screen_text())
     }
 
-    /// The engine's terminal modes. `None` for an unknown id and in raw mode
-    /// (#809).
+    /// The engine's terminal modes. `None` for an unknown id (#809).
     pub fn modes(&self, id: &str) -> Option<Modes> {
-        self.output(id)?.modes()
+        self.output(id).map(|o| o.modes())
     }
 
     fn output(&self, id: &str) -> Option<PtyOutput> {

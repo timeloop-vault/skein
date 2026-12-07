@@ -4,7 +4,7 @@
 //! viewers".
 //!
 //! One lock covers the engine, the viewers and the owner. Sinks are sent to
-//! under it (each viewer's events stay ordered, as in `SinkSlot`); the
+//! under it (each viewer's events stay ordered); the
 //! observer and the reply callback never run with it held.
 
 use std::sync::Arc;
@@ -14,10 +14,10 @@ use parking_lot::Mutex;
 
 use super::state::{Core, Viewer, send};
 use crate::pty::PtyEvent;
+use crate::pty::attach::{AttachOutcome, ExitRecord};
 use crate::pty::engine::{Modes, TerminalEngine};
 use crate::pty::observer::PtyObserver;
 use crate::pty::redraw::ViewerState;
-use crate::pty::sink_slot::{AttachOutcome, ExitRecord};
 use crate::stream_sink::StreamSink;
 
 /// What the hub needs from its PTY.

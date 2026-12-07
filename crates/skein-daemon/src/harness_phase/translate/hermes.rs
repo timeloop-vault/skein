@@ -6,9 +6,9 @@
 //! background-task registries.
 //!
 //! One [`HermesTranslator`] per harness. Pure: time is injected, nothing is
-//! read from the screen or the clock. The 500 ms launch poll's screen read
-//! stays with the client; it feeds the result in through
-//! [`HermesTranslator::poll_launch`] (or [`HermesTranslator::launch_screen_ready`]).
+//! read from the screen or the clock. The launch stand-in reads the daemon's
+//! own stored screen reading on the machine's tick (`launch_watch.rs`); the
+//! translator only registers and drops the harness for it.
 //!
 //! Outstanding delegated work (#628) comes from two sources feeding the same
 //! registries the Claude adapter does, so the existing end-of-turn deferral
@@ -28,7 +28,7 @@ use skein_harness::claude::background::BackgroundKind;
 use super::super::PhaseMachine;
 use super::super::background_tasks::BackgroundTaskInput;
 use super::super::subagents::SubagentInput;
-use super::super::types::{ActivityPhase, TransitionSource};
+use super::super::types::TransitionSource;
 use super::hermes_hook::{HermesAdapterState, HermesEffect, reduce_hermes_hook};
 use crate::agent_api::hermes_event::HarnessHermesHook;
 use crate::harness_work_hermes::HermesWorkEvent;
@@ -38,9 +38,6 @@ use crate::harness_work_hermes::HermesWorkEvent;
 /// moment) would re-add a finished child. A live start this soon after its
 /// end is that echo, so it is ignored.
 pub const RECENTLY_ENDED_MS: i64 = 3_000;
-
-/// Consecutive `ready` screen readings that stand in for a launch signal.
-const LAUNCH_READY_READS: u32 = 2;
 
 /// What the client still has to do after a hook (the effects with no
 /// machine call).
@@ -64,8 +61,6 @@ pub struct HermesTranslator {
     attached_for: Option<String>,
     /// Ends seen, for [`RECENTLY_ENDED_MS`] (TS `endedAt`, per harness).
     ended_at: HashMap<String, i64>,
-    /// Consecutive `ready` launch-poll readings.
-    ready_reads: u32,
     disposed: bool,
 }
 
@@ -96,9 +91,9 @@ impl HermesTranslator {
     pub fn attached(&mut self, m: &mut PhaseMachine, id: &str, _now_ms: i64) {
         self.state = HermesAdapterState::default();
         self.ended_at.clear();
-        self.ready_reads = 0;
         self.disposed = false;
         m.attach_authoritative_source(id);
+        m.watch_launch_screen(id);
     }
 
     /// `binding.dispose`: forget delegated work, release a dialog nothing
@@ -108,6 +103,7 @@ impl HermesTranslator {
             return;
         }
         self.disposed = true;
+        m.unwatch_launch_screen(id);
         self.clear_work(m, id);
         m.release_permission(id, TransitionSource::AdapterDetached, now_ms);
         m.detach_authoritative_source(id, now_ms);
@@ -332,39 +328,5 @@ impl HermesTranslator {
         m.subagents_mut().forget(id);
         m.background_tasks_mut().forget(id);
         m.emit(id);
-    }
-
-    /// Hermes fires no hook at launch (the first is at the first prompt), so
-    /// the 15 s launch-silent watchdog would degrade every idle-at-launch
-    /// Hermes. While `spawning`, the rendered `ready` status line (two reads
-    /// in a row, like the screen-phase tick) stands in as the launch signal.
-    /// The client reads the screen every 500 ms and calls this with whether
-    /// it read `waiting`; returns whether the poll should keep running.
-    pub fn poll_launch(
-        &mut self,
-        m: &mut PhaseMachine,
-        id: &str,
-        screen_waiting: bool,
-        now_ms: i64,
-    ) -> bool {
-        if self.disposed || m.get(id).map(|a| a.phase) != Some(ActivityPhase::Spawning) {
-            return false;
-        }
-        self.ready_reads = if screen_waiting {
-            self.ready_reads + 1
-        } else {
-            0
-        };
-        if self.ready_reads >= LAUNCH_READY_READS {
-            self.launch_screen_ready(m, id, now_ms);
-            return false;
-        }
-        true
-    }
-
-    /// The launch stand-in fired: `noteLaunchSignal` with `l2c3-hermes-ready`.
-    #[allow(clippy::unused_self)]
-    pub fn launch_screen_ready(&mut self, m: &mut PhaseMachine, id: &str, now_ms: i64) {
-        m.note_launch_signal(id, TransitionSource::L2c3HermesReady, now_ms);
     }
 }

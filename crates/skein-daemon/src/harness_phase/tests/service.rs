@@ -184,34 +184,25 @@ fn client_input_mute_induced_output_drops_the_next_output() {
 }
 
 #[test]
-fn client_input_screen_reading_drives_the_screen_phase() {
+fn a_screen_reading_drives_the_screen_phase() {
     let r = Rig::new();
     r.spawn("h");
     r.svc.record_output("h", "x");
-    r.input(
-        "h",
-        ClientPhaseInput::ScreenReading {
-            reading: Some(ScreenReading::Waiting),
-        },
-    );
+    r.svc.set_screen_reading("h", Some(ScreenReading::Waiting));
     r.run(3 * TICK_INTERVAL_MS);
     assert_eq!(r.phase("h"), ActivityPhase::Waiting);
 }
 
 #[test]
-fn client_input_hermes_launch_poll_stands_in_for_the_launch_signal() {
+fn the_stored_screen_reading_stands_in_for_the_hermes_launch_signal() {
     let r = Rig::new();
     r.spawn("h");
-    // A poll without a binding is dropped (fix 4), so bind first.
+    // Without a binding the reading is ignored, so bind first.
     r.svc.hermes_attached("h", None);
-    for _ in 0..2 {
-        r.input(
-            "h",
-            ClientPhaseInput::HermesLaunchPoll {
-                screen_waiting: true,
-            },
-        );
-    }
+    r.svc.set_screen_reading("h", Some(ScreenReading::Waiting));
+    r.run(TICK_INTERVAL_MS);
+    assert_eq!(r.phase("h"), ActivityPhase::Spawning);
+    r.run(TICK_INTERVAL_MS);
     assert_eq!(r.phase("h"), ActivityPhase::Waiting);
     assert!(r.svc.get("h").unwrap().launch_signal_at.is_some());
 }

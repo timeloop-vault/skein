@@ -5,9 +5,9 @@
 //! (which must be atomic with the engine resize).
 
 use crate::pty::PtyEvent;
+use crate::pty::attach::ExitRecord;
 use crate::pty::engine::{AlacrittyEngine, MIN_COLS, MIN_ROWS, TerminalEngine};
 use crate::pty::redraw::ViewerState;
-use crate::pty::sink_slot::ExitRecord;
 use crate::stream_sink::StreamSink;
 
 use super::hub::HubIo;

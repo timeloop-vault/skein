@@ -3,13 +3,13 @@ import { type BuildPaletteItemsParams, buildPaletteItems } from "./paletteItems.
 import { canRedraw, redrawTerminal, registerRedrawTarget } from "./terminalRedraw.ts";
 import type { Harness, Room } from "./types.ts";
 
-function view(frames: boolean) {
-	return { isFrames: () => frames, requestRedraw: vi.fn() };
+function view(sendable = true) {
+	return { canRedraw: () => sendable, requestRedraw: vi.fn(() => sendable) };
 }
 
 describe("terminalRedraw registry", () => {
-	it("redraws a frames-mode view and reports it", () => {
-		const v = view(true);
+	it("redraws a mounted view and reports it", () => {
+		const v = view();
 		const off = registerRedrawTarget("h1", v);
 		expect(canRedraw("h1")).toBe(true);
 		expect(redrawTerminal("h1")).toBe(true);
@@ -19,19 +19,22 @@ describe("terminalRedraw registry", () => {
 		expect(redrawTerminal("h1")).toBe(false);
 	});
 
-	it("does nothing in raw mode or for an unknown harness", () => {
+	it("a registered view that cannot send reports false", () => {
 		const v = view(false);
 		const off = registerRedrawTarget("h2", v);
 		expect(canRedraw("h2")).toBe(false);
 		expect(redrawTerminal("h2")).toBe(false);
-		expect(redrawTerminal("nope")).toBe(false);
-		expect(v.requestRedraw).not.toHaveBeenCalled();
 		off();
 	});
 
+	it("does nothing for an unknown harness", () => {
+		expect(canRedraw("nope")).toBe(false);
+		expect(redrawTerminal("nope")).toBe(false);
+	});
+
 	it("a stale unregister does not remove a newer registration", () => {
-		const off1 = registerRedrawTarget("h3", view(true));
-		const v2 = view(true);
+		const off1 = registerRedrawTarget("h3", view());
+		const v2 = view();
 		const off2 = registerRedrawTarget("h3", v2);
 		off1();
 		expect(canRedraw("h3")).toBe(true);
@@ -54,14 +57,18 @@ describe("Redraw terminal palette item", () => {
 			envProfiles: { names: [], active: null },
 		} as unknown as BuildPaletteItemsParams).filter((i) => i.id === "cmd:redraw-terminal");
 
-	it("is absent in raw mode", () => {
+	it("is absent without a mounted terminal", () => {
+		expect(items()).toHaveLength(0);
+	});
+
+	it("is absent for a mounted terminal with no PTY", () => {
 		const off = registerRedrawTarget("hp", view(false));
 		expect(items()).toHaveLength(0);
 		off();
 	});
 
-	it("is listed in frames mode and redraws the active harness", () => {
-		const v = view(true);
+	it("is listed for a mounted terminal and redraws the active harness", () => {
+		const v = view();
 		const off = registerRedrawTarget("hp", v);
 		const found = items();
 		expect(found).toHaveLength(1);

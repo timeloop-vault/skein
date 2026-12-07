@@ -48,7 +48,7 @@ impl FrameDriver for HubDriver {
 
 /// Take the valid UTF-8 text off the front of `pending`. Bytes that are
 /// certainly invalid are dropped; an incomplete sequence at the end stays for
-/// the next round (the rule of the coalescer's closure in `pty/mod.rs`).
+/// the next round.
 pub(in crate::pty) fn take_valid_utf8(pending: &mut Vec<u8>) -> String {
     let mut out = String::new();
     loop {

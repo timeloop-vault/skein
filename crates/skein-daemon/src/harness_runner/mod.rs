@@ -54,7 +54,6 @@ use crate::agent_endpoint::AgentApiEndpoint;
 use crate::agents::AgentListDto;
 use crate::boot_resume::probe_session;
 use crate::db::Database;
-use crate::event_sink::{self, SharedEventSink};
 use crate::harness_actions_hermes::HermesActionsManager;
 use crate::harness_argv::runs_its_tool;
 use crate::harness_config::HarnessConfig;
@@ -63,7 +62,6 @@ use crate::harness_events_opencode::OpencodeEventsManager;
 use crate::harness_kind::HarnessKind;
 use crate::harness_phase::PhaseService;
 use crate::harness_work_hermes::HermesWorkAttacher;
-use crate::opencode_sidecar::start::{EXIT_EVENT, SidecarExitPayload};
 use crate::opencode_sidecar::{OnExit, OpencodeSidecarManager};
 use crate::pty::command::{PtySpawnArgs, PtySpawnDeps, PtySpawnResult, pty_spawn_with_sink};
 use crate::pty::opencode::pick_free_port;
@@ -96,7 +94,6 @@ pub struct RunnerDeps {
     pub spawn_env: Arc<SpawnEnvState>,
     pub endpoint: AgentApiEndpoint,
     pub harness_config: HarnessConfig,
-    pub events: SharedEventSink,
     /// The phase machine (#732); the runner feeds it.
     pub phase: Arc<PhaseService>,
     /// The session-existence probe; `None` = the real one over the tools'
@@ -219,9 +216,9 @@ pub struct HarnessRunner {
     stand_in: Mutex<Option<Vec<String>>>,
 }
 
-/// What happens when an opencode sidecar exits on its own: tell the clients,
-/// then end the bound TUI, which would otherwise reconnect forever.
-fn sidecar_exit_hook(pty: PtyManager, events: SharedEventSink) -> OnExit {
+/// What happens when an opencode sidecar exits on its own: queue the pane
+/// line, then end the bound TUI, which would otherwise reconnect forever.
+fn sidecar_exit_hook(pty: PtyManager) -> OnExit {
     Arc::new(move |notice| {
         tracing::info!(
             harness = %notice.harness_id,
@@ -229,19 +226,9 @@ fn sidecar_exit_hook(pty: PtyManager, events: SharedEventSink) -> OnExit {
             code = ?notice.code,
             "opencode sidecar exited"
         );
-        let (harness_id, generation, code) =
-            (notice.harness_id.clone(), notice.generation, notice.code);
-        // Event first, so a view knows why the TUI died when the PTY's own
-        // Exit arrives.
-        if let Err(e) = event_sink::emit(
-            events.as_ref(),
-            EXIT_EVENT,
-            &SidecarExitPayload::from(notice),
-        ) {
-            tracing::warn!(error = %e, "harness runner: sidecar exit event failed");
-        }
-        // Frames mode (#809): the pane line is the daemon's, queued until the
-        // TUI's exit (which follows) so it lands after the exit banner.
+        let (harness_id, generation, code) = (notice.harness_id, notice.generation, notice.code);
+        // The pane line is the daemon's, queued until the TUI's exit (which
+        // follows) so it lands after the exit banner.
         pty.append_notice_bound(
             &harness_id,
             generation,
@@ -269,7 +256,6 @@ impl HarnessRunner {
             spawn_env,
             endpoint,
             harness_config,
-            events,
             phase,
             session_probe,
             port_picker,
@@ -292,7 +278,7 @@ impl HarnessRunner {
             port_picker: Mutex::new(port_picker),
             store,
             db,
-            sidecar_exit: sidecar_exit_hook(pty.clone(), events),
+            sidecar_exit: sidecar_exit_hook(pty.clone()),
             pty,
             sidecars: sidecars.clone(),
             adapters: Adapters {

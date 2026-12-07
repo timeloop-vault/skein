@@ -12,7 +12,9 @@
 use skein_harness::claude::background::BackgroundKind;
 
 use crate::agent_api::hermes_event::HarnessHermesHook;
+use crate::harness_phase::ScreenReading;
 use crate::harness_phase::background_tasks::BackgroundTaskInput;
+use crate::harness_phase::constants::TICK_INTERVAL_MS;
 use crate::harness_phase::test_support::Rig;
 use crate::harness_phase::translate::hermes::{
     HermesHookOutcome, HermesTranslator, RECENTLY_ENDED_MS,
@@ -261,10 +263,13 @@ fn a_child_s_approval_answered_after_the_turn_ended_settles_to_waiting() {
 fn leaves_spawning_on_two_ready_screen_reads_without_a_hook() {
     let mut fx = setup();
     assert_eq!(fx.phase(), ActivityPhase::Spawning);
+    fx.rig
+        .m
+        .set_screen_reading(ID, Some(ScreenReading::Waiting));
     let now = fx.rig.now;
-    assert!(fx.t.poll_launch(&mut fx.rig.m, ID, true, now));
+    fx.rig.m.tick(now);
     assert_eq!(fx.phase(), ActivityPhase::Spawning);
-    assert!(!fx.t.poll_launch(&mut fx.rig.m, ID, true, now));
+    fx.rig.m.tick(now + TICK_INTERVAL_MS);
     assert_eq!(fx.phase(), ActivityPhase::Waiting);
 }
 

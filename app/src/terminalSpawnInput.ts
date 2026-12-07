@@ -4,14 +4,12 @@
 // effect calls these in is part of its contract.
 
 import { invoke } from "@tauri-apps/api/core";
-import type { FitAddon } from "@xterm/addon-fit";
 import type { Terminal } from "@xterm/xterm";
 import { harnessActivity } from "./harnessActivity.ts";
 import { harnessInput } from "./harnessInput.ts";
 import { recordSpan } from "./perfTelemetry.ts";
 import type { ScreenCell } from "./promptScreen.ts";
 import { classifyInput, echoPhase, isTerminalReply, noteInput } from "./ptyLatency.ts";
-import { fitTerminal } from "./terminalFit.ts";
 import type { FrameView } from "./terminalFrames.ts";
 import { withAttachId } from "./terminalFramesWiring.ts";
 import type { OutputGate } from "./terminalOutputGate.ts";
@@ -90,8 +88,6 @@ export function registerInputTarget(
 			recheckWhenSettled();
 			return null;
 		},
-		// #623: ungated, for the activity tick's phase read.
-		rawScreen: () => readVisibleScreen(term),
 	});
 }
 
@@ -192,63 +188,16 @@ export function attachPtyInput(
 	return dataDisposable;
 }
 
-/** Observe the host and keep xterm + the PTY sized to it. In frames mode (#808)
- *  the daemon owns the grid: a tick only proposes the pane's size. */
-export function observeResize(
-	term: Terminal,
-	fit: FitAddon,
-	host: HTMLDivElement,
-	ids: { ptyIdRef: { current: string | null }; attachIdRef: { current: number | null } },
-	gate: OutputGate,
-	frameView: FrameView,
-): ResizeObserver {
-	const { ptyIdRef, attachIdRef } = ids;
-	// Track the dims we last sent so we can skip the
-	// pty_resize round-trip when nothing actually
-	// changed. Most ResizeObserver fires on a hidden→
-	// visible flip end up with the same rows/cols xterm
-	// already had — and many TUIs (Claude Code, opencode)
-	// react to SIGWINCH by repainting their entire screen,
-	// which then comes back to us as PTY output and
-	// counts as "activity" in the harnessActivity store.
-	// The visible symptom before this guard: switching
-	// to an idle background harness made its tab dot go
-	// green for 8s before settling back to idle. Epic #50.
-	let lastSentRows = term.rows;
-	let lastSentCols = term.cols;
+/** Observe the host and propose its size to the daemon, which owns the grid
+ *  (#808): a tick never resizes xterm itself, the `grid` event does. */
+export function observeResize(host: HTMLDivElement, frameView: FrameView): ResizeObserver {
 	const resizeObserver = new ResizeObserver(() => {
-		// Phase 3 guard: when the room goes display:none,
-		// the host shrinks to 0×0 and the observer fires.
-		// Fitting to that size would tell xterm + the child
-		// that the terminal is 1×1, permanently squishing
-		// whatever's already in the scrollback. Skip while
-		// hidden — the next tick (visible again) refits.
+		// Phase 3 guard: when the room goes display:none, the host shrinks to
+		// 0×0 and the observer fires. Proposing that size would squash whatever
+		// is already in the scrollback. Skip while hidden; the next tick
+		// (visible again) proposes.
 		if (isHostHidden(host)) return;
-		if (frameView.isFrames()) {
-			frameView.proposeSize();
-			return;
-		}
-		// #592: xterm's resize() is synchronous and ignores queued writes,
-		// so fit only once everything buffered while hidden has parsed at
-		// the old size.
-		gate.whenDrained(() => {
-			// A disposed gate never calls back, so teardown needs no check.
-			if (isHostHidden(host)) return;
-			try {
-				fitTerminal(term, fit);
-			} catch {
-				// fit can throw during teardown when the host
-				// element has been detached; ignore.
-				return;
-			}
-			const cur = ptyIdRef.current;
-			if (!cur) return;
-			if (term.rows === lastSentRows && term.cols === lastSentCols) return;
-			lastSentRows = term.rows;
-			lastSentCols = term.cols;
-			const args = { id: cur, rows: term.rows, cols: term.cols };
-			void invoke("pty_resize", withAttachId(args, attachIdRef.current));
-		});
+		frameView.proposeSize();
 	});
 	resizeObserver.observe(host);
 	return resizeObserver;

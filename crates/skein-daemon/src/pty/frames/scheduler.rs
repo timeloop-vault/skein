@@ -1,5 +1,6 @@
-//! When to cut a frame (design: "The frame" > "Framing and rate"): the
-//! frame-path counterpart of `run_coalescer`, with the engine as the buffer.
+//! When to cut a frame (design: "The frame" > "Framing and rate"): a chunk
+//! after a quiet spell is cut at once, a burst at most once per window, with
+//! the engine as the buffer.
 
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -41,7 +42,7 @@ pub(in crate::pty) fn run_frame_scheduler<D: FrameDriver>(
     window: Duration,
     driver: &mut D,
 ) {
-    // Backdated like `run_coalescer`'s, so the first chunk takes the leading edge.
+    // Backdated, so the first chunk takes the leading edge.
     let mut last_cut = Instant::now()
         .checked_sub(window)
         .unwrap_or_else(Instant::now);

@@ -177,9 +177,6 @@ fn leaves_permission_and_exited_alone() {
     assert_eq!(phase(&rig, "s_e"), ActivityPhase::Exited);
 }
 
-// NOT PORTED: readScreenPhaseNow / is unknown when unregistered, unscreened
-// or the snapshot is null — it tests the webview's `harnessInput` registry
-// (xterm rawScreen snapshot), which has no daemon counterpart.
-// NOT PORTED: readScreenPhaseNow / never snapshots a kind without the
-// screenPhase capability — same: `harnessInput.register` and a `rawScreen`
-// mock are webview-only.
+// Not tested here: a reading for an unregistered or unscreened harness, or one
+// whose screen could not be read. The daemon reads its own engine, so there is
+// no registry to be missing from.

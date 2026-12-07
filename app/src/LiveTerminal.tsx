@@ -3,7 +3,7 @@
 // Mounting asks the daemon to run the harness (`harness_ensure_running`: spawn, or attach to the running one) and wires three flows:
 //   - PTY → terminal (Channel<PtyEvent> from Rust → term.write / exit handler)
 //   - terminal → PTY (term.onData → invoke "pty_write")
-//   - resize → PTY (ResizeObserver → fit → invoke "pty_resize")
+//   - resize → PTY (ResizeObserver → proposed size → "pty_resize"; the daemon answers with a `grid` event)
 //
 // Unmount detaches (`harness_detach`); the daemon owns the child. Hidden panes (display:none) keep their PTY
 // alive — the resize/fit path is guarded against zero-size hosts so we
@@ -22,14 +22,11 @@
 // "come back to my conversation" without the alt-screen handover
 // bug class.
 
-import { invoke } from "@tauri-apps/api/core";
 import type { FitAddon } from "@xterm/addon-fit";
 import type { Terminal } from "@xterm/xterm";
 import { useEffect, useRef, useState } from "react";
 import type { ShellClaimSink } from "./opencodeShellClaim.ts";
-import { fitTerminal } from "./terminalFit.ts";
 import type { FrameView } from "./terminalFrames.ts";
-import { withAttachId } from "./terminalFramesWiring.ts";
 import type { HarnessKind, LaunchMode } from "./types.ts";
 import { OVERLAY_CLOSED_EVENT } from "./useFocusRestore.ts";
 import { useTerminalDrop } from "./useTerminalDrop.ts";
@@ -272,8 +269,8 @@ export const LiveTerminal = ({
 	}, [visible]);
 
 	// Live font-size changes: retune the existing terminal without
-	// re-spawning the PTY. fit() recomputes rows/cols at the new cell
-	// size; we then tell the PTY to match so the child sees the resize.
+	// re-spawning the PTY. We propose the size that now fits; the daemon
+	// answers with the grid the widget follows.
 	//
 	// Containment for #16: the harness column and per-harness wrapper
 	// have `overflow: hidden` set (`.sk-harness-col` in HarnessColumn.css and
@@ -290,21 +287,8 @@ export const LiveTerminal = ({
 		if (!term || !fit) return;
 		term.options.fontSize = fontSize;
 		if (!host || host.clientWidth === 0 || host.clientHeight === 0) return;
-		// #808: frames mode never fits itself; the daemon's grid event resizes.
-		if (frameViewRef.current?.isFrames()) {
-			frameViewRef.current.proposeSize();
-			return;
-		}
-		try {
-			fitTerminal(term, fit);
-		} catch {
-			return;
-		}
-		const id = ptyIdRef.current;
-		if (id) {
-			const args = { id, rows: term.rows, cols: term.cols };
-			void invoke("pty_resize", withAttachId(args, attachIdRef.current));
-		}
+		// #808: the daemon owns the grid; its `grid` event resizes.
+		frameViewRef.current?.proposeSize();
 	}, [fontSize]);
 
 	// #41: file drop onto the pane (visible only); the overlay shows the gate answer.

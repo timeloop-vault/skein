@@ -1,5 +1,4 @@
-//! `PtyManager` in frames mode against a real child (#760, T-3), plus the
-//! raw-mode guard. Runs on Windows (`ConPTY`, which echoes and repaints on
+//! `PtyManager` against a real child (#760, T-3). Runs on Windows (`ConPTY`, which echoes and repaints on
 //! its own, so assertions stick to markers and event order) and unix.
 
 use std::path::Path;
@@ -8,7 +7,6 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 
-use super::frames::TerminalMode;
 use super::{AttachOutcome, PtyEvent, PtyManager, SpawnRequest};
 use crate::harness_kind::HarnessKind;
 use crate::spawn_settings::SpawnSettings;
@@ -122,7 +120,7 @@ fn spawn(manager: &PtyManager, id: &str, sink: Option<Box<dyn StreamSink<PtyEven
 }
 
 fn frames() -> PtyManager {
-    PtyManager::with_terminal_mode(TerminalMode::Frames)
+    PtyManager::new()
 }
 
 fn echo(manager: &PtyManager, id: &str, viewer: Option<u64>, marker: &str) {
@@ -285,7 +283,7 @@ fn output_with_no_viewer_is_not_wedged_by_the_cursor_query() {
 }
 
 #[test]
-fn a_redraw_request_repaints_that_viewer_in_frames_mode_only() {
+fn a_redraw_request_repaints_that_viewer() {
     let manager = frames();
     let rec = Rec::default();
     spawn(&manager, "fr-6", None);
@@ -299,37 +297,10 @@ fn a_redraw_request_repaints_that_viewer_in_frames_mode_only() {
         rec.datas().iter().skip(before).any(|d| d.contains(ERASE))
     });
     manager.kill("fr-6");
-
-    let raw = PtyManager::new();
-    spawn(&raw, "fr-6r", None);
-    assert!(!raw.request_redraw("fr-6r", 1));
-    raw.kill("fr-6r");
 }
 
 #[test]
-fn raw_mode_is_the_default_and_sends_no_grid_or_frames() {
-    let manager = PtyManager::new();
-    assert_eq!(manager.terminal_mode(), TerminalMode::Raw);
-    let rec = Rec::default();
-    // No sink at spawn: with one, nothing here would answer ConPTY's cursor
-    // query (a real view does); the slot answers while unattended.
-    spawn(&manager, "fr-7", None);
-    std::thread::sleep(Duration::from_millis(500));
-    manager
-        .attach("fr-7", Box::new(rec.clone()))
-        .expect("attach");
-    echo(&manager, "fr-7", None, "skein-raw-guard");
-    wait_text(&rec, "skein-raw-guard");
-    assert!(rec.grids().is_empty(), "raw mode sent a Grid");
-    assert!(
-        rec.datas().iter().all(|d| !d.starts_with(BEGIN)),
-        "raw mode sent a frame"
-    );
-    manager.kill("fr-7");
-}
-
-#[test]
-fn the_engine_is_readable_in_frames_mode_and_absent_in_raw_mode() {
+fn the_engine_is_readable() {
     let manager = frames();
     spawn(&manager, "fr-8", None);
     assert!(manager.screen_text("fr-8").is_some());
@@ -337,12 +308,6 @@ fn the_engine_is_readable_in_frames_mode_and_absent_in_raw_mode() {
     assert!(manager.screen_text("nope").is_none());
     assert!(manager.modes("nope").is_none());
     manager.kill("fr-8");
-
-    let raw = PtyManager::new();
-    spawn(&raw, "fr-8r", None);
-    assert!(raw.screen_text("fr-8r").is_none());
-    assert!(raw.modes("fr-8r").is_none());
-    raw.kill("fr-8r");
 }
 
 #[test]
@@ -356,8 +321,8 @@ fn killing_a_frames_pty_releases_its_hub() {
         .inner
         .lock()
         .get("fr-8")
-        .and_then(|p| p.out.hub_weak())
-        .expect("frames hub");
+        .map(|p| p.out.hub_weak())
+        .expect("running pty");
     manager.kill("fr-8");
     // The hub is held by the scheduler thread, which ends only when the
     // reader sees EOF, which needs the master to have been closed, and by

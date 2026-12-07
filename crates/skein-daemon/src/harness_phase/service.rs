@@ -27,7 +27,7 @@ use super::translate::claude::{ClaudeTranslator, apply_hook_permission};
 use super::translate::hermes::{HermesHookOutcome, HermesTranslator};
 use super::translate::opencode::OpencodeTranslator;
 use super::types::{ActivityPhase, HarnessActivity, Transition, TransitionSource};
-use super::{SupervisorFacts, WorkCounts};
+use super::{ScreenReading, SupervisorFacts, WorkCounts};
 use crate::agent_api::hermes_event::HarnessHermesHook;
 use crate::db::Database;
 use crate::event_sink::SharedEventSink;
@@ -449,14 +449,6 @@ impl PhaseService {
                 empty_composer,
             } => s.machine.record_input(id, &data, empty_composer, now),
             ClientPhaseInput::MuteInducedOutput => s.machine.mute_induced_output(id, now),
-            ClientPhaseInput::ScreenReading { reading } => {
-                s.machine.set_screen_reading(id, reading);
-            }
-            ClientPhaseInput::HermesLaunchPoll { screen_waiting } => {
-                if let Some(t) = s.hermes.get_mut(id) {
-                    t.poll_launch(&mut s.machine, id, screen_waiting, now);
-                }
-            }
             ClientPhaseInput::LaunchSignal => {
                 s.machine
                     .note_launch_signal(id, TransitionSource::L2c1ClaudeSessionStart, now);
@@ -474,6 +466,12 @@ impl PhaseService {
                 );
             }
         });
+    }
+
+    /// The daemon's own reading of a harness's rendered screen; `None` clears
+    /// it. The tick acts on the stored reading.
+    pub(crate) fn set_screen_reading(&self, id: &str, reading: Option<ScreenReading>) {
+        self.with_for(id, |s, _now| s.machine.set_screen_reading(id, reading));
     }
 
     /// A prompt the daemon's own delivery submitted (#733).

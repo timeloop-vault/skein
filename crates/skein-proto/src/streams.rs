@@ -52,7 +52,7 @@ pub enum PtyEvent {
     Exit {
         code: Option<u32>,
     },
-    /// The grid size a frame stream is drawn at. Frames mode only: sent on
+    /// The grid size a frame stream is drawn at: sent on
     /// attach and before the redraw of a size change.
     Grid {
         rows: u16,

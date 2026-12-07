@@ -85,6 +85,11 @@ impl PhaseMachine {
                 d.add(at);
             }
         }
+        // The Hermes launch stand-in samples while `spawning`, before any
+        // other rule of the tick (`launch_watch.rs`).
+        if let Some(at) = self.launch_deadline(id, now_ms) {
+            d.add(at);
+        }
         if let Some(armed) = a.delegation_deferred_at {
             self.deferral_deadline(id, a, armed, now_ms, &mut d);
             return d.0;

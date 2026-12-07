@@ -3,13 +3,13 @@
 //! stream.
 //!
 //! These are the inputs only the client can observe: keystrokes in the
-//! xterm, the rendered Hermes screen. The daemon
-//! sees the PTY bytes and the adapter events itself. One tagged enum keeps
+//! xterm. The daemon sees the PTY bytes, the adapter events and the rendered
+//! screen (it reads its own terminal engine) itself. One tagged enum keeps
 //! the wire to a single Tauri command and the mapping in one `match`.
 
 use serde::Deserialize;
 
-use super::{ScreenReading, SessionSwitch};
+use super::SessionSwitch;
 
 /// One client-observed input for a harness. The strings of `kind` and the
 /// camelCase field names are the wire contract with the webview.
@@ -24,12 +24,6 @@ pub enum ClientPhaseInput {
     Input { data: String, empty_composer: bool },
     /// The client is about to cause an induced redraw (`muteInducedOutput`).
     MuteInducedOutput,
-    /// The client read the rendered screen (`setScreenReading`, #623);
-    /// `None` clears it.
-    ScreenReading { reading: Option<ScreenReading> },
-    /// One 500 ms Hermes launch poll (#625); `screen_waiting` is whether the
-    /// screen read `waiting`.
-    HermesLaunchPoll { screen_waiting: bool },
     /// The CLI reported its own launch (`noteLaunchSignal` with its default
     /// source).
     LaunchSignal,

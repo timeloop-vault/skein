@@ -186,10 +186,14 @@ start.
   doc), so the socket only ever carries frames and no release ships
   detached mode with the raw path.
 
+**Update, 2026-12-07 (#810).** The flip happened: frames are the only
+path, the raw path and the `SKEIN_TERMINAL` flag are deleted, and the
+text above is the record of how it was planned. See "T-6 as built".
+
 ## The flow
 
-Old, as built today and as the first P2b design kept it for live
-output:
+Before #810 (the raw path, as built then and as the first P2b design
+kept it for live output):
 
 1. The harness writes bytes to its PTY.
 2. The daemon's reader and coalescer batch them (16 ms, 64 KB).
@@ -206,10 +210,11 @@ flowchart LR
     E -.->|"snapshot on attach"| X
 ```
 
-Figure 1: the old flow, two parsers on one byte stream. Renders the
-numbered steps above; the text is authoritative (non-normative).
+Figure 1: the flow before #810 (deleted there), two parsers on one byte
+stream. Renders the numbered steps above; the text is authoritative
+(non-normative).
 
-New:
+The flow since #810, the only one:
 
 1. The harness writes bytes to its PTY.
 2. The daemon feeds them to that PTY's engine, the only parser. The
@@ -403,8 +408,8 @@ Framing and rate:
   frame is never split across events.
 - The scheduler has a leading edge: the first output after a quiet
   period is cut at once, so a keystroke echo does not wait. After that
-  it cuts at most one frame per 16 ms per PTY, the window the coalescer
-  uses today, and output inside the window lands in the next frame. A
+  it cuts at most one frame per 16 ms per PTY, the window the raw
+  path's coalescer used (deleted in #810), and output inside the window lands in the next frame. A
   synchronized update holds the frame until it ends, at most the
   engine's 150 ms; that delay is the harness's own request.
 - Per viewer the daemon keeps the last-sent screen and one pending
@@ -500,15 +505,15 @@ Found by a code survey on 2026-11-18.
 
 | Feature | Today | With the engine |
 | --- | --- | --- |
-| ConPTY cursor query | Since #850 the daemon answers the stream's first query itself on Windows, view or not, and strips it. Otherwise, with no view attached, or when a send to the view fails, the daemon scans for the query and answers a fixed `1;1` (`pty/sink_slot.rs`); with a view xterm.js answers, and the view buffers that answer during spawn (`ptyInputBuffer.ts`) | The engine answers always, from its real cursor. Both mechanisms are deleted at the flip |
-| Hermes screen phase | The webview reads its xterm buffer every second and reports a reading (`screenPhase.ts`, `setScreenReading`); `unknown` with no client | The daemon reads `screen_text` itself. The reader is ported to Rust and the client input is deleted at the flip (T-5: done behind the flag, see "T-5 as built") |
-| Prompt delivery, paste mode | A tracker parses the bracketed-paste mode out of raw output (`prompt_delivery/paste_mode.rs`) | Reads the engine's mode flag. The tracker is deleted at the flip. The write path is unchanged. The webview's own read of the same mode off its widget keeps working through the mode mirror. (T-5: the gate reads the flag behind the flag, see "T-5 as built") |
-| Composer check before a send | The webview reads the visible screen (`harnessInputRegistry.ts`) | Unchanged for now: the client's buffer holds the same screen. Proposed follow-up: the daemon's gate reads the engine |
+| ConPTY cursor query | Since #850 the daemon answers the stream's first query itself on Windows, view or not, and strips it. Otherwise, with no view attached, or when a send to the view fails, the daemon scans for the query and answers a fixed `1;1` (`pty/sink_slot.rs`); with a view xterm.js answers, and the view buffers that answer during spawn (`ptyInputBuffer.ts`) | The engine answers always, from its real cursor. Both mechanisms are deleted at the flip (T-6: done, `sink_slot.rs` and `ptyInputBuffer.ts` are gone) |
+| Hermes screen phase | The webview reads its xterm buffer every second and reports a reading (`screenPhase.ts`, `setScreenReading`); `unknown` with no client | The daemon reads `screen_text` itself. The reader is ported to Rust and the client input is deleted at the flip (T-5: done behind the flag, see "T-5 as built"; T-6: the client reader and input are gone, see "T-6 as built") |
+| Prompt delivery, paste mode | A tracker parses the bracketed-paste mode out of raw output (`prompt_delivery/paste_mode.rs`) | Reads the engine's mode flag. The tracker is deleted at the flip. The write path is unchanged. The webview's own read of the same mode off its widget keeps working through the mode mirror. (T-5: the gate reads the flag behind the flag, see "T-5 as built"; T-6: the tracker is deleted, and a PTY with no engine reads as no bracketed paste, so the gate refuses) |
+| Composer check before a send | The webview reads the visible screen (`harnessInputRegistry.ts`) | Unchanged for now: the client's buffer holds the same screen. Proposed follow-up: the daemon's gate reads the engine (T-6: still the client's read, and the only client screen read left) |
 | Pane notices ("Press Enter for shell", the opencode restart hint, the session notice) | Written by the webview into its own terminal, not the PTY | The daemon authors them, so every viewer sees them and no viewer's state diverges. They never go through the live parser: a notice after exit is appended once the stream has ended, and a notice on a running pane is a daemon-owned overlay row the encoder draws. The exact form is decided in T-5 (decided and built for the exit notices, see "T-5 as built") |
 | Post-exit shell | Enter on an exited pane asks the daemon for a shell | Unchanged. The shell is a new child on the same engine or a fresh one; decided in the slice |
 | Opencode shell follow (#517) | Output ticks in the view trigger a process scan | Unchanged: a frame is an output tick. It can move to the daemon later |
 | Idle heuristic and waiting patterns | The daemon strips escapes from raw output into a tail and matches it (`harness_phase/io.rs`, `patterns.rs`) | Unchanged. It is a second, very small reader of raw bytes inside the daemon. Proposed follow-up: match engine rows instead |
-| Re-attach repaint | A one-row resize and back (`terminalRepaint.ts`) | Deleted at the flip. The first frame is the repaint |
+| Re-attach repaint | A one-row resize and back (`terminalRepaint.ts`) | Deleted at the flip. The first frame is the repaint (T-6: `terminalRepaint.ts` is gone) |
 | Output gate in the view | Buffers and slices writes to xterm.js | Unchanged |
 | Font size and zoom | The view refits its pane and sends a new size | Unchanged for the size owner. A non-owner's zoom changes only how large the shared grid is drawn |
 
@@ -519,13 +524,14 @@ The order keeps main working out of the box (T4):
 1. The engine, the encoder and the gate land as library code. Nothing
    calls them in the product.
 2. The fan-out and the frame path land behind the flag. With the flag
-   unset every byte takes today's path.
+   unset every byte takes the raw path.
 3. The daemon learns to read its own screen and to author pane
    notices, then the view learns the frame mode, both only when the
    flag is on.
 4. Dogfood with the flag on, on the dev and local-release profiles.
 5. The flip: frames become the only path, and the raw path, the flag
-   and the helpers listed above are deleted.
+   and the helpers listed above are deleted (done in #810, see "T-6 as
+   built").
 6. The socket work (slice 7) and the cutover (slice 11) follow the
    flip.
 
@@ -765,12 +771,14 @@ write, so this does not matter.
 
 T-3 (#760) put the engine and the encoder behind the PTY. A PTY in
 frames mode has one engine and any number of viewers, and each viewer
-is sent frames cut from that engine. It is off unless `SKEIN_TERMINAL=
-frames` is set in the daemon's environment at start. The variable is
-read once, in the state construction of `SharedState::build`
-(`daemon.rs`); unset, or any other value, keeps today's raw path. The
-spawn result carries `terminalMode` (`"raw"` or `"frames"`), so a view
-can tell which path it got. The raw path is unchanged.
+is sent frames cut from that engine. As built in T-3 it was off unless
+`SKEIN_TERMINAL=frames` was set in the daemon's environment at start.
+The variable was read once, in the state construction of
+`SharedState::build` (`daemon.rs`); unset, or any other value, kept the
+raw path. The spawn result carried `terminalMode` (`"raw"` or
+`"frames"`), so a view could tell which path it got. The raw path was
+unchanged. (T-6: the flag, `TerminalMode` and `terminalMode` are gone;
+every PTY is a frames PTY, see "T-6 as built".)
 
 ### The flow
 
@@ -838,7 +846,8 @@ numbered steps above; the text is authoritative (non-normative).
 - Exit keeps the engine and the viewers, so an exited pane keeps its
   screen and a later attach gets it, followed by `exit`.
 - `detach` without an id removes every viewer. `detach` with an id
-  removes only that viewer, and only if it is still attached.
+  removes only that viewer, and only if it is still attached. (T-6: this
+  is now the only rule; the raw path's one replaceable sink is gone.)
 - Daemon writes (prompt delivery, `write`) carry no viewer id, so they
   do not move ownership.
 - The scheduler's last act at EOF is a final cut, so the last frame
@@ -866,21 +875,23 @@ numbered steps above; the text is authoritative (non-normative).
   so the flag is for development only. T-5 moved the exit banner and
   the opencode server stopped line to the daemon; the others are listed
   under "T-5 as built". (T-4: the repaint is gone in frames mode, and
-  the remaining notices are settled, see "T-4 as built".)
+  the remaining notices are settled, see "T-4 as built". T-6: the flag
+  is gone, so the question is moot.)
 - In frames mode the idle and waiting pattern matching gets its text
   per cut, not per coalesced chunk.
 
 ### Where it is
 
-- `crates/skein-daemon/src/pty/frames/`: `mode.rs` (`TerminalMode`),
-  `scheduler.rs` (the pure timing loop), `hub.rs` and `state.rs`
-  (`FrameHub`, the viewers and the owner), `driver.rs` (feeds the hub,
-  tells the observer), and the `*_tests.rs` files.
-- `crates/skein-daemon/src/pty/output_path.rs`: the Raw/Frames switch,
-  the reader and the pump thread.
-- The viewer API on `PtyManager` in `pty/mod.rs`: `with_terminal_mode`,
-  `attach_viewer`, `write_from`, `resize_from`, `request_redraw`.
-  `PtySpawnResult.terminal_mode` is in `pty/command.rs`.
+- `crates/skein-daemon/src/pty/frames/`: `scheduler.rs` (the pure
+  timing loop), `hub.rs` and `state.rs` (`FrameHub`, the viewers and
+  the owner), `driver.rs` (feeds the hub, tells the observer), and the
+  `*_tests.rs` files. (T-6: `mode.rs` (`TerminalMode`) was deleted.)
+- `crates/skein-daemon/src/pty/output_path.rs`: the reader and the pump
+  thread, and `PtyOutput`, a thin wrapper over the hub. (T-6: the
+  Raw/Frames switch is gone.)
+- The viewer API on `PtyManager` in `pty/mod.rs`: `attach_viewer`,
+  `write_from`, `resize_from`, `request_redraw`. (T-6: `with_terminal_mode`
+  and `PtySpawnResult.terminal_mode` are gone.)
 - Tests: `cargo test -p skein-daemon frames`, and
   `cargo test -p skein-daemon frames_pty` for the real-PTY file
   `pty/frames_pty_tests.rs`.
@@ -888,17 +899,19 @@ numbered steps above; the text is authoritative (non-normative).
 ## T-5 as built
 
 T-5 (#809) made the daemon read its own screen. In frames mode only
-(`SKEIN_TERMINAL=frames`), three things that a client used to supply now
-come from the engine: the Hermes screen phase, the bracketed-paste mode
-for the send gate, and the pane notices at exit. A raw PTY has no
-engine, so every read below answers `None` and the old paths run
-unchanged.
+(`SKEIN_TERMINAL=frames`, as built then), three things that a client
+used to supply now came from the engine: the Hermes screen phase, the
+bracketed-paste mode for the send gate, and the pane notices at exit. A
+raw PTY had no engine, so every read below answered `None` and the old
+paths ran unchanged. (T-6: frames are the only path, so the reads are
+unconditional and the old paths are deleted.)
 
 ### The flow
 
 1. `FrameHub::screen_text()` and `FrameHub::modes()` read the engine's
    rows and modes under the hub lock. `PtyManager::screen_text(id)` and
-   `modes(id)` forward to them and answer `None` for a raw PTY.
+   `modes(id)` forward to them (and answered `None` for a raw PTY, until
+   T-6).
 2. After each cut the hub asks the observer `wants_screen()`. If it does,
    the hub takes the rows, releases its lock, and calls
    `screen(rows)`. Nothing is delivered while a synchronized update is
@@ -906,10 +919,11 @@ unchanged.
 3. `RunnerObserver` wants the screen only for a live Hermes harness. It
    reads the rows with `read_hermes` and skips a reading equal to the
    last one. A new reading goes to `PhaseService::client_input` as a
-   `ScreenReading`, which wakes the deadline driver.
+   `ScreenReading`, which wakes the deadline driver. (T-6: it goes to
+   `PhaseService::set_screen_reading`; it is no longer a client input.)
 4. The send gate asks `PtyPort::bracketed_paste(harness_id)`. `gate_facts`
-   uses the engine's flag when there is one and the `PasteModeTracker`
-   otherwise.
+   used the engine's flag when there was one and the `PasteModeTracker`
+   otherwise. (T-6: the engine's flag only; the tracker is deleted.)
 5. At exit the hub flushes any open synchronized update and cuts the
    child's real output. It then feeds the exit notice (from the
    observer's `exit_notice(code)`) and the queued notices to the engine,
@@ -919,8 +933,11 @@ unchanged.
 7. A notice asked for with `append_notice` on a live PTY is queued until
    step 5. One that arrives after exit is fed and cut at once. A viewer
    that attaches late gets the notices in its redraw.
-8. The view treats the first `grid` event as the sign of frames mode and
-   then skips its own exit banner and sidecar line.
+
+(T-5 had an eighth step: the view treated the first `grid` event as the
+sign of frames mode and skipped its own exit banner and sidecar line.
+T-6 removed it, with the flag and the view's own copies of those lines;
+Figure 6 no longer shows it.)
 
 ```mermaid
 flowchart LR
@@ -932,11 +949,11 @@ flowchart LR
     N["Notice queue"] -->|"5 queued notices"| E
     E -->|"5 one frame, 6 exit"| V["Viewers"]
     D["Sidecar exit hook"] -->|"7 append_notice"| N
-    V -->|"8 first grid event"| W["View: skips local notices"]
 ```
 
-Figure 6: the T-5 screen reads and pane notices. Renders the numbered
-steps above; the text is authoritative (non-normative).
+Figure 6: the T-5 screen reads and pane notices, as of T-6. Renders the
+numbered steps above (1 to 7); the text is authoritative
+(non-normative).
 
 ### Decision: the form of a notice
 
@@ -953,19 +970,23 @@ because no notice in scope appears on a running pane.
 - A screen is never read while a synchronized update is pending.
 - A client `screenReading` input is dropped for a PTY in frames mode
   (`harness_runner/client_input.rs`). The webview still sends it.
+  (T-6: the input no longer exists, on either side.)
 - The observer withdraws the reading it delivered at exit, and again when
   the runner retires it (a restart or a stop), before the next process's
   observer exists. A respawn of the same harness starts with no reading and
-  an old observer can never clear the new one's. Raw mode delivers
-  nothing, so nothing is withdrawn.
+  an old observer can never clear the new one's. (Raw mode delivered
+  nothing, so nothing was withdrawn there.)
 - The exit banner is fed after a synchronized update is flushed, so a
   notice never lands inside one.
 - Notices are queued in the order: exit notice, then the queued ones.
 - The wording is in `harness_runner/notices.rs`, a byte copy of
   `app/src/terminalBanners.ts` and `opencodeSidecarExit.ts`. Change both
-  until T-6 deletes the TS side. Tests pin the bytes.
+  until T-6 deletes the TS side. Tests pin the bytes. (T-6: the TS
+  `exitedBanner` and `opencodeSidecarExit.ts` are deleted; `notices.rs`
+  is the only wording. The doc comments in `notices.rs` still describe
+  the TS copies, see "T-6 as built".)
 - The paste tracker is still fed in both modes. It is deleted at the
-  flip (T-6).
+  flip (T-6). (T-6: deleted.)
 - A post-exit shell is a fresh PTY with a fresh hub, so it has no
   notices from the one before.
 
@@ -985,17 +1006,20 @@ because no notice in scope appears on a running pane.
   { screen_waiting }`) still takes `screen_waiting` from the webview's own
   read of its widget. It is not daemon-authored in frames mode. Moving it
   is open for T-4 or the flip. (T-4: left for the flip, see "T-4 as
-  built".)
+  built". T-6: done, the daemon samples its own stored reading, see "T-6
+  as built".)
 - A client `screenReading` input is dropped for every kind while the PTY
-  is live in frames mode, including a `null` withdrawal.
-- `TerminalMode::force_on_this_thread` is a test-only override
-  (`pty/frames/mode.rs`). In test builds `from_env` never reads
-  `SKEIN_TERMINAL`: a test gets `Raw` unless it forces a mode (#874).
+  is live in frames mode, including a `null` withdrawal. (T-6: gone.)
+- `TerminalMode::force_on_this_thread` was a test-only override
+  (`pty/frames/mode.rs`). In test builds `from_env` never read
+  `SKEIN_TERMINAL`: a test got `Raw` unless it forced a mode (#874).
+  (T-6: no mode, no override, and no env var for a test to leave
+  behind.)
 
 ### Where it is
 
 - `crates/skein-daemon/src/harness_phase/screen_reader.rs`:
-  `read_hermes`, a port of `app/src/screenPhase.ts`.
+  `read_hermes`, a port of `app/src/screenPhase.ts` (T-6: deleted).
 - `crates/skein-daemon/src/pty/observer.rs`: `wants_screen`, `screen`,
   `exit_notice`. `pty/frames/hub.rs`: `screen_text`, `modes`,
   `append_notice`, and the exit order. `pty/mod.rs`:
@@ -1004,7 +1028,8 @@ because no notice in scope appears on a running pane.
   (`RunnerObserver`), `notices.rs` and `client_input.rs`.
 - `crates/skein-daemon/src/prompt_delivery/daemon_env.rs` and
   `runner_pty.rs`: `PtyPort::bracketed_paste` and `gate_facts`.
-- `app/src/terminalNotices.ts`, used by `app/src/useTerminalSpawn.ts`.
+- `app/src/terminalNotices.ts`, used by `app/src/useTerminalSpawn.ts`
+  (T-6: deleted).
 - Tests: `cargo test -p skein-daemon frames`, and
   `pty/frames/hub_screen_tests.rs`, `hub_notice_tests.rs`,
   `pty/frames_notice_pty_tests.rs`.
@@ -1012,12 +1037,14 @@ because no notice in scope appears on a running pane.
 ## T-4 as built
 
 T-4 (#808) made the view a viewer of the daemon's grid. In frames mode
-(`SKEIN_TERMINAL=frames`) the widget follows the grid the daemon sends,
-and the view only proposes a size. The view learns the mode from the
-first `grid` event on its channel, or from `terminalMode` in the ensure
-result, whichever comes first. Raw mode is unchanged, except that
-`pty_write` and `pty_resize` now carry the attach id when it is known.
-The daemon ignores it for a raw PTY.
+(`SKEIN_TERMINAL=frames`, as built then) the widget follows the grid the
+daemon sends, and the view only proposes a size. The view learned the
+mode from the first `grid` event on its channel, or from `terminalMode`
+in the ensure result, whichever came first. Raw mode was unchanged,
+except that `pty_write` and `pty_resize` now carried the attach id when
+it was known. The daemon ignored it for a raw PTY. (T-6: there is no
+mode to learn; the view always follows `grid`. The statements below
+about frames mode and raw mode are the T-4 record.)
 
 ### The flow
 
@@ -1072,15 +1099,19 @@ numbered steps above; the text is authoritative (non-normative).
   clipped, or leaves blank space in its pane. No letterbox styling or
   scrollbars were added.
 - In frames mode the view does not do the one-row repaint
-  (`repaintPty` in `terminalRepaint.ts`; it stays for raw mode until
-  T-6). The attach's first frame is the repaint.
+  (`repaintPty` in `terminalRepaint.ts`; it stayed for raw mode until
+  T-6). The attach's first frame is the repaint. (T-6: the file is
+  deleted.)
 - In frames mode the view does not forward the early cursor reply that
-  it buffered during spawn. The engine answers queries.
-- A raw PTY never gets a `grid` event, so the view never leaves raw
-  behaviour there: it fits itself and sends `pty_resize` as before.
+  it buffered during spawn. The engine answers queries. (T-6: the
+  buffer, `ptyInputBuffer.ts`, is deleted.)
+- A raw PTY never got a `grid` event, so the view never left raw
+  behaviour there: it fitted itself and sent `pty_resize` as before.
+  (T-6: gone with the raw path.)
 - The "Redraw terminal" item is listed only for a terminal in frames
   mode, and has no keyboard shortcut. The command is
-  `pty_request_redraw(id, attachId)`, and it answers `bool`.
+  `pty_request_redraw(id, attachId)`, and it answers `bool`. (T-6: the
+  item is listed for every terminal that registered a target.)
 
 ### Deviations and open points
 
@@ -1102,9 +1133,10 @@ numbered steps above; the text is authoritative (non-normative).
 - The Hermes launch poll still takes `screen_waiting` from the
   webview's read of its widget. In frames mode the widget holds the
   daemon's screen, so the reading is the same. Moving it is for the flip
-  (T-6), with the other client screen reads.
+  (T-6), with the other client screen reads. (T-6: moved, see "T-6 as
+  built".)
 - The webview still sends `screenReading`. The daemon drops it in frames
-  mode, as in T-5.
+  mode, as in T-5. (T-6: the input is deleted.)
 - The hidden-pane output gate is unchanged: frames are buffered while
   the pane is hidden, not dropped and re-requested.
 - xterm.js replies to queries are not expected in frames mode, because
@@ -1118,7 +1150,8 @@ numbered steps above; the text is authoritative (non-normative).
 ### Where it is
 
 - `app/src/terminalFrames.ts`: `createFrameView` (`onGrid`,
-  `proposeSize`, `requestRedraw`, the debounce).
+  `proposeSize`, `requestRedraw`, the debounce). (T-6: no mode flag,
+  `markFrames` and `isFrames` are gone.)
 - `app/src/terminalFramesWiring.ts`: `withAttachId`,
   `createViewFrames`, `afterEnsure`. `app/src/terminalSpawnParams.ts`
   holds the spawn parameters.
@@ -1135,6 +1168,144 @@ numbered steps above; the text is authoritative (non-normative).
 - Tests: `terminalFrames.test.ts`, `terminalFramesWiring.test.ts`,
   `terminalOutputGate.xterm.test.ts`, `terminalOutputGate.test.ts` and
   `terminalFit.test.ts`. Run them with `cd app && npm test`.
+
+## T-6 as built
+
+T-6 (#810) made frames the only terminal path. The raw path, the
+`SKEIN_TERMINAL` flag and the client's screen reads are deleted, so
+every PTY has one engine and N viewers, and no client has to be present
+for the daemon to know what the screen shows.
+
+### What changed
+
+Deleted in the daemon:
+
+- `TerminalMode` and `SKEIN_TERMINAL` (`pty/frames/mode.rs`), and
+  `PtySpawnResult.terminal_mode`. `PtyManager::new()` builds a
+  `FrameHub` for every PTY. `pty/output_path.rs` keeps `PtyOutput`, now
+  a thin wrapper over the hub, plus the reader and the scheduler thread.
+  `AttachOutcome` and `ExitRecord` moved to `pty/attach.rs`.
+- `pty/sink_slot.rs`, the raw path's one replaceable sink with the #850
+  ConPTY cursor-query scanner, and `run_coalescer`. A PTY has four
+  threads: reader, frame scheduler, writer and waiter.
+- `prompt_delivery/paste_mode.rs` (`PasteModeTracker`).
+- The client phase inputs `screenReading` and `hermesLaunchPoll`, in
+  Rust and TypeScript.
+
+Deleted in the app: `terminalRepaint.ts`, `ptyInputBuffer.ts`,
+`screenPhase.ts`, `screenPhaseTick.ts`, `terminalNotices.ts` and
+`opencodeSidecarExit.ts`, each with its test. `exitedBanner` left
+`terminalBanners.ts`, so `harness_runner/notices.rs` is the only
+wording of the exit banner and the sidecar line. The start-failed
+banner stays a local write. `terminalFrames.ts` has no mode flag
+(`markFrames` and `isFrames` are gone): the view always follows `grid`
+and only proposes sizes. The `screenPhase` capability left
+`HARNESS_KINDS`. `harnessInputRegistry.ts` keeps only the composer's
+screen check.
+
+The client input list is now six: `input`, `muteInducedOutput`,
+`launchSignal`, `sessionSwitched`, `startFailed` and `restartRequested`.
+
+The Hermes launch stand-in moved to the daemon:
+
+1. After each cut the hub gives the observer the engine's rows (T-5).
+2. `RunnerObserver` reads them with `read_hermes` and stores a changed
+   reading through `PhaseService::set_screen_reading`.
+3. `PhaseMachine::tick` samples the stored reading (not the observer)
+   at most once per `TICK_INTERVAL_MS`, 1 s, while the harness is
+   `spawning` and the Hermes binding is attached
+   (`harness_phase/launch_watch.rs`, `LaunchWatch`).
+4. A second `Waiting` sample in a row fires `L2c3HermesReady`, the
+   launch signal.
+5. `next_deadline` forecasts the next sample through the same
+   `LaunchWatch::sample`, so the deadline driver wakes for the second
+   sample. No client is needed.
+
+```mermaid
+flowchart LR
+    E["FrameHub: engine"] -->|"1 rows after a cut"| O["RunnerObserver"]
+    O -->|"2 read_hermes, set_screen_reading"| R["Stored reading"]
+    T["PhaseMachine tick"] -->|"3 sample, once per 1 s"| R
+    T -->|"3 sample"| W["LaunchWatch: run of waiting"]
+    W -->|"4 second waiting in a row"| L["L2c3HermesReady launch signal"]
+    W -->|"5 next sample time"| D["next_deadline and deadline driver"]
+    D -->|"5 wakes the tick"| T
+```
+
+Figure 8: the daemon's Hermes launch stand-in. Renders the numbered
+steps above; the text is authoritative (non-normative).
+
+### Rules, as built
+
+- The Hermes launch stand-in samples once per second, not every 500 ms
+  as the webview's poll did. The signal can come about 0.5 s later than
+  before.
+- The reader delivers a reading only when it changes, so the watch
+  samples the stored value rather than consuming events.
+- Detaching one viewer by its attach id leaves the others attached.
+  The raw path's "one replaceable sink" rule no longer exists. A detach
+  without an id still removes every viewer.
+- With no viewer attached the engine still parses output and answers
+  device queries, so a PTY with no view keeps its screen and ConPTY's
+  first cursor query is answered from the engine's real cursor.
+- An attach starts with a full redraw frame. The view follows `grid`
+  and never repaints with a one-row resize.
+- `gate_facts` takes bracketed paste from the engine alone
+  (`PtyPort::bracketed_paste`). A PTY the runner does not have reads as
+  `false`, so the send gate refuses a multi-line or paste-required send
+  to it. This is the decision for "no PTY": with no engine there is no
+  evidence of the mode, and a refused send is the safe direction.
+- The emulator gate (`app/src/emulatorGate/`) was kept as it is. Its
+  reference side is a recorded byte stream through a headless xterm.js,
+  which is what a PTY's output looks like to an xterm.js terminal, not
+  a path the product runs. The daemon's frames are compared against it,
+  so it stays the check that the engine and the encoder agree with
+  xterm.js, and deleting the raw path does not touch it.
+
+### Deviations and open points
+
+- The composer check before a send still reads the client's buffer
+  (`harnessInputRegistry.ts`). It is the one client screen read left.
+  The daemon's gate could read the engine instead.
+- The idle and waiting patterns still read decoded output text, not
+  engine rows.
+- The "Where it is" lines of T-3 to T-5 above name files that no longer
+  exist; they are history.
+- A viewer is removed only by a detach or when a send to its sink fails
+  (the T-3 rule). A webview that reloads without detaching can therefore
+  leave its old viewer attached, and if that viewer owns the size the
+  pane keeps the old grid until input from the new viewer takes
+  ownership. Whether a send to a reloaded page fails is not verified.
+  Raised in the #810 review and left open.
+- The #517 shell-follow hint and the #679 session notice stay React
+  overlays, as in T-4.
+- A second viewer still cannot be opened from the desktop app. The
+  multi-viewer rules are covered by the daemon's hub tests.
+- The launch stand-in's cadence is a behaviour change, not a port: see
+  the first rule above.
+- `crates/skeind/tests/common/mod.rs` no longer removes `SKEIN_TERMINAL`,
+  because nothing reads it. A setting of it in an old environment is
+  ignored.
+
+### Where it is
+
+- `crates/skein-daemon/src/pty/output_path.rs` (`PtyOutput`),
+  `pty/attach.rs`, `pty/frames/` and `pty/mod.rs`.
+- `crates/skein-daemon/src/harness_phase/launch_watch.rs`
+  (`LaunchWatch`, `PhaseMachine::tick_launch_screen` and
+  `launch_deadline`), `deadline.rs` (the forecast), `screen.rs` (the
+  stored reading) and `translate/hermes.rs` (watch and unwatch at
+  binding attach and detach).
+- `crates/skein-daemon/src/harness_runner/phase_tap.rs`
+  (`RunnerObserver`) and `notices.rs`.
+- `crates/skein-daemon/src/prompt_delivery/daemon_env.rs` and
+  `runner_pty.rs`: `gate_facts`, `PtyPort::bracketed_paste`.
+- `app/src/terminalFrames.ts`, `terminalFramesWiring.ts`,
+  `terminalBanners.ts`, `data.tsx`, `harnessInputRegistry.ts` and
+  `phaseInput.ts`.
+- Tests: `cargo test -p skein-daemon harness_phase`, `cargo test -p
+  skein-daemon frames`, `cd app && npm test`, and
+  `cd app && npx vitest run src/emulatorGate`.
 
 ## Slices
 

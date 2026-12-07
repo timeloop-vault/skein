@@ -291,6 +291,40 @@ fn hermes_screen_sequence_and_unknown_release() {
 }
 
 #[test]
+fn hermes_launch_stand_in_from_the_stored_screen_reading() {
+    let s = Scenario::new(30_000)
+        .at(3, |m, t| {
+            m.spawned(H, t);
+            m.attach_authoritative_source(H);
+            m.watch_launch_screen(H);
+        })
+        .at(2_000, |m, _| {
+            m.set_screen_reading(H, Some(ScreenReading::Waiting));
+        });
+    assert_equivalent(&s);
+}
+
+#[test]
+fn hermes_launch_stand_in_with_a_broken_run() {
+    let s = Scenario::new(30_000)
+        .at(3, |m, t| {
+            m.spawned(H, t);
+            m.attach_authoritative_source(H);
+            m.watch_launch_screen(H);
+        })
+        .at(2_000, |m, _| {
+            m.set_screen_reading(H, Some(ScreenReading::Waiting));
+        })
+        .at(2_500, |m, _| {
+            m.set_screen_reading(H, Some(ScreenReading::Running));
+        })
+        .at(6_000, |m, _| {
+            m.set_screen_reading(H, Some(ScreenReading::Waiting));
+        });
+    assert_equivalent(&s);
+}
+
+#[test]
 fn permission_dialog_opened_during_a_deferral() {
     let s = claude(Scenario::new(1_200_000))
         .at(600, |m, t| {
