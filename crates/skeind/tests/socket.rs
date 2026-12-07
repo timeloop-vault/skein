@@ -23,7 +23,7 @@ async fn the_binary_serves_the_socket_and_refuses_a_second_daemon() {
     let mut first = Daemon::start(&identifier, data.path());
     let client = connect_when_ready(&endpoint, &mut first).await;
 
-    assert_eq!(client.build(), env!("CARGO_PKG_VERSION"));
+    assert_eq!(client.build(), env!("SKEIN_VERSION"));
     assert_ne!(client.instance_id(), "");
     assert_eq!(load_rooms(&client).await["rooms"], json!([]));
 

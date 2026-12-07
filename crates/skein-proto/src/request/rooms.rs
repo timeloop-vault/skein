@@ -1,5 +1,5 @@
 //! Room persistence requests: `db_load_rooms`, `rooms_apply`,
-//! `rooms_execute`, `rooms_flush`.
+//! `rooms_execute`, `rooms_flush`, and the read-only `list` (#800).
 
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +27,9 @@ pub enum RoomsRequest {
     },
     /// `rooms_flush`.
     Flush,
+    /// Every stored room, archived and retired included, read-only: no boot
+    /// preparation, no persist (#800; the app's open-request resolution).
+    List,
 }
 
 impl RoomsRequest {
@@ -38,6 +41,7 @@ impl RoomsRequest {
             Self::Apply { .. } => "apply",
             Self::Execute { .. } => "execute",
             Self::Flush => "flush",
+            Self::List => "list",
         }
     }
 }

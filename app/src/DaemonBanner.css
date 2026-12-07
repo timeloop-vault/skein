@@ -1,0 +1,24 @@
+/* #800: daemon connection banner. A thin strip at the bottom of the app
+   column; it takes no space when the daemon is connected and in step. */
+.sk-daemon-banner {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	padding: 5px 12px;
+	background: var(--bg-2);
+	border-top: 1px solid var(--line-strong);
+	color: var(--fg-1);
+	font-size: 12px;
+}
+.sk-daemon-banner.warn {
+	border-top-color: var(--warn);
+}
+.sk-daemon-banner.error {
+	border-top-color: var(--err);
+}
+.sk-daemon-banner-text {
+	flex: 1;
+	min-width: 0;
+	word-break: break-word;
+}

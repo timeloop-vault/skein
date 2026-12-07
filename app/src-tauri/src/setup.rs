@@ -3,30 +3,28 @@
 //! the Windows toast registration right after it, then state, servers,
 //! the window, and the macOS menu last.
 //!
-//! Construction order (#579, #582), after logging and the toast registration:
-//! 1. `Paths` (app data + resource dir, `tauri_paths.rs`)
-//! 2. spawn env, then the login-shell probe
-//! 3. updater proxy init (reads `paths.data_dir`)
-//! 4. `Daemon::build` over the Tauri side of the in-process transport:
-//!    harness config, database, the managers, then the agent API (#213) and
-//!    design preview (#433) listeners, each bound synchronously
-//! 5. manage every piece of the daemon and spawn its two listener tasks
-//!    (the db last)
-//! 6. window, 7. open request, 8. menu, 9. perf
+//! Construction order (#800), after logging and the toast registration:
+//! 1. updater proxy init (reads the app data dir)
+//! 2. the daemon connection (`connect`): `SocketAgentCalls`, the supervisor
+//!    and its `Link`, all managed; the connect to `skeind` (started when none
+//!    runs) is started and setup waits for it up to 10 s, then goes on
+//! 3. window, 4. open request (needs the managed `Link`), 5. menu, 6. perf
 //!
-//! Steps 2 and 4 are Tauri-free (`skein-daemon`'s `daemon.rs`); `embed`
-//! only builds the Tauri client seams (#582) and hands the result to Tauri.
+//! The daemon runs in its own process (`skeind`); this app holds no daemon
+//! state of its own beyond the link, so step 2 never fails setup.
 //!
 //! Where things are:
 //! - `logging` — the daily-rotating file log plus stderr, and `LogGuard`
-//! - `embed` — builds the daemon and manages/spawns what it returns
+//! - `connect` — manages the link and supervisor and starts the connect
 //! - `window` — product name and window chrome
 //! - `menu` — the macOS app menu and its `on_menu_event` handler
 
-mod embed;
+mod connect;
 mod logging;
 mod menu;
 mod window;
+
+use tauri::Manager;
 
 pub(crate) use skein_daemon::tls::install_rustls_provider;
 
@@ -51,10 +49,9 @@ pub(crate) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
     // startup.
     crate::os_notify::init(app.handle());
 
-    let paths = embed::spawn_env(app)?;
     // #614: the updater plugin's client hook reads this global.
-    crate::updater_proxy::init(&paths.data_dir);
-    embed::daemon(app, &paths)?;
+    crate::updater_proxy::init(&app.path().app_data_dir()?);
+    connect::daemon(app);
 
     let product_name = window::product_name(app);
     window::configure(app, &product_name)?;

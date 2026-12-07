@@ -15,7 +15,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Dispatch, SetStateAction } from "react";
 import { useEffect } from "react";
-import { confirmDiscardUnsaved } from "./exitGuard.ts";
+import { confirmQuit } from "./exitGuard.ts";
 import { flushPerfSummary, startPerfTelemetry } from "./perfTelemetry.ts";
 import { flushRoomsBounded } from "./roomsFlush.ts";
 import { attachStatusPopover } from "./statusPopover.ts";
@@ -64,7 +64,6 @@ export function useAppWindowEffects(
 	// destroy() bypasses onCloseRequested, so confirming quits for
 	// real. The prompt itself is shared with the #692 restart.
 	useEffect(() => {
-		const confirmQuit = () => confirmDiscardUnsaved("Quit");
 		// One close/quit sequence at a time, shared by both paths: a second
 		// request during the bounded flush must not reach destroy() again.
 		// Reset when the user cancels the confirm.

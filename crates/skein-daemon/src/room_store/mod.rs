@@ -331,6 +331,14 @@ impl RoomStore {
         self.shared.lock().rooms.clone()
     }
 
+    /// The rooms in order, or `None` while the store has not been loaded
+    /// (a read-only peek: nothing is loaded or persisted).
+    #[must_use]
+    pub fn rooms_if_loaded(&self) -> Option<Vec<Room>> {
+        let st = self.shared.lock();
+        st.loaded.then(|| st.rooms.clone())
+    }
+
     /// The rooms and the event seq they are valid at, under ONE acquisition
     /// of the store lock. `commit_changes` emits `rooms-changed` under the
     /// same lock, so every event with a seq at or below the returned one is

@@ -292,7 +292,7 @@ impl Conn {
     /// can be a close racing the `StreamEnd`, and is ignored.
     fn stream_close(&self, channel: u32, live: &mut Option<LiveSub>) {
         match self.table.remove(channel) {
-            Some(Entry::Stream(state)) => state.end(),
+            Some(Entry::Stream(state)) => state.close(),
             Some(Entry::Subscription) => {
                 if let Some(sub) = live.take_if(|s| s.channel() == channel) {
                     sub.close(&self.shared.events);

@@ -11,7 +11,7 @@ use skein_proto::request::SpawnEnvRequest;
 
 use super::link::{Link, call_json, now_json};
 
-pub(crate) use skein_daemon::spawn_env::state::{SpawnEnvState, home_dir};
+pub(crate) use skein_daemon::spawn_env::state::home_dir;
 
 fn env(request: SpawnEnvRequest) -> Request {
     Request::SpawnEnv(request)

@@ -6,8 +6,12 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { confirmDialog } from "./confirmDialog.ts";
+import { installWithDaemonStop } from "./daemonReplace.ts";
+import { daemonReplaceDeps } from "./daemonReplaceDeps.ts";
 import { filesRegistry } from "./filesRegistry.ts";
 import { flushPerfSummary } from "./perfTelemetry.ts";
+import { getStopDaemonOnQuit } from "./prefs.ts";
+import { type DaemonStatus, daemonQuitStep } from "./quitDaemon.ts";
 import { flushRoomsBounded } from "./roomsFlush.ts";
 
 // Stops stacked prompts when close is clicked twice.
@@ -33,6 +37,23 @@ export async function confirmDiscardUnsaved(
 	} finally {
 		promptOpen = false;
 	}
+}
+
+/**
+ * Quit: the unsaved-files confirm, then (option on) the daemon stop.
+ * Resolves false when the user keeps Skein running. Never stops the
+ * daemon on Restart or Install, which go through `prepareExit`.
+ */
+export async function confirmQuit(): Promise<boolean> {
+	if (!(await confirmDiscardUnsaved("Quit"))) return false;
+	return daemonQuitStep({
+		enabled: getStopDaemonOnQuit,
+		status: () => invoke<DaemonStatus>("daemon_status"),
+		stop: (reason) => invoke("daemon_stop", { reason }),
+		confirm: (opts) => confirmDialog({ ...opts, kind: "warning" }),
+		delay: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+		log: (msg, err) => console.error(`[skein] ${msg}`, err),
+	});
 }
 
 /**
@@ -70,6 +91,7 @@ export async function restartApp(): Promise<boolean> {
  */
 export async function installUpdate(update: { install(): Promise<void> }): Promise<boolean> {
 	if (!(await prepareExit("Install"))) return false;
-	await update.install();
-	return true;
+	// D6: warn about running harnesses, stop the daemon (and its tray helper)
+	// completely, then install: Windows cannot replace a running executable.
+	return installWithDaemonStop(daemonReplaceDeps(), () => update.install());
 }

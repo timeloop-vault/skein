@@ -5,8 +5,8 @@
 //! forwarding live events from a spawned task. What happens when the
 //! connection is lost (reconnect, resubscribe with the returned seq) and the
 //! re-read of the snapshots after a gap (rooms, phase snapshot, mail, review
-//! counts) belong to the cutover, #800; this module only reports `gap` and
-//! the last seq forwarded.
+//! counts) belong to the supervisor (`daemon_conn`); this module only reports
+//! `gap` and the last seq forwarded.
 
 use skein_client::Client;
 use skein_daemon::event_sink::SharedEventSink;
@@ -17,7 +17,10 @@ use skein_proto::events::Replay;
 /// review counts).
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "nothing subscribes until the cutover, #800")
+    expect(
+        dead_code,
+        reason = "the supervisor resubscribes from a gap and reads no field; only the tests do"
+    )
 )]
 pub(crate) struct Subscribed {
     /// The seq the replay ended at (the daemon's current seq on a gap).
@@ -34,10 +37,6 @@ pub(crate) struct Subscribed {
 /// # Errors
 /// The daemon refused, answered something undecodable, or the connection
 /// ended.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "nothing subscribes until the cutover, #800")
-)]
 pub(crate) async fn subscribe_into(
     client: &Client,
     instance_id: &str,

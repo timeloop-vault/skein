@@ -20,6 +20,10 @@ fn unit_requests_pin_the_wire_tag_shape() {
         round_trip(&Request::Rooms(RoomsRequest::Flush)),
         json!({"group": "rooms", "request": {"type": "flush"}})
     );
+    assert_eq!(
+        round_trip(&Request::Rooms(RoomsRequest::List)),
+        json!({"group": "rooms", "request": {"type": "list"}})
+    );
 }
 
 #[test]

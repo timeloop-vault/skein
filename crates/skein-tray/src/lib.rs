@@ -6,6 +6,7 @@
 //! and the link that raises the app is built in `link`.
 
 pub mod args;
+pub mod instance_lock;
 pub mod link;
 pub mod logging;
 pub mod menu;

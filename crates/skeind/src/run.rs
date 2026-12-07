@@ -28,7 +28,8 @@ use crate::shutdown::{self, Stop};
 /// Anything that stops it starting: the data dir lock (another daemon owns
 /// it), the database, the socket, the signal handler.
 pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
-    build_info::set_version(env!("CARGO_PKG_VERSION"));
+    build_info::set_version(crate::build::VERSION);
+    build_info::set_commit(crate::build::commit());
     skein_daemon::tls::install_rustls_provider();
 
     // Own the data dir first (#798): nothing may open `skein.db` before this

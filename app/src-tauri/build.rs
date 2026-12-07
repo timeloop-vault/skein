@@ -39,6 +39,7 @@ fn main() {
     }
 
     emit_build_info();
+    ensure_sidecar_placeholders();
 
     tauri_build::build();
 }
@@ -118,6 +119,47 @@ fn emit_build_info() {
             let path = std::path::Path::new(&base).join(p);
             if path.exists() {
                 println!("cargo:rerun-if-changed={}", path.display());
+            }
+        }
+    }
+}
+
+/// `bundle.externalBin` names helper executables (skeind, skein-tray, #800)
+/// that `app/scripts/build-sidecars.mjs` builds into `binaries/` before a
+/// real `tauri dev` / `tauri build`. tauri-build errors when one is missing,
+/// which would break plain `cargo check/clippy/test` (the pre-commit hook) in
+/// a fresh worktree, so leave a zero-byte placeholder for any that is absent.
+/// The script treats a zero-byte file as "not built yet" and overwrites it.
+/// The names come from `tauri.conf.json` and the overlay Tauri passes in
+/// `TAURI_CONFIG`, scanned for `"binaries/<name>"` strings (no JSON crate in
+/// the build deps; a name that is missed just fails in tauri-build as before).
+fn ensure_sidecar_placeholders() {
+    println!("cargo:rerun-if-changed=tauri.conf.json");
+    println!("cargo:rerun-if-env-changed=TAURI_CONFIG");
+    let manifest = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
+    let manifest = std::path::Path::new(&manifest);
+    let triple = std::env::var("TARGET").unwrap_or_default();
+    let ext = if triple.contains("windows") {
+        ".exe"
+    } else {
+        ""
+    };
+
+    let mut sources =
+        vec![std::fs::read_to_string(manifest.join("tauri.conf.json")).unwrap_or_default()];
+    sources.push(std::env::var("TAURI_CONFIG").unwrap_or_default());
+    for text in sources {
+        for piece in text.split("\"binaries/").skip(1) {
+            let name = piece.split('"').next().unwrap_or_default();
+            if name.is_empty() || name.contains(['/', '\\']) {
+                continue;
+            }
+            let path = manifest
+                .join("binaries")
+                .join(format!("{name}-{triple}{ext}"));
+            if !path.exists() {
+                let _ = std::fs::create_dir_all(manifest.join("binaries"));
+                let _ = std::fs::write(&path, b"");
             }
         }
     }

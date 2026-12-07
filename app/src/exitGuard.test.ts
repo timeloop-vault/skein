@@ -88,6 +88,27 @@ describe("installUpdate (#698)", () => {
 		await expect(installUpdate({ install })).rejects.toThrow("no dialog host");
 		expect(install).not.toHaveBeenCalled();
 	});
+
+	it("stops the daemon for the update before installing", async () => {
+		const order: string[] = [];
+		invokeMock.mockImplementation(async (cmd: string) => {
+			order.push(cmd);
+			return cmd === "daemon_status" ? { pid: 1, running: [] } : undefined;
+		});
+		const install = vi.fn(async () => {
+			order.push("install");
+		});
+		expect(await installUpdate({ install })).toBe(true);
+		expect(invokeMock).toHaveBeenCalledWith("daemon_stop", { reason: "update" });
+		expect(order).toEqual(["daemon_status", "daemon_stop", "install"]);
+	});
+
+	it("restarts the daemon when the install throws", async () => {
+		invokeMock.mockResolvedValue({ pid: 1, running: [] });
+		const err = new Error("nope");
+		await expect(installUpdate({ install: () => Promise.reject(err) })).rejects.toBe(err);
+		expect(invokeMock).toHaveBeenCalledWith("daemon_start");
+	});
 });
 
 describe("confirmDiscardUnsaved", () => {

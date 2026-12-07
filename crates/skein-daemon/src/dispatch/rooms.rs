@@ -32,6 +32,15 @@ pub(super) async fn dispatch(d: &Dispatcher, request: RoomsRequest) -> Response 
             let store = d.rooms.clone();
             json(&blocking(move || store.execute(&client_id, commands)).await?)
         }
+        // #800: read-only. The authoritative in-memory copy once loaded
+        // (the daemon loads at start); the stored rows before that.
+        RoomsRequest::List => {
+            if let Some(rooms) = d.rooms.rooms_if_loaded() {
+                return json(&rooms);
+            }
+            let db = d.db.clone();
+            json(&blocking(move || db.all_rooms()).await?)
+        }
         RoomsRequest::Flush => {
             let store = d.rooms.clone();
             json(&blocking(move || store.flush()).await?)

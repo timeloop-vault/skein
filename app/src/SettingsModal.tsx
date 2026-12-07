@@ -16,6 +16,7 @@ import type { DefaultAgents } from "./prefs.ts";
 import { AboutSettings } from "./SettingsAbout.tsx";
 import { AgentSettings } from "./SettingsAgents.tsx";
 import { AppearanceSettings } from "./SettingsAppearance.tsx";
+import { DaemonSettings } from "./SettingsDaemon.tsx";
 import { GlobalShortcutSettings } from "./SettingsGlobalShortcut.tsx";
 import { NotificationSettings } from "./SettingsNotifications.tsx";
 import { VersionNoticeSettings } from "./SettingsVersionNotice.tsx";
@@ -80,6 +81,9 @@ interface SettingsModalProps {
 	globalCcShortcut: boolean;
 	onGlobalCcShortcut: (v: boolean) => void;
 	globalCcShortcutFailed: boolean;
+	// #800: also stop the daemon when quitting.
+	stopDaemonOnQuit: boolean;
+	onStopDaemonOnQuit: (v: boolean) => void;
 	onClose: () => void;
 }
 
@@ -120,6 +124,8 @@ export const SettingsModal = ({
 	globalCcShortcut,
 	onGlobalCcShortcut,
 	globalCcShortcutFailed,
+	stopDaemonOnQuit,
+	onStopDaemonOnQuit,
 	onClose,
 }: SettingsModalProps) => {
 	useFocusRestore();
@@ -235,6 +241,8 @@ export const SettingsModal = ({
 							onDirtyChange={setEnvDirty}
 						/>
 					</div>
+
+					<DaemonSettings stopOnQuit={stopDaemonOnQuit} onChange={onStopDaemonOnQuit} />
 
 					<AboutSettings />
 				</div>

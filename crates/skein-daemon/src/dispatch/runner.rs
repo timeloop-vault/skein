@@ -3,6 +3,9 @@
 //! completes under `DaemonLink::request_now`. `EnsureRunning` takes the
 //! terminal's PTY event stream.
 
+use std::sync::Arc;
+
+use parking_lot::Mutex;
 use serde::Serialize;
 use skein_proto::request::RunnerRequest;
 use skein_proto::{RequestName, Response};
@@ -42,6 +45,15 @@ impl From<EnsureOutcome> for EnsureRunningDto {
             attach_id: o.attach_id,
         }
     }
+}
+
+/// Where one ensured view stands, for the detach when its stream goes away.
+enum ViewState {
+    /// The ensure has not returned.
+    Pending,
+    Attached(u64),
+    /// The stream went away (or the ensure failed): nothing to detach later.
+    Closed,
 }
 
 /// `<code>: <sentence>`, so the client can branch on the code.
@@ -99,6 +111,20 @@ pub(super) async fn dispatch(
     } = request
     {
         let sink = pty_sink(name, stream)?;
+        // A view whose stream goes away (a socket connection ending) is
+        // detached, so no stale viewer stays (#800). The attach id is only
+        // known once the ensure returns.
+        let view = Arc::new(Mutex::new(ViewState::Pending));
+        sink.on_close(Box::new({
+            let (runner, harness_id, view) = (runner.clone(), harness_id.clone(), view.clone());
+            move || {
+                let prior = std::mem::replace(&mut *view.lock(), ViewState::Closed);
+                if let ViewState::Attached(id) = prior {
+                    runner.detach_view_if(&harness_id, id);
+                }
+            }
+        }));
+        let (hook_runner, hook_harness) = (runner.clone(), harness_id.clone());
         // Async + blocking pool: the spawn probes the CLI, may start a
         // sidecar and reads the Claude transcript.
         let outcome = blocking(move || {
@@ -121,7 +147,28 @@ pub(super) async fn dispatch(
                 .map(EnsureRunningDto::from)
                 .map_err(|e| error_message(&e))
         })
-        .await?;
+        .await;
+        let outcome = match outcome {
+            Ok(o) => o,
+            Err(e) => {
+                *view.lock() = ViewState::Closed;
+                return Err(e);
+            }
+        };
+        if let Some(id) = outcome.attach_id {
+            let closed = {
+                let mut state = view.lock();
+                let closed = matches!(*state, ViewState::Closed);
+                if !closed {
+                    *state = ViewState::Attached(id);
+                }
+                closed
+            };
+            if closed {
+                // The stream went away while the spawn ran.
+                hook_runner.detach_view_if(&hook_harness, id);
+            }
+        }
         return json(&outcome);
     }
     reject_stream(name, stream.as_ref())?;

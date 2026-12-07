@@ -10,13 +10,20 @@ use skein_proto::lifecycle::{DaemonStatus, RunningHarness};
 use tokio::sync::watch;
 
 use crate::daemon::Daemon;
+use crate::event_sink::EventSink;
 use crate::harness_runner::HarnessRunner;
 use crate::room_store::RoomStore;
+
+/// The event a daemon broadcasts once, just before it closes its clients'
+/// connections on an intentional stop. Payload: `{"reason": <string>}`. A
+/// client that sees it before its socket closes must not restart the daemon.
+pub const DAEMON_STOPPING_EVENT: &str = "skein://daemon-stopping";
 
 /// Shared by the daemon and the dispatcher.
 pub struct Lifecycle {
     listening: AtomicBool,
     stopping: AtomicBool,
+    announced: AtomicBool,
     /// `Some(reason)` once a stop was requested; a watch keeps the value, so
     /// a request made before the listener awaits is not lost.
     tx: watch::Sender<Option<String>>,
@@ -34,6 +41,7 @@ impl Lifecycle {
         Self {
             listening: AtomicBool::new(false),
             stopping: AtomicBool::new(false),
+            announced: AtomicBool::new(false),
             tx: watch::channel(None).0,
         }
     }
@@ -154,6 +162,7 @@ impl Daemon {
     /// the same harnesses. Blocking; idempotent; never panics.
     pub fn shutdown(&self) -> ShutdownReport {
         self.lifecycle.mark_stopping();
+        self.announce_stopping("shutdown");
         self.harness_runner.begin_shutdown();
         let mut flush_error = self.flush_rooms("before stopping harnesses");
         let stopped = self.harness_runner.stop_all();
@@ -169,6 +178,20 @@ impl Daemon {
         ShutdownReport {
             stopped,
             flush_error,
+        }
+    }
+
+    /// Broadcast [`DAEMON_STOPPING_EVENT`] once per daemon (later calls do
+    /// nothing, so the first reason wins). The event is queued on every
+    /// subscribed connection before this returns; call it before the socket
+    /// server is told to close, whose flush window then writes it out.
+    pub fn announce_stopping(&self, reason: &str) {
+        if self.lifecycle.announced.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let payload = serde_json::json!({ "reason": reason }).to_string();
+        if let Err(e) = self.event_seq.emit_json(DAEMON_STOPPING_EVENT, payload) {
+            tracing::warn!(error = %e, "daemon: announcing the stop failed");
         }
     }
 

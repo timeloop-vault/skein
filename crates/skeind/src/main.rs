@@ -12,6 +12,7 @@
 //! one `skein.db` erase each other's rooms.
 
 mod args;
+mod build;
 mod logging;
 mod run;
 mod seams;
@@ -29,7 +30,7 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Command::Version) => {
-            println!("skeind {}", env!("CARGO_PKG_VERSION"));
+            println!("skeind {}", build::VERSION);
             ExitCode::SUCCESS
         }
         Err(e) => {

@@ -26,4 +26,4 @@ pub use request::{Reply, Request, RequestName, Response};
 pub use wire::{Endpoint, FrameHeader, FrameKind, WireError};
 
 /// The protocol version the `hello` handshake carries (#795); exact match.
-pub const PROTO_VERSION: u32 = 4;
+pub const PROTO_VERSION: u32 = 5;

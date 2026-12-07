@@ -9,6 +9,8 @@ mod agent_api;
 mod build_info;
 mod cli_shim;
 mod commands;
+mod daemon_conn;
+mod daemon_proc;
 pub(crate) use skein_daemon::db;
 mod design;
 pub(crate) use skein_daemon::event_sink;
@@ -17,9 +19,7 @@ mod harness_actions_hermes;
 pub(crate) use skein_daemon::harness_kind;
 mod hermes_profile;
 mod open_request;
-mod opencode_sidecar;
 mod os_notify;
-pub(crate) use skein_daemon::paths;
 mod perf_cmds;
 mod perf_load;
 mod perf_main_lag;
@@ -38,12 +38,11 @@ mod socket_test_support;
 pub(crate) use skein_daemon::stream_sink;
 mod tauri_client;
 mod tauri_event_sink;
-mod tauri_paths;
 mod tauri_stream_sink;
 mod terminal_paths;
 mod updater_proxy;
 
-pub(crate) use commands::spawn_env::{SpawnEnvState, home_dir};
+pub(crate) use commands::spawn_env::home_dir;
 pub(crate) use setup::install_rustls_provider;
 
 /// Boots the Tauri runtime and blocks until the main window closes.
@@ -98,6 +97,11 @@ pub fn run() {
             commands::app::ping,
             commands::app::window_raise_main,
             commands::app::app_restart,
+            commands::daemon::daemon_state,
+            commands::daemon::daemon_status,
+            commands::daemon::daemon_stop,
+            commands::daemon::daemon_start,
+            commands::daemon::daemon_restart,
             commands::fs::list_dir,
             commands::fs::read_file_text,
             commands::fs::write_file_text,
@@ -219,15 +223,7 @@ pub fn run() {
         ]))
         .build(tauri::generate_context!())
         .expect("error while running tauri application")
-        .run(|app, event| {
-            // Sidecars are non-PTY children: nothing else reaps them on exit.
-            if matches!(event, tauri::RunEvent::Exit)
-                && let Some(sidecars) =
-                    tauri::Manager::try_state::<opencode_sidecar::OpencodeSidecarManager>(app)
-            {
-                opencode_sidecar::exit_cleanup(&sidecars);
-            }
-        });
+        .run(|_, _| {});
 }
 
 #[cfg(test)]

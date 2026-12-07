@@ -124,3 +124,33 @@ async fn a_restarted_daemon_runs_its_harnesses_with_no_client() {
     stop_cleanly(&client, &mut second).await;
     wait_gone(shell).await;
 }
+
+#[tokio::test]
+async fn a_stop_request_announces_the_stop_before_the_connection_closes() {
+    let data = tempfile::TempDir::new().unwrap();
+    let id = identifier("announce");
+    let endpoint = Endpoint::for_profile(&id, data.path());
+    let mut daemon = Daemon::start(&id, data.path());
+    let client = connect_when_ready(&endpoint, &mut daemon).await;
+
+    // An unknown instance answers a gap and registers the live subscription.
+    let (_replay, mut events) = tokio::time::timeout(STEP, client.subscribe("", 0))
+        .await
+        .expect("subscribe timed out")
+        .expect("subscribe failed");
+
+    stop_cleanly(&client, &mut daemon).await;
+
+    let mut stopping = None;
+    while let Some(event) = tokio::time::timeout(STEP, events.recv())
+        .await
+        .expect("the connection stayed open after the stop")
+    {
+        if event.event == "skein://daemon-stopping" {
+            stopping = Some(event);
+        }
+    }
+    let event = stopping.expect("no skein://daemon-stopping before the connection closed");
+    let payload: serde_json::Value = serde_json::from_str(&event.payload).unwrap();
+    assert_eq!(payload["reason"], json!("stop request"));
+}

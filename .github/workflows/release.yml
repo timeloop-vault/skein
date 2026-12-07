@@ -64,7 +64,11 @@ jobs:
       - name: Rust cache
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: app/src-tauri
+          # The root workspace too: the before-build hook builds skeind and
+          # skein-tray there (app/scripts/build-sidecars.mjs, #800).
+          workspaces: |
+            .
+            app/src-tauri
           shared-key: ${{ matrix.label }}
 
       # Derive version from git tag (v0.2.0 → 0.2.0,

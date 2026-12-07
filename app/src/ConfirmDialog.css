@@ -1,0 +1,4 @@
+/* Confirm messages may carry "\n"-separated lines (a harness list). */
+.sk-confirm-modal .sk-confirm-message {
+	white-space: pre-line;
+}
