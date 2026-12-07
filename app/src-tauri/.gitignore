@@ -1,2 +1,5 @@
 /target/
 /gen/
+
+# Helper executables built by app/scripts/build-sidecars.mjs (#800)
+/binaries/

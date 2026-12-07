@@ -3,7 +3,11 @@
 	"productName": "Skein (local)",
 	"identifier": "com.timeloop-vault.skein.local",
 	"mainBinaryName": "skein-app-local",
+	"build": {
+		"beforeBuildCommand": "node scripts/build-sidecars.mjs local && npm run build"
+	},
 	"bundle": {
+		"externalBin": ["binaries/skeind-local", "binaries/skein-tray-local"],
 		"createUpdaterArtifacts": false
 	},
 	"plugins": {

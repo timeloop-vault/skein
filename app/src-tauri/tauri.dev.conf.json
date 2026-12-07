@@ -2,6 +2,12 @@
 	"$schema": "https://schema.tauri.app/config/2",
 	"productName": "Skein (dev)",
 	"identifier": "com.timeloop-vault.skein.dev",
+	"build": {
+		"beforeDevCommand": "node scripts/build-sidecars.mjs dev && npm run dev"
+	},
+	"bundle": {
+		"externalBin": ["binaries/skeind-dev", "binaries/skein-tray-dev"]
+	},
 	"plugins": {
 		"deep-link": {
 			"desktop": { "schemes": ["skein-dev"] }
