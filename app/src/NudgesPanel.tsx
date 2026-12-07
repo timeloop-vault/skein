@@ -17,6 +17,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ContextNudgeRow } from "./ContextNudgeRow.tsx";
+import { CustomNudgesSection } from "./CustomNudgesSection.tsx";
 import {
 	isOverridden,
 	type NudgeDef,
@@ -139,6 +140,10 @@ export const NudgesPanel = ({
 					</div>
 				);
 			})}
+			<div className="sk-nudge-group">
+				<div className="sk-nudge-group-label">Custom</div>
+				<CustomNudgesSection />
+			</div>
 			<div className="sk-nudge-group">
 				<div className="sk-nudge-group-label">Automatic</div>
 				<ContextNudgeRow onSpawnSettings={onSpawnSettings} />

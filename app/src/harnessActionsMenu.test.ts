@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { customNudgeDefs } from "./customNudges.ts";
 import { type ActionsButtonState, actionsButtonState } from "./harnessActionsMenu.ts";
 import type { NudgeDef } from "./nudgeRegistry.ts";
 import type { RepoSkill } from "./repoSkills.ts";
@@ -138,6 +139,14 @@ describe("actionsButtonState", () => {
 		expect(state.kind).toBe("menu");
 		if (state.kind !== "menu") throw new Error("expected menu");
 		expect(state.items.map((i) => i.source)).toEqual(["nudge", "skill"]);
+	});
+
+	it("places custom nudges after built-ins and before skills (#883)", () => {
+		const custom = customNudgeDefs([{ id: "a", label: "Mine", body: "Do mine." }]);
+		const state = actionsButtonState(true, [def(), ...custom], {}, ok, [skill()], "/{name}");
+		if (state.kind !== "menu") throw new Error("expected menu");
+		expect(state.items.map((i) => i.id)).toEqual(["sweep", "custom:a", "skill:deploy"]);
+		expect(state.items[1]?.body).toBe("Do mine.");
 	});
 
 	it("is disabled when skills is empty and skillInvocation is non-null but no nudges either", () => {
