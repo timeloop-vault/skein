@@ -355,7 +355,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_preview_url_for_room_a_cannot_read_a_file_of_room_b() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        crate::tls::install_rustls_provider();
         let a = dir_with(&[
             ("a.txt", "AAA"),
             (
