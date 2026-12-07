@@ -28,6 +28,8 @@ use std::time::Duration;
 use skein_client::CallReceiver;
 use skein_daemon::event_sink::SharedEventSink;
 
+pub(crate) use crate::daemon_proc::ChildWatch;
+
 pub(crate) use launcher::for_app;
 pub(crate) use process::DaemonProcess;
 pub(crate) use state::DaemonState;
@@ -37,7 +39,10 @@ pub(crate) use supervisor::Supervisor;
 pub(crate) trait Launcher: Send + Sync {
     /// Starts skeind detached. It is not an error for one to be starting
     /// already: the new process then loses the socket claim and exits.
-    fn start_daemon(&self) -> Result<(), String>;
+    ///
+    /// The returned watch reports how it ended and what it wrote to stderr
+    /// (#895), for the "did not start" message.
+    fn start_daemon(&self) -> Result<ChildWatch, String>;
     /// Starts the tray helper; it exits quietly when one runs already.
     fn start_tray(&self) -> Result<(), String>;
 }

@@ -40,44 +40,22 @@ serde_json = "1"
 # compares equal to a room's stored path and seeds New room readably
 # (#255). Already in the tree via tauri.
 dunce = "1.0.5"
-portable-pty = "0.9"
 sysinfo = { version = "0.39", default-features = false, features = ["system"] }
-listeners = "0.6"
 parking_lot = "0.12"
-uuid = { version = "1", features = ["v4"] }
-rusqlite = { version = "0.41", features = ["bundled"] }
-notify-debouncer-mini = "0.7"
 # reqwest is already in the tree transitively (via tauri-plugin-updater);
-# making it a direct dep is essentially free at compile time. We use it
-# for the opencode `/event` SSE stream — chunked streaming GET against
-# localhost. `default-features = false` + `stream` keeps the surface
-# minimal (no TLS, no cookies, no gzip — none of which we need for
-# 127.0.0.1 plain HTTP).
-reqwest = { version = "0.13", default-features = false, features = ["stream"] }
+# direct for building the updater's client with the configured proxy
+# (#614). No default features: the updater plugin enables what it needs.
+reqwest = { version = "0.13", default-features = false }
 # Already transitive; direct for parsing/redacting the updater proxy (#614).
 url = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync"] }
-# Reqwest 0.13 + rustls 0.23 requires the crypto provider to be
-# explicitly installed at startup. Tauri's transitive feature flags
-# leave us with rustls but no default provider installed, so the
-# first reqwest::Client::builder().build() panics with "No provider
-# set". Pulling rustls as a direct dep with the `ring` feature
-# lets us install the default provider during run() — see
-# `install_rustls_provider()`. We pick ring over aws-lc-rs because
-# ring is already in the lockfile via other transitive deps.
-rustls = { version = "0.23", default-features = false, features = ["ring"] }
 skein-daemon = { path = "../../crates/skein-daemon" }
 skein-client = { path = "../../crates/skein-client" }
 skein-git = { path = "../../crates/skein-git" }
 skein-proto = { path = "../../crates/skein-proto" }
-skein-harness = { path = "../../crates/skein-harness" }
-skein-review = { path = "../../crates/skein-review" }
 skein-sysload = { path = "../../crates/skein-sysload" }
 # Native screenshot of the design pane's preview rectangle (#552).
 skein-webshot = { path = "../../crates/skein-webshot" }
-# Lowers a harness child's CPU priority (#596: builds starving the UI); the
-# unsafe Win32 call lives there, same policy as skein-winnotify/webshot.
-skein-procprio = { path = "../../crates/skein-procprio" }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender = "0.2"

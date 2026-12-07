@@ -4255,22 +4255,14 @@ version = "0.1.0"
 dependencies = [
  "dunce",
  "git2",
- "listeners",
- "notify-debouncer-mini",
  "parking_lot",
- "portable-pty",
  "reqwest",
- "rusqlite",
- "rustls",
  "serde",
  "serde_json",
  "skein-client",
  "skein-daemon",
  "skein-git",
- "skein-harness",
- "skein-procprio",
  "skein-proto",
- "skein-review",
  "skein-sysload",
  "skein-webshot",
  "skein-winnotify",
@@ -4291,7 +4283,6 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "url",
- "uuid",
 ]
 
 [[package]]

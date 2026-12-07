@@ -49,15 +49,35 @@ pub(crate) fn frontend_log(level: String, target: String, message: String) {
 /// cap as `frontend_log`; the cap applies to the frontend part only.
 #[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
-pub(crate) fn perf_summary_log(line: String) {
+pub(crate) async fn perf_summary_log(
+    conn: tauri::State<'_, super::link::Link>,
+    line: String,
+) -> Result<(), String> {
     const MAX_LEN: usize = 2000;
     let truncated = line.chars().count() > MAX_LEN;
     let line: String = line.chars().take(MAX_LEN).collect();
-    let mut line = crate::perf_spans::drain_and_append(&line);
+    // The daemon's own spans (#892); an unreachable daemon just means a
+    // line without them.
+    let daemon = super::link::call_json(
+        &conn,
+        skein_proto::Request::Daemon(skein_proto::request::DaemonRequest::PerfSpans),
+    )
+    .await
+    .ok()
+    .and_then(|v| {
+        serde_json::from_value::<Vec<skein_proto::lifecycle::NamedSpan>>(v)
+            .inspect_err(|e| {
+                tracing::debug!(error = %e, "perfSpans reply did not parse; drained daemon spans dropped");
+            })
+            .ok()
+    })
+    .unwrap_or_default();
+    let mut line = crate::perf_spans::drain_and_append(&line, &daemon);
     if let Some(seg) = crate::perf_load::window_segment() {
         line.push_str(&seg);
     }
     tracing::info!(source = "frontend", target = "perf", truncated, "{line}");
+    Ok(())
 }
 
 /// Raise and focus the main window (#493). Called from the Control

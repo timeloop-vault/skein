@@ -11,6 +11,9 @@ use tauri::Manager;
 
 #[cfg(test)]
 mod tests;
+mod watch;
+
+pub(crate) use watch::ChildWatch;
 
 /// The per-profile executable base names (no directory, no suffix).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -175,28 +178,51 @@ impl ProfileInfo {
 }
 
 /// Starts `program` detached, so it outlives the app, and returns its pid.
-/// Stdio is null and the environment is inherited untouched.
+/// Stdio is null (the tray's case; skeind goes through [`spawn_watched`]) and
+/// the environment is inherited untouched.
 ///
 /// # Errors
 /// The spawn failed (on Windows, after the no-breakaway retry).
 pub(crate) fn spawn_detached(program: &Path, args: &[OsString]) -> std::io::Result<u32> {
-    let child = spawn_platform(program, args)?;
+    let child = spawn_platform(program, args, false)?;
     let pid = child.id();
     reap(child);
     Ok(pid)
 }
 
-fn command(program: &Path, args: &[OsString]) -> Command {
+/// [`spawn_detached`] for skeind (#895): stderr is piped and drained, and a
+/// waiter records the exit, both readable through the returned watch.
+///
+/// # Errors
+/// The spawn failed (on Windows, after the no-breakaway retry).
+pub(crate) fn spawn_watched(
+    program: &Path,
+    args: &[OsString],
+) -> std::io::Result<(u32, ChildWatch)> {
+    let child = spawn_platform(program, args, true)?;
+    let pid = child.id();
+    Ok((pid, watch::watch(child)))
+}
+
+fn command(program: &Path, args: &[OsString], pipe_stderr: bool) -> Command {
     let mut cmd = Command::new(program);
     cmd.args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stderr(if pipe_stderr {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        });
     cmd
 }
 
 #[cfg(windows)]
-fn spawn_platform(program: &Path, args: &[OsString]) -> std::io::Result<std::process::Child> {
+fn spawn_platform(
+    program: &Path,
+    args: &[OsString],
+    pipe_stderr: bool,
+) -> std::io::Result<std::process::Child> {
     use std::os::windows::process::CommandExt;
 
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
@@ -205,7 +231,7 @@ fn spawn_platform(program: &Path, args: &[OsString]) -> std::io::Result<std::pro
     const ERROR_ACCESS_DENIED: i32 = 5;
 
     let base = CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP;
-    match command(program, args)
+    match command(program, args, pipe_stderr)
         .creation_flags(base | CREATE_BREAKAWAY_FROM_JOB)
         .spawn()
     {
@@ -214,19 +240,25 @@ fn spawn_platform(program: &Path, args: &[OsString]) -> std::io::Result<std::pro
             if e.kind() == std::io::ErrorKind::PermissionDenied
                 || e.raw_os_error() == Some(ERROR_ACCESS_DENIED) =>
         {
-            command(program, args).creation_flags(base).spawn()
+            command(program, args, pipe_stderr)
+                .creation_flags(base)
+                .spawn()
         }
         other => other,
     }
 }
 
 #[cfg(unix)]
-fn spawn_platform(program: &Path, args: &[OsString]) -> std::io::Result<std::process::Child> {
-    use std::os::unix::process::CommandExt;
-
-    // Own process group: a terminal's Ctrl+C or the app's group signals do
-    // not reach it.
-    command(program, args).process_group(0).spawn()
+fn spawn_platform(
+    program: &Path,
+    args: &[OsString],
+    pipe_stderr: bool,
+) -> std::io::Result<std::process::Child> {
+    // No `process_group(0)` here (#894): a group leader cannot `setsid`, and
+    // the helper (skeind, skein-tray) detaches itself with `setsid` on start,
+    // which gives it its own session and group, out of reach of a terminal's
+    // Ctrl+C, SIGHUP and the app's group signals.
+    command(program, args, pipe_stderr).spawn()
 }
 
 /// Unix: a child that exits while the app still runs stays a zombie until

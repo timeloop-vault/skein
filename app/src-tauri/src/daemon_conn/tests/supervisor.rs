@@ -147,7 +147,7 @@ async fn an_unavailable_supervisor_reports_failed_and_answers_not_connected() {
 
     struct NeverStarts;
     impl Launcher for NeverStarts {
-        fn start_daemon(&self) -> Result<(), String> {
+        fn start_daemon(&self) -> Result<crate::daemon_conn::ChildWatch, String> {
             panic!("an unavailable supervisor starts nothing");
         }
         fn start_tray(&self) -> Result<(), String> {
@@ -186,4 +186,87 @@ async fn an_unavailable_supervisor_reports_failed_and_answers_not_connected() {
         link.request(read_request(), None).await,
         Err(NOT_CONNECTED.to_owned())
     );
+}
+
+mod start_failure {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use skein_proto::wire::Endpoint;
+
+    use crate::daemon_conn::{ChildWatch, DaemonState, Launcher, Seams, Supervisor, Timings};
+    use crate::socket_test_support::NoEvents;
+
+    /// "Starts" a skeind that is already dead (or still alive) and has said
+    /// something on stderr.
+    struct Dying(ChildWatch);
+    impl Launcher for Dying {
+        fn start_daemon(&self) -> Result<ChildWatch, String> {
+            Ok(self.0.clone())
+        }
+        fn start_tray(&self) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    struct NoEnd;
+    impl crate::daemon_conn::DaemonProcess for NoEnd {
+        fn end_daemon(&self) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    async fn failed_message(watch: ChildWatch) -> String {
+        let dir = tempfile::Builder::new()
+            .prefix("sk")
+            .tempdir()
+            .expect("tempdir");
+        let endpoint = Endpoint::for_profile("com.test.start-failure", dir.path());
+        let seams = Seams {
+            launcher: Arc::new(Dying(watch)),
+            process: Arc::new(NoEnd),
+            emit: Arc::new(|_| {}),
+            events: Arc::new(NoEvents),
+            serve_calls: Arc::new(|_receiver| {}),
+        };
+        let timings = Timings {
+            poll_every: Duration::from_millis(5),
+            start_timeout: Duration::from_millis(60),
+            backoff: vec![Duration::from_millis(5)],
+            stop_timeout: Duration::from_millis(50),
+        };
+        let (sup, _link) = Supervisor::new(
+            endpoint,
+            "build".to_owned(),
+            tokio::runtime::Handle::current(),
+            seams,
+            timings,
+        );
+        match sup.connect_or_start().await {
+            DaemonState::Failed { message } => message,
+            other => panic!("expected failed, got {other:?}"),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_exited_skeind_is_named_with_its_code_and_stderr() {
+        let watch = ChildWatch::default();
+        watch.push_stderr(
+            b"skeind: another Skein daemon is already running (pid 7)
+",
+        );
+        watch.set_exit("exited with code 1".to_owned());
+        assert_eq!(
+            failed_message(watch).await,
+            "skeind did not start: exited with code 1: skeind: another Skein daemon is already running (pid 7)"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_running_skeind_keeps_the_timeout_wording() {
+        assert_eq!(
+            failed_message(ChildWatch::default()).await,
+            "skeind did not start within 0 s (still running)"
+        );
+    }
 }

@@ -1,4 +1,13 @@
+use std::path::{Path, PathBuf};
+
+use super::argv::path_from_args;
+use super::resolve::{Candidate, OpenTarget, best_rooms, canonical_string, resolve};
+use super::slot::{PENDING, Pending, restore_pending, set_pending, set_pending_room, take_pending};
+use super::take::{resolve_link, resolve_taken, take_and_resolve};
 use super::*;
+use crate::db::Room;
+use crate::room_paths::normalize_path_for_match;
+use tauri::Url;
 
 fn room(id: &str, cwd: &str, archived: Option<i64>) -> Room {
     serde_json::from_value(serde_json::json!({

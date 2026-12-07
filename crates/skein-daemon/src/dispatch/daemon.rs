@@ -17,6 +17,7 @@ fn snapshot(d: &Dispatcher) -> DaemonStatus {
 pub(super) fn dispatch(d: &Dispatcher, request: &DaemonRequest) -> Response {
     match request {
         DaemonRequest::Status => json(&snapshot(d)),
+        DaemonRequest::PerfSpans => json(&crate::perf_spans::drain_named()),
         DaemonRequest::Stop => {
             // The snapshot comes first: it names what the stop is about to
             // end. The process's own shutdown path does the stopping.

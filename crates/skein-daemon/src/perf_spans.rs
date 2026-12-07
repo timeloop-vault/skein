@@ -64,11 +64,34 @@ impl SpanAgg {
 /// One review-discovery watcher batch (`Discovery::discover`).
 pub static REVIEW_DISCOVERY_BATCH: SpanAgg = SpanAgg::new();
 
-/// `pty_write` body (#639): runs on the host UI thread.
-pub static PTY_WRITE: SpanAgg = SpanAgg::new();
-
 /// `on_event.send` of one PTY data chunk (#639); count = delivered chunks.
 pub static PTY_CHUNK_SEND: SpanAgg = SpanAgg::new();
+
+impl From<SpanSnapshot> for skein_proto::lifecycle::SpanStat {
+    fn from(s: SpanSnapshot) -> Self {
+        Self {
+            count: s.count,
+            total_us: s.total_us,
+            max_us: s.max_us,
+            p50_us: s.p50_us,
+            p95_us: s.p95_us,
+        }
+    }
+}
+
+/// Drain every daemon-written span, in summary-line order (#892).
+pub fn drain_named() -> Vec<skein_proto::lifecycle::NamedSpan> {
+    [
+        ("reviewDiscovery.batch", &REVIEW_DISCOVERY_BATCH),
+        ("pty.chunkSend", &PTY_CHUNK_SEND),
+    ]
+    .into_iter()
+    .map(|(name, agg)| skein_proto::lifecycle::NamedSpan {
+        name: name.to_owned(),
+        stat: agg.take().into(),
+    })
+    .collect()
+}
 
 #[cfg(test)]
 mod tests {
@@ -91,6 +114,18 @@ mod tests {
         a.record(Duration::from_micros(900));
         assert_eq!(a.take(), snap(2, 1200, 900, 319, 900));
         assert_eq!(a.take(), SpanSnapshot::default());
+    }
+
+    #[test]
+    fn drain_named_reads_then_resets() {
+        // Statics are shared with other tests: only use a unique-ish check
+        // on the review span, which no other test in this module records.
+        REVIEW_DISCOVERY_BATCH.record(Duration::from_micros(500));
+        let first = drain_named();
+        let names: Vec<_> = first.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["reviewDiscovery.batch", "pty.chunkSend"]);
+        assert!(first[0].stat.count >= 1);
+        assert!(first[0].stat.max_us >= 500);
     }
 
     #[test]
