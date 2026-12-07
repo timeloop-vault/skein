@@ -15,6 +15,8 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import type { VersionNoticeMode } from "./claudeVersion.ts";
 import { useVersionNotice } from "./claudeVersionStore.ts";
 import { restartMenuLabel } from "./claudeVersionText.ts";
+import { useCustomNudges } from "./customNudgeStore.ts";
+import { customNudgeDefs } from "./customNudges.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import { EnvProfileMenuSection } from "./EnvProfileMenuSection.tsx";
 import { staleLine } from "./envProfileMenu.ts";
@@ -84,6 +86,7 @@ export const HarnessActionsMenu = ({
 		return () => clearInterval(t);
 	}, [open]);
 	const overrides = useNudgeOverrides();
+	const customNudges = useCustomNudges();
 	const envProfiles = useEnvProfiles();
 	const spawnedEnv = useSpawnedProfile(activeHarness?.id ?? "");
 	const capabilities = activeHarness ? HARNESS_KINDS[activeHarness.kind].capabilities : null;
@@ -134,7 +137,7 @@ export const HarnessActionsMenu = ({
 
 	const state = actionsButtonState(
 		true,
-		actionNudges(),
+		[...actionNudges(), ...customNudgeDefs(customNudges)],
 		overrides,
 		(body) => (activeHarness ? sendHint(body) : { ok: false, reason: "no active harness" }),
 		skills,

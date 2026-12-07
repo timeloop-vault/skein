@@ -8,6 +8,7 @@ import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 
 import { DEFAULT_BRANCH_TEMPLATE } from "./branchName.ts";
 import { DEFAULT_VERSION_NOTICE_MODE, type VersionNoticeMode } from "./claudeVersion.ts";
+import { type CustomNudge, parseCustomNudges, serializeCustomNudges } from "./customNudges.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import type { NudgeOverrides } from "./nudgeRegistry.ts";
 import type { HarnessKind } from "./types";
@@ -290,6 +291,30 @@ export const loadNudgeOverrides = (): NudgeOverrides => {
  *  map" shape every other pref here uses. */
 export const saveNudgeOverrides = (overrides: NudgeOverrides): void => {
 	localStorage.setItem(NUDGE_OVERRIDES_KEY, JSON.stringify(overrides));
+};
+
+// ── Custom nudges (#883) ────────────────────────────────────────────
+//
+// User-written nudges, kept apart from the body overrides above: those
+// edit a built-in's text, these are whole nudges. One versioned envelope
+// under one key; `customNudges.ts` owns the shape and the tolerance.
+
+const CUSTOM_NUDGES_KEY = `${KEY_PREFIX}customNudges`;
+
+/** The stored custom nudges, or `[]` for a missing key or unusable JSON. */
+export const loadCustomNudges = (): CustomNudge[] => {
+	try {
+		const raw = localStorage.getItem(CUSTOM_NUDGES_KEY);
+		if (raw === null) return [];
+		return parseCustomNudges(JSON.parse(raw));
+	} catch {
+		return [];
+	}
+};
+
+/** Persist the whole list, wrapped in its versioned envelope. */
+export const saveCustomNudges = (list: CustomNudge[]): void => {
+	localStorage.setItem(CUSTOM_NUDGES_KEY, JSON.stringify(serializeCustomNudges(list)));
 };
 
 // #568: the host and tool last used in the picker's remote step.
