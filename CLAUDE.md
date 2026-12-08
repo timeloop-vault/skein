@@ -407,7 +407,8 @@ will tell you:
     │                                #   serves the socket clients, run.rs passes Daemon.clients).
     │                                #   #798: signals.rs (SIGTERM/SIGINT/SIGHUP, the Windows
     │                                #   console events), shutdown.rs (the stop sequence, exit 0),
-    │                                #   logging.rs (skeind.log.* in --log-dir + stderr). It holds
+    │                                #   logging.rs (skeind.log.* in --log-dir + stderr; a dead
+    │                                #   stderr is ignored, #908). It holds
     │                                #   `<data-dir>/skeind.lock` and refuses to start when
     │                                #   another skeind has it
     ├── crates/skein-tray/           # The tray-icon helper (#799, D4): a `clientKind: tray` client of

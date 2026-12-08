@@ -1,5 +1,7 @@
 //! Tracing setup: a daily-rotating `skein-tray.log.YYYY-MM-DD` in the log dir
 //! plus stderr, modelled on skeind's `logging.rs`.
+//!
+//! Stderr is best effort: a closed pipe is ignored, never an error (#908).
 
 use std::path::Path;
 
@@ -21,8 +23,25 @@ pub fn init(log_dir: &Path) -> Result<WorkerGuard, Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_ansi(false)
-        .with_writer(std::io::stderr.and(non_blocking))
+        .with_writer((|| QuietStderr).and(non_blocking))
+        // Its only report is `eprintln!`, which panics on a dead stderr (#908).
+        .log_internal_errors(false)
         .try_init()
         .map_err(|e| e.to_string())?;
     Ok(guard)
+}
+
+/// Stderr that never fails: a closed pipe must not take a log call down.
+struct QuietStderr;
+
+impl std::io::Write for QuietStderr {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let _ = std::io::stderr().write_all(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        let _ = std::io::stderr().flush();
+        Ok(())
+    }
 }

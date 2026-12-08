@@ -3,6 +3,8 @@
 //!
 //! The file is `skeind.log.YYYY-MM-DD`, deliberately not the app's
 //! `skein.log.*`: neither process holds a file the other rotates.
+//!
+//! Stderr is best effort: a closed pipe is ignored, never an error (#908).
 
 use std::path::Path;
 
@@ -24,8 +26,26 @@ pub fn init(log_dir: &Path) -> Result<WorkerGuard, Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
         .with_env_filter(filter)
         .with_ansi(false)
-        .with_writer(std::io::stderr.and(non_blocking))
+        .with_writer((|| QuietStderr).and(non_blocking))
+        // Its only report is `eprintln!`, which panics on a dead stderr (#908).
+        .log_internal_errors(false)
         .try_init()
         .map_err(|e| e.to_string())?;
     Ok(guard)
+}
+
+/// Stderr that never fails: the app pipes it and the read end closes when the
+/// app quits, and a failing write must not take a log call (or a stop) down.
+struct QuietStderr;
+
+impl std::io::Write for QuietStderr {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let _ = std::io::stderr().write_all(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        let _ = std::io::stderr().flush();
+        Ok(())
+    }
 }

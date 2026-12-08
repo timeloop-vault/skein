@@ -6,6 +6,8 @@
 //! left by a crashed daemon recovers by itself. The file is never deleted.
 //! The holder's pid goes in a separate `skeind.pid`, best effort, because on
 //! Windows an exclusively locked file cannot be read through another handle.
+//! A guard that drops removes `skeind.pid` while it still holds the lock, but
+//! only if the file still names this process, so a clean stop leaves no pid.
 
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
@@ -65,6 +67,20 @@ impl std::error::Error for InstanceLockError {
 #[derive(Debug)]
 pub struct InstanceLock {
     _file: File,
+    pid_path: PathBuf,
+}
+
+impl Drop for InstanceLock {
+    fn drop(&mut self) {
+        // Runs before the fields drop, so the lock is still held here.
+        let ours = std::fs::read_to_string(&self.pid_path)
+            .ok()
+            .and_then(|text| text.trim().parse::<u32>().ok())
+            == Some(std::process::id());
+        if ours {
+            let _ = std::fs::remove_file(&self.pid_path);
+        }
+    }
 }
 
 /// Takes the exclusive lock on `data_dir`, creating the dir if missing.
@@ -107,7 +123,10 @@ pub fn acquire(data_dir: &Path) -> Result<InstanceLock, InstanceLockError> {
     if let Err(e) = std::fs::write(&pid_path, std::process::id().to_string()) {
         tracing::warn!(path = %pid_path.display(), error = %e, "could not write the daemon pid file");
     }
-    Ok(InstanceLock { _file: file })
+    Ok(InstanceLock {
+        _file: file,
+        pid_path,
+    })
 }
 
 fn read_pid(data_dir: &Path) -> Option<u32> {
@@ -157,8 +176,19 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         drop(acquire(dir.path()).unwrap());
         assert!(dir.path().join(LOCK_FILE).is_file());
-        assert!(dir.path().join(PID_FILE).is_file());
+        assert!(!dir.path().join(PID_FILE).exists());
         let _again = acquire(dir.path()).unwrap();
+    }
+
+    #[test]
+    fn a_dropped_guard_leaves_a_pid_file_holding_another_pid() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let lock = acquire(dir.path()).unwrap();
+        let other = (std::process::id() + 1).to_string();
+        std::fs::write(dir.path().join(PID_FILE), &other).unwrap();
+        drop(lock);
+        let left = std::fs::read_to_string(dir.path().join(PID_FILE)).unwrap();
+        assert_eq!(left, other);
     }
 
     #[test]
