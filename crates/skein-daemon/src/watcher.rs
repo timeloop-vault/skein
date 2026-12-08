@@ -309,8 +309,38 @@ fn touches_head<'a>(paths: impl IntoIterator<Item = &'a Path>) -> bool {
 mod tests {
     use super::*;
 
-    fn drain(rx: &std::sync::mpsc::Receiver<()>) {
-        while rx.try_recv().is_ok() {}
+    use std::sync::mpsc::Receiver;
+    use std::time::Instant;
+
+    /// Generous: ticks are late under load (macOS `FSEvents` especially).
+    const TICK_TIMEOUT: Duration = Duration::from_secs(30);
+
+    /// Returns once no tick has arrived for `quiet`; panics if ticks keep
+    /// arriving past `limit`.
+    fn wait_for_quiet(rx: &Receiver<()>, quiet: Duration, limit: Duration) {
+        let deadline = Instant::now() + limit;
+        while rx.recv_timeout(quiet).is_ok() {
+            assert!(
+                Instant::now() < deadline,
+                "ticks kept arriving for {limit:?}; the watcher never went quiet"
+            );
+        }
+    }
+
+    /// Re-writes a watched file until a tick arrives, proving the OS
+    /// watcher is registered without sleeping.
+    fn wait_until_live(rx: &Receiver<()>, root: &Path) {
+        let deadline = Instant::now() + TICK_TIMEOUT;
+        loop {
+            write(root, "src/warmup.rs");
+            if rx.recv_timeout(Duration::from_millis(500)).is_ok() {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "no tick for the warm-up write within {TICK_TIMEOUT:?}"
+            );
+        }
     }
 
     fn write(root: &Path, rel: &str) {
@@ -365,18 +395,30 @@ mod tests {
                 let _ = tx.send(());
             })
             .unwrap();
-        std::thread::sleep(Duration::from_millis(300));
-        drain(&rx);
+        let quiet = Duration::from_secs(2);
+        let limit = Duration::from_secs(30);
+        wait_until_live(&rx, &root);
+        wait_for_quiet(&rx, quiet, limit);
 
+        // A negative can only be shown by waiting.
         write(&root, "target/a.o");
-        assert!(rx.recv_timeout(Duration::from_millis(1500)).is_err());
+        assert!(
+            rx.recv_timeout(Duration::from_millis(1500)).is_err(),
+            "the ignored write target/a.o produced a tick"
+        );
 
         write(&root, "src/a.rs");
-        assert!(rx.recv_timeout(Duration::from_secs(3)).is_ok());
-        drain(&rx);
+        assert!(
+            rx.recv_timeout(TICK_TIMEOUT).is_ok(),
+            "the write to src/a.rs produced no tick"
+        );
+        wait_for_quiet(&rx, quiet, limit);
 
         write(&root, ".git/refs/heads/x");
-        assert!(rx.recv_timeout(Duration::from_secs(3)).is_ok());
+        assert!(
+            rx.recv_timeout(TICK_TIMEOUT).is_ok(),
+            "the write to .git/refs/heads/x produced no tick"
+        );
     }
 
     fn hit(paths: &[&str]) -> bool {

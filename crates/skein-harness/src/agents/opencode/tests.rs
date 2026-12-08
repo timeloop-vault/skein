@@ -201,10 +201,13 @@ fn v2_degrades_to_disk_definitions_when_the_cli_will_not_run() {
 
 #[test]
 fn v2_run_kills_a_process_that_outlives_the_timeout() {
+    /// Seconds the child would live if nothing killed it.
+    const CHILD_LIFETIME_SECS: u64 = 600;
+    let secs = CHILD_LIFETIME_SECS.to_string();
     let (prog, args): (&str, &[&str]) = if cfg!(windows) {
-        ("ping", &["-n", "30", "127.0.0.1"])
+        ("ping", &["-n", &secs, "127.0.0.1"])
     } else {
-        ("sleep", &["30"])
+        ("sleep", &[&secs])
     };
     let started = std::time::Instant::now();
     let err = run_args(
@@ -216,5 +219,12 @@ fn v2_run_kills_a_process_that_outlives_the_timeout() {
     )
     .expect_err("must time out");
     assert!(err.contains("timed out"), "{err}");
-    assert!(started.elapsed() < Duration::from_secs(10));
+    // Separates "killed" from "ran to completion". Deliberately not a
+    // performance bound: kill-and-reap can take many seconds under the
+    // pre-commit gate's load (#818).
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < Duration::from_secs(CHILD_LIFETIME_SECS / 2),
+        "returned after {elapsed:?}, so the child was not killed"
+    );
 }

@@ -218,6 +218,22 @@ fn capture_pty(cmd: &[String], settings: &SpawnSettings) -> String {
     text.clone()
 }
 
+/// The `PATH` a real PTY child receives, written by the child to a
+/// file so the terminal's redraw frames cannot garble it.
+fn child_path_via_file(settings: &SpawnSettings) -> String {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let out = dir.path().join("path.txt");
+    let cmd = vec![
+        "/bin/sh".to_owned(),
+        "-c".to_owned(),
+        "printf %s \"$PATH\" > \"$1\"".to_owned(),
+        "sh".to_owned(),
+        out.to_str().expect("utf-8 path").to_owned(),
+    ];
+    capture_pty(&cmd, settings);
+    std::fs::read_to_string(&out).expect("child did not write its PATH to the output file")
+}
+
 #[test]
 fn the_preview_matches_what_a_real_child_receives() {
     // The guarantee the Settings panel rests on. Both paths go
@@ -227,17 +243,10 @@ fn the_preview_matches_what_a_real_child_receives() {
     let settings = SpawnSettings::default();
     let preview = env_preview(&settings);
 
-    let cmd = vec![
-        "/bin/sh".to_owned(),
-        "-c".to_owned(),
-        "printf '<%s>' \"$PATH\"".to_owned(),
-    ];
-    let raw = capture_pty(&cmd, &settings);
-    let actual = raw
-        .split_once('<')
-        .and_then(|(_, r)| r.rsplit_once('>'))
-        .map(|(v, _)| v.replace(['\r', '\n'], ""))
-        .expect("child printed a delimited PATH");
+    // The value goes through a file, not the terminal: a PTY viewer
+    // receives redraw frames (#810), and a value longer than the grid
+    // (WSL appends the whole Windows PATH) is redrawn mid-value (#899).
+    let actual = child_path_via_file(&settings);
 
     let previewed: Vec<String> = preview.path.iter().map(|e| e.entry.clone()).collect();
     let received: Vec<String> = actual.split(':').map(ToOwned::to_owned).collect();
