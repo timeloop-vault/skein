@@ -8,7 +8,7 @@ use crate::pty::PtyEvent;
 use crate::pty::attach::ExitRecord;
 use crate::pty::engine::{AlacrittyEngine, MIN_COLS, MIN_ROWS, TerminalEngine};
 use crate::pty::redraw::ViewerState;
-use crate::stream_sink::StreamSink;
+use crate::stream_sink::{ClientView, StreamSink};
 
 use super::hub::HubIo;
 
@@ -22,6 +22,8 @@ pub(super) struct Viewer {
     pub stamp: u64,
     /// A send failed; removed at the end of the pass.
     pub dead: bool,
+    /// Which client connection opened its stream, and when (#886).
+    pub client_view: Option<ClientView>,
 }
 
 pub(super) struct Core {
@@ -49,6 +51,37 @@ impl Core {
             activity: 0,
             pending_notices: Vec::new(),
         }
+    }
+
+    /// The #886 re-attach rule for a newcomer from `new`: removes every
+    /// viewer of the same client that was opened earlier (the owner is
+    /// cleared if it was one; dropping a viewer drops its sink, which ends
+    /// its stream). True when a viewer of the same client opened LATER is
+    /// already attached, so the newcomer is the stale one and must not be
+    /// added. Viewers with no client view never take part.
+    pub fn replace_older_views(&mut self, new: Option<ClientView>) -> bool {
+        let Some(new) = new else {
+            return false;
+        };
+        let same = |v: &Viewer| v.client_view.filter(|c| c.client == new.client);
+        if self
+            .viewers
+            .iter()
+            .any(|v| same(v).is_some_and(|c| c.order > new.order))
+        {
+            return true;
+        }
+        let owner = self.owner;
+        let mut owner_gone = false;
+        self.viewers.retain(|v| {
+            let older = same(v).is_some_and(|c| c.order < new.order);
+            owner_gone |= older && owner == Some(v.id);
+            !older
+        });
+        if owner_gone {
+            self.owner = None;
+        }
+        false
     }
 
     pub fn next_stamp(&mut self) -> u64 {

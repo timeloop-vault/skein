@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use parking_lot::Mutex;
 use skein_proto::streams::PtyEvent;
@@ -21,7 +22,7 @@ use super::outgoing::Outbox;
 use crate::dispatch::ClientStream;
 use crate::harness_events_claude::ClaudeEvent;
 use crate::harness_events_opencode::OpencodeEvent;
-use crate::stream_sink::StreamSink;
+use crate::stream_sink::{ClientView, StreamSink};
 
 /// What a channel of one connection is in use for.
 pub(super) enum Entry {
@@ -31,13 +32,29 @@ pub(super) enum Entry {
 }
 
 /// The channels of one connection that have a stream or a subscription.
-#[derive(Default)]
-pub(super) struct Table(Mutex<HashMap<u32, Entry>>);
+pub(super) struct Table {
+    channels: Mutex<HashMap<u32, Entry>>,
+    /// Unique per connection within the process (#886).
+    client_id: u64,
+    /// The next stream's arrival order on this connection (#886).
+    next_order: AtomicU64,
+}
+
+impl Default for Table {
+    fn default() -> Self {
+        static NEXT_CLIENT: AtomicU64 = AtomicU64::new(1);
+        Self {
+            channels: Mutex::default(),
+            client_id: NEXT_CLIENT.fetch_add(1, Ordering::Relaxed),
+            next_order: AtomicU64::new(1),
+        }
+    }
+}
 
 impl Table {
     /// Claims `channel` for `entry`; `false` when it is in use.
     pub(super) fn claim(&self, channel: u32, entry: Entry) -> bool {
-        match self.0.lock().entry(channel) {
+        match self.channels.lock().entry(channel) {
             std::collections::hash_map::Entry::Occupied(_) => false,
             std::collections::hash_map::Entry::Vacant(v) => {
                 v.insert(entry);
@@ -47,18 +64,18 @@ impl Table {
     }
 
     pub(super) fn is_free(&self, channel: u32) -> bool {
-        !self.0.lock().contains_key(&channel)
+        !self.channels.lock().contains_key(&channel)
     }
 
     pub(super) fn remove(&self, channel: u32) -> Option<Entry> {
-        self.0.lock().remove(&channel)
+        self.channels.lock().remove(&channel)
     }
 
     /// Forgets every channel (the connection is gone; the outbox is dead, so
     /// the streams' later ends send nothing) and closes every stream, which
     /// runs the hooks the daemon left on their sinks (#800).
     pub(super) fn clear(&self) {
-        let entries: Vec<Entry> = self.0.lock().drain().map(|(_, e)| e).collect();
+        let entries: Vec<Entry> = self.channels.lock().drain().map(|(_, e)| e).collect();
         for entry in entries {
             if let Entry::Stream(state) = entry {
                 state.close();
@@ -80,6 +97,8 @@ pub(super) struct StreamState {
     outbox: Arc<Outbox>,
     table: Arc<Table>,
     channel: u32,
+    /// Arrival order on the connection, assigned by `open` (#886).
+    order: u64,
     ended: Mutex<bool>,
     hook: Mutex<CloseHook>,
 }
@@ -93,6 +112,13 @@ impl StreamState {
             hook();
         }
         self.end();
+    }
+
+    fn client_view(&self) -> ClientView {
+        ClientView {
+            client: self.table.client_id,
+            order: self.order,
+        }
     }
 
     fn set_hook(&self, hook: Box<dyn FnOnce() + Send>) {
@@ -154,6 +180,10 @@ impl<T: 'static> StreamSink<T> for SocketSink<T> {
     fn on_close(&self, hook: Box<dyn FnOnce() + Send>) {
         self.state.set_hook(hook);
     }
+
+    fn client_view(&self) -> Option<ClientView> {
+        Some(self.state.client_view())
+    }
 }
 
 impl<T> Drop for SocketSink<T> {
@@ -190,6 +220,7 @@ pub(super) fn open(
         outbox: Arc::clone(outbox),
         table: Arc::clone(table),
         channel,
+        order: table.next_order.fetch_add(1, Ordering::Relaxed),
         ended: Mutex::new(false),
         hook: Mutex::new(CloseHook::Unset),
     });

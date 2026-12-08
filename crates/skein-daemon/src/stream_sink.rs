@@ -22,6 +22,23 @@ pub trait StreamSink<T>: Send + Sync + 'static {
     fn on_close(&self, hook: Box<dyn FnOnce() + Send>) {
         drop(hook);
     }
+
+    /// Which client connection opened this stream, and when; `None` for an
+    /// in-process sink (#886).
+    fn client_view(&self) -> Option<ClientView> {
+        None
+    }
+}
+
+/// Where a stream came from: the identity and the arrival order the frame
+/// hub uses to tell a view a client replaced from one it did not (#886).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ClientView {
+    /// The socket connection, unique within the process.
+    pub client: u64,
+    /// The order in which this stream was opened on that connection, taken
+    /// when the request frame arrived (higher = later).
+    pub order: u64,
 }
 
 /// A boxed sink is a sink, so a dispatcher can pass the client's stream on.
@@ -32,5 +49,9 @@ impl<T: 'static> StreamSink<T> for Box<dyn StreamSink<T>> {
 
     fn on_close(&self, hook: Box<dyn FnOnce() + Send>) {
         (**self).on_close(hook);
+    }
+
+    fn client_view(&self) -> Option<ClientView> {
+        (**self).client_view()
     }
 }

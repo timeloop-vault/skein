@@ -16,7 +16,7 @@ use crate::opencode_sidecar::start::SidecarStartDeps;
 use crate::opencode_sidecar::{OnExit, OpencodeSidecarManager};
 use crate::spawn_env::lookups::{OpencodeVersionDto, opencode_cli_version_impl};
 use crate::spawn_env::state::SpawnEnvState;
-use crate::stream_sink::StreamSink;
+use crate::stream_sink::{ClientView, StreamSink};
 
 /// Wire shape for `pty_spawn`'s return value.
 ///
@@ -112,6 +112,10 @@ impl StreamSink<PtyEvent> for TimedSink {
             crate::perf_spans::PTY_CHUNK_SEND.record(t0.elapsed());
         }
         r
+    }
+
+    fn client_view(&self) -> Option<ClientView> {
+        self.0.client_view()
     }
 }
 

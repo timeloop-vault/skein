@@ -130,6 +130,11 @@ impl PtyOutput {
         self.0.latest_viewer()
     }
 
+    /// How many live viewers the frame hub holds.
+    pub fn viewer_count(&self) -> usize {
+        self.0.viewer_count()
+    }
+
     /// Append a pane notice (#809): queued until the child exits, or taken
     /// at once when it already has.
     pub fn append_notice(&self, bytes: &[u8]) {
