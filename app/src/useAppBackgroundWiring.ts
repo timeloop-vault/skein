@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useGlobalControlCenterShortcut } from "./controlCenter/useGlobalShortcut.ts";
 import { startPhaseMirror } from "./phaseMirror.ts";
+import { startPlanUsageMirror } from "./planUsageMirror.ts";
 import { versionNoticeModeFor } from "./prefs.ts";
 import type { NewToast } from "./toastStack.ts";
 import { useAgentRequests } from "./useAgentRequests.ts";
@@ -77,6 +78,7 @@ export function useAppBackgroundWiring(a: {
 	// Idempotent, so StrictMode's double mount is harmless.
 	useEffect(() => {
 		void startPhaseMirror();
+		void startPlanUsageMirror(); // #900
 	}, []);
 
 	// The webview's half of #328's `skein://agent-request` round trip: the

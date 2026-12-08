@@ -114,6 +114,8 @@ mod open_harness_spawn_tests;
 #[cfg(test)]
 mod open_harness_tests;
 #[cfg(test)]
+mod plan_usage_route_tests;
+#[cfg(test)]
 mod refusal_tests;
 #[cfg(test)]
 mod review_tests;

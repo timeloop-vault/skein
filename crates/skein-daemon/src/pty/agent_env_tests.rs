@@ -299,3 +299,20 @@ fn mouse_clicks_disabled_reads_the_final_env_including_user_extras() {
     );
     assert!(!applied.mouse_clicks_disabled);
 }
+
+#[test]
+fn the_users_status_line_is_set_or_removed() {
+    // #900: the wrapper reads it; a harness without the wrapper must not
+    // inherit an outer Skein's value.
+    let mut builder = CommandBuilder::new("skein-preview");
+    builder.env("SKEIN_USER_STATUSLINE", "outer");
+    super::env::apply_statusline_env(&mut builder, Some("mine --x"));
+    assert_eq!(
+        builder
+            .get_env("SKEIN_USER_STATUSLINE")
+            .and_then(|v| v.to_str()),
+        Some("mine --x")
+    );
+    super::env::apply_statusline_env(&mut builder, None);
+    assert_eq!(builder.get_env("SKEIN_USER_STATUSLINE"), None);
+}

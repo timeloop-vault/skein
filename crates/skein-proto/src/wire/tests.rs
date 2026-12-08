@@ -142,10 +142,10 @@ fn hello_kinds_have_the_smaller_limit() {
 #[test]
 fn hello_json_is_pinned() {
     let hello = Hello::new(ClientKind::App, vec![Capability::Design]);
-    let literal = r#"{"protoVersion":6,"clientKind":"app","capabilities":["design"]}"#;
+    let literal = r#"{"protoVersion":7,"clientKind":"app","capabilities":["design"]}"#;
     assert_eq!(serde_json::to_string(&hello).unwrap(), literal);
     assert_eq!(parse_hello(literal.as_bytes()).unwrap(), hello);
-    assert_eq!(PROTO_VERSION, 6);
+    assert_eq!(PROTO_VERSION, 7);
     assert_eq!(hello.proto_version, PROTO_VERSION);
 }
 
@@ -159,14 +159,14 @@ fn hello_names_every_kind_and_capability() {
             Capability::FilesDirty,
         ],
     );
-    let literal = r#"{"protoVersion":6,"clientKind":"tray","capabilities":["design","capture","filesDirty"]}"#;
+    let literal = r#"{"protoVersion":7,"clientKind":"tray","capabilities":["design","capture","filesDirty"]}"#;
     assert_eq!(serde_json::to_string(&hello).unwrap(), literal);
     assert_eq!(parse_hello(literal.as_bytes()).unwrap(), hello);
     let cli = Hello::new(ClientKind::Cli, vec![]);
-    let literal = r#"{"protoVersion":6,"clientKind":"cli","capabilities":[]}"#;
+    let literal = r#"{"protoVersion":7,"clientKind":"cli","capabilities":[]}"#;
     assert_eq!(serde_json::to_string(&cli).unwrap(), literal);
     // capabilities may be absent
-    let parsed = parse_hello(br#"{"protoVersion":6,"clientKind":"cli"}"#).unwrap();
+    let parsed = parse_hello(br#"{"protoVersion":7,"clientKind":"cli"}"#).unwrap();
     assert_eq!(parsed, cli);
 }
 

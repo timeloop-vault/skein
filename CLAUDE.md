@@ -125,7 +125,9 @@ will tell you:
     │                                #   (encode_response/decode_response, not Reply's serde
     │                                #   form) and Endpoint. Golden tests pin the wire form;
     │                                #   changing it bumps PROTO_VERSION (2 since #796, 3 since #798, 4 since #797, 5 since #800:
-    │                                #   the read-only `rooms` request `list`, every stored room).
+    │                                #   the read-only `rooms` request `list`, every stored room,
+    │                                #   6 in #898, 7 since #900: the `plan_usage` request).
+    │                                #   #900 added plan_usage.rs (PlanUsage, PlanUsageWindow)
     │                                #   #796 added wire/stream.rs (StreamKind,
     │                                #   `Request::stream_kind`, Subscribe, StreamItem and
     │                                #   the stream codecs), the kinds RequestNow 0x20,
@@ -315,6 +317,9 @@ will tell you:
     │                                #   files.dirty every capable client must answer, capture one
     │                                #   at a time), agent_api/client_ask.rs (the asks through it)
     │                                #   and transport/client_calls.rs (ClientCall out, reply in)
+    │                                #   #900 added plan_usage.rs (PlanUsageState: the latest
+    │                                #   status line rate-limit report) and
+    │                                #   harness_config/statusline.rs (the `--settings` status line)
     │                                #   See docs/skeind-crates.md
     ├── crates/skein-review/         # The review model (#211 D3/D4, #212 D6). Tauri-free, pure.
     │   └── src/{content,hunks,      #   content+hunks: classify what is on disk
@@ -802,6 +807,7 @@ will tell you:
     │   ├── agent-api.md             # The #213 agent API: verbs, headers, error codes, and
     │   │                            #   how #215 gets it in front of each harness
     │   ├── context-limit-nudge.md   # The context-limit nudge (#689): rules, per-agent limits (#843), rechecks, flow
+    │   ├── plan-usage.md            # The plan-usage status bar segment (#900): source, injection, windows, limits
     │   ├── markdown-preview.md      # The Files Markdown preview (#861): pipeline, security model, limits
     │   ├── backlog.md               # Parked ideas (read before adding to any plan)
     │   ├── remote-harness.md        # The `remote` harness kind (#568): ssh + tmux, no daemon;
@@ -1458,6 +1464,13 @@ will tell you:
 - **Git ops** go through `crates/skein-git`;
   `crates/skein-daemon/src/git.rs` (re-exported at `app/src-tauri/src/git.rs`) is a thin DTO layer. Anything richer
   than DTO glue belongs in the crate, where it's testable.
+- **Plan usage** (#900): the status bar's plan segment shows the
+  `rate_limits` Claude Code passes to its status line. Skein injects a
+  wrapper (`--settings`, session-scoped) that runs the user's own status
+  line and POSTs the JSON to `/api/harness/plan-usage`; the daemon's
+  `PlanUsageState` keeps the latest report and the app mirrors it.
+  Nothing else is read: no usage endpoint, no credentials. See
+  docs/plan-usage.md.
 
 ## Running it
 

@@ -440,7 +440,12 @@ fn without_a_bound_endpoint_nothing_is_injected() {
 #[test]
 fn claude_wheel_acceleration_is_left_alone_by_default() {
     assert_eq!(
-        claude_settings_args(HarnessKind::Claude, "claude", &SpawnSettings::default()),
+        claude_settings_args(
+            HarnessKind::Claude,
+            "claude",
+            &SpawnSettings::default(),
+            None
+        ),
         Vec::<String>::new()
     );
 }
@@ -452,7 +457,12 @@ fn turning_claude_wheel_acceleration_off_passes_its_setting() {
         ..SpawnSettings::default()
     };
     assert_eq!(
-        claude_settings_args(HarnessKind::Claude, "/opt/homebrew/bin/claude", &settings),
+        claude_settings_args(
+            HarnessKind::Claude,
+            "/opt/homebrew/bin/claude",
+            &settings,
+            None
+        ),
         vec![
             "--settings".to_owned(),
             r#"{"wheelScrollAccelerationEnabled":false}"#.to_owned()
@@ -469,11 +479,107 @@ fn the_wheel_setting_reaches_only_a_real_claude() {
     // The post-exit shell keeps the `claude` kind but runs bash, which
     // would choke on `--settings`.
     assert_eq!(
-        claude_settings_args(HarnessKind::Claude, "/bin/bash", &settings),
+        claude_settings_args(HarnessKind::Claude, "/bin/bash", &settings, None),
         Vec::<String>::new()
     );
     assert_eq!(
-        claude_settings_args(HarnessKind::Opencode, "opencode", &settings),
+        claude_settings_args(HarnessKind::Opencode, "opencode", &settings, None),
         Vec::<String>::new()
     );
+}
+
+/// A bundle whose plugin dir also holds the status line wrapper.
+fn bundle_with_wrapper() -> (tempfile::TempDir, HarnessConfig) {
+    let (tmp, config) = bundle();
+    let script = config
+        .claude_plugin_dir()
+        .expect("plugin dir")
+        .join(statusline::WRAPPER_RELATIVE);
+    std::fs::create_dir_all(script.parent().expect("parent")).expect("mkdir");
+    std::fs::write(
+        &script, "exit 0
+",
+    )
+    .expect("write wrapper");
+    (tmp, config)
+}
+
+#[test]
+fn a_real_claude_with_injection_gets_the_status_line_wrapper() {
+    let (tmp, config) = bundle_with_wrapper();
+    let cwd = tmp.path().join("work");
+    let settings = SpawnSettings {
+        disable_claude_wheel_acceleration: true,
+        ..SpawnSettings::default()
+    };
+    let id = identity();
+    let plan = statusline_plan(
+        HarnessKind::Claude,
+        "claude",
+        Some(&config),
+        &settings,
+        Some(&id),
+        &cwd,
+    )
+    .expect("a plan");
+    assert!(plan.script.ends_with("statusline/skein-statusline.sh"));
+    let args = claude_settings_args(HarnessKind::Claude, "claude", &settings, Some(&plan));
+    assert_eq!(args.len(), 2, "one --settings flag only: {args:?}");
+    assert_eq!(args[0], "--settings");
+    let v: serde_json::Value = serde_json::from_str(&args[1]).expect("json");
+    assert_eq!(v["wheelScrollAccelerationEnabled"], false);
+    assert_eq!(v["statusLine"]["type"], "command");
+}
+
+#[test]
+fn the_status_line_follows_the_plugin_injection_conditions() {
+    let (tmp, config) = bundle_with_wrapper();
+    let cwd = tmp.path();
+    let id = identity();
+    let on = SpawnSettings::default();
+    let plan = |kind, program, config: Option<&HarnessConfig>, s: &SpawnSettings, a| {
+        statusline_plan(kind, program, config, s, a, cwd)
+    };
+    assert!(plan(HarnessKind::Claude, "claude", Some(&config), &on, Some(&id)).is_some());
+    // The post-exit shell, another kind, no endpoint, no bundle.
+    assert!(
+        plan(
+            HarnessKind::Claude,
+            "/bin/bash",
+            Some(&config),
+            &on,
+            Some(&id)
+        )
+        .is_none()
+    );
+    assert!(
+        plan(
+            HarnessKind::Opencode,
+            "opencode",
+            Some(&config),
+            &on,
+            Some(&id)
+        )
+        .is_none()
+    );
+    assert!(plan(HarnessKind::Claude, "claude", Some(&config), &on, None).is_none());
+    assert!(plan(HarnessKind::Claude, "claude", None, &on, Some(&id)).is_none());
+    // Claude injection switched off.
+    let off = SpawnSettings {
+        inject_claude_plugin: false,
+        ..SpawnSettings::default()
+    };
+    assert!(
+        plan(
+            HarnessKind::Claude,
+            "claude",
+            Some(&config),
+            &off,
+            Some(&id)
+        )
+        .is_none()
+    );
+    // A bundle without the wrapper file.
+    let (_t, bare) = bundle();
+    assert!(plan(HarnessKind::Claude, "claude", Some(&bare), &on, Some(&id)).is_none());
 }
