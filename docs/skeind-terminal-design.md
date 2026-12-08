@@ -1262,6 +1262,73 @@ steps above; the text is authoritative (non-normative).
   so it stays the check that the engine and the encoder agree with
   xterm.js, and deleting the raw path does not touch it.
 
+### Viewer lifecycle (#886)
+
+A webview reload never calls `harness_detach`. The app's forwarder
+(`socket_link/forward.rs`) stops only when Tauri's `Channel::send`
+errors, and after a reload it does not (Tauri 2.13.0 evals into the new
+page and returns Ok). So the old stream stayed open and the daemon
+never heard the view was gone: a socket test saw 2 viewers after a
+re-attach on one connection.
+
+A viewer now leaves the hub in three ways:
+
+- `harness_detach`, checked by attach id.
+- Its stream closing: the client closes it, or the connection ends
+  (#800).
+- A re-attach of the same harness from the same connection (#886).
+
+A failed send also marks a viewer dead, and the next settle removes it.
+
+How the re-attach works:
+
+1. A socket sink reports a `ClientView` (`StreamSink::client_view`):
+   its connection, and `order`, the order the stream was opened on that
+   connection. The connection's read loop stamps `order` in
+   `streams::open` before it spawns the request, so it is the true
+   arrival order. An in-process sink has no view.
+2. `FrameHub::attach` calls `Core::replace_older_views`
+   (`pty/frames/state.rs`) before it adds the viewer or picks an owner.
+   Every viewer of the same connection with a lower order is removed:
+   its owner is cleared and its sink dropped, so its stream ends.
+3. If a viewer of the same connection with a higher order is already
+   attached, the newcomer is the stale one. It is not added, its stream
+   ends, and it gets an attach id that matches no viewer.
+
+The rule lives in the hub because it keeps no state outside the viewer.
+The first attempt kept ids in the dispatcher, and a review showed that a
+stale id could detach an unrelated viewer on a restarted PTY, since
+attach ids are per hub.
+
+```mermaid
+sequenceDiagram
+    participant P1 as Page 1
+    participant P2 as Page 2
+    participant C as App connection
+    participant H as FrameHub
+    P1->>C: 1 EnsureRunning, order 1
+    C->>H: attach viewer 1, owner
+    Note over P1,P2: 2 webview reloads, no detach, stream 1 stays open
+    P2->>C: 3 EnsureRunning, order 2
+    C->>H: 4 attach viewer 2
+    H->>H: 5 replace_older_views drops viewer 1, ends its stream
+    H-->>P2: 6 viewer 2 is owner, grid with its own size
+```
+
+Figure 9: a webview reload and the re-attach on the same connection.
+Renders the steps above; the text is authoritative (non-normative).
+
+Consequences:
+
+- Of two requests racing on one connection the later one wins, whichever
+  attaches first.
+- The new view becomes the size owner at once, and its first `grid` is
+  its own size.
+- The replaced viewer's stream ends, which stops the app's forwarder.
+- Viewers of other connections are untouched, so N viewers still holds
+  across clients. Within one connection a harness has one viewer.
+- An in-process sink has no client view and is never affected.
+
 ### Deviations and open points
 
 - The composer check before a send still reads the client's buffer
@@ -1271,12 +1338,9 @@ steps above; the text is authoritative (non-normative).
   engine rows.
 - The "Where it is" lines of T-3 to T-5 above name files that no longer
   exist; they are history.
-- A viewer is removed only by a detach or when a send to its sink fails
-  (the T-3 rule). A webview that reloads without detaching can therefore
-  leave its old viewer attached, and if that viewer owns the size the
-  pane keeps the old grid until input from the new viewer takes
-  ownership. Whether a send to a reloaded page fails is not verified.
-  Raised in the #810 review and left open.
+- A harness that the reloaded page does not mount again keeps its old
+  viewer until that connection ends. Other stream kinds the app forwards
+  are outside the #886 change.
 - The #517 shell-follow hint and the #679 session notice stay React
   overlays, as in T-4.
 - A second viewer still cannot be opened from the desktop app. The

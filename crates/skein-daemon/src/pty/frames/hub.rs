@@ -128,6 +128,15 @@ impl FrameHub {
     /// the size its widget has. With no owner it becomes the owner and its
     /// size is applied first, so it sees one grid and one redraw. Returns the
     /// outcome and the viewer's id (monotonic per hub, the first is 1).
+    ///
+    /// A sink that names its client (`StreamSink::client_view`, #886) also
+    /// replaces that client's earlier views: a reloaded webview opens a new
+    /// stream and never closes the old one. They are removed first, so the
+    /// newcomer is the owner when the old owner was one. If a LATER view of
+    /// the same client is already attached, the newcomer is the stale one (an
+    /// older request that got here late): it is not added and its sink is
+    /// dropped, ending its stream; the id it gets matches no viewer. Sinks
+    /// without a client view neither replace nor are replaced.
     pub fn attach(
         &self,
         sink: Box<dyn StreamSink<PtyEvent>>,
@@ -136,6 +145,15 @@ impl FrameHub {
         let mut core = self.core.lock();
         core.next_id += 1;
         let id = core.next_id;
+        let client_view = sink.client_view();
+        if core.replace_older_views(client_view) {
+            let outcome = core
+                .exited
+                .map_or(AttachOutcome::Live, |e| AttachOutcome::Exited {
+                    code: e.code,
+                });
+            return (outcome, id);
+        }
         let stamp = core.next_stamp();
         if core.owner.is_none() {
             core.owner = Some(id);
@@ -153,6 +171,7 @@ impl FrameHub {
             state: ViewerState::new(),
             stamp,
             dead: false,
+            client_view,
         });
         let idx = core.viewers.len() - 1;
         send_at(&mut core, idx, PtyEvent::Grid { rows, cols });

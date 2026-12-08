@@ -682,6 +682,11 @@ impl PtyManager {
         self.output(id)?.attach_id()
     }
 
+    /// How many live viewers the PTY's frame hub holds (0 for an unknown id).
+    pub fn viewer_count(&self, id: &str) -> usize {
+        self.output(id).map_or(0, |o| o.viewer_count())
+    }
+
     /// Clear the PTY's sink only if `attach_id` is still the current
     /// attachment. Returns whether it was cleared.
     pub fn detach_if(&self, id: &str, attach_id: u64) -> bool {

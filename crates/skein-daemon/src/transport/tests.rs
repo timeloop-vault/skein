@@ -10,6 +10,7 @@ mod e2e_events;
 mod e2e_frames;
 mod e2e_latency;
 mod e2e_pty;
+mod e2e_reattach;
 mod in_flight;
 mod lifecycle;
 mod ordered;

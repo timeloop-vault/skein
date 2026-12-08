@@ -286,6 +286,11 @@ will tell you:
     │                                #   pty/sink_slot, `run_coalescer`, prompt_delivery/paste_mode
     │                                #   (no PTY reads as no bracketed paste, so the gate refuses)
     │                                #   and the client screenReading / hermesLaunchPoll inputs.
+    │                                #   #886: FrameHub::attach replaces the same connection's
+    │                                #   earlier viewer of that PTY (pty/frames/state.rs
+    │                                #   replace_older_views), keyed by StreamSink::client_view
+    │                                #   (ClientView: connection + stream open order, stamped
+    │                                #   in transport/streams.rs)
     │                                #   Added harness_phase/launch_watch.rs (the Hermes launch
     │                                #   stand-in: `PhaseMachine::tick` samples the stored reading
     │                                #   once per `TICK_INTERVAL_MS`, two `waiting` in a row fire
@@ -920,8 +925,11 @@ will tell you:
   enum `{kind:"data",chunk}` / `{kind:"exit",code}` — that is one
   viewer's sink (the data are VT-subset frames since #810, not raw
   bytes). Unmounting a view calls `harness_detach` with its attach id and
-  never kills; the other viewers stay attached. A harness stops when its record is removed, its room is
-  archived, or its `desiredRun` is stopped (or `harness_stop`). With no
+  never kills; the other viewers stay attached. A view that re-attaches
+  without detaching (a webview reload) replaces its connection's earlier
+  viewer of that harness (#886). A harness stops when its record is
+  removed, its room is archived, or its `desiredRun` is stopped (or
+  `harness_stop`). With no
   view attached the PTY's one engine still parses the output, keeps the
   screen and answers device queries (ConPTY's startup cursor query too);
   an attach starts with a `grid` event and a full redraw frame (no

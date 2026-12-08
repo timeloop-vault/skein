@@ -112,8 +112,10 @@ pub(super) async fn dispatch(
     {
         let sink = pty_sink(name, stream)?;
         // A view whose stream goes away (a socket connection ending) is
-        // detached, so no stale viewer stays (#800). The attach id is only
-        // known once the ensure returns.
+        // detached, so no stale viewer stays (#800). A view the same
+        // connection replaces by attaching again (a reloaded webview never
+        // closes its old stream) is dropped by `FrameHub::attach` (#886).
+        // The attach id is only known once the ensure returns.
         let view = Arc::new(Mutex::new(ViewState::Pending));
         sink.on_close(Box::new({
             let (runner, harness_id, view) = (runner.clone(), harness_id.clone(), view.clone());
