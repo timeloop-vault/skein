@@ -51,6 +51,7 @@ mod harness_log;
 mod hermes_actions;
 mod hermes_profile;
 mod phase;
+mod plan_usage;
 mod pty;
 mod resume;
 mod review;
@@ -116,6 +117,8 @@ pub struct Dispatcher {
     pub(crate) harness_runner: Arc<HarnessRunner>,
     /// The phase machine's service (the same `Arc`).
     pub(crate) phase: Arc<PhaseService>,
+    /// The plan-usage model (the same `Arc`; #900).
+    pub(crate) plan_usage: Arc<crate::plan_usage::PlanUsageState>,
     /// The delivery worker's handle (a clone sharing the daemon's worker).
     pub(crate) delivery: DeliveryHandle,
     /// The event seq stamper (the same `Arc`).
@@ -154,6 +157,7 @@ impl Dispatcher {
             preview_endpoint: d.preview_endpoint.clone(),
             harness_runner: Arc::clone(&d.harness_runner),
             phase: Arc::clone(&d.phase),
+            plan_usage: Arc::clone(&d.plan_usage),
             delivery: d.delivery.clone(),
             event_seq: Arc::clone(&d.event_seq),
             pty: d.pty.clone(),
@@ -244,6 +248,10 @@ impl Dispatcher {
                 Request::Daemon(r) => {
                     reject_stream(name, stream.as_ref())?;
                     daemon::dispatch(&this, &r)
+                }
+                Request::PlanUsage(r) => {
+                    reject_stream(name, stream.as_ref())?;
+                    plan_usage::dispatch(&this, &r)
                 }
             }
         }

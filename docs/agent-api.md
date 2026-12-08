@@ -1468,6 +1468,30 @@ each), and the nested claude also has Skein's MCP review/mail tools
 loaded under the harness's room token (the token is in the shell env
 regardless).
 
+## The plan-usage report (#900)
+
+`POST /api/harness/plan-usage` is not an agent verb either. It is how a
+Claude harness tells Skein how much of the subscription's limit windows
+is used. The caller is the status line wrapper Skein injects with
+`--settings` (`skein-statusline.sh`), not Claude Code itself and not the
+agent.
+
+The bearer token (`Authorization: Bearer <room token>`) is required.
+`X-Skein-Harness` is attribution only and need not name a harness of the
+room (the permission route answers 400 for that; this one does not). Any
+holder of a room token, including an agent in that room, can post a
+report, and the latest report wins account-wide; this is accepted because
+the figure is display only. The body is Claude Code's whole
+status line JSON; only `rate_limits` is read. Once authenticated the
+route always answers `204 No Content`: a body without `rate_limits`, or
+one that is not JSON, changes nothing. The body is never logged, because
+the status line carries paths and the session's working directory.
+
+The daemon keeps the latest report from any Claude harness, since usage
+belongs to the account, and emits `skein://plan-usage` when the windows
+change or every 60 s. `plan_usage_snapshot` reads the latest report back.
+How it is injected, what is shown and its limits: [plan-usage.md](plan-usage.md).
+
 ## What it will not do
 
 There is no `resolve` and no `approve`, and there never will be here.

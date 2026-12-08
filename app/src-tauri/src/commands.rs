@@ -28,6 +28,8 @@
 //!   recent-rows queries.
 //! - `harness_phase` — client-only inputs to the daemon's phase
 //!   machine (#732).
+//! - `plan_usage` — the Claude plan's rate-limit windows, read from the
+//!   daemon (#900).
 //! - `delivery` — the daemon's prompt and mail delivery (#733): manual
 //!   send, deliver-now, the client's draft facts, the held-mail snapshot.
 //! - `fs` — the Files overlay's list / read / write commands (#185, #409).
@@ -49,6 +51,7 @@ pub(crate) mod harness_log;
 pub(crate) mod harness_phase;
 pub(crate) mod harness_runner;
 pub(crate) mod link;
+pub(crate) mod plan_usage;
 pub(crate) mod pty;
 pub(crate) mod rooms;
 pub(crate) mod spawn_env;

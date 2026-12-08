@@ -321,7 +321,21 @@ impl PtyManager {
         let mut hermes_hooks = false;
         // #569: Claude Code preferences from Skein's own Settings. Not
         // part of `injection`, so they never count toward `injected`.
-        let claude_settings = crate::harness_config::claude_settings_args(kind, program, settings);
+        // #900: plus Skein's status line wrapper, in the same `--settings`.
+        let statusline = crate::harness_config::statusline_plan(
+            kind,
+            program,
+            harness_config,
+            settings,
+            agent,
+            cwd,
+        );
+        let claude_settings = crate::harness_config::claude_settings_args(
+            kind,
+            program,
+            settings,
+            statusline.as_ref(),
+        );
         let args: Vec<String> = stored_args
             .iter()
             .cloned()
@@ -419,6 +433,12 @@ impl PtyManager {
         for (key, value) in &secret_env {
             builder.env(key, value);
         }
+        // #900: the user's own status line, for the wrapper to run. Only
+        // `kind`s that got the wrapper set it; every other spawn removes it.
+        env::apply_statusline_env(
+            &mut builder,
+            statusline.as_ref().and_then(|p| p.user_command()),
+        );
 
         // #626: Hermes has no session-scoped injection; its review tools
         // live in the `skein` profile's config file. Make that ready

@@ -171,6 +171,7 @@ pub fn run() {
             harness_actions_hermes::hermes_actions_turn_end,
             commands::harness_phase::harness_phase_input,
             commands::harness_phase::harness_phase_snapshot,
+            commands::plan_usage::plan_usage_snapshot,
             // Prompt and mail delivery (#733)
             commands::delivery::harness_send_prompt,
             commands::delivery::harness_gate_check,

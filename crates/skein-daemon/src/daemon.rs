@@ -175,6 +175,9 @@ pub struct Daemon {
     /// same `Arc` the runner and the hook routes feed; manage it so commands
     /// can reach it.
     pub phase: Arc<PhaseService>,
+    /// The plan-usage model (#900): the same `Arc` the agent API's status
+    /// line route reports into.
+    pub plan_usage: Arc<crate::plan_usage::PlanUsageState>,
     pub pty: PtyManager,
     pub sidecars: OpencodeSidecarManager,
     pub watcher: WatcherManager,
@@ -408,6 +411,9 @@ impl Daemon {
         let rooms = RoomStore::new(Arc::clone(&state.db), state.events.clone());
         // #732: the phase machine, fed by the runner and the hooks.
         let phase = PhaseService::new(Arc::clone(&state.db), state.events.clone());
+        // #900: the plan-usage model, fed by the status line hook route and
+        // read by the dispatcher.
+        let plan_usage = Arc::new(crate::plan_usage::PlanUsageState::default());
         // #732: the daemon polls a Hermes harness's delegated work itself.
         let hermes_work = Arc::new(HermesWorkAttacher::new(
             state.hermes_work.clone(),
@@ -432,6 +438,7 @@ impl Daemon {
                     events,
                     spawn_env,
                     clients: Arc::clone(&clients),
+                    plan_usage: Arc::clone(&plan_usage),
                     phase_tap: PhaseTap {
                         service: Arc::clone(&phase),
                         rooms: Arc::clone(&rooms),
@@ -544,6 +551,7 @@ impl Daemon {
         ));
         Ok(Self {
             phase,
+            plan_usage,
             harness_config: state.harness_config,
             spawn_env: daemon_env,
             rooms,

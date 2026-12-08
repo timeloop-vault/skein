@@ -468,12 +468,41 @@ pub fn injection_for(
     }
 }
 
-/// Claude Code's own wheel acceleration, switched off (#569). It adds
-/// 0.3 line per wheel report while reports arrive under 40 ms apart and
-/// resets after any longer gap — and a trackpad's report stream sits
-/// right on that threshold, so the scroll speed keeps ramping and
-/// resetting under a steady finger.
-const CLAUDE_NO_WHEEL_ACCELERATION: &str = r#"{"wheelScrollAccelerationEnabled":false}"#;
+/// The status line wrapper plan for one Claude spawn (#900), or `None`.
+///
+/// Same condition as `--plugin-dir` in [`injection_for`]: a real `claude`
+/// (never the post-exit shell), the Claude injection switched on, a bound
+/// agent identity and a resolved plugin directory that actually contains
+/// the wrapper. Reads the user's own settings files for their status line
+/// (`CLAUDE_CONFIG_DIR` or `~/.claude`, plus `cwd/.claude`); never fails.
+pub fn statusline_plan(
+    kind: HarnessKind,
+    program: &str,
+    config: Option<&HarnessConfig>,
+    settings: &SpawnSettings,
+    agent: Option<&HarnessIdentity>,
+    cwd: &Path,
+) -> Option<statusline::StatuslinePlan> {
+    let is_claude =
+        kind == HarnessKind::Claude && kind.program().is_some_and(|p| program_is(program, p));
+    if !is_claude || !settings.inject_claude_plugin || agent.is_none() {
+        return None;
+    }
+    let script = config?
+        .claude_plugin
+        .as_ref()?
+        .join(statusline::WRAPPER_RELATIVE);
+    if !script.is_file() {
+        tracing::warn!(script = %script.display(), "harness config: status line wrapper missing");
+        return None;
+    }
+    let user = statusline::read_user_statusline(
+        cwd,
+        std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from),
+        crate::spawn_env::state::home_dir(),
+    );
+    Some(statusline::StatuslinePlan { script, user })
+}
 
 /// Claude Code arguments that come from Skein's own Settings rather
 /// than from [`injection_for`]'s review-API plumbing.
@@ -485,22 +514,25 @@ const CLAUDE_NO_WHEEL_ACCELERATION: &str = r#"{"wheelScrollAccelerationEnabled":
 /// by default. Same kind-and-program gate as `injection_for`; a
 /// `claude` typed in the post-exit shell goes without, since
 /// `--settings` has no environment form to hand the shell instead.
+///
+/// One `--settings` flag carries everything: the wheel key and, from
+/// `statusline` (see [`statusline_plan`]), Skein's status line wrapper.
 pub fn claude_settings_args(
     kind: HarnessKind,
     program: &str,
     settings: &SpawnSettings,
+    statusline: Option<&statusline::StatuslinePlan>,
 ) -> Vec<String> {
     let is_claude =
         kind == HarnessKind::Claude && kind.program().is_some_and(|p| program_is(program, p));
-    if is_claude && settings.disable_claude_wheel_acceleration {
-        vec![
-            "--settings".to_owned(),
-            CLAUDE_NO_WHEEL_ACCELERATION.to_owned(),
-        ]
-    } else {
-        Vec::new()
+    if !is_claude {
+        return Vec::new();
     }
+    statusline::settings_json(settings.disable_claude_wheel_acceleration, statusline)
+        .map_or_else(Vec::new, |json| vec!["--settings".to_owned(), json])
 }
+
+pub mod statusline;
 
 #[cfg(test)]
 mod tests;

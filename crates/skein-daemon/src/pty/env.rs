@@ -16,6 +16,18 @@ use super::probe::ProbeOutcome;
 #[cfg(not(target_os = "windows"))]
 use super::probe::probe_shell;
 
+/// #900: hand the status line wrapper the user's own status line command,
+/// or remove the variable so an outer Skein's value (or one the user
+/// exported) cannot leak into a harness that has none. Called after
+/// `apply_env` and the Windows rebuild, so neither drops it.
+pub(super) fn apply_statusline_env(builder: &mut CommandBuilder, user_command: Option<&str>) {
+    let key = crate::harness_config::statusline::USER_STATUSLINE_VAR;
+    match user_command {
+        Some(command) => builder.env(key, command),
+        None => builder.env_remove(key),
+    }
+}
+
 /// What `apply_env` did, for logging and for the Settings preview.
 pub struct AppliedEnv {
     pub path: OsString,
@@ -79,6 +91,8 @@ pub const RESERVED_ENV_KEYS: &[&str] = &[
     "SKEIN_REVIEW_TOKEN",
     "SKEIN_ROOM_ID",
     "SKEIN_HARNESS_ID",
+    // #900: the user's own status line, set or removed by every spawn.
+    "SKEIN_USER_STATUSLINE",
     // #535: the build this harness runs under; always set by Skein.
     "SKEIN_VERSION",
 ];

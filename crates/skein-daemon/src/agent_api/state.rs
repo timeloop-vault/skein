@@ -131,6 +131,9 @@ pub struct AgentApiState {
     /// Where the Claude permission and Hermes hooks are also fed to the
     /// daemon's phase machine (#732). `None` in a unit test.
     pub(crate) phase_tap: Option<super::phase_tap::PhaseTap>,
+    /// The plan-usage model the status line hook reports into (#900); the
+    /// same `Arc` the dispatcher answers `planUsage.snapshot` from.
+    pub plan_usage: Arc<crate::plan_usage::PlanUsageState>,
     /// Told `(room id, harness id)` of every mailbox change, whatever the
     /// path (#733): the daemon's prompt delivery. Bound late, once.
     mail_hook: std::sync::OnceLock<MailHook>,
@@ -257,6 +260,7 @@ pub struct AgentApiStateArgs {
     pub spawn_env: Arc<crate::spawn_env::state::SpawnEnvState>,
     pub clients: Arc<ClientRouter>,
     pub phase_tap: super::phase_tap::PhaseTap,
+    pub plan_usage: Arc<crate::plan_usage::PlanUsageState>,
 }
 
 impl AgentApiState {
@@ -269,6 +273,7 @@ impl AgentApiState {
             spawn_env: Some(args.spawn_env),
             clients: Some(args.clients),
             phase_tap: Some(args.phase_tap),
+            plan_usage: args.plan_usage,
             mail_hook: std::sync::OnceLock::new(),
             daemon_handles: std::sync::OnceLock::new(),
             pending_requests: parking_lot::Mutex::new(HashMap::new()),
@@ -295,6 +300,7 @@ impl AgentApiState {
             spawn_env: None,
             clients: None,
             phase_tap: None,
+            plan_usage: Arc::default(),
             mail_hook: std::sync::OnceLock::new(),
             daemon_handles: std::sync::OnceLock::new(),
             pending_requests: parking_lot::Mutex::new(HashMap::new()),

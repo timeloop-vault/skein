@@ -1,0 +1,17 @@
+.sk-planusage {
+	white-space: nowrap;
+	cursor: default;
+}
+.sk-planusage-label,
+.sk-planusage-dim {
+	color: var(--fg-3);
+}
+.sk-planusage-ok {
+	color: var(--fg-2);
+}
+.sk-planusage-warn {
+	color: var(--warn);
+}
+.sk-planusage-high {
+	color: var(--err);
+}

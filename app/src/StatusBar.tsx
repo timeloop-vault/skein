@@ -7,6 +7,7 @@ import { HARNESS_KINDS } from "./data.tsx";
 import { EnvProfileChip } from "./EnvProfileChip.tsx";
 import { AgentStatusBarSeg, LiveStatusBarChip } from "./HarnessColumn.tsx";
 import { harnessActivity, statusLabel } from "./harnessActivity.ts";
+import { PlanUsageSeg } from "./PlanUsageSeg.tsx";
 import type { Harness, Room } from "./types.ts";
 import "./StatusBar.css";
 
@@ -68,6 +69,7 @@ export const StatusBar = ({
 				</span>
 			)}
 			<span className="spacer" />
+			<PlanUsageSeg />
 			<EnvProfileChip activeHarness={activeHarness} onSwitch={onSwitchEnvProfile} />
 			{notifyUrgent &&
 				(() => {

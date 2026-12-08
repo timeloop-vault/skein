@@ -35,6 +35,7 @@ mod hermes_hooks;
 mod hooks;
 mod info;
 mod mail;
+mod plan_usage;
 mod review;
 mod rooms;
 
@@ -61,6 +62,7 @@ use hermes_hooks::api_harness_hermes_turn;
 use hooks::{api_harness_permission, api_harness_session_end, api_harness_session_start};
 use info::api_info;
 use mail::{api_message_history, api_read_messages, api_send_message};
+use plan_usage::api_harness_plan_usage;
 use review::{
     api_addressed, api_diff, api_get, api_list, api_reply, api_resolve, api_signoff, api_status,
 };
@@ -155,6 +157,7 @@ pub fn router(state: Arc<AgentApiState>) -> Router {
                     post(api_harness_session_start),
                 )
                 .route("/api/harness/hermes-turn", post(api_harness_hermes_turn))
+                .route("/api/harness/plan-usage", post(api_harness_plan_usage))
                 // Before the (raised) body limit matters: handlers read
                 // the body, this runs first, so an unauthenticated
                 // caller never gets 64 MiB buffered.

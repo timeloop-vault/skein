@@ -22,6 +22,7 @@ pub mod harness_log;
 pub mod hermes_actions;
 pub mod hermes_profile;
 pub mod phase;
+pub mod plan_usage;
 pub mod pty;
 pub mod resume;
 pub mod review;
@@ -43,6 +44,7 @@ pub use harness_log::HarnessLogRequest;
 pub use hermes_actions::HermesActionsRequest;
 pub use hermes_profile::HermesProfileRequest;
 pub use phase::PhaseRequest;
+pub use plan_usage::PlanUsageRequest;
 pub use pty::PtyRequest;
 pub use resume::ResumeRequest;
 pub use review::ReviewRequest;
@@ -76,6 +78,7 @@ pub enum Request {
     AgentApi(AgentApiRequest),
     Design(DesignRequest),
     Daemon(DaemonRequest),
+    PlanUsage(PlanUsageRequest),
 }
 
 /// A request's group and command, displayed as `group.command`. It is `Copy`
@@ -125,6 +128,7 @@ impl Request {
             Self::AgentApi(r) => RequestName::new("agentApi", r.name()),
             Self::Design(r) => RequestName::new("design", r.name()),
             Self::Daemon(r) => RequestName::new("daemon", r.name()),
+            Self::PlanUsage(r) => RequestName::new("planUsage", r.name()),
         }
     }
 

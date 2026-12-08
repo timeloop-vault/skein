@@ -271,6 +271,16 @@ fn phase_requests_round_trip() {
 }
 
 #[test]
+fn plan_usage_requests_round_trip() {
+    let req = Request::PlanUsage(PlanUsageRequest::Snapshot);
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "planUsage", "request": {"type": "snapshot"}})
+    );
+    assert_eq!(req.name(), "planUsage.snapshot");
+}
+
+#[test]
 fn delivery_requests_round_trip_with_camel_case_fields() {
     let req = Request::Delivery(DeliveryRequest::GateCheck {
         harness_id: "h".into(),
