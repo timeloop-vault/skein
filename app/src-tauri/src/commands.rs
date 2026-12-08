@@ -15,7 +15,7 @@
 //!
 //! # Where things are
 //!
-//! - `link` — the `Link` forwarders share: `call_json` / `now_json`.
+//! - `link` — the `Link` forwarders share: `call_json` / `send_ordered`.
 //! - `app` — `ping` and `frontend_log` (#362).
 //! - `daemon` — the connection to skeind (#800): state, status, stop, start
 //!   and restart, over the managed `Supervisor`.

@@ -6,7 +6,7 @@
 use skein_proto::Request;
 use skein_proto::request::PtyRequest;
 
-use super::link::{Link, call_json, now_json};
+use super::link::{Link, call_json, send_ordered};
 
 fn pty(request: PtyRequest) -> Request {
     Request::Pty(request)
@@ -15,9 +15,10 @@ fn pty(request: PtyRequest) -> Request {
 /// Forward stdin bytes to the child. `data` is the raw string xterm.js
 /// gives us from `term.onData`.
 ///
-/// Deliberately sync (#171): keystroke ordering to a PTY must stay
-/// FIFO, and async scheduling could let two writes to the same PTY
-/// invert.
+/// Deliberately sync (#171): the main thread queues the frames in call
+/// order, so keystrokes to a PTY stay FIFO. Non-blocking since #907: it
+/// returns once the frame is queued, because waiting on the reply could
+/// deadlock the main thread on macOS.
 #[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
 pub(crate) fn pty_write(
@@ -25,19 +26,19 @@ pub(crate) fn pty_write(
     data: String,
     attach_id: Option<u64>,
     link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
+) {
     let request = PtyRequest::Write {
         id,
         data,
         attach_id,
     };
     let t0 = std::time::Instant::now();
-    let res = now_json(&link, pty(request), None);
+    send_ordered(&link, pty(request), "pty_write");
     crate::perf_spans::PTY_WRITE.record(t0.elapsed());
-    res
 }
 
-// Deliberately sync (#171): same FIFO-ordering reasoning as `pty_write`.
+// Deliberately sync (#171, #907): same queue-in-call-order, never-wait
+// reasoning as `pty_write`.
 #[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
 pub(crate) fn pty_resize(
@@ -46,32 +47,30 @@ pub(crate) fn pty_resize(
     cols: u16,
     attach_id: Option<u64>,
     link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
+) {
     let request = PtyRequest::Resize {
         id,
         rows,
         cols,
         attach_id,
     };
-    now_json(&link, pty(request), None)
+    send_ordered(&link, pty(request), "pty_resize");
 }
 
-/// Ask the daemon for a full redraw frame for one viewer (#808). `false`
-/// for an unknown PTY, a raw-mode PTY or an unknown viewer.
+/// Ask the daemon for a full redraw frame for one viewer (#808). Returns
+/// null at once; the reply (`false` for an unknown PTY, a raw-mode PTY or
+/// an unknown viewer) is not waited for.
 ///
-/// Deliberately sync (#171): same ordering reasoning as `pty_write`.
+/// Deliberately sync (#171, #907): same queue-in-call-order, never-wait
+/// reasoning as `pty_write`.
 #[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
-pub(crate) fn pty_request_redraw(
-    id: String,
-    attach_id: u64,
-    link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
-    now_json(
+pub(crate) fn pty_request_redraw(id: String, attach_id: u64, link: tauri::State<'_, Link>) {
+    send_ordered(
         &link,
         pty(PtyRequest::RequestRedraw { id, attach_id }),
-        None,
-    )
+        "pty_request_redraw",
+    );
 }
 
 /// Look for an opencode TUI among the descendants of one PTY's child and

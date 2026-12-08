@@ -21,6 +21,10 @@ async fn an_empty_link_answers_at_once_with_an_error() {
         link.request_now(read_request(), None),
         Err(NOT_CONNECTED.to_owned())
     );
+    assert_eq!(
+        link.request_ordered(read_request()).await,
+        Err(NOT_CONNECTED.to_owned())
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

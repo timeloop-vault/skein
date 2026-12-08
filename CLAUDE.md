@@ -230,8 +230,11 @@ will tell you:
     │                                #   module per command group, one exhaustive match, and
     │                                #   `ClientStream`, the typed sink a streaming command
     │                                #   passes beside its request) and, in transport.rs, the
-    │                                #   `DaemonLink` trait (`request`, and `request_now` for
-    │                                #   commands that must stay sync) with `InProcessLink`
+    │                                #   `DaemonLink` trait (`request`, `request_now` (in-process,
+    │                                #   non-yielding) and, since #907, `request_ordered` (queues a
+    │                                #   RequestNow frame in call order without blocking; the app's
+    │                                #   pty_write/resize/redraw use it, and no Tauri command blocks
+    │                                #   the main thread on the daemon) with `InProcessLink`
     │                                #   #795 made transport.rs transport/ (mod.rs is the old
     │                                #   file) and added SocketServer (claim, attach, serve; bind = both), the
     │                                #   listeners (listener_win/listener_unix), connection.rs

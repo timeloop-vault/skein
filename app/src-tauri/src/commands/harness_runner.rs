@@ -9,7 +9,7 @@ use skein_proto::request::RunnerRequest;
 use skein_proto::rooms::LaunchMode;
 use tauri::ipc::Channel;
 
-use super::link::{Link, call_json, call_json_stream, now_json};
+use super::link::{Link, call_json, call_json_stream};
 use crate::tauri_stream_sink::TauriChannelSink;
 
 fn runner(request: RunnerRequest) -> Request {
@@ -81,9 +81,8 @@ pub(crate) async fn harness_session_report(
 /// The view went away: clear the terminal's sink. Never kills. `true` when a
 /// sink was cleared. With `attach_id` (from `harness_ensure_running`) it only
 /// clears that attachment, so a late detach cannot blank a newer view.
-#[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
-pub(crate) fn harness_detach(
+pub(crate) async fn harness_detach(
     harness_id: String,
     attach_id: Option<u64>,
     link: tauri::State<'_, Link>,
@@ -92,5 +91,5 @@ pub(crate) fn harness_detach(
         harness_id,
         attach_id,
     };
-    now_json(&link, runner(request), None)
+    call_json(&link, runner(request)).await
 }

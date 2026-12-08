@@ -9,20 +9,19 @@ use skein_proto::Request;
 use skein_proto::request::DesignRequest;
 use tauri::ipc::Channel;
 
-use crate::commands::link::{Link, call_json, now_json};
+use crate::commands::link::{Link, call_json, call_json_stream};
 use crate::tauri_stream_sink::TauriChannelSink;
 
 fn design(request: DesignRequest) -> Request {
     Request::Design(request)
 }
 
-#[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
-pub fn design_preview_base(
+pub async fn design_preview_base(
     room_id: String,
     link: tauri::State<'_, Link>,
 ) -> Result<serde_json::Value, String> {
-    now_json(&link, design(DesignRequest::PreviewBase { room_id }), None)
+    call_json(&link, design(DesignRequest::PreviewBase { room_id })).await
 }
 
 #[tauri::command]
@@ -33,17 +32,12 @@ pub async fn design_list_entries(
     call_json(&link, design(DesignRequest::ListEntries { room_id })).await
 }
 
-#[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
-pub fn design_watch_start(
+pub async fn design_watch_start(
     room_id: String,
     on_change: Channel<()>,
     link: tauri::State<'_, Link>,
 ) -> Result<serde_json::Value, String> {
     let sink = ClientStream::Unit(Box::new(TauriChannelSink::new(on_change)));
-    now_json(
-        &link,
-        design(DesignRequest::WatchStart { room_id }),
-        Some(sink),
-    )
+    call_json_stream(&link, design(DesignRequest::WatchStart { room_id }), sink).await
 }

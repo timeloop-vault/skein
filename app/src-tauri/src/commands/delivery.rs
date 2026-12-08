@@ -2,13 +2,12 @@
 //! send, "deliver held mail now", the client-only facts the gate needs
 //! (composer draft, keystroke counter) and the held-mail snapshot.
 //! Forwarders to the daemon's dispatcher (#794); the logic is in
-//! `skein-daemon`'s `dispatch/delivery.rs`. The two plain `fn`s forward with
-//! `now_json`, the async ones with `call_json`.
+//! `skein-daemon`'s `dispatch/delivery.rs`. All forward with `call_json`.
 
 use skein_proto::Request;
 use skein_proto::request::DeliveryRequest;
 
-use super::link::{Link, call_json, now_json};
+use super::link::{Link, call_json};
 
 fn delivery(request: DeliveryRequest) -> Request {
     Request::Delivery(request)
@@ -62,8 +61,7 @@ pub(crate) async fn mail_deliver_now(
 /// command: the daemon takes one mutex and sends on a channel, never waits.
 /// `draft` is `{held, reason?}`, decoded by the dispatcher.
 #[tauri::command]
-#[allow(clippy::needless_pass_by_value)]
-pub(crate) fn harness_client_facts(
+pub(crate) async fn harness_client_facts(
     harness_id: String,
     draft: serde_json::Value,
     user_input_seq: u64,
@@ -76,15 +74,14 @@ pub(crate) fn harness_client_facts(
         user_input_seq,
         report,
     };
-    now_json(&link, delivery(request), None)
+    call_json(&link, delivery(request)).await
 }
 
 /// Harness ids whose mail is currently held by the draft guard, with the
 /// event seq they are current to (read before the set, in the daemon).
 #[tauri::command]
-#[allow(clippy::needless_pass_by_value)]
-pub(crate) fn mail_held_snapshot(
+pub(crate) async fn mail_held_snapshot(
     link: tauri::State<'_, Link>,
 ) -> Result<serde_json::Value, String> {
-    now_json(&link, delivery(DeliveryRequest::MailHeldSnapshot), None)
+    call_json(&link, delivery(DeliveryRequest::MailHeldSnapshot)).await
 }

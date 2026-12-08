@@ -6,7 +6,7 @@
 use skein_proto::Request;
 use skein_proto::request::ReviewRequest as R;
 
-use crate::commands::link::{Link, call_json, now_json};
+use crate::commands::link::{Link, call_json};
 
 type Json = Result<serde_json::Value, String>;
 
@@ -64,13 +64,12 @@ pub async fn review_reject(
 }
 
 /// Start watching `cwd` for review discovery (#221). Also runs one catch-up
-/// sweep immediately, off the async runtime. Stays a plain `fn`.
-#[allow(clippy::needless_pass_by_value)]
+/// sweep immediately, off the async runtime.
 #[tauri::command]
-pub fn review_discovery_start(room_id: String, cwd: String, link: tauri::State<'_, Link>) -> Json {
-    now_json(
-        &link,
-        Request::Review(R::DiscoveryStart { room_id, cwd }),
-        None,
-    )
+pub async fn review_discovery_start(
+    room_id: String,
+    cwd: String,
+    link: tauri::State<'_, Link>,
+) -> Json {
+    call_json(&link, Request::Review(R::DiscoveryStart { room_id, cwd })).await
 }

@@ -10,22 +10,20 @@
 //! `read_messages`, over the agent-facing surface, does that.
 //!
 //! Forwarders to the daemon's dispatcher (#794); the logic is in
-//! `skein-daemon`'s `dispatch/agent_api.rs`. The two plain `fn`s forward
-//! with `now_json`, the async ones with `call_json`.
+//! `skein-daemon`'s `dispatch/agent_api.rs`. All forward with `call_json`.
 
 use skein_proto::Request;
 use skein_proto::request::AgentApiRequest;
 
-use crate::commands::link::{Link, call_json, now_json};
+use crate::commands::link::{Link, call_json};
 
 fn api(request: AgentApiRequest) -> Request {
     Request::AgentApi(request)
 }
 
-#[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
-pub fn agent_api_status(link: tauri::State<'_, Link>) -> Result<serde_json::Value, String> {
-    now_json(&link, api(AgentApiRequest::Status), None)
+pub async fn agent_api_status(link: tauri::State<'_, Link>) -> Result<serde_json::Value, String> {
+    call_json(&link, api(AgentApiRequest::Status)).await
 }
 
 /// How much unread mail a harness has, and who it's from (#329).
@@ -62,9 +60,8 @@ pub async fn mail_last_status_by_room(
 /// A request that reached this client over the daemon's socket (#797) is
 /// waiting in `SocketAgentCalls`: it is answered there, by the same rule
 /// (`socket_calls::completion`). Any other id goes over the link.
-#[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
-pub fn agent_request_complete(
+pub async fn agent_request_complete(
     id: String,
     ok: Option<serde_json::Value>,
     error: Option<String>,
@@ -75,9 +72,9 @@ pub fn agent_request_complete(
         call.reply(crate::socket_calls::completion(ok, error));
         return Ok(serde_json::Value::Null);
     }
-    now_json(
+    call_json(
         &link,
         api(AgentApiRequest::RequestComplete { id, ok, error }),
-        None,
     )
+    .await
 }

@@ -33,14 +33,19 @@ pub(crate) async fn call_json_stream(
     json_reply(link.request(request, Some(stream)).await)
 }
 
-/// A synchronous command's whole body: send and unwrap without yielding.
-/// For commands that are plain `fn` and must stay so.
-pub(crate) fn now_json(
-    link: &Link,
-    request: Request,
-    stream: Option<ClientStream>,
-) -> Result<serde_json::Value, String> {
-    json_reply(link.request_now(request, stream))
+/// Fire-and-forget for the sync commands that must keep call order (#907):
+/// the request is queued on the calling thread, in order, and a task logs
+/// a failed reply. Nothing waits, so the main thread cannot deadlock on it.
+/// The failure is logged at debug, not warn: typing into an exited or unknown
+/// PTY, or while the daemon is disconnected, would otherwise log one warning
+/// per keystroke.
+pub(crate) fn send_ordered(link: &Link, request: Request, what: &'static str) {
+    let reply = link.request_ordered(request);
+    tauri::async_runtime::spawn(async move {
+        if let Err(e) = reply.await {
+            tracing::debug!("{what}: {e}");
+        }
+    });
 }
 
 /// An async command that answers with raw bytes (an `ArrayBuffer` in the webview).

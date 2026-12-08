@@ -7,8 +7,9 @@
 //! sees both.
 //!
 //! The supervisor (`daemon_conn`) installs it once connected (#800). Plain
-//! requests, streaming commands (a request with a `ClientStream`, #796) and the synchronous `request_now`
-//! path all travel. A stream's items are decoded and handed to the command's
+//! requests, streaming commands (a request with a `ClientStream`, #796) and
+//! `request_ordered` all travel. The synchronous `request_now` is kept for the
+//! trait, but no command uses it since #907. A stream's items are decoded and handed to the command's
 //! sink by a forwarder task (`forward.rs`) spawned on the runtime handle.
 //! The stream checks the dispatcher makes (`needs a stream`, `does not take
 //! a stream`) are repeated here, so a mismatch never reaches the daemon.
@@ -81,8 +82,8 @@ impl DaemonLink for SocketLink {
     }
 
     /// Blocks the calling thread, for at most `SYNC_TIMEOUT`; must not be
-    /// called from an async context. Matches how the sync Tauri commands
-    /// call `now_json`.
+    /// called from an async context. No Tauri command uses it since #907:
+    /// blocking the main thread on a reply can deadlock on macOS.
     fn request_now(&self, request: Request, stream: Option<ClientStream>) -> Response {
         check_stream(&request, stream.as_ref())?;
         let Some(stream) = stream else {
@@ -95,6 +96,15 @@ impl DaemonLink for SocketLink {
             self.runtime.spawn(forward(receiver, stream));
         }
         response
+    }
+
+    /// Queues a `RequestNow` frame now and waits for the reply only in the
+    /// returned future, so the calling (main) thread never parks (#907).
+    fn request_ordered(&self, request: Request) -> Pin<Box<dyn Future<Output = Response> + Send>> {
+        if let Err(e) = check_stream(&request, None) {
+            return Box::pin(async move { Err(e) });
+        }
+        Box::pin(self.client.request_ordered(request))
     }
 }
 

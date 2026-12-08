@@ -8,7 +8,7 @@ use skein_proto::Request;
 use skein_proto::request::GitRequest;
 use tauri::ipc::Channel;
 
-use super::link::{Link, call_json, now_json};
+use super::link::{Link, call_json, call_json_stream};
 use crate::tauri_stream_sink::TauriChannelSink;
 
 fn git(request: GitRequest) -> Request {
@@ -56,11 +56,9 @@ pub async fn git_head_branch(
 }
 
 /// Default path proposal for a worktree under `repo_path` named after
-/// `task_slug`. Pure function; no filesystem access, so it stays a plain
-/// `fn` and does not yield.
-#[allow(clippy::needless_pass_by_value)]
+/// `task_slug`. Pure function; no filesystem access.
 #[tauri::command]
-pub fn git_propose_worktree_path(
+pub async fn git_propose_worktree_path(
     repo_path: String,
     task_slug: String,
     link: tauri::State<'_, Link>,
@@ -69,7 +67,7 @@ pub fn git_propose_worktree_path(
         repo_path,
         task_slug,
     };
-    now_json(&link, git(request), None)
+    call_json(&link, git(request)).await
 }
 
 /// Create a new worktree on a fresh branch. Returns the worktree path
@@ -126,9 +124,8 @@ pub async fn git_status(
 /// response. Returns an opaque id; pass it to `git_watch_stop` to end
 /// the watch. What is watched, and `skip_ignored` (#637), are documented
 /// on `git_watch_start_impl` in the daemon.
-#[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
-pub fn git_watch_start(
+pub async fn git_watch_start(
     path: String,
     on_change: Channel<()>,
     skip_ignored: Option<bool>,
@@ -136,30 +133,28 @@ pub fn git_watch_start(
 ) -> Result<serde_json::Value, String> {
     let sink = ClientStream::Unit(Box::new(TauriChannelSink::new(on_change)));
     let request = GitRequest::WatchStart { path, skip_ignored };
-    now_json(&link, git(request), Some(sink))
+    call_json_stream(&link, git(request), sink).await
 }
 
 /// Watch only the git dir that holds `path`'s `HEAD` (non-recursive) and
 /// fire `on_change` when `HEAD` itself is touched. `null` when `path` is
 /// not a repo (nothing watched). Stop it with `git_watch_stop`.
-#[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
-pub fn git_head_watch_start(
+pub async fn git_head_watch_start(
     path: String,
     on_change: Channel<()>,
     link: tauri::State<'_, Link>,
 ) -> Result<serde_json::Value, String> {
     let sink = ClientStream::Unit(Box::new(TauriChannelSink::new(on_change)));
-    now_json(&link, git(GitRequest::HeadWatchStart { path }), Some(sink))
+    call_json_stream(&link, git(GitRequest::HeadWatchStart { path }), sink).await
 }
 
-#[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
-pub fn git_watch_stop(
+pub async fn git_watch_stop(
     id: String,
     link: tauri::State<'_, Link>,
 ) -> Result<serde_json::Value, String> {
-    now_json(&link, git(GitRequest::WatchStop { id }), None)
+    call_json(&link, git(GitRequest::WatchStop { id })).await
 }
 
 /// Structured diff of every changed file in the worktree against HEAD.
