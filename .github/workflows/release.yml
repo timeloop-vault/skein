@@ -137,7 +137,7 @@ jobs:
           releaseId: ${{ github.event.release.id }}
           releaseDraft: false
           prerelease: ${{ github.event.release.prerelease }}
-          includeUpdaterJson: true
+          includeUpdaterJson: false
 
       # --- Manual dispatch: build only, upload as workflow artifacts ---
       # Useful for sanity-checking the matrix builds cleanly before
@@ -163,3 +163,27 @@ jobs:
             app/src-tauri/target/${{ matrix.target }}/release/bundle/**/*.exe
             app/src-tauri/target/${{ matrix.target }}/release/bundle/**/*.msi
             app/src-tauri/target/${{ matrix.target }}/release/bundle/**/*.sig
+
+  # #817: each matrix job used to read-modify-write the shared latest.json
+  # asset concurrently, so a platform could drop out. One job writes it
+  # once, after every build, so there is nothing to race. Skipped if any
+  # build failed, so a partial manifest is never published.
+  updater-manifest:
+    needs: build
+    if: github.event_name == 'release'
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: app/package.json
+      - name: Build and upload latest.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --pattern '*.sig' --dir "$RUNNER_TEMP/sigs"
+          node .github/scripts/updater-manifest.mjs --tag "$TAG" --repo "$GITHUB_REPOSITORY" --sig-dir "$RUNNER_TEMP/sigs" --out "$RUNNER_TEMP/latest.json"
+          cat "$RUNNER_TEMP/latest.json"
+          gh release upload "$TAG" "$RUNNER_TEMP/latest.json" --repo "$GITHUB_REPOSITORY" --clobber
