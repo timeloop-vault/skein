@@ -66,10 +66,11 @@ impl Lifecycle {
                 "this daemon is embedded in the app and cannot be stopped by request".to_owned(),
             );
         }
-        tracing::info!(reason, "daemon: stop requested");
+        // The stop is set first so it can never depend on logging (#908).
         self.stopping.store(true, Ordering::SeqCst);
         // `send_replace` stores the value even with no receiver alive.
         self.tx.send_replace(Some(reason.to_owned()));
+        tracing::info!(reason, "daemon: stop requested");
         Ok(())
     }
 

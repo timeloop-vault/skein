@@ -1541,6 +1541,82 @@ the removed socket file). The frontend checks (tsc, vitest, biome) ran
 there on the same change before the review fixes, which touched no
 frontend file.
 
+## Stop sequence as built (#798, #908)
+
+Four callers reach one stop sequence in `skeind`.
+
+```mermaid
+sequenceDiagram
+    participant T as Tray or app
+    participant D as skeind dispatch
+    participant R as skeind run
+    participant S as shutdown
+    participant C as Connections
+    T->>D: 1 daemon stop request
+    D->>R: 2 request_stop sets the watch value
+    D-->>T: 3 status reply, queued
+    R->>S: 4 select wakes, shutdown run
+    S->>C: 5 announce daemon-stopping
+    par 6 in parallel
+        S->>S: 6a Daemon shutdown on a blocking thread
+    and
+        S->>C: 6b serve_until, flush up to 2 s, close
+    end
+    C-->>T: 7 event, reply, then the socket closes
+    S->>S: 8 join, drop log guard and lock, exit 0
+```
+
+Figure 11: the stop sequence. Renders the steps below and
+`crates/skeind/src/shutdown.rs`; the text is authoritative
+(non-normative).
+
+The callers:
+
+- The tray: `Stop daemon` sends the `daemon` `stop` request with a 10 s
+  reply timeout. The tray exits 0 when its socket closes.
+- The app: `daemon_stop` calls `Supervisor::stop`. It sets `Stopped` first,
+  sends `stop`, then waits for the socket to close and for the daemon to be
+  unreachable, for at most 20 s.
+- The updater and quit with `stopDaemonOnQuit` (`daemonReplace.ts`,
+  `quitDaemon.ts`): they race the same stop against 25 s, and the install or
+  quit goes ahead after a timeout.
+- OS signals (`signals.rs`) enter at step 4.
+
+The steps:
+
+1. A client sends the `stop` request.
+2. `dispatch/daemon.rs` takes the status snapshot, then
+   `Lifecycle::request_stop` stores the reason in the watch value.
+3. The snapshot reply is queued on the connection.
+4. The `select!` in `run.rs` wakes, and `shutdown::run` starts.
+5. `announce_stopping` queues `skein://daemon-stopping` on every subscribed
+   connection, before the socket is told to close.
+6. Two things run at the same time. `Daemon::shutdown` refuses new starts,
+   flushes the rooms, ends each harness tree through `stop_all`, stops the
+   sidecars and flushes again. The socket server stops accepting, gives each
+   connection up to 2 s to flush, and closes it.
+7. The client reads the reply and the event, then sees the socket close. The
+   app's `stopping.rs` moves to `Stopped` on the event, so the close is not
+   taken for a crash and nothing reconnects until an explicit start.
+8. Both parts are joined, the log guard and `skeind.lock` are dropped, and
+   the process exits 0 (1 if a room flush failed). Dropping the lock also
+   removes `skeind.pid` if it still names this process (#908). A daemon that
+   was killed leaves the file behind, so a reader must still check the pid.
+
+### Logging must not fail the caller (#908)
+
+Once the app quits, nothing reads the piped stderr of `skeind`
+(`daemon_proc.rs` `spawn_watched`, #895). `skeind` logged to stderr and to
+its file together. The failed stderr write made tracing-subscriber report an
+internal error with `eprintln!`, which panics on a dead stderr.
+`request_stop` logged before it set the stop flag, so the request was logged
+and then lost, with no reply. Since #908 the stderr log writer of `skeind`
+ignores write errors and the internal error report is off
+(`crates/skeind/src/logging.rs`). The app and the tray helper log the same
+way (`setup/logging.rs`, `crates/skein-tray/src/logging.rs`). `request_stop`
+now sets the stop flag first and logs after. The rule: logging must not be
+able to panic or block the caller, and a stop must not depend on it.
+
 ## Slice 10 as built (#799)
 
 The tray helper exists as its own process. It is a client of `skeind`

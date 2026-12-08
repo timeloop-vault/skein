@@ -43,8 +43,13 @@ async fn a_stop_request_ends_the_daemon_and_its_harness() {
     let shell = shell_pid(work.path()).await;
     assert!(process_alive(shell), "the shell is not running");
 
+    let pid_file = data.path().join("skeind.pid");
+    let held = std::fs::read_to_string(&pid_file).expect("no skeind.pid while running");
+    assert_eq!(held.trim(), daemon.child.id().to_string());
+
     let closed = client.closed();
     let answer = stop_cleanly(&client, &mut daemon).await;
+    assert!(!pid_file.exists(), "skeind.pid left behind after the stop");
     assert_eq!(answer["running"], running_shell());
     assert_eq!(answer["pid"], json!(daemon.child.id()));
 
@@ -54,6 +59,30 @@ async fn a_stop_request_ends_the_daemon_and_its_harness() {
     wait_gone(shell).await;
     let again = Client::connect(&endpoint, hello()).await;
     assert!(again.is_err(), "a stopped daemon still accepts connections");
+}
+
+/// #908: the app spawns skeind with stderr piped and quits, so the read end
+/// closes. A log line used to panic on that, before the stop took effect.
+#[tokio::test]
+async fn stop_completes_after_stderr_reader_is_gone() {
+    let data = tempfile::TempDir::new().unwrap();
+    let id = identifier("stderrgone");
+    let endpoint = Endpoint::for_profile(&id, data.path());
+    let mut daemon = Daemon::start(&id, data.path());
+    let client = connect_when_ready(&endpoint, &mut daemon).await;
+
+    drop(daemon.child.stderr.take());
+
+    let closed = client.closed();
+    let answer = stop_cleanly(&client, &mut daemon).await;
+    assert_eq!(answer["pid"], json!(daemon.child.id()));
+    assert!(
+        !data.path().join("skeind.pid").exists(),
+        "skeind.pid left behind after the stop"
+    );
+    tokio::time::timeout(STEP, closed)
+        .await
+        .expect("the connection stayed open after the stop");
 }
 
 /// Changes a room's `task`, which is not part of the structural key, so the
