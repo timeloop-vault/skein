@@ -49,4 +49,11 @@ impl DaemonLink for SwapLink {
             None => Err(NOT_CONNECTED.to_owned()),
         }
     }
+
+    fn request_ordered(&self, request: Request) -> Pin<Box<dyn Future<Output = Response> + Send>> {
+        match self.get() {
+            Some(link) => link.request_ordered(request),
+            None => Box::pin(async { Err(NOT_CONNECTED.to_owned()) }),
+        }
+    }
 }

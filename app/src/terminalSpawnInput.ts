@@ -138,7 +138,9 @@ export function attachPtyInput(
 		}
 		const t0 = performance.now();
 		noteInput(id, t0, classifyInput(data), echoPhase(harnessActivity.get(harnessId)?.phase));
-		// No rejection handler: a failed write stays an unhandled rejection.
+		// No rejection handler: the command returns null and daemon errors are
+		// logged at debug in Rust. Since #907 the pty.writeIpc span measures only
+		// the webview-to-Rust IPC plus queueing, not the daemon round trip.
 		void invoke("pty_write", withAttachId({ id, data }, attachIdRef.current)).then(() =>
 			recordSpan("pty.writeIpc", performance.now() - t0, "wall"),
 		);

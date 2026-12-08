@@ -57,9 +57,20 @@ pub trait DaemonLink: Send + Sync + 'static {
         stream: Option<ClientStream>,
     ) -> BoxFuture<'static, Response>;
 
-    /// For commands that are synchronous today and must stay ordered and
-    /// non-yielding (`pty_write` and friends).
+    /// The in-process, non-yielding path. Ordered commands from the app use
+    /// `request_ordered` since #907: blocking the main thread on a reply
+    /// deadlocks on macOS.
     fn request_now(&self, request: Request, stream: Option<ClientStream>) -> Response;
+
+    /// Like `request_now` without waiting (#907). The request is queued in
+    /// call order before this returns, as a `RequestNow` frame the daemon
+    /// handles in arrival order; only the reply is awaited, by the returned
+    /// future. The default suits links that never yield: it runs
+    /// `request_now` at once and hands back the finished reply.
+    fn request_ordered(&self, request: Request) -> BoxFuture<'static, Response> {
+        let response = self.request_now(request, None);
+        Box::pin(async move { response })
+    }
 }
 
 /// The link to a daemon in this process.

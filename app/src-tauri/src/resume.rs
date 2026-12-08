@@ -5,14 +5,13 @@
 //! the daemon's dispatcher (#794); the probe logic lives in
 //! `skein_daemon::resume` (called from `dispatch/resume.rs`) and the
 //! storage layouts and queries in `skein-harness` (#209). A command keeps
-//! its kind: the plain `fn` forwards with `now_json`, the async ones with
-//! `call_json`.
+//! its kind: all forward with `call_json`.
 
 use skein_daemon::resume::PendingDto;
 use skein_proto::Request;
 use skein_proto::request::ResumeRequest;
 
-use crate::commands::link::{Link, call_json, now_json};
+use crate::commands::link::{Link, call_json};
 
 fn resume(request: ResumeRequest) -> Request {
     Request::Resume(request)
@@ -112,11 +111,10 @@ pub async fn hermes_claim_session(
 /// Stat the main transcript for `session_id` at the COMPUTED path only.
 /// The tail also falls back to a directory scan when that path misses,
 /// so `tail_silent_file_growing` is blind when the cwd encoding drifts
-/// (#259). `None` when the file doesn't exist. One stat, so it
-/// runs inline rather than on the blocking pool.
-#[allow(clippy::needless_pass_by_value)]
+/// (#259). `None` when the file doesn't exist. One stat, so the daemon
+/// answers it inline rather than on the blocking pool.
 #[tauri::command]
-pub fn claude_transcript_stat(
+pub async fn claude_transcript_stat(
     session_id: &str,
     cwd: &str,
     link: tauri::State<'_, Link>,
@@ -125,5 +123,5 @@ pub fn claude_transcript_stat(
         session_id: session_id.to_owned(),
         cwd: cwd.to_owned(),
     };
-    now_json(&link, resume(request), None)
+    call_json(&link, resume(request)).await
 }

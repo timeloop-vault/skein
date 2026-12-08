@@ -124,6 +124,21 @@ async fn request_now_without_a_stream_reaches_the_daemons_request_now() {
 }
 
 #[tokio::test]
+async fn request_ordered_queues_a_request_now_frame_and_yields_the_reply() {
+    let server = TestServer::start();
+    let link = link_to(&server).await;
+
+    let first = link.request_ordered(read_request());
+    let second = link.request_ordered(read_request());
+    assert_eq!(first.await, pong());
+    assert_eq!(second.await, pong());
+    assert_eq!(server.daemon.calls(), vec!["request_now", "request_now"]);
+
+    let err = link.request_ordered(ensure_running()).await.unwrap_err();
+    assert_eq!(err, "runner.ensureRunning needs a stream");
+}
+
+#[tokio::test]
 async fn request_now_with_a_unit_stream_answers_then_delivers_ticks() {
     let server = TestServer::start();
     let link = link_to(&server).await;

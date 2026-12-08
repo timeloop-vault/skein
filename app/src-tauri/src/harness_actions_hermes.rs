@@ -5,7 +5,7 @@
 use skein_proto::Request;
 use skein_proto::request::HermesActionsRequest;
 
-use crate::commands::link::{Link, call_json, now_json};
+use crate::commands::link::{Link, call_json};
 
 fn hermes(request: HermesActionsRequest) -> Request {
     Request::HermesActions(request)
@@ -36,18 +36,13 @@ pub(crate) async fn hermes_actions_attach(
 
 /// Stop the tail for `harness_id`. No-op if unknown, and while the runner
 /// has the harness: the tail is then the daemon's own and outlives the
-/// client's view (#731). Plain `fn`, so it never yields.
-#[allow(clippy::needless_pass_by_value)]
+/// client's view (#731).
 #[tauri::command]
-pub(crate) fn hermes_actions_detach(
+pub(crate) async fn hermes_actions_detach(
     harness_id: String,
     link: tauri::State<'_, Link>,
 ) -> Result<serde_json::Value, String> {
-    now_json(
-        &link,
-        hermes(HermesActionsRequest::Detach { harness_id }),
-        None,
-    )
+    call_json(&link, hermes(HermesActionsRequest::Detach { harness_id })).await
 }
 
 /// A real end of turn: record the turn's cost. `true` when a `turn_cost`
