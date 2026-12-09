@@ -13,6 +13,8 @@ import { LiveHarnessTab } from "./LiveHarnessTab.tsx";
 import type { ShellClaimSink } from "./opencodeShellClaim.ts";
 import { type DefaultAgents, type VersionNoticeModes, versionNoticeModeFor } from "./prefs.ts";
 import type { RemoteInput } from "./remoteCmd.ts";
+import { appendReported } from "./reportedStatus/model.ts";
+import { useReportedFor } from "./reportedStatus/useReportedStatus.ts";
 import { useWorkingSubagentCount } from "./subagents.ts";
 import { shownActiveId } from "./tempView.ts";
 import type { Harness, HarnessKind, Room } from "./types.ts";
@@ -33,7 +35,7 @@ import "./HarnessColumn.css";
 // RoomStrip.tsx (#76): `LiveRoomTab` for one room, `GroupTab` for a
 // repo group's top-level tab, which folds over all its rooms' harnesses.
 
-export const LiveStatusBarChip = ({ harness }: { harness: Harness }) => {
+export const LiveStatusBarChip = ({ harness, room }: { harness: Harness; room: Room }) => {
 	const activity = useHarnessActivity(harness.id);
 	// #277: reactively needed so "delegating · N agents" updates live
 	// as subagents start/finish, not just on the next unrelated
@@ -57,10 +59,13 @@ export const LiveStatusBarChip = ({ harness }: { harness: Harness }) => {
 		workingCount,
 		taskCount,
 	);
+	// #913: the room's reported status, appended to the text only. The dot
+	// and its class stay the live phase; a report is never a verified fact.
+	const report = useReportedFor(room, harness.id);
 	return (
 		<span className="seg">
 			<span className={`dot-tiny st-${dotStatus}`} />
-			{label}
+			{appendReported(label, report?.state ?? null)}
 		</span>
 	);
 };

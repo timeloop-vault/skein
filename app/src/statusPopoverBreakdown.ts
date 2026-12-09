@@ -6,6 +6,7 @@ import { backgroundTasks } from "./backgroundTasks.ts";
 import { formatContextTokens } from "./contextSize.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import { harnessActivity, statusLabel } from "./harnessActivity.ts";
+import { liveReportForHarness } from "./reportedStatus/live.ts";
 import {
 	type Breakdown,
 	type BreakdownRoomInput,
@@ -153,6 +154,8 @@ export const buildFor = (
 		backgroundTasks: backgroundTasks.live,
 		workingTaskCount: backgroundTasks.workingCount,
 		contextSize: getHarnessContextSize,
+		reportedState: (_roomId, harnessId) =>
+			liveReportForHarness(getRooms(), harnessId)?.state ?? null,
 	});
 	return { breakdown, rooms };
 };

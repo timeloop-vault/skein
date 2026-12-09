@@ -12,6 +12,8 @@ import { HARNESS_KINDS } from "../data.tsx";
 import { harnessActivity } from "../harnessActivity.ts";
 import { harnessDisplayStatus } from "../harnessActivityLabels.ts";
 import type { HarnessActivity } from "../harnessActivityTypes.ts";
+import { reportedStatus } from "../reportedStatus/store.ts";
+import { useReportedStatuses } from "../reportedStatus/useReportedStatus.ts";
 import { fetchSignoff } from "../review/signoff.ts";
 import { subagents } from "../subagents.ts";
 import type { Harness, Room } from "../types.ts";
@@ -29,12 +31,6 @@ const SYNC_MS = 1_500;
 
 function snapshotSignature(s: HarnessSnapshot): string {
 	return `${s.id}:${s.status}:${s.display}:${s.label}:${s.lastActivityAt ?? ""}:${s.since ?? ""}`;
-}
-
-interface LastStatusRow {
-	roomId: string;
-	body: string;
-	createdMs: number;
 }
 
 interface Remote {
@@ -113,7 +109,7 @@ export function useControlCenterData(
 ): ReadonlyMap<string, RoomSnapshot> {
 	const [version, bump] = useReducer((n: number) => n + 1, 0);
 	const [remote, setRemote] = useState<ReadonlyMap<string, Remote>>(new Map());
-	const [statuses, setStatuses] = useState<ReadonlyMap<string, LastStatusRow>>(new Map());
+	const statuses = useReportedStatuses();
 	const [now, setNow] = useState(() => Date.now());
 	const roomsRef = useRef(rooms);
 	roomsRef.current = rooms;
@@ -187,11 +183,8 @@ export function useControlCenterData(
 			inFlight = true;
 			try {
 				const current = roomsRef.current;
-				const [rows, results] = await Promise.all([
-					invoke<LastStatusRow[]>("mail_last_status_by_room").catch((e: unknown) => {
-						console.warn("[skein] mail_last_status_by_room failed:", e);
-						return null;
-					}),
+				const [, results] = await Promise.all([
+					reportedStatus.refresh(),
 					Promise.all(
 						current.map(async (r): Promise<[string, Remote | null]> => {
 							try {
@@ -204,9 +197,6 @@ export function useControlCenterData(
 					),
 				]);
 				if (cancelled) return;
-				if (rows) {
-					setStatuses(new Map(rows.map((row) => [row.roomId, row])));
-				}
 				setRemote((prev) => {
 					const next = new Map<string, Remote>();
 					for (const [id, res] of results) {

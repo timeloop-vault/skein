@@ -3,6 +3,7 @@
 // plus the live harness stores; split out of statusPopover.ts (#460).
 
 import { activityToStatus, harnessActivity } from "./harnessActivity.ts";
+import type { VisibleReport } from "./reportedStatus/model.ts";
 import { resolveTasks, type TaskState } from "./statusPopoverTasks.ts";
 import { subagents } from "./subagents.ts";
 import { getHarnessContextSize } from "./useHarnessContextSizes.ts";
@@ -51,6 +52,10 @@ export interface Resolved {
 	update: string | null;
 	/** #368: this harness's context size in tokens, when known. */
 	contextTokens: number | null;
+	/** The live harness this resolved from, when it has one. */
+	harnessId: string | null;
+	/** #913: the room's reported status, set by statusPopover.ts (it has the rooms). */
+	reported: VisibleReport | null;
 }
 
 // Resolve the {kind, status} to show for a hovered chip/dot. A chip
@@ -154,6 +159,8 @@ export const resolve = (el: HTMLElement): Resolved | null => {
 				mailFrom,
 				update,
 				contextTokens,
+				harnessId: stateChip?.dataset.harnessId ?? null,
+				reported: null,
 			}
 		: null;
 };

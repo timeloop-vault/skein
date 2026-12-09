@@ -2,9 +2,11 @@
 // · mail` segments. Split out of statusPopover.ts (#460).
 
 import { formatContextTokens } from "./contextSize.ts";
+import { relativeTime } from "./controlCenter/relativeTime.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import { statusLabel } from "./harnessActivity.ts";
 import { mailPopoverText } from "./mailNudge.ts";
+import { reportedWording } from "./reportedStatus/model.ts";
 import type { Resolved } from "./statusPopoverResolve.ts";
 import type { HarnessKind, Status } from "./types.ts";
 
@@ -38,14 +40,13 @@ export const render = (el: HTMLDivElement, c: Resolved) => {
 	if (c.status)
 		seg(
 			"state",
-			statusLabel(
-				c.status as Status,
-				c.tool,
-				c.agentType,
-				c.workingCount,
-				c.tasks.workingCount,
-				c.question,
-			),
+			statusLabel(c.status as Status, {
+				permissionTool: c.tool,
+				permissionAgentType: c.agentType,
+				workingSubagentCount: c.workingCount,
+				workingTaskCount: c.tasks.workingCount,
+				question: c.question,
+			}),
 			`pv-${c.status}`,
 		);
 	if (c.tasks.text) seg("tasks", c.tasks.text);
@@ -56,4 +57,18 @@ export const render = (el: HTMLDivElement, c: Resolved) => {
 	// #329: the tab's unread-mail marker, as a segment rather than its
 	// own native tooltip — same one-line style as everything else here.
 	if (c.mailCount > 0) seg("mail", mailPopoverText(c.mailCount, c.mailFrom));
+	// #913: what the room SAID, on its own lines below the live state. Text
+	// comes from agent mail, so it only ever goes through textContent.
+	if (c.reported) {
+		const line = document.createElement("div");
+		line.className = "rp-line";
+		line.textContent = `Reported: ${reportedWording(c.reported.state)} · ${relativeTime(c.reported.createdMs, Date.now())}`;
+		el.appendChild(line);
+		if (c.reported.task) {
+			const task = document.createElement("div");
+			task.className = "rp-task";
+			task.textContent = c.reported.task;
+			el.appendChild(task);
+		}
+	}
 };

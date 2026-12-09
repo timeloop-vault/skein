@@ -118,3 +118,18 @@
 	color: var(--fg-2);
 	white-space: nowrap;
 }
+
+/* #913: a room's reported status in the harness-tab popover. Muted on
+   purpose: it is what the room said, not something Skein verified. */
+.sk-pop .rp-line,
+.sk-pop .rp-task {
+	display: block;
+	color: var(--fg-2);
+}
+.sk-pop .rp-task {
+	color: var(--fg-3);
+	max-width: 360px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}

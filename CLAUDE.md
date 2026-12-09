@@ -479,6 +479,11 @@ will tell you:
     │   │   │                        #   harnessActivity{Types,Constants,Labels}.ts and
     │   │   │                        #   useHarnessActivity.ts (the React hooks); Core,
     │   │   │                        #   Lifecycle, Permission, Supervisor, Io are gone
+    │   │   ├── reportedStatus/      # A room's latest `status: <state> — <task>` mail (#913), read via
+    │   │   │                        #   `mail_last_status_by_room`, shown as "reported ..." on the status
+    │   │   │                        #   bar chip and in the two status popovers. Display-only: never a
+    │   │   │                        #   sign-off, never touches phase, dots, badges or ordering. Only the
+    │   │   │                        #   room's mail-capable lead harness carries it; any later turn hides it
     │   │   ├── subagents.ts         # Read side of the live-Claude-subagent list + useLiveSubagents
     │   │   │                        #   (#276, epic #298). The daemon's registry is the
     │   │   │                        #   authority (disk is its source of truth, re-derived on
