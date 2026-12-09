@@ -27,6 +27,11 @@ export interface HarnessActivity {
 	/// Which subagent raised the current `permission` phase (its `agent_type`),
 	/// when the adapter can say; `null` for a main-session dialog (#298).
 	permissionAgentType: string | null;
+	/// #912: the harness is asking the user a question (Claude's
+	/// AskUserQuestion in `permission`, or an open opencode question in
+	/// `waiting`), not for a tool permission. Absent from an older daemon
+	/// reads as false.
+	question: boolean;
 	/// #277: how many subagents have started live since the user's last
 	/// prompt, for the "N delegated agents finished" wording. Cumulative
 	/// across a flush; reset by the next prompt.

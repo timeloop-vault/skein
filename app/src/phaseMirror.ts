@@ -140,7 +140,8 @@ export function applyUpdate(u: PhaseUpdate): boolean {
 		changed = records.delete(id);
 		announcedOverdue.delete(id);
 	} else {
-		const next: HarnessActivity = { ...u.view };
+		// #912: an older daemon sends no `question`; read it as false.
+		const next: HarnessActivity = { ...u.view, question: u.view.question ?? false };
 		if (!prev || !sameJson(prev, next)) {
 			records.set(id, next);
 			changed = true;

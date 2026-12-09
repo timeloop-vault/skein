@@ -143,6 +143,7 @@ export function useTransitionNotifications(
 					...(stateLabel === "permission"
 						? { tool: a.permissionTool ?? undefined, agentType: a.permissionAgentType ?? undefined }
 						: {}),
+					...(a.question ? { question: true } : {}),
 					...(delegationNote ? { delegationNote } : {}),
 				};
 				setToasts((prev) => appendToast(prev, entry, Date.now()));
@@ -167,6 +168,7 @@ export function useTransitionNotifications(
 				delegationNote,
 				a.permissionAgentType,
 				a.permissionTool,
+				a.question,
 			);
 			enqueueOsNotification("Skein", `${owningRoom.name} · ${kindName}: ${osLabel}`, {
 				roomId: owningRoom.id,

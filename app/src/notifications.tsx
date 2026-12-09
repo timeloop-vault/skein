@@ -134,20 +134,23 @@ export const Toast = ({
 	// just phrased for a subtitle instead of a status-bar segment.
 	// #298: the subagent name (when known) joins the tool name.
 	const permissionParts = [toast.agentType, toast.tool].filter((p): p is string => p !== undefined);
+	// #912: a question reads "has a question", not a permission request.
 	const sub =
-		toast.state === "permission"
-			? `needs permission${permissionParts.length > 0 ? ` · ${permissionParts.join(" · ")}` : ""}`
-			: // #277: "waiting · 3 delegated agents finished" when the
-				// end-of-turn was withheld for delegated work.
-				toast.state === "waiting" && toast.delegationNote
-				? `${toast.state} · ${toast.delegationNote}`
-				: toast.state === "created"
-					? "opened"
-					: // #410: "info" carries its own full subtitle text — it
-						// doesn't reduce to a phase word.
-						toast.state === "info"
-						? (toast.message ?? "")
-						: toast.state;
+		toast.question && (toast.state === "permission" || toast.state === "waiting")
+			? `has a question${toast.agentType ? ` · ${toast.agentType}` : ""}`
+			: toast.state === "permission"
+				? `needs permission${permissionParts.length > 0 ? ` · ${permissionParts.join(" · ")}` : ""}`
+				: // #277: "waiting · 3 delegated agents finished" when the
+					// end-of-turn was withheld for delegated work.
+					toast.state === "waiting" && toast.delegationNote
+					? `${toast.state} · ${toast.delegationNote}`
+					: toast.state === "created"
+						? "opened"
+						: // #410: "info" carries its own full subtitle text — it
+							// doesn't reduce to a phase word.
+							toast.state === "info"
+							? (toast.message ?? "")
+							: toast.state;
 	// #330: the "created" variant reads as a receipt for the room that
 	// asked, not as an activity update on the harness itself — its title
 	// names both rooms rather than just the target.

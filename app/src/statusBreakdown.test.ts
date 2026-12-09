@@ -22,6 +22,7 @@ const activity = (over: Partial<HarnessActivity> = {}): HarnessActivity => ({
 	hasUserInput: false,
 	permissionTool: null,
 	permissionAgentType: null,
+	question: false,
 	delegatedCount: 0,
 	phaseSince: 0,
 	lastTurnSignal: null,

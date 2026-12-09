@@ -77,8 +77,13 @@ export function osNotificationLabel(
 	delegationNote: string | null,
 	permissionAgentType: string | null,
 	permissionTool: string | null,
+	question = false,
 ): string {
 	const parts = [permissionAgentType, permissionTool].filter((p): p is string => p !== null);
+	// #912: a question is not a permission request; the tool is dropped.
+	if (question && (state === "permission" || state === "waiting")) {
+		return permissionAgentType ? `has a question (${permissionAgentType})` : "has a question";
+	}
 	return state === "permission"
 		? `needs permission${parts.length > 0 ? ` (${parts.join(" · ")})` : ""}`
 		: state === "waiting" && delegationNote

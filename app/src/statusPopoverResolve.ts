@@ -32,6 +32,9 @@ export interface Resolved {
 	 *  one rather than the main session. Same lookup restriction as
 	 *  `tool`. */
 	agentType: string | null;
+	/** #912: the harness is asking a question, not for a tool permission.
+	 *  Same lookup restriction as `tool`. */
+	question: boolean;
 	/** #277: how many subagents are currently working, for the
 	 *  "delegating · N agents" wording. Only ever populated via the
 	 *  chip's live harnessId lookup, same restriction as `tool`. */
@@ -64,6 +67,7 @@ export const resolve = (el: HTMLElement): Resolved | null => {
 	let status = isDot ? (el.dataset.status ?? null) : null;
 	let tool: string | null = null;
 	let agentType: string | null = null;
+	let question = false;
 	let workingCount = 0;
 	let tasks: TaskState = { workingCount: 0, text: null };
 	let contextTokens: number | null = null;
@@ -98,6 +102,7 @@ export const resolve = (el: HTMLElement): Resolved | null => {
 			status = activityToStatus(a);
 			tool = a.permissionTool;
 			agentType = a.permissionAgentType;
+			question = a.question;
 		}
 		workingCount = subagents.workingCount(stateChip.dataset.harnessId);
 		tasks = resolveTasks(stateChip.dataset.harnessId);
@@ -142,6 +147,7 @@ export const resolve = (el: HTMLElement): Resolved | null => {
 				version,
 				tool,
 				agentType,
+				question,
 				workingCount,
 				tasks,
 				mailCount,

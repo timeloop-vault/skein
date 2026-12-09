@@ -47,11 +47,37 @@ pub struct PhaseView {
     pub delegated_count: u32,
     pub last_turn_signal: Option<TurnSignal>,
     pub last_submit_at: Option<i64>,
+    /// The harness's "needs the user" state is a question, not a tool
+    /// permission dialog (#912). A flavour of `permission`/`waiting`, never a
+    /// phase of its own; see [`is_question`].
+    pub question: bool,
+}
+
+/// Tools whose permission request is really a question to the user. One
+/// place; today only Claude Code's `AskUserQuestion`.
+const QUESTION_TOOLS: &[&str] = &["AskUserQuestion"];
+
+/// Whether `a`'s state reads as a question to the user (#912).
+///
+/// `permission`: the reported tool is a question tool. A permission with no
+/// tool name (opencode's) reads false even while a question is also open,
+/// because a real permission outranks it. `waiting`: opencode's open
+/// question. Any other phase: false.
+pub(super) fn is_question(a: &HarnessActivity) -> bool {
+    match a.phase {
+        ActivityPhase::Permission => a
+            .permission_tool
+            .as_deref()
+            .is_some_and(|t| QUESTION_TOOLS.contains(&t)),
+        ActivityPhase::Waiting => a.question_open,
+        _ => false,
+    }
 }
 
 impl From<&HarnessActivity> for PhaseView {
     fn from(a: &HarnessActivity) -> Self {
         Self {
+            question: is_question(a),
             phase: a.phase,
             phase_since: a.phase_since,
             spawned_at: a.spawned_at,
@@ -77,6 +103,7 @@ impl PhaseView {
             && self.delegated_count == a.delegated_count
             && self.last_turn_signal == a.last_turn_signal
             && self.last_submit_at == a.last_submit_at
+            && self.question == is_question(a)
     }
 }
 

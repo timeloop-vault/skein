@@ -314,6 +314,7 @@ fn the_emitted_view_has_exactly_the_wire_keys() {
         "delegatedCount",
         "lastTurnSignal",
         "lastSubmitAt",
+        "question",
     ];
     expected.sort_unstable();
     assert_eq!(keys, expected);
@@ -349,4 +350,68 @@ fn a_change_to_a_field_off_the_wire_emits_nothing() {
     });
     r.tick();
     assert_eq!(r.updates().len(), before);
+}
+
+// ---- the `question` flavour (#912) --------------------------------------
+
+/// The `view.question` of the newest update emitted for the harness.
+fn last_question(r: &Rig) -> bool {
+    r.svc.flush_outputs();
+    let (_, payload) = r.sink.events().pop().unwrap();
+    let v: Value = serde_json::from_str(&payload).unwrap();
+    v["view"]["question"].as_bool().unwrap()
+}
+
+/// Put `h` in `waiting` with `question_open` as given, through the machine's
+/// own mirror setter.
+fn waiting_with_question(r: &Rig, open: bool) {
+    r.svc.with_for("h", |s, _| {
+        s.machine.store.get_mut("h").unwrap().phase = ActivityPhase::Waiting;
+        s.machine.set_question_open("h", open);
+    });
+}
+
+#[test]
+fn claude_ask_user_question_permission_is_a_question() {
+    let r = Rig::new();
+    r.svc.spawned("h", "room-1", false);
+    r.svc
+        .claude_permission_hook("h", Some("AskUserQuestion"), None, None);
+    assert!(last_question(&r));
+}
+
+#[test]
+fn a_tool_permission_is_not_a_question() {
+    let r = Rig::new();
+    r.svc.spawned("h", "room-1", false);
+    r.svc.claude_permission_hook("h", Some("Bash"), None, None);
+    assert!(!last_question(&r));
+}
+
+#[test]
+fn opencode_waiting_with_a_question_open_is_a_question() {
+    let r = Rig::new();
+    r.svc.spawned("h", "room-1", false);
+    waiting_with_question(&r, true);
+    assert!(last_question(&r));
+}
+
+#[test]
+fn a_permission_outranks_an_open_question() {
+    let r = Rig::new();
+    r.svc.spawned("h", "room-1", false);
+    waiting_with_question(&r, true);
+    r.svc.claude_permission_hook("h", None, None, None);
+    assert!(!last_question(&r));
+}
+
+#[test]
+fn a_question_open_flip_while_waiting_emits_an_update() {
+    let r = Rig::new();
+    r.svc.spawned("h", "room-1", false);
+    waiting_with_question(&r, false);
+    let before = r.updates().len();
+    waiting_with_question(&r, true);
+    assert_eq!(r.updates().len(), before + 1);
+    assert!(last_question(&r));
 }

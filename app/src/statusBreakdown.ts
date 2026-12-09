@@ -202,6 +202,7 @@ export function buildBreakdown(
 					a.permissionAgentType,
 					deps.workingCount(h.id),
 					deps.workingTaskCount(h.id),
+					a.question,
 				),
 				subagents: shown,
 				hiddenSubagents: Math.max(0, liveSubagents.length - maxSubagents),
