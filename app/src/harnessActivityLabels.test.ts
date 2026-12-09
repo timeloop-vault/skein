@@ -4,10 +4,47 @@ import {
 	aggregateRoomStatus,
 	delegationSummary,
 	effectiveStatus,
+	harnessDisplayStatus,
 	higherPriorityStatus,
 	statusLabel,
 } from "./harnessActivityLabels.ts";
 import { mkActivity } from "./phaseTestSupport.ts";
+
+describe("question wording (#912)", () => {
+	it("reads 'question' for a question permission, dropping the tool", () => {
+		expect(statusLabel("permission", "AskUserQuestion", null, 0, 0, true)).toBe("question");
+	});
+	it("keeps the subagent name", () => {
+		expect(statusLabel("permission", "AskUserQuestion", "explore", 0, 0, true)).toBe(
+			"question · explore",
+		);
+	});
+	it("reads 'question' for waiting with a question open", () => {
+		expect(statusLabel("waiting", null, null, 0, 0, true)).toBe("question");
+	});
+	it("leaves a real permission and an absent flag alone", () => {
+		expect(statusLabel("permission", "Bash", null, 0, 0, false)).toBe("permission needed · Bash");
+		expect(statusLabel("permission", "Bash", null, 0, 0, undefined)).toBe(
+			"permission needed · Bash",
+		);
+		expect(statusLabel("waiting", null, null, 0, 0, false)).toBe("waiting");
+		expect(statusLabel("running", null, null, 0, 0, true)).toBe("running");
+	});
+	it("harnessDisplayStatus threads the flag from the activity", () => {
+		const q = harnessDisplayStatus(
+			true,
+			mkActivity("permission", { permissionTool: "AskUserQuestion", question: true }),
+			0,
+		);
+		expect(q).toEqual({ status: "permission", label: "question" });
+		expect(harnessDisplayStatus(true, mkActivity("waiting", { question: true }), 1).label).toBe(
+			"question",
+		);
+		expect(
+			harnessDisplayStatus(true, mkActivity("permission", { permissionTool: "Bash" }), 0).label,
+		).toBe("permission needed · Bash");
+	});
+});
 
 describe("activityToStatus / statusLabel", () => {
 	it("maps the permission phase to the permission status", () => {

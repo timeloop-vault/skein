@@ -18,6 +18,7 @@ export function wireActivity(phase: ActivityPhase, over: Partial<WireActivity> =
 		hasUserInput: false,
 		permissionTool: null,
 		permissionAgentType: null,
+		question: false,
 		delegatedCount: 0,
 		lastTurnSignal: null,
 		lastSubmitAt: null,

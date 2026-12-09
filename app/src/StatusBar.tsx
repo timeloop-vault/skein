@@ -84,7 +84,8 @@ export const StatusBar = ({
 						// #298: name the subagent when the dialog belongs to
 						// one, same wording as `statusLabel` (tool omitted
 						// here, as before this change).
-						const permAgentType = harnessActivity.get(h.id)?.permissionAgentType;
+						const permActivity = harnessActivity.get(h.id);
+						const permAgentType = permActivity?.permissionAgentType;
 						return (
 							<span
 								className="seg sk-statusbar-urgent"
@@ -92,7 +93,8 @@ export const StatusBar = ({
 								onClick={() => jumpToHarness(r.id, h.id)}
 							>
 								<span className="dot-tiny st-permission" />
-								{r.name} · {h.name} {statusLabel("permission", undefined, permAgentType)}
+								{r.name} · {h.name}{" "}
+								{statusLabel("permission", undefined, permAgentType, 0, 0, permActivity?.question)}
 							</span>
 						);
 					}

@@ -34,6 +34,9 @@ export interface ToastEntry {
 	/** Permission variant only: the subagent name when the dialog
 	 *  belongs to one rather than the main session (#298). */
 	agentType?: string | undefined;
+	/** #912: the harness asks the user a question rather than for a tool
+	 *  permission (permission or waiting variant). */
+	question?: boolean | undefined;
 	/** Waiting variant only (#277): `delegationSummary` of
 	 *  `HarnessActivity.delegatedCount`, when the harness delegated
 	 *  work since the user's last prompt and this end-of-turn wasn't

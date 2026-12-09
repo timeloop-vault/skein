@@ -48,6 +48,19 @@ describe("toastState / osNotificationLabel", () => {
 		expect(toastState("idle")).toBe("idle");
 		expect(toastState("exited")).toBe("exited");
 	});
+	it("words a question as a question, not a permission (#912)", () => {
+		expect(osNotificationLabel("permission", null, null, "AskUserQuestion", true)).toBe(
+			"has a question",
+		);
+		expect(osNotificationLabel("permission", null, "a", "AskUserQuestion", true)).toBe(
+			"has a question (a)",
+		);
+		expect(osNotificationLabel("waiting", null, null, null, true)).toBe("has a question");
+		expect(osNotificationLabel("permission", null, null, "Bash", false)).toBe(
+			"needs permission (Bash)",
+		);
+		expect(osNotificationLabel("idle", null, null, null, true)).toBe("idle");
+	});
 	it("words permission and delegation notes", () => {
 		expect(osNotificationLabel("permission", null, "a", "Bash")).toBe(
 			"needs permission (a · Bash)",

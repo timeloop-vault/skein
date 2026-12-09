@@ -38,7 +38,14 @@ export const render = (el: HTMLDivElement, c: Resolved) => {
 	if (c.status)
 		seg(
 			"state",
-			statusLabel(c.status as Status, c.tool, c.agentType, c.workingCount, c.tasks.workingCount),
+			statusLabel(
+				c.status as Status,
+				c.tool,
+				c.agentType,
+				c.workingCount,
+				c.tasks.workingCount,
+				c.question,
+			),
 			`pv-${c.status}`,
 		);
 	if (c.tasks.text) seg("tasks", c.tasks.text);

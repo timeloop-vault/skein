@@ -32,6 +32,23 @@ export function activityToStatus(activity: HarnessActivity | null): Status {
 	}
 }
 
+/// #912: a harness asking the user a question reads "question" rather
+/// than "permission needed · AskUserQuestion". `permission` keeps the
+/// subagent name ("question · explore") and drops the tool; `waiting`
+/// (an opencode question) is just "question". `null` when it is not a
+/// question, so callers fall through to their normal wording. The daemon
+/// decides `question`; an absent flag (older daemon) is false.
+export function questionLabel(
+	status: Status,
+	question: boolean | undefined,
+	agentType?: string | null,
+): string | null {
+	if (!question) return null;
+	if (status === "permission") return agentType ? `question · ${agentType}` : "question";
+	if (status === "waiting") return "question";
+	return null;
+}
+
 /// Human-facing text for a `Status`, for the surfaces that print the
 /// raw word (bottom status bar, the hover popover). `permission` reads
 /// as "permission needed" — never the bare word "permission", which
@@ -59,7 +76,10 @@ export function statusLabel(
 	permissionAgentType?: string | null,
 	workingSubagentCount?: number,
 	workingTaskCount?: number,
+	question?: boolean,
 ): string {
+	const asked = questionLabel(status, question, permissionAgentType);
+	if (asked) return asked;
 	if (status === "permission") {
 		const parts = [permissionAgentType, permissionTool].filter(
 			(p): p is string => p !== null && p !== undefined,
@@ -151,6 +171,7 @@ export function harnessDisplayStatus(
 			activity.permissionAgentType,
 			workingSubagentCount,
 			workingTaskCount,
+			activity.question,
 		),
 	};
 }
