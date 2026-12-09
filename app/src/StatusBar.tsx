@@ -47,7 +47,7 @@ export const StatusBar = ({
 			<span className="seg" title="Keyboard input goes to the active body">
 				⌨ {HARNESS_KINDS[activeHarness.kind].capabilities.pty ? "terminal" : "editor"}
 			</span>
-			<LiveStatusBarChip harness={activeHarness} />
+			<LiveStatusBarChip harness={activeHarness} room={room} />
 			{(() => {
 				// Prefer the live branch (updated on every watcher tick) but
 				// fall back to room.branch on first render before LiveStatus
@@ -94,7 +94,12 @@ export const StatusBar = ({
 							>
 								<span className="dot-tiny st-permission" />
 								{r.name} · {h.name}{" "}
-								{statusLabel("permission", undefined, permAgentType, 0, 0, permActivity?.question)}
+								{statusLabel("permission", {
+									permissionAgentType: permAgentType,
+									workingSubagentCount: 0,
+									workingTaskCount: 0,
+									question: permActivity?.question,
+								})}
 							</span>
 						);
 					}

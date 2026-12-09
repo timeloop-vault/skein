@@ -13,6 +13,7 @@
 
 import { backgroundTasks } from "./backgroundTasks.ts";
 import { harnessActivity } from "./harnessActivity.ts";
+import { liveReportForHarness, subscribeReportInputs } from "./reportedStatus/live.ts";
 import { buildFor, renderBreakdown } from "./statusPopoverBreakdown.ts";
 import { render } from "./statusPopoverRender.ts";
 import { resolve } from "./statusPopoverResolve.ts";
@@ -45,6 +46,7 @@ export function attachStatusPopover(getRooms: () => readonly Room[]): () => void
 	const idSubs = new Map<string, () => void>();
 	let transitionUnsub: (() => void) | null = null;
 	let contextUnsub: (() => void) | null = null;
+	let reportUnsub: (() => void) | null = null;
 	let rebuildRaf: number | null = null;
 
 	const clearLiveSubs = () => {
@@ -57,6 +59,10 @@ export function attachStatusPopover(getRooms: () => readonly Room[]): () => void
 		if (contextUnsub) {
 			contextUnsub();
 			contextUnsub = null;
+		}
+		if (reportUnsub) {
+			reportUnsub();
+			reportUnsub = null;
 		}
 		if (rebuildRaf !== null) {
 			cancelAnimationFrame(rebuildRaf);
@@ -164,6 +170,8 @@ export function attachStatusPopover(getRooms: () => readonly Room[]): () => void
 		// #368: a turn ending changes a context size; rebuild so an open
 		// popover reflects it.
 		contextUnsub = subscribeContextSizes(scheduleRebuild);
+		// #913: a new status mail or turn start changes the reported suffix.
+		reportUnsub = subscribeReportInputs(scheduleRebuild);
 		rebuild();
 	};
 
@@ -213,6 +221,7 @@ export function attachStatusPopover(getRooms: () => readonly Room[]): () => void
 			if (isBreakdown) {
 				startBreakdown(p, el);
 			} else if (c) {
+				if (c.harnessId) c.reported = liveReportForHarness(getRooms(), c.harnessId);
 				render(p, c);
 				positionPopover(p, el);
 			}

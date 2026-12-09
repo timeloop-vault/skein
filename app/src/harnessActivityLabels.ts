@@ -70,14 +70,17 @@ export function questionLabel(
 /// #447: `workingTaskCount` (live background tasks) joins the same
 /// label via `workLabel`: tasks alone read "background · N tasks", both
 /// "delegating · 2 agents, 1 task".
-export function statusLabel(
-	status: Status,
-	permissionTool?: string | null,
-	permissionAgentType?: string | null,
-	workingSubagentCount?: number,
-	workingTaskCount?: number,
-	question?: boolean,
-): string {
+export interface StatusLabelOptions {
+	permissionTool?: string | null | undefined;
+	permissionAgentType?: string | null | undefined;
+	workingSubagentCount?: number | undefined;
+	workingTaskCount?: number | undefined;
+	question?: boolean | undefined;
+}
+
+export function statusLabel(status: Status, opts: StatusLabelOptions = {}): string {
+	const { permissionTool, permissionAgentType, workingSubagentCount, workingTaskCount, question } =
+		opts;
 	const asked = questionLabel(status, question, permissionAgentType);
 	if (asked) return asked;
 	if (status === "permission") {
@@ -165,14 +168,13 @@ export function harnessDisplayStatus(
 	if (!activity) return { status: "idle", label: pty ? "not started" : "idle" };
 	return {
 		status: effectiveStatus(activity, pendingNotifications),
-		label: statusLabel(
-			activityToStatus(activity),
-			activity.permissionTool,
-			activity.permissionAgentType,
+		label: statusLabel(activityToStatus(activity), {
+			permissionTool: activity.permissionTool,
+			permissionAgentType: activity.permissionAgentType,
 			workingSubagentCount,
 			workingTaskCount,
-			activity.question,
-		),
+			question: activity.question,
+		}),
 	};
 }
 

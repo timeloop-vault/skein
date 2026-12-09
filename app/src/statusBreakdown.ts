@@ -14,6 +14,7 @@ import {
 	statusLabel,
 } from "./harnessActivityLabels.ts";
 import type { HarnessActivity } from "./harnessActivityTypes.ts";
+import { appendReported, type ReportedState } from "./reportedStatus/model.ts";
 import type { SubagentEntry } from "./subagents.ts";
 import type { HarnessKind, Status } from "./types.ts";
 
@@ -52,6 +53,9 @@ export interface BreakdownDeps {
 	/// #368: a harness's latest context size in tokens; absent = unknown.
 	/// Optional so a caller without the store simply shows no context.
 	contextSize?(id: string): number | undefined;
+	/// #913: the state a room reported for this harness, if it carries one.
+	/// Only ever appended to the label, never to the status.
+	reportedState?(roomId: string, harnessId: string): ReportedState | null;
 }
 
 /// One background task as shown in the breakdown. The entry itself:
@@ -196,13 +200,15 @@ export function buildBreakdown(
 				kind: h.kind,
 				harnessName: h.name,
 				status: s,
-				label: statusLabel(
-					s,
-					a.permissionTool,
-					a.permissionAgentType,
-					deps.workingCount(h.id),
-					deps.workingTaskCount(h.id),
-					a.question,
+				label: appendReported(
+					statusLabel(s, {
+						permissionTool: a.permissionTool,
+						permissionAgentType: a.permissionAgentType,
+						workingSubagentCount: deps.workingCount(h.id),
+						workingTaskCount: deps.workingTaskCount(h.id),
+						question: a.question,
+					}),
+					deps.reportedState?.(room.id, h.id) ?? null,
 				),
 				subagents: shown,
 				hiddenSubagents: Math.max(0, liveSubagents.length - maxSubagents),

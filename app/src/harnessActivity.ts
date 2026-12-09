@@ -12,7 +12,7 @@ import type { ActivityPhase, HarnessActivity, TransitionListener } from "./harne
 import { sendPhaseInput } from "./phaseInput.ts";
 import { phaseMirror } from "./phaseMirror.ts";
 
-export type { RoomHarnessRef } from "./harnessActivityLabels.ts";
+export type { RoomHarnessRef, StatusLabelOptions } from "./harnessActivityLabels.ts";
 export {
 	activityToStatus,
 	aggregateRoomStatus,

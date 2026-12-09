@@ -5,6 +5,7 @@
 // `buildStrip`'s segments.
 
 import type { ActivityPhase } from "../harnessActivityTypes";
+import { isSuperseded, type ParsedStatusLine, parseStatusLine } from "../reportedStatus/model";
 import { groupDisplayName, groupRooms, type StripSegment } from "../roomGroups";
 import type { HarnessKind, Room, Status } from "../types";
 
@@ -58,11 +59,7 @@ export interface RoomAttention {
 	seen: boolean;
 }
 
-export interface ParsedStatusLine {
-	state: string;
-	task: string;
-	line: string;
-}
+export type { ParsedStatusLine };
 
 export interface CCRow {
 	room: Room;
@@ -78,22 +75,7 @@ export interface CCSection {
 	rows: CCRow[];
 }
 
-const STATUS_RE = /^status:\s*(.+?)(?:(?:\s*(?:—|--)\s*|\s+-\s+)(.*))?$/i;
-
-/// Parse a first line of the form `status: <state> — <task>` (also
-/// ` - ` and `--` as separators; the task part may be absent). `null` when it is not a status line.
-export function parseStatusLine(body: string): ParsedStatusLine | null {
-	const line = (body.split(/\r?\n/, 1)[0] ?? "").trim();
-	const m = STATUS_RE.exec(line);
-	if (!m) {
-		return null;
-	}
-	const state = (m[1] ?? "").trim().toLowerCase();
-	if (!state) {
-		return null;
-	}
-	return { state, task: (m[2] ?? "").trim(), line };
-}
+export { parseStatusLine };
 
 export function maxOrNull(values: readonly (number | null)[]): number | null {
 	let best: number | null = null;
@@ -153,8 +135,12 @@ export function roomAttention(snap: RoomSnapshot): RoomAttention {
 	const busy = harnesses.some(isBusy);
 	const statusMs = lastStatus?.createdMs ?? null;
 	// A status line is stale once any harness started a new turn after it.
-	const lastTurnStart = maxOrNull(harnesses.map((h) => h.turnStartedAt));
-	const superseded = statusMs !== null && lastTurnStart !== null && statusMs < lastTurnStart;
+	const superseded =
+		statusMs !== null &&
+		isSuperseded(
+			statusMs,
+			harnesses.map((h) => h.turnStartedAt),
+		);
 	const status = lastStatus && !superseded ? parseStatusLine(lastStatus.body) : null;
 
 	const leadId = harnesses[0]?.id ?? null;

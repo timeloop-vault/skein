@@ -12,23 +12,75 @@ import { mkActivity } from "./phaseTestSupport.ts";
 
 describe("question wording (#912)", () => {
 	it("reads 'question' for a question permission, dropping the tool", () => {
-		expect(statusLabel("permission", "AskUserQuestion", null, 0, 0, true)).toBe("question");
+		expect(
+			statusLabel("permission", {
+				permissionTool: "AskUserQuestion",
+				permissionAgentType: null,
+				workingSubagentCount: 0,
+				workingTaskCount: 0,
+				question: true,
+			}),
+		).toBe("question");
 	});
 	it("keeps the subagent name", () => {
-		expect(statusLabel("permission", "AskUserQuestion", "explore", 0, 0, true)).toBe(
-			"question · explore",
-		);
+		expect(
+			statusLabel("permission", {
+				permissionTool: "AskUserQuestion",
+				permissionAgentType: "explore",
+				workingSubagentCount: 0,
+				workingTaskCount: 0,
+				question: true,
+			}),
+		).toBe("question · explore");
 	});
 	it("reads 'question' for waiting with a question open", () => {
-		expect(statusLabel("waiting", null, null, 0, 0, true)).toBe("question");
+		expect(
+			statusLabel("waiting", {
+				permissionTool: null,
+				permissionAgentType: null,
+				workingSubagentCount: 0,
+				workingTaskCount: 0,
+				question: true,
+			}),
+		).toBe("question");
 	});
 	it("leaves a real permission and an absent flag alone", () => {
-		expect(statusLabel("permission", "Bash", null, 0, 0, false)).toBe("permission needed · Bash");
-		expect(statusLabel("permission", "Bash", null, 0, 0, undefined)).toBe(
-			"permission needed · Bash",
-		);
-		expect(statusLabel("waiting", null, null, 0, 0, false)).toBe("waiting");
-		expect(statusLabel("running", null, null, 0, 0, true)).toBe("running");
+		expect(
+			statusLabel("permission", {
+				permissionTool: "Bash",
+				permissionAgentType: null,
+				workingSubagentCount: 0,
+				workingTaskCount: 0,
+				question: false,
+			}),
+		).toBe("permission needed · Bash");
+		expect(
+			statusLabel("permission", {
+				permissionTool: "Bash",
+				permissionAgentType: null,
+				workingSubagentCount: 0,
+				workingTaskCount: 0,
+				question: undefined,
+			}),
+		).toBe("permission needed · Bash");
+		expect(
+			statusLabel("waiting", {
+				permissionTool: null,
+				permissionAgentType: null,
+				workingSubagentCount: 0,
+				workingTaskCount: 0,
+				question: false,
+			}),
+		).toBe("waiting");
+		expect(
+			statusLabel("running", {
+				permissionTool: null,
+				permissionAgentType: null,
+				workingSubagentCount: 0,
+				workingTaskCount: 0,
+				question: true,
+			}),
+		).toBe("running");
 	});
 	it("harnessDisplayStatus threads the flag from the activity", () => {
 		const q = harnessDisplayStatus(
@@ -54,42 +106,125 @@ describe("activityToStatus / statusLabel", () => {
 	});
 
 	it("reads as 'permission needed' plus the tool when known", () => {
-		expect(statusLabel("permission", "Bash")).toBe("permission needed · Bash");
-		expect(statusLabel("permission", null)).toBe("permission needed");
+		expect(statusLabel("permission", { permissionTool: "Bash" })).toBe("permission needed · Bash");
+		expect(statusLabel("permission", { permissionTool: null })).toBe("permission needed");
 		expect(statusLabel("permission")).toBe("permission needed");
 	});
 
 	it("names the subagent when the dialog belongs to one (#298)", () => {
-		expect(statusLabel("permission", "Bash", "explore")).toBe("permission needed · explore · Bash");
-		expect(statusLabel("permission", null, "explore")).toBe("permission needed · explore");
-		expect(statusLabel("permission", "Bash", null)).toBe("permission needed · Bash");
-		expect(statusLabel("permission", "Bash", undefined)).toBe("permission needed · Bash");
+		expect(
+			statusLabel("permission", { permissionTool: "Bash", permissionAgentType: "explore" }),
+		).toBe("permission needed · explore · Bash");
+		expect(
+			statusLabel("permission", { permissionTool: null, permissionAgentType: "explore" }),
+		).toBe("permission needed · explore");
+		expect(statusLabel("permission", { permissionTool: "Bash", permissionAgentType: null })).toBe(
+			"permission needed · Bash",
+		);
+		expect(
+			statusLabel("permission", { permissionTool: "Bash", permissionAgentType: undefined }),
+		).toBe("permission needed · Bash");
 	});
 
 	it("passes other statuses through unchanged", () => {
 		expect(statusLabel("waiting")).toBe("waiting");
 		expect(statusLabel("running")).toBe("running");
-		expect(statusLabel("running", null, null, 0, 1)).toBe("background · 1 task");
-		expect(statusLabel("running", null, null, 0, 3)).toBe("background · 3 tasks");
-		expect(statusLabel("running", null, null, 2, 1)).toBe("delegating · 2 agents, 1 task");
-		expect(statusLabel("waiting", null, null, 2, 1)).toBe("waiting");
-		expect(statusLabel("permission", null, null, 2, 1)).toBe("permission needed");
+		expect(
+			statusLabel("running", {
+				permissionTool: null,
+				permissionAgentType: null,
+				workingSubagentCount: 0,
+				workingTaskCount: 1,
+			}),
+		).toBe("background · 1 task");
+		expect(
+			statusLabel("running", {
+				permissionTool: null,
+				permissionAgentType: null,
+				workingSubagentCount: 0,
+				workingTaskCount: 3,
+			}),
+		).toBe("background · 3 tasks");
+		expect(
+			statusLabel("running", {
+				permissionTool: null,
+				permissionAgentType: null,
+				workingSubagentCount: 2,
+				workingTaskCount: 1,
+			}),
+		).toBe("delegating · 2 agents, 1 task");
+		expect(
+			statusLabel("waiting", {
+				permissionTool: null,
+				permissionAgentType: null,
+				workingSubagentCount: 2,
+				workingTaskCount: 1,
+			}),
+		).toBe("waiting");
+		expect(
+			statusLabel("permission", {
+				permissionTool: null,
+				permissionAgentType: null,
+				workingSubagentCount: 2,
+				workingTaskCount: 1,
+			}),
+		).toBe("permission needed");
 	});
 
 	it("reads 'delegating · N agents' for a running harness with working subagents (#277)", () => {
-		expect(statusLabel("running", null, null, 2)).toBe("delegating · 2 agents");
-		expect(statusLabel("running", null, null, 1)).toBe("delegating · 1 agent");
-		expect(statusLabel("running", null, null, 0)).toBe("running");
+		expect(
+			statusLabel("running", {
+				permissionTool: null,
+				permissionAgentType: null,
+				workingSubagentCount: 2,
+			}),
+		).toBe("delegating · 2 agents");
+		expect(
+			statusLabel("running", {
+				permissionTool: null,
+				permissionAgentType: null,
+				workingSubagentCount: 1,
+			}),
+		).toBe("delegating · 1 agent");
+		expect(
+			statusLabel("running", {
+				permissionTool: null,
+				permissionAgentType: null,
+				workingSubagentCount: 0,
+			}),
+		).toBe("running");
 		expect(statusLabel("running")).toBe("running");
 	});
 
 	it("ignores the working-subagent count for any status but running", () => {
-		expect(statusLabel("waiting", null, null, 3)).toBe("waiting");
-		expect(statusLabel("permission", null, null, 3)).toBe("permission needed");
-		expect(statusLabel("permission", "Bash", null, 3)).toBe("permission needed · Bash");
-		expect(statusLabel("permission", "Bash", "explore", 3)).toBe(
-			"permission needed · explore · Bash",
-		);
+		expect(
+			statusLabel("waiting", {
+				permissionTool: null,
+				permissionAgentType: null,
+				workingSubagentCount: 3,
+			}),
+		).toBe("waiting");
+		expect(
+			statusLabel("permission", {
+				permissionTool: null,
+				permissionAgentType: null,
+				workingSubagentCount: 3,
+			}),
+		).toBe("permission needed");
+		expect(
+			statusLabel("permission", {
+				permissionTool: "Bash",
+				permissionAgentType: null,
+				workingSubagentCount: 3,
+			}),
+		).toBe("permission needed · Bash");
+		expect(
+			statusLabel("permission", {
+				permissionTool: "Bash",
+				permissionAgentType: "explore",
+				workingSubagentCount: 3,
+			}),
+		).toBe("permission needed · explore · Bash");
 	});
 });
 

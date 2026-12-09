@@ -70,6 +70,6 @@ describe("harnessDisplayStatus", () => {
 	it("labels background tasks as statusLabel does", () => {
 		const r = harnessDisplayStatus(true, mkActivity("running"), 0, 0, 2);
 		expect(r.status).toBe("running");
-		expect(r.label).toBe(statusLabel("running", null, null, 0, 2));
+		expect(r.label).toBe(statusLabel("running", { workingTaskCount: 2 }));
 	});
 });
