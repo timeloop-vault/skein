@@ -9,7 +9,7 @@ use skein_proto::request::{PtyRequest, RunnerRequest};
 use skein_proto::{Reply, Request, Response};
 use tempfile::TempDir;
 
-use super::test_support::test_dispatcher;
+use super::test_support::{BlockingPoolHeld, one_blocking_slot_runtime, test_dispatcher};
 use super::{ClientStream, Dispatcher};
 use crate::pty::PtyEvent;
 use crate::stream_sink::StreamSink;
@@ -170,54 +170,58 @@ async fn pty_requests_for_an_unknown_pty() {
     assert_eq!(json_of(d.dispatch(scan, None).await), Value::Null);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn the_sync_requests_complete_under_request_now() {
-    let (_dir, d) = dispatcher();
-    let link = InProcessLink::new(d);
+#[test]
+fn the_sync_requests_complete_under_request_now() {
+    one_blocking_slot_runtime().block_on(async {
+        let (_dir, d) = dispatcher();
+        let link = InProcessLink::new(d);
 
-    let detach = link.request_now(
-        Request::Runner(RunnerRequest::Detach {
-            harness_id: "nope".into(),
-            attach_id: None,
-        }),
-        None,
-    );
-    assert_eq!(json_of(detach), json!(false));
+        let detach = link.request_now(
+            Request::Runner(RunnerRequest::Detach {
+                harness_id: "nope".into(),
+                attach_id: None,
+            }),
+            None,
+        );
+        assert_eq!(json_of(detach), json!(false));
 
-    let write = link.request_now(
-        Request::Pty(PtyRequest::Write {
-            id: "nope".into(),
-            data: "x".into(),
-            attach_id: None,
-        }),
-        None,
-    );
-    assert!(write.unwrap_err().starts_with("pty_write: no pty"));
-    let resize = link.request_now(
-        Request::Pty(PtyRequest::Resize {
-            id: "nope".into(),
-            rows: 1,
-            cols: 1,
-            attach_id: Some(1),
-        }),
-        None,
-    );
-    assert!(resize.unwrap_err().starts_with("pty_resize: no pty"));
-    let redraw = link.request_now(
-        Request::Pty(PtyRequest::RequestRedraw {
-            id: "nope".into(),
-            attach_id: 1,
-        }),
-        None,
-    );
-    assert_eq!(json_of(redraw), json!(false));
+        let write = link.request_now(
+            Request::Pty(PtyRequest::Write {
+                id: "nope".into(),
+                data: "x".into(),
+                attach_id: None,
+            }),
+            None,
+        );
+        assert!(write.unwrap_err().starts_with("pty_write: no pty"));
+        let resize = link.request_now(
+            Request::Pty(PtyRequest::Resize {
+                id: "nope".into(),
+                rows: 1,
+                cols: 1,
+                attach_id: Some(1),
+            }),
+            None,
+        );
+        assert!(resize.unwrap_err().starts_with("pty_resize: no pty"));
+        let redraw = link.request_now(
+            Request::Pty(PtyRequest::RequestRedraw {
+                id: "nope".into(),
+                attach_id: 1,
+            }),
+            None,
+        );
+        assert_eq!(json_of(redraw), json!(false));
 
-    // The async ones would yield, which `request_now` names.
-    let stop = link.request_now(
-        Request::Runner(RunnerRequest::Stop {
-            harness_id: "nope".into(),
-        }),
-        None,
-    );
-    assert_eq!(stop.unwrap_err(), "runner.stop would yield; use request");
+        // The async ones would yield, which `request_now` names. Hold the
+        // blocking pool so the one poll is always pending (#919).
+        let _held = BlockingPoolHeld::new();
+        let stop = link.request_now(
+            Request::Runner(RunnerRequest::Stop {
+                harness_id: "nope".into(),
+            }),
+            None,
+        );
+        assert_eq!(stop.unwrap_err(), "runner.stop would yield; use request");
+    });
 }

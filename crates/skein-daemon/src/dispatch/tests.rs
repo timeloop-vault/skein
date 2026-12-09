@@ -9,7 +9,7 @@ use skein_proto::room_mutations::RoomMutation;
 use skein_proto::rooms::Room;
 use skein_proto::{Reply, Request, Response};
 
-use super::test_support::test_dispatcher;
+use super::test_support::{BlockingPoolHeld, one_blocking_slot_runtime, test_dispatcher};
 use super::{ClientStream, Dispatcher};
 use crate::transport::{DaemonLink, InProcessLink};
 
@@ -95,19 +95,25 @@ async fn a_stream_for_a_request_that_takes_none_is_refused() {
     assert_eq!(err, "rooms.flush does not take a stream");
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn request_now_names_a_request_that_would_yield() {
-    let (_dir, d) = dispatcher();
-    let link = InProcessLink::new(d);
-    // Every rooms handler awaits the blocking pool, so it cannot finish in one poll.
-    let err = link
-        .request_now(rooms_req(RoomsRequest::Flush), None)
-        .unwrap_err();
-    assert_eq!(err, "rooms.flush would yield; use request");
-    // `request` runs it to completion on the same dispatcher.
-    assert!(
-        link.request(rooms_req(RoomsRequest::Load), None)
-            .await
-            .is_ok()
-    );
+#[test]
+fn request_now_names_a_request_that_would_yield() {
+    let rt = one_blocking_slot_runtime();
+    rt.block_on(async {
+        let (_dir, d) = dispatcher();
+        let link = InProcessLink::new(d);
+        // Every rooms handler awaits the blocking pool. Hold its only thread, so
+        // the one poll `request_now` makes is always pending (#919).
+        let mut held = BlockingPoolHeld::new();
+        let err = link
+            .request_now(rooms_req(RoomsRequest::Flush), None)
+            .unwrap_err();
+        assert_eq!(err, "rooms.flush would yield; use request");
+        held.release();
+        // `request` runs it to completion on the same dispatcher.
+        assert!(
+            link.request(rooms_req(RoomsRequest::Load), None)
+                .await
+                .is_ok()
+        );
+    });
 }
