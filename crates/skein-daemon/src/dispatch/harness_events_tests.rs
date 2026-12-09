@@ -9,7 +9,7 @@ use skein_proto::request::{HarnessEventsRequest, HermesActionsRequest};
 use skein_proto::{Reply, Request, Response};
 use tempfile::TempDir;
 
-use super::test_support::test_dispatcher;
+use super::test_support::{BlockingPoolHeld, one_blocking_slot_runtime, test_dispatcher};
 use super::{ClientStream, Dispatcher};
 use crate::harness_events_claude::ClaudeEvent;
 use crate::harness_events_opencode::OpencodeEvent;
@@ -188,31 +188,35 @@ async fn hermes_requests_for_an_unknown_harness() {
     assert_eq!(json_of(d.dispatch(turn_end, None).await), json!(false));
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn hermes_detach_completes_under_request_now() {
-    let (_dir, d) = dispatcher();
-    let link = InProcessLink::new(d);
-    assert_eq!(
-        json_of(link.request_now(hermes_detach(), None)),
-        Value::Null
-    );
-    // The async ones would yield, which `request_now` names.
-    let turn_end = link.request_now(
-        Request::HermesActions(HermesActionsRequest::TurnEnd {
-            harness_id: "nope".into(),
-        }),
-        None,
-    );
-    // No tail: the arm answers before it yields.
-    assert_eq!(json_of(turn_end), json!(false));
-    let release = link.request_now(
-        Request::HarnessEvents(HarnessEventsRequest::ClaudeDetach {
-            harness_id: "nope".into(),
-        }),
-        None,
-    );
-    assert_eq!(
-        release.unwrap_err(),
-        "harnessEvents.claudeDetach would yield; use request"
-    );
+#[test]
+fn hermes_detach_completes_under_request_now() {
+    one_blocking_slot_runtime().block_on(async {
+        let (_dir, d) = dispatcher();
+        let link = InProcessLink::new(d);
+        assert_eq!(
+            json_of(link.request_now(hermes_detach(), None)),
+            Value::Null
+        );
+        // The async ones would yield, which `request_now` names.
+        let turn_end = link.request_now(
+            Request::HermesActions(HermesActionsRequest::TurnEnd {
+                harness_id: "nope".into(),
+            }),
+            None,
+        );
+        // No tail: the arm answers before it yields.
+        assert_eq!(json_of(turn_end), json!(false));
+        // Hold the blocking pool so the one poll is always pending (#919).
+        let _held = BlockingPoolHeld::new();
+        let release = link.request_now(
+            Request::HarnessEvents(HarnessEventsRequest::ClaudeDetach {
+                harness_id: "nope".into(),
+            }),
+            None,
+        );
+        assert_eq!(
+            release.unwrap_err(),
+            "harnessEvents.claudeDetach would yield; use request"
+        );
+    });
 }

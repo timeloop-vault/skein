@@ -69,3 +69,36 @@ pub(crate) fn test_dispatcher(data_dir: &Path) -> Arc<Dispatcher> {
     .unwrap();
     Arc::new(Dispatcher::from_daemon(&daemon))
 }
+
+/// A multi-thread runtime whose blocking pool has one thread, for tests that
+/// need a `spawn_blocking` handler to still be pending after one poll.
+pub(crate) fn one_blocking_slot_runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(1)
+        .enable_all()
+        .build()
+        .unwrap()
+}
+
+/// Holds the only blocking-pool thread of a [`one_blocking_slot_runtime`]
+/// until released or dropped. The pool is FIFO, so a handler's own
+/// `spawn_blocking` cannot start meanwhile and its first poll is `Pending`
+/// every time; without this a fast pool thread can finish the job before
+/// that poll (#919). Release it before awaiting anything that needs the pool.
+pub(crate) struct BlockingPoolHeld(Option<std::sync::mpsc::Sender<()>>);
+
+impl BlockingPoolHeld {
+    /// Must be called inside the runtime (`rt.block_on`).
+    pub(crate) fn new() -> Self {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        drop(tokio::task::spawn_blocking(move || {
+            let _ = rx.recv();
+        }));
+        Self(Some(tx))
+    }
+
+    pub(crate) fn release(&mut self) {
+        self.0.take();
+    }
+}
