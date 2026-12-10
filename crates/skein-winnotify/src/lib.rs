@@ -34,6 +34,8 @@ mod foreground;
 mod registry;
 #[cfg(windows)]
 mod toast;
+#[cfg(windows)]
+mod user_env;
 
 #[cfg(windows)]
 pub use activator::{ActivatorHandle, start_activator};
@@ -45,3 +47,5 @@ pub use foreground::bring_to_front;
 pub use registry::register_app;
 #[cfg(windows)]
 pub use toast::show_toast;
+#[cfg(windows)]
+pub use user_env::{UserPath, broadcast_environment_change, read_user_path, write_user_path};

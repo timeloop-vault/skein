@@ -14,6 +14,9 @@ pub enum Error {
     /// exited before it could report success or failure.
     #[error("activator thread ended without registering")]
     ActivatorThreadDied,
+    /// A registry value is not what the caller can safely edit.
+    #[error("{0}")]
+    Registry(String),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

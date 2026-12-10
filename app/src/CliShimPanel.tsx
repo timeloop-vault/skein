@@ -5,6 +5,9 @@
 // `cli_shim.rs`; this panel only reports its status and asks for the
 // three actions. The command is named per build profile (`skein`,
 // `skein-local`, `skein-dev`), so installing one never shadows another.
+// On Windows (#397) Install also adds the folder to the user PATH, and
+// terminals already open keep their old PATH; the status says which
+// platform it is, so nothing here guesses from the path.
 
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
@@ -14,6 +17,8 @@ import "./Settings.css";
 interface CliShimStatus {
 	command: string;
 	path: string;
+	dir: string;
+	windows: boolean;
 	state: "installed" | "absent" | "foreign";
 	stale: boolean;
 	onPath: boolean | null;
@@ -47,7 +52,7 @@ export const CliShimPanel = () => {
 
 	if (!status) return error ? <div className="sk-update-msg err">{error}</div> : null;
 
-	const dir = status.path.slice(0, Math.max(0, status.path.lastIndexOf("/")));
+	const { dir } = status;
 	return (
 		<>
 			<div className="sk-help">
@@ -110,10 +115,29 @@ export const CliShimPanel = () => {
 							It points at a different copy of Skein than this one. Update rewrites it.
 						</div>
 					)}
-					{status.state === "installed" && status.onPath === false && (
+					{status.state === "installed" && status.onPath === false && !status.windows && (
 						<div className="sk-update-msg err">
 							<code>{dir}</code> isn't on your shell's PATH, so the command won't be found. Add{" "}
 							<code>export PATH="$HOME/.local/bin:$PATH"</code> to your shell profile.
+						</div>
+					)}
+					{status.state === "installed" && status.onPath === false && status.windows && (
+						<div className="sk-update-msg err">
+							<code>{dir}</code> isn't on your user PATH, so the command won't be found.{" "}
+							<button
+								type="button"
+								className="sk-btn"
+								disabled={busy}
+								onClick={() => void run("cli_shim_install")}
+							>
+								Add to PATH
+							</button>
+						</div>
+					)}
+					{status.state === "installed" && status.onPath === true && status.windows && (
+						<div className="sk-update-msg">
+							Terminals opened before the install keep their old PATH, so open a new terminal window
+							to use <code>{status.command}</code>.
 						</div>
 					)}
 				</div>
