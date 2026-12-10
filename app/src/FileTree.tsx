@@ -16,13 +16,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { joinRootRel as joinPath } from "./filesControl.ts";
-
-interface DirEntryDto {
-	name: string;
-	kind: "file" | "dir" | "symlink";
-	size: number;
-	mtimeSecs: number | null;
-}
+import { type DirEntryDto, visibleEntries } from "./fileTreeEntries.ts";
 
 interface FileTreeProps {
 	cwd: string;
@@ -87,18 +81,7 @@ export const FileTree = ({
 		try {
 			const list = await invoke<DirEntryDto[]>("list_dir", { path: currentDir });
 			if (seq !== refreshSeq.current) return;
-			// Hide hidden entries. Sort: dirs first, then by mtime
-			// descending. Within the same kind, recent first.
-			const filtered = list.filter((e) => !e.name.startsWith("."));
-			filtered.sort((a, b) => {
-				const aIsDir = a.kind === "dir";
-				const bIsDir = b.kind === "dir";
-				if (aIsDir !== bIsDir) return aIsDir ? -1 : 1;
-				const am = a.mtimeSecs ?? 0;
-				const bm = b.mtimeSecs ?? 0;
-				return bm - am;
-			});
-			setEntries(filtered);
+			setEntries(visibleEntries(list));
 		} catch (err: unknown) {
 			if (seq !== refreshSeq.current) return;
 			const msg = err instanceof Error ? err.message : String(err);
