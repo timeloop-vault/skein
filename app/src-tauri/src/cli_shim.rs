@@ -18,9 +18,14 @@
 //!   detached. When Skein is already running, the single-instance
 //!   plugin forwards the path to it and the new process exits.
 //!
-//! Windows has no installer yet: it needs a `.cmd` shim plus a user
-//! `PATH` edit and a settings-change broadcast, none of which can be
-//! verified from here. The status reports that honestly instead.
+//! **Windows** (#397) gets a `.cmd` shim instead, in
+//! `<app local data>\bin\<command>.cmd` — a folder per build profile,
+//! so installing or removing one never touches another — plus that
+//! folder's entry in the user `PATH` (`HKCU\Environment`) and the
+//! settings-change broadcast. It runs the binary with the path made
+//! absolute by `%~f1`; the single-instance plugin forwards it to a
+//! running Skein. Terminals opened before the install keep their old
+//! `PATH`. See `cli_shim/windows.rs`.
 //!
 //! Skein only ever overwrites or removes a file carrying [`MARKER`] — a
 //! `skein` someone else put in `~/.local/bin` is reported, never
@@ -31,12 +36,21 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 use tauri::{AppHandle, Manager};
 
-/// First comment line of every script Skein writes; how a file is
-/// known to be ours.
-const MARKER: &str = "# skein-cli-shim v1";
+#[cfg(windows)]
+mod windows;
 
+/// Line 2 of every script Skein writes; how a file is known to be ours.
+const SH_MARKER: &str = "# skein-cli-shim v1";
+#[cfg(not(windows))]
+const MARKER: &str = SH_MARKER;
+#[cfg(windows)]
+const MARKER: &str = windows::MARKER;
+
+// The sh script and its helpers are unused in a Windows build (but their
+// tests still run there).
 /// How the script reaches Skein.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(windows, allow(dead_code))]
 enum Launch {
     /// A bundled macOS app: a link through `LaunchServices`.
     Link { scheme: String },
@@ -47,6 +61,7 @@ enum Launch {
 /// Pick the [`Launch`] for this process. `appimage` is `$APPIMAGE` —
 /// an `AppImage`'s `current_exe` is inside a mount that vanishes when it
 /// quits, so the script must run the image file itself.
+#[cfg_attr(windows, allow(dead_code))]
 fn launch_for(exe: &Path, appimage: Option<PathBuf>, scheme: &str, is_macos: bool) -> Launch {
     let in_bundle = exe.to_string_lossy().contains(".app/Contents/MacOS/");
     if is_macos && in_bundle {
@@ -60,11 +75,13 @@ fn launch_for(exe: &Path, appimage: Option<PathBuf>, scheme: &str, is_macos: boo
 }
 
 /// Single-quote `s` for `sh`.
+#[cfg_attr(windows, allow(dead_code))]
 fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', r"'\''"))
 }
 
 /// The script, in full.
+#[cfg_attr(windows, allow(dead_code))]
 fn shim_script(command: &str, launch: &Launch) -> String {
     let name = sh_quote(command);
     // `CDPATH=` stops `cd` echoing a directory into the capture.
@@ -101,7 +118,7 @@ fi
     };
     format!(
         "#!/bin/sh\n\
-         {MARKER}\n\
+         {SH_MARKER}\n\
          # Installed by Skein (Settings → Command line), and removed from there.\n\
          # {command} [path] opens a folder in Skein; with no path it just brings Skein forward.\n\
          set -e\n\
@@ -121,14 +138,19 @@ pub struct CliShimStatus {
     command: String,
     /// Where the script is, or would be, installed.
     path: String,
+    /// The folder holding it — the one that has to be on `PATH`.
+    dir: String,
+    /// Windows: the folder is added to the user `PATH` by Install.
+    windows: bool,
     /// `installed`, `absent`, or `foreign` — a file Skein didn't write
     /// is in the way, and stays there.
     state: &'static str,
     /// The installed script differs from what this build would write —
     /// the app moved, or an older Skein wrote it. Install rewrites it.
     stale: bool,
-    /// Whether the folder is on the login shell's `PATH`. `None` when
-    /// that is unknown (the probe hasn't answered, or is off).
+    /// Whether the folder is on the login shell's `PATH` (Windows: the
+    /// user `PATH` in the registry). `None` when that is unknown (the
+    /// probe hasn't answered, or is off).
     on_path: Option<bool>,
     /// Why this platform can't install the command, when it can't.
     unsupported: Option<String>,
@@ -147,13 +169,32 @@ fn plan(app: &AppHandle) -> Result<Plan, String> {
         .into_iter()
         .next()
         .unwrap_or_else(|| "skein".to_owned());
-    let home = app.path().home_dir().map_err(|e| e.to_string())?;
-    let dir = home.join(".local").join("bin");
-    let file = dir.join(&command);
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
-    let launch = launch_for(&exe, appimage, &command, cfg!(target_os = "macos"));
-    let script = shim_script(&command, &launch);
+    #[cfg(windows)]
+    let (dir, file, script) = {
+        let dir = app
+            .path()
+            .app_local_data_dir()
+            .map_err(|e| e.to_string())?
+            .join("bin");
+        let file = dir.join(format!("{command}.cmd"));
+        let vars: Vec<(&str, String)> = ["LOCALAPPDATA", "APPDATA", "USERPROFILE"]
+            .into_iter()
+            .filter_map(|name| Some((name, std::env::var(name).ok()?)))
+            .collect();
+        let env: Vec<(&str, &str)> = vars.iter().map(|(n, v)| (*n, v.as_str())).collect();
+        let script = windows::cmd_script(&command, &exe.to_string_lossy(), &env);
+        (dir, file, script)
+    };
+    #[cfg(not(windows))]
+    let (dir, file, script) = {
+        let home = app.path().home_dir().map_err(|e| e.to_string())?;
+        let dir = home.join(".local").join("bin");
+        let file = dir.join(&command);
+        let appimage = std::env::var_os("APPIMAGE").map(PathBuf::from);
+        let launch = launch_for(&exe, appimage, &command, cfg!(target_os = "macos"));
+        (dir, file, shim_script(&command, &launch))
+    };
     Ok(Plan {
         command,
         dir,
@@ -164,24 +205,34 @@ fn plan(app: &AppHandle) -> Result<Plan, String> {
 
 /// Whether `dir` is one of `path`'s entries (`:`-separated; this
 /// installer only runs on unix).
+#[cfg_attr(windows, allow(dead_code))]
 fn path_contains(path: &str, dir: &Path) -> bool {
     path.split(':')
         .any(|entry| !entry.is_empty() && Path::new(entry) == dir)
+}
+
+/// Whether the command's folder is on the `PATH` a new terminal gets.
+#[cfg(windows)]
+fn on_path(plan: &Plan) -> Option<bool> {
+    windows::on_path(&windows::RegistryStore, &plan.dir)
+}
+
+#[cfg(not(windows))]
+fn on_path(plan: &Plan) -> Option<bool> {
+    crate::pty::login_shell_path().map(|p| path_contains(&p, &plan.dir))
 }
 
 fn status_of(plan: &Plan) -> CliShimStatus {
     let mut status = CliShimStatus {
         command: plan.command.clone(),
         path: plan.file.to_string_lossy().into_owned(),
+        dir: plan.dir.to_string_lossy().into_owned(),
+        windows: cfg!(windows),
         state: "absent",
         stale: false,
-        on_path: crate::pty::login_shell_path().map(|p| path_contains(&p, &plan.dir)),
+        on_path: on_path(plan),
         unsupported: None,
     };
-    if cfg!(windows) {
-        status.unsupported = Some("The command isn't available on Windows yet.".to_owned());
-        return status;
-    }
     if let Ok(existing) = std::fs::read_to_string(&plan.file) {
         if existing.lines().nth(1) == Some(MARKER) {
             status.state = "installed";
@@ -201,8 +252,8 @@ pub async fn cli_shim_status(app: AppHandle) -> Result<CliShimStatus, String> {
     Ok(status_of(&plan(&app)?))
 }
 
-/// Write (or rewrite) the script. Refuses on Windows and over a file
-/// Skein didn't write.
+/// Write (or rewrite) the script, and on Windows make sure its folder is
+/// on the user `PATH`. Refuses over a file Skein didn't write.
 #[tauri::command]
 pub async fn cli_shim_install(app: AppHandle) -> Result<CliShimStatus, String> {
     let plan = plan(&app)?;
@@ -216,9 +267,14 @@ pub async fn cli_shim_install(app: AppHandle) -> Result<CliShimStatus, String> {
             plan.file.display()
         ));
     }
-    std::fs::create_dir_all(&plan.dir).map_err(|e| format!("{}: {e}", plan.dir.display()))?;
-    std::fs::write(&plan.file, &plan.script)
-        .map_err(|e| format!("{}: {e}", plan.file.display()))?;
+    #[cfg(windows)]
+    windows::install(&windows::RegistryStore, &plan.dir, &plan.file, &plan.script)?;
+    #[cfg(not(windows))]
+    {
+        std::fs::create_dir_all(&plan.dir).map_err(|e| format!("{}: {e}", plan.dir.display()))?;
+        std::fs::write(&plan.file, &plan.script)
+            .map_err(|e| format!("{}: {e}", plan.file.display()))?;
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -233,6 +289,11 @@ pub async fn cli_shim_install(app: AppHandle) -> Result<CliShimStatus, String> {
 #[tauri::command]
 pub async fn cli_shim_uninstall(app: AppHandle) -> Result<CliShimStatus, String> {
     let plan = plan(&app)?;
+    #[cfg(windows)]
+    if windows::uninstall(&windows::RegistryStore, &plan.dir, &plan.file)? {
+        tracing::info!(path = %plan.file.display(), "cli shim removed");
+    }
+    #[cfg(not(windows))]
     if status_of(&plan).state == "installed" {
         std::fs::remove_file(&plan.file).map_err(|e| format!("{}: {e}", plan.file.display()))?;
         tracing::info!(path = %plan.file.display(), "cli shim removed");
@@ -285,7 +346,7 @@ mod tests {
                 scheme: "skein".to_owned(),
             },
         );
-        assert_eq!(script.lines().nth(1), Some(MARKER));
+        assert_eq!(script.lines().nth(1), Some(SH_MARKER));
     }
 
     #[test]

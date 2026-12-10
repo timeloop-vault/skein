@@ -23,7 +23,7 @@ use crate::error::Result;
 /// `RegSetValueExW` expects for `REG_SZ`. Built by hand, one `u16` at
 /// a time, so nothing here touches a raw pointer: the crate's unsafe
 /// stays confined to the FFI calls themselves.
-fn reg_sz_bytes(value: &str) -> Vec<u8> {
+pub(crate) fn reg_sz_bytes(value: &str) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(value.len() * 2 + 2);
     for unit in value.encode_utf16().chain(std::iter::once(0u16)) {
         bytes.extend_from_slice(&unit.to_le_bytes());
@@ -36,7 +36,7 @@ fn reg_sz_bytes(value: &str) -> Vec<u8> {
 /// Win32 calls, not COM) — this is the same win32-to-HRESULT mapping
 /// `windows::core::Error::from_win32` and `GetLastError` callers use
 /// throughout the ecosystem.
-fn win32_result(status: WIN32_ERROR) -> Result<()> {
+pub(crate) fn win32_result(status: WIN32_ERROR) -> Result<()> {
     Ok(HRESULT::from_win32(status.0).ok()?)
 }
 
@@ -45,10 +45,10 @@ fn win32_result(status: WIN32_ERROR) -> Result<()> {
 /// what would otherwise be an explicit close further down the
 /// function. Mirrors `foreground::ThreadInputLink`'s guard-over-raw-
 /// resource shape.
-struct OwnedKey(HKEY);
+pub(crate) struct OwnedKey(pub(crate) HKEY);
 
 impl OwnedKey {
-    fn handle(&self) -> HKEY {
+    pub(crate) fn handle(&self) -> HKEY {
         self.0
     }
 }
