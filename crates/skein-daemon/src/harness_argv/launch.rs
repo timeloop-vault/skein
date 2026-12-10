@@ -62,6 +62,34 @@ pub fn effective_shell_argv(h: &Harness) -> Option<Vec<String>> {
     }
 }
 
+/// #745: a harness left in the post-exit shell goes back to its tool when the
+/// daemon boots or the room is reopened. Only the kinds that are a tool with a
+/// post-exit shell (Claude, opencode, Hermes): the plain `shell` kind has no
+/// program (`kind.program()` is `None`, its `cmd` IS the shell), and `remote`
+/// and `copilot` never take the shell swap. Returns whether it changed `h`.
+/// `launch` and `shell_claim` are cleared and `cmd` reset to the bare program
+/// (a legacy record's shell argv in `cmd` included), so the spawn derives the
+/// tool argv from the record; `session_id` is kept.
+pub fn return_to_tool(h: &mut Harness) -> bool {
+    let Some(kind) = HarnessKind::from_name(&h.kind) else {
+        return false;
+    };
+    let program = match kind {
+        HarnessKind::Claude | HarnessKind::Opencode | HarnessKind::Hermes => kind.program(),
+        _ => None,
+    };
+    let Some(program) = program else {
+        return false;
+    };
+    if effective_shell_argv(h).is_none() {
+        return false;
+    }
+    h.cmd = Some(vec![program.to_owned()]);
+    h.launch = None;
+    h.shell_claim = None;
+    true
+}
+
 /// Fill in `launch` on every harness that needs it. Touches nothing else;
 /// returns whether anything changed. Idempotent.
 pub fn migrate_launch(room: &mut Room) -> bool {

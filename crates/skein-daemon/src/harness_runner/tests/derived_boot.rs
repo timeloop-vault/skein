@@ -49,24 +49,25 @@ fn boot_prepare(fx: &Fx, probe: impl Fn(&Harness) -> Result<bool, String>) {
 }
 
 #[test]
-fn a_legacy_shell_record_goes_through_boot_and_spawns_the_shell() {
+fn a_legacy_shell_record_goes_through_boot_and_spawns_the_tool() {
     // Claude kind, no `launch`, a stored cmd that is a shell: pre-#752 shape.
+    // #745: boot migrates it and returns it to its tool, keeping the id.
     let fx = fx_with(harness("h1", "claude", Some(shell_cmd()), Some(SID)));
     assert_eq!(stored(&fx).launch, None);
-    // Boot probes by kind and id, shell mode or not (as it always has).
     boot_prepare(&fx, |_| Ok(true));
-    assert_eq!(
-        stored(&fx).launch,
-        Some(LaunchMode::Shell { argv: shell_cmd() })
-    );
-
-    fx.runner()
-        .set_session_probe(Arc::new(|_| panic!("a shell is not probed")));
-    assert!(fx.ensure(false, None).unwrap().started);
-    assert_eq!(fx.runner().spawned_argv(), vec![shell_cmd()]);
     let h = stored(&fx);
-    assert_eq!(h.launch, Some(LaunchMode::Shell { argv: shell_cmd() }));
-    assert_eq!(h.session_id.as_deref(), Some(SID), "a shell keeps its id");
+    assert_eq!(h.launch, None);
+    assert_eq!(h.cmd, Some(sv(&["claude"])));
+    assert_eq!(h.session_id.as_deref(), Some(SID), "boot keeps the id");
+
+    fx.runner().set_stand_in(shell_cmd());
+    fx.runner().set_session_probe(Arc::new(|_| Ok(true)));
+    assert!(fx.ensure(false, None).unwrap().started);
+    assert_eq!(
+        fx.runner().spawned_argv(),
+        vec![sv(&["claude", "--resume", SID])]
+    );
+    assert_eq!(stored(&fx).session_id.as_deref(), Some(SID));
 }
 
 #[test]

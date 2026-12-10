@@ -965,14 +965,17 @@ will tell you:
   other major version it starts a fresh session and reports `sessionNotice`
   in the spawn result, #679), never `--continue`, and the shell argv when
   `Harness.launch` is a shell (Enter on an exited pane sets it and leaves
-  `cmd` alone; Restart harness clears it; boot and unarchive keep it).
+  `cmd` alone; Restart harness clears it, and since #768 is allowed on
+  an exited harness; boot and unarchive clear it for a tool harness that
+  is not running, #745).
   Boot preparation is the daemon's too (`boot_resume.rs`, reduced by
   #753): every rooms load takes a mutex, and the first load that returns
   a room prepares it, once it succeeds (a failure is logged, that load
   returns the unprepared rooms and the next one retries, skipping
   running harnesses). It runs `migrate_launch` (fills `launch` for old
   records), settles each #517 shell claim (a live claim goes back to its
-  tool, a dead one is removed) and strips `--port`, `--hostname` and
+  tool with the claimed session; a dead or absent one is removed and a
+  non-running harness in shell mode returns to its tool too, #745) and strips `--port`, `--hostname` and
   `--continue` from a legacy stored opencode cmd (#754; boot picks no
   port). The opencode port is picked at spawn (`SpawnPlan::from_record`,
   `PortPicker`) and reported in the spawn result
