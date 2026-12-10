@@ -498,6 +498,24 @@ pub fn is_host_terminal_var(key: &str) -> bool {
         .any(|p| upper.starts_with(p))
 }
 
+/// Variables the `AppImage` type-2 runtime sets for the app it launches
+/// (docs.appimage.org, "environment variables"). skeind inherits them, and
+/// a harness shell that keeps them makes anything started from it think it
+/// runs inside this `AppImage`: a dev Skein started there opens the release
+/// `AppImage` from its tray (#925). `ARGV0` matters beyond that: zsh uses an
+/// exported `ARGV0` as argv[0] of the external commands it runs. Stripped
+/// always, independent of `strip_host_env`; a user's explicit value (extra
+/// env, an env profile) is applied after the strip and still wins. Sorted.
+pub(crate) const APPIMAGE_ENV_VARS: &[&str] = &["APPDIR", "APPIMAGE", "ARGV0", "OWD"];
+
+/// Whether `key` is an `AppImage` runtime launcher variable that must not
+/// reach a harness. Case-insensitive, like `is_host_terminal_var`.
+pub fn is_appimage_var(key: &str) -> bool {
+    APPIMAGE_ENV_VARS
+        .iter()
+        .any(|k| k.eq_ignore_ascii_case(key))
+}
+
 pub mod default_agents;
 pub mod login_env;
 pub mod lookups;

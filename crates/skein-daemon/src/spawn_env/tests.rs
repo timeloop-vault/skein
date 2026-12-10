@@ -729,6 +729,21 @@ mod windows_merge_path {
     }
 }
 
+// ── AppImage runtime variables (#925) ─────────────────────────
+
+#[test]
+fn appimage_runtime_vars_are_matched_case_insensitively() {
+    for key in APPIMAGE_ENV_VARS {
+        assert!(is_appimage_var(key), "{key} should be stripped");
+    }
+    assert!(is_appimage_var("appimage"));
+    assert!(is_appimage_var("Owd"));
+    assert!(!is_appimage_var("APPIMAGEKIT_X"));
+    assert!(!is_appimage_var("APPIMAGE_EXTRACT_AND_RUN"));
+    assert!(!is_appimage_var("PATH"));
+    assert!(!is_appimage_var("MYAPPDIR"));
+}
+
 // ── host-terminal identity ────────────────────────────────────
 
 #[test]

@@ -158,15 +158,17 @@ pub(super) fn apply_env(
     // terminal's key and clipboard quirks instead of xterm.js's.
     // `iter_full_env_as_str` borrows the builder, so collect the keys
     // before removing any.
-    let mut stripped: Vec<String> = if settings.strip_host_env {
-        builder
-            .iter_full_env_as_str()
-            .map(|(k, _)| k.to_owned())
-            .filter(|k| spawn_env::is_host_terminal_var(k))
-            .collect()
-    } else {
-        Vec::new()
-    };
+    // #925: the AppImage runtime's launcher variables go always, whatever
+    // `strip_host_env` says. Extra env and the profile are applied after
+    // this, so an explicit value of the same name still wins.
+    let mut stripped: Vec<String> = builder
+        .iter_full_env_as_str()
+        .map(|(k, _)| k.to_owned())
+        .filter(|k| {
+            spawn_env::is_appimage_var(k)
+                || (settings.strip_host_env && spawn_env::is_host_terminal_var(k))
+        })
+        .collect();
     stripped.sort_unstable();
     for key in &stripped {
         builder.env_remove(key);

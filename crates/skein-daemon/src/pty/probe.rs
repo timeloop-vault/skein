@@ -397,7 +397,8 @@ pub(super) fn run_probe(
     // rc files branch on these ("am I inside tmux / VS Code?"), so the
     // probe must see the same environment a harness will.
     for (key, _) in std::env::vars_os() {
-        if spawn_env::is_host_terminal_var(&key.to_string_lossy()) {
+        let name = key.to_string_lossy();
+        if spawn_env::is_host_terminal_var(&name) || spawn_env::is_appimage_var(&name) {
             cmd.env_remove(&key);
         }
     }
