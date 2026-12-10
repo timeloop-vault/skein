@@ -28,7 +28,7 @@ fn detach_session() -> Option<rustix::io::Errno> {
 fn main() -> ExitCode {
     #[cfg(unix)]
     let detach_failure = detach_session();
-    let a = match args::parse(std::env::args().skip(1)) {
+    let a = match args::parse(std::env::args_os().skip(1)) {
         Ok(a) => a,
         Err(e) => {
             eprintln!("skein-tray: {e}");

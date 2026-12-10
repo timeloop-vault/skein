@@ -230,6 +230,18 @@ impl ProfileInfo {
     }
 }
 
+/// The executable the tray's "Open Skein" starts (#924). `appimage` is
+/// `$APPIMAGE`: an `AppImage`'s `current_exe` is inside a mount that vanishes
+/// when it quits, so the image file itself is used. An empty or relative value
+/// is ignored, because the tray rejects a relative `--app-exe`. The caller
+/// passes it only on Linux.
+pub(crate) fn tray_app_exe(current_exe: PathBuf, appimage: Option<OsString>) -> PathBuf {
+    appimage
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .unwrap_or(current_exe)
+}
+
 /// Starts `program` detached, so it outlives the app, and returns its pid.
 /// Stdio is null (the tray's case; skeind goes through [`spawn_watched`]) and
 /// the environment is inherited untouched.
