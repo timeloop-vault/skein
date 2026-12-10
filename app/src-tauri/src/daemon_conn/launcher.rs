@@ -16,7 +16,8 @@ use super::process::ProfileProcess;
 use super::swap_link::SwapLink;
 use super::{DaemonProcess, Launcher, Seams, Supervisor, Timings};
 use crate::daemon_proc::{
-    ChildWatch, ProfileInfo, SidecarNames, app_exe_dir, resolve_path, spawn_detached, spawn_watched,
+    ChildWatch, ProfileInfo, SidecarNames, app_exe_dir, resolve_helper_path, resolve_path,
+    spawn_detached, spawn_watched,
 };
 use crate::socket_calls::{SocketAgentCalls, serve_calls};
 use crate::tauri_client::{TauriClientRequests, TauriWebviewCapture};
@@ -42,11 +43,18 @@ impl Launcher for ProcessLauncher {
     }
 
     fn start_tray(&self) -> Result<(), String> {
-        let Some(args) = self.info.tray_args() else {
+        let app_exe = match std::env::current_exe() {
+            Ok(exe) => exe,
+            Err(e) => {
+                tracing::warn!("cannot find the app executable; not starting the tray helper: {e}");
+                return Ok(());
+            }
+        };
+        let Some(args) = self.info.tray_args(&app_exe) else {
             tracing::info!("no deep-link scheme in this build; not starting the tray helper");
             return Ok(());
         };
-        let path = resolve_path(&self.exe_dir, &self.names.tray)?;
+        let path = resolve_helper_path(&self.exe_dir, &self.names.tray, cfg!(target_os = "macos"))?;
         let pid = spawn_detached(&path, &args)
             .map_err(|e| format!("cannot start skein-tray ({}): {e}", path.display()))?;
         tracing::info!(pid, "started skein-tray");
@@ -81,7 +89,7 @@ impl DaemonProcess for NoProcess {
 fn profile(app: &AppHandle) -> Result<(ProcessLauncher, ProfileProcess, Endpoint), String> {
     let info = ProfileInfo::from_app(app)?;
     let external_bin = app.config().bundle.external_bin.clone().unwrap_or_default();
-    let names = SidecarNames::resolve(&external_bin)?;
+    let names = SidecarNames::resolve(&external_bin, cfg!(target_os = "macos"))?;
     let endpoint = Endpoint::for_profile(&info.identifier, &info.data_dir);
     let process = ProfileProcess::new(info.data_dir.clone(), &names.daemon);
     let launcher = ProcessLauncher {

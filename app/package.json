@@ -12,7 +12,7 @@
 		"preview": "vite preview",
 		"tauri": "tauri",
 		"tauri:dev": "tauri dev --config src-tauri/tauri.dev.conf.json --features devtools",
-		"tauri:build:local": "tauri build --config src-tauri/tauri.local.conf.json --features devtools",
+		"tauri:build:local": "node scripts/tauri-build-local.mjs",
 		"test": "vitest run",
 		"lint": "biome check .",
 		"format": "biome format --write ."

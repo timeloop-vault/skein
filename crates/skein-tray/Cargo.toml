@@ -19,7 +19,6 @@ tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tray-icon = "0.28"
 tao = "0.38"
-open = "5"
 png = "0.18"
 
 [target.'cfg(unix)'.dependencies]

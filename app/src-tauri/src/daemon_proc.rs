@@ -25,11 +25,18 @@ pub(crate) struct SidecarNames {
 impl SidecarNames {
     /// Resolves the names from `bundle.externalBin` entries such as
     /// `binaries/skeind-dev`: each entry's final path component, matched as
-    /// `skein-tray[-*]` (tray) or `skeind[-*]` (daemon).
+    /// `skein-tray[-*]` (tray) or `skeind[-*]` (daemon). A bundle that ships
+    /// the tray outside `externalBin` (macOS, #917) has no tray entry; with
+    /// `derive_missing_tray` its name is then the daemon's suffix on
+    /// `skein-tray`.
     ///
     /// # Errors
-    /// Either name is missing; the message says which and what was looked at.
-    pub fn resolve<S: AsRef<str>>(external_bin: &[S]) -> Result<Self, String> {
+    /// Either name is missing (the tray only when `derive_missing_tray` is
+    /// false); the message says which and what was looked at.
+    pub fn resolve<S: AsRef<str>>(
+        external_bin: &[S],
+        derive_missing_tray: bool,
+    ) -> Result<Self, String> {
         let mut daemon = None;
         let mut tray = None;
         for entry in external_bin {
@@ -48,20 +55,26 @@ impl SidecarNames {
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        Ok(Self {
-            daemon: daemon.ok_or_else(|| {
-                format!(
-                    "no `skeind` or `skeind-*` entry in bundle.externalBin [{}]",
-                    list()
-                )
-            })?,
-            tray: tray.ok_or_else(|| {
-                format!(
+        let daemon = daemon.ok_or_else(|| {
+            format!(
+                "no `skeind` or `skeind-*` entry in bundle.externalBin [{}]",
+                list()
+            )
+        })?;
+        let tray = match tray {
+            Some(tray) => tray,
+            None if derive_missing_tray => {
+                let suffix = daemon.strip_prefix("skeind").unwrap_or_default();
+                format!("skein-tray{suffix}")
+            }
+            None => {
+                return Err(format!(
                     "no `skein-tray` or `skein-tray-*` entry in bundle.externalBin [{}]",
                     list()
-                )
-            })?,
-        })
+                ));
+            }
+        };
+        Ok(Self { daemon, tray })
     }
 }
 
@@ -87,6 +100,42 @@ pub(crate) fn resolve_path(exe_dir: &Path, name: &str) -> Result<PathBuf, String
         Ok(meta) if meta.is_file() => Ok(path),
         _ => Err(format!("helper executable not found: {}", path.display())),
     }
+}
+
+/// `<Contents>/Helpers/<name>` when `exe_dir` is a macOS bundle's
+/// `Contents/MacOS` and that file exists and is not empty. The tray lives
+/// there because an executable under `Contents/MacOS` that creates an
+/// `NSApplication` is registered by `LaunchServices` as the app itself, which
+/// breaks reopening the app after Cmd+Q (#917).
+fn bundle_helper_path(exe_dir: &Path, name: &str) -> Option<PathBuf> {
+    if exe_dir.file_name()? != "MacOS" {
+        return None;
+    }
+    let contents = exe_dir.parent()?;
+    if contents.file_name()? != "Contents" {
+        return None;
+    }
+    let path = contents.join("Helpers").join(name);
+    std::fs::metadata(&path)
+        .is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+        .then_some(path)
+}
+
+/// [`resolve_path`], preferring the bundle's `Contents/Helpers/<name>` when
+/// `prefer_bundle_helpers` (macOS builds) and it is there. The error names
+/// the beside-the-exe path, the fallback.
+///
+/// # Errors
+/// As [`resolve_path`].
+pub(crate) fn resolve_helper_path(
+    exe_dir: &Path,
+    name: &str,
+    prefer_bundle_helpers: bool,
+) -> Result<PathBuf, String> {
+    if prefer_bundle_helpers && let Some(path) = bundle_helper_path(exe_dir, name) {
+        return Ok(path);
+    }
+    resolve_path(exe_dir, name)
 }
 
 /// The directory of the running app executable, where the helpers sit.
@@ -159,8 +208,10 @@ impl ProfileInfo {
     }
 
     /// `skein-tray --identifier <id> --data-dir <p> --log-dir <p> --scheme <s>
-    /// --label <l>`; `None` when the build has no scheme.
-    pub fn tray_args(&self) -> Option<Vec<OsString>> {
+    /// --label <l> --app-exe <p>`; `None` when the build has no scheme.
+    /// `app_exe` is the executable of the app starting the tray: "Open Skein"
+    /// launches exactly that one, never whatever the OS has registered (#918).
+    pub fn tray_args(&self, app_exe: &Path) -> Option<Vec<OsString>> {
         let scheme = self.scheme.as_ref()?;
         Some(vec![
             "--identifier".into(),
@@ -173,6 +224,8 @@ impl ProfileInfo {
             scheme.clone().into(),
             "--label".into(),
             self.label.clone().into(),
+            "--app-exe".into(),
+            app_exe.into(),
         ])
     }
 }

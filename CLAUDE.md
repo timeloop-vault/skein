@@ -415,8 +415,9 @@ will tell you:
     │                                #   skeind with no capabilities, its own binary `skein-tray`.
     │                                #   Pure lib modules (args, link, menu, state) plus session.rs
     │                                #   (the socket side); the thin OS shell is shell.rs + shell/.
-    │                                #   Five required args: --identifier, --data-dir, --log-dir,
-    │                                #   --scheme, --label. tray-icon on the tao event loop (no Tauri,
+    │                                #   Six required args: --identifier, --data-dir, --log-dir,
+    │                                #   --scheme, --label, --app-exe (Open Skein starts that exe,
+    │                                #   launch.rs, #918). tray-icon on the tao event loop (no Tauri,
     │                                #   no webview). Depends on skein-client and skein-proto and MUST
     │                                #   NOT depend on skein-daemon or app/src-tauri. Exits 0 when its
     │                                #   socket closes, 1 when the daemon is unreachable, 2 on bad
@@ -647,8 +648,11 @@ will tell you:
     │       ├── src/daemon_proc.rs   # Finds the helpers beside the app exe (the
     │       │                        #   `bundle.externalBin` names), builds argv, spawns them
     │       │                        #   detached (`std::process::Command`, not Tauri's sidecar
-    │       │                        #   API). `app/scripts/build-sidecars.mjs` builds them
-    │       │                        #   into the gitignored `binaries/`
+    │       │                        #   API). On a macOS bundle the tray is the exception: it
+    │       │                        #   lives in `Contents/Helpers/` (#917; an NSApplication in
+    │       │                        #   `Contents/MacOS/` hijacks Finder/Dock reopen).
+    │       │                        #   `app/scripts/build-sidecars.mjs` builds them
+    │       │                        #   into the gitignored `binaries/` (+ `macos-helpers/`)
     │       ├── src/commands.rs +    # The shell's own commands by domain: pty, harness
     │       │   commands/            #   events, hermes work, harness log rows, rooms, fs,
     │       │                        #   git, spawn env, app. Since #794 the 100 daemon-bound

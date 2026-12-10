@@ -1,0 +1,12 @@
+{
+	"$schema": "https://schema.tauri.app/config/2",
+	"bundle": {
+		"externalBin": ["binaries/skeind-local"],
+		"macOS": {
+			"files": {
+				"Helpers/skein-tray": null,
+				"Helpers/skein-tray-local": "binaries/macos-helpers/skein-tray-local"
+			}
+		}
+	}
+}

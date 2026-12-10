@@ -1671,11 +1671,13 @@ path, not a dependency.
 
 ### Arguments
 
-`--identifier`, `--data-dir`, `--log-dir`, `--scheme` and `--label`. All
-five are required and none has a default, so the helper never guesses
-which profile's daemon it belongs to. `--identifier` and `--data-dir` name
-the endpoint, the same way `skeind` does. A value may not be empty or
-given twice. `--scheme` must look like a URL scheme.
+`--identifier`, `--data-dir`, `--log-dir`, `--scheme`, `--label` and, since
+#918, `--app-exe`. All six are required and none has a default, so the
+helper never guesses which profile's daemon it belongs to. `--identifier`
+and `--data-dir` name the endpoint, the same way `skeind` does. A value may
+not be empty or given twice. `--scheme` must look like a URL scheme.
+`--app-exe` is the absolute path of the app executable that starts the
+helper (see "Open Skein").
 
 The scheme and the label are arguments because `skeind` is not told the
 build's deep-link scheme or display name. Whoever starts the helper passes
@@ -1751,10 +1753,23 @@ Exit codes:
 
 ### Open Skein
 
-`Open Skein` hands `<scheme>://open` to the OS opener. That is the link
-the app already answers by raising its window (#255). Nothing from
-`app/src-tauri` is linked. If the opener fails, the helper logs a warning
-and shows `Could not open Skein: <reason>` as a notice.
+As first built (#799), `Open Skein` handed `<scheme>://open` to the OS
+opener, which picked the app. That is the link the app already answers by
+raising its window (#255). With several copies of the app sharing one
+bundle identifier the OS could pick the wrong one (#918, below).
+
+Since #918 `Open Skein` starts the app that started the helper, from
+`--app-exe`, and never asks the OS who handles the scheme. The plan is the
+pure module `launch.rs`. On macOS, when the path is
+`<X>.app/Contents/MacOS/<bin>`, it runs `/usr/bin/open -a <X>.app
+<scheme>://open`. Otherwise it runs `<app exe> <scheme>://open` directly: on
+Windows and Linux the single-instance plugin forwards that argv to a
+running app, which raises its window, and with no app running the app
+starts. The link is only the payload; there is no fallback to the OS's
+choice of handler. Nothing from `app/src-tauri` is linked. If the launch
+fails, the helper logs a warning and shows `Could not open Skein: <reason>`
+as a notice. Links opened from outside Skein still go through the OS's
+choice of handler.
 
 ### Linux
 
@@ -1802,7 +1817,7 @@ sequenceDiagram
     participant U as User
     participant H as skein-tray
     participant D as skeind
-    participant O as OS opener
+    participant O as App launch
     participant A as Skein app
     H->>D: 1 connect, hello with clientKind tray and no capabilities
     D-->>H: 2 hello reply
@@ -1811,7 +1826,7 @@ sequenceDiagram
         D-->>H: 4 running harnesses
     end
     U->>H: 5 click Open Skein
-    H->>O: 6 open scheme://open
+    H->>O: 6 start the app named by app-exe with scheme://open
     O->>A: 7 raise the window
     U->>H: 8 click Stop daemon in the submenu
     H->>D: 9 request stop
@@ -1830,8 +1845,9 @@ Figure 10: the tray helper's life as a client of skeind. Renders section
 3. The first status is read at once, then every 3 s.
 4. Each reply refreshes the count, and the menu changes only if it differs.
 5. The user clicks `Open Skein`.
-6. The helper asks the OS to open `<scheme>://open`.
-7. The OS hands the link to the app, which raises its window.
+6. The helper starts the app named by `--app-exe` with `<scheme>://open`
+   (since #918; at first it asked the OS to open the link).
+7. The link reaches that app, which raises its window.
 8. The user opens the submenu, which lists the running harnesses, and
    clicks `Stop daemon`.
 9. The helper sends `stop`.
@@ -1843,9 +1859,9 @@ Figure 10: the tray helper's life as a client of skeind. Renders section
 ### Left for later
 
 - #800: the app bundles the helper and starts it after the daemon, passing
-  `--identifier`, `--data-dir`, `--log-dir`, `--scheme` and `--label`. It
-  restarts the helper on launch when the daemon is up and the helper is
-  not. Done in slice 11.
+  `--identifier`, `--data-dir`, `--log-dir`, `--scheme` and `--label` (and
+  `--app-exe` since #918). It restarts the helper on launch when the
+  daemon is up and the helper is not. Done in slice 11.
 - A try on a Linux desktop (GNOME with and without the AppIndicator
   extension, KDE), and the system packages in the workspace CI job.
 
@@ -1880,7 +1896,9 @@ Open Skein opened the release app. Stop daemon and 1 harness ended the
 test daemon and its harness, and the helper's log names the harness and
 then the socket closing. While the helper ran, `lsappinfo` listed it as
 type `UIElement` and it was not in the visible process list, so it has
-no Dock icon.
+no Dock icon. That Open Skein went through the OS opener and so reached
+the release app by the OS's choice; since #918 it starts the app that
+started the helper (see "macOS launch as built (#917, #918)").
 
 Linux was not built and no desktop environment was tried.
 
@@ -1894,7 +1912,9 @@ is deleted (D1): no fallback, no Settings switch. `PROTO_VERSION` is 5.
 
 The Tauri app (`skein-app`), the daemon `skeind` and the tray helper
 `skein-tray`. All three are built from this repo and bundled. The daemon and
-the helper are `bundle.externalBin` entries, found beside the app exe.
+the helper are `bundle.externalBin` entries, found beside the app exe (on
+a macOS bundle the helper is the exception, since #917: see "macOS launch
+as built (#917, #918)").
 `app/scripts/build-sidecars.mjs <dev|local|release>` runs `cargo build -p
 skeind -p skein-tray` and copies the binaries to
 `app/src-tauri/binaries/<name>-<profile>-<triple>` (gitignored). The names
@@ -1908,7 +1928,8 @@ profile's `beforeDevCommand` runs the script first.
   detached with `std::process::Command` (not Tauri's sidecar API): on
   Windows with no-breakaway flags, on Unix in their own process group, so
   neither dies with the app. `skeind` gets `--identifier`, `--data-dir`,
-  `--resource-dir` and `--log-dir`.
+  `--resource-dir` and `--log-dir`. The tray gets its six (see "Slice 10 as
+  built (#799)", "Arguments"), `--app-exe` being the app's own executable.
 - `daemon_conn/` holds the connection logic behind injected `Seams`:
   `supervisor.rs` (`connect_or_start`: connect, else start `skeind` and poll
   up to 30 s; `adopt` checks the build, subscribes, installs the
@@ -1947,6 +1968,96 @@ profile's `beforeDevCommand` runs the script first.
 - `PROTO_VERSION` went from 4 to 5 for the read-only `rooms` request `list`
   (every stored room, archived and retired too), which the app's
   open-request resolution uses.
+
+### macOS launch as built (#917, #918)
+
+Two macOS faults, found in daily use, changed where the tray lives and how
+`Open Skein` reaches the app.
+
+**#917: Finder and the Dock could not reopen Skein after Cmd+Q while the
+daemon kept running.** The cause was found with `lsappinfo` on a local-profile
+build. An executable in `<App>.app/Contents/MacOS/` that creates an
+NSApplication (the tray, an accessory app) is registered by LaunchServices
+under the enclosing app's bundle path and identifier. It starts as
+`UIElement`. After the app quits, a Finder or Dock open finds that entry as
+"the running app", activates it and promotes it to `Foreground`: a Dock icon
+and no window, and the app is never launched. The quit app being held as
+`exited-with-subordinates` (the daemon, the tray and the harnesses stay in
+its coalition) is not the cause: with the tray gone, the app reopened while
+the daemon was still in that coalition. As a control, the same tray binary run
+from `Contents/Helpers/` got no entry under the app's bundle, and Finder
+reopen worked four times in a row.
+
+**Fix.** On macOS bundles the tray ships in `Contents/Helpers/` and is
+started from there. `skeind` stays in `Contents/MacOS/`, since it creates no
+NSApplication. `app/src-tauri/tauri.macos.conf.json` (release, merged by
+Tauri on macOS) and `tauri.local.macos.conf.json` (local profile, passed as a
+second `--config` by `app/scripts/tauri-build-local.mjs`, which `npm run
+tauri:build:local` runs) take the tray out of `bundle.externalBin` and place
+it with `bundle.macOS.files`. `build-sidecars.mjs` also writes
+`binaries/macos-helpers/skein-tray<suffix>` on macOS. In `daemon_proc.rs`,
+`resolve_helper_path` finds the tray at `<exe dir>/../Helpers/<name>` when
+the exe dir is `.../Contents/MacOS`, else beside the exe.
+`SidecarNames::resolve(external_bin, derive_missing_tray)` derives the tray
+name from the `skeind` entry (its suffix on `skein-tray`) only when
+`derive_missing_tray` is true, which the one production call site in
+`daemon_conn/launcher.rs` sets to `cfg!(target_os = "macos")`; elsewhere a
+missing tray entry is still a startup error. Windows, Linux and `tauri dev`
+are unchanged: helpers sit beside the exe.
+
+**#918: Open Skein could start a different copy of the app.** The tray used
+to open `<scheme>://open` through the OS, so LaunchServices picked any
+registered copy with that bundle identifier. An older build from before the
+daemon was detached was started that way and ran a second daemon on the same
+database. The fix is the `--app-exe` argument and `launch.rs`, described in
+"Open Skein" above: the tray starts the app that started it.
+
+```mermaid
+flowchart LR
+    APP["skein-app, macOS: Contents/MacOS"]
+    D["skeind, beside the app exe"]
+    T["skein-tray, macOS: Contents/Helpers"]
+    APP -->|"1 starts"| D
+    APP -->|"2 starts with app-exe"| T
+    T -->|"3 Open Skein"| APP
+    APP <-->|"4 socket"| D
+    T <-->|"5 socket"| D
+```
+
+Figure 12: who starts whom, and where the binaries live. Renders this
+section, `app/src-tauri/src/daemon_proc.rs`, `daemon_conn/launcher.rs` and
+`crates/skein-tray/src/launch.rs`; the text is authoritative (non-normative).
+
+1. The app starts `skeind`, from beside its own exe (`Contents/MacOS/` on
+   macOS).
+2. The app starts `skein-tray` with `--app-exe` set to its own executable:
+   from `Contents/Helpers/` in a macOS bundle, beside the exe elsewhere.
+3. `Open Skein` starts that same app: `open -a <this .app> <scheme>://open`
+   on macOS, the app exe with the link as its argument elsewhere. A running
+   app raises its window.
+4. The app talks to `skeind` over the socket.
+5. The tray talks to `skeind` over the socket.
+
+**Known limits.**
+
+- `Open Skein` has no fallback, by decision (#918): if the app executable named
+  by `--app-exe` no longer exists, the tray shows its "Could not open Skein"
+  notice. On a Linux AppImage the executable lives in the AppImage's temporary
+  mount, which can be gone after the app quits, so `Open Skein` may fail there.
+  The tray has not been tried on Linux; revisit this when it is.
+- The tray reads its arguments as UTF-8, so a non-UTF-8 path in `--data-dir`,
+  `--log-dir` or `--app-exe` makes it exit at start. This predates #918 (it
+  applied to `--data-dir` already) and is left for a separate change.
+
+**Verified.** On macOS 27.2 (Apple Silicon) with a local-profile build and the
+default settings, after Cmd+Q the app reopened from Finder and from the Dock
+and adopted the running `skeind`. `lsappinfo` listed the tray as its own
+`UIElement` entry whose bundle path is the helper executable and which has no
+bundle identifier, never as the app and never `Foreground`. Tray `Open Skein`
+opened and raised this build while six other app copies with the same
+identifier were on disk, and after `kill -9` of `skeind` the app started a new
+`skeind` and tray. Windows and Linux were not run live for this change (reasoned
+from the code; the pre-commit gate runs on Windows).
 
 ### What did not change
 

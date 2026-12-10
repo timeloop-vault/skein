@@ -8,6 +8,7 @@ mod worker;
 
 use skein_proto::wire::Endpoint;
 use skein_tray::args::Args;
+use skein_tray::launch;
 use skein_tray::link;
 use skein_tray::menu::{self, Action, TrayState};
 use skein_tray::session::{Command, Update};
@@ -74,7 +75,10 @@ pub fn run(args: &Args, endpoint: Endpoint) -> u8 {
                     let mut dirty = state::clear_notice(&mut state) == Effect::Changed;
                     match action {
                         Some(Action::OpenSkein) => {
-                            if let Err(e) = open::that_detached(link::open_url(&args.scheme)) {
+                            let url = link::open_url(&args.scheme);
+                            let launch =
+                                launch::plan(&args.app_exe, &url, cfg!(target_os = "macos"));
+                            if let Err(e) = launch::spawn(&launch) {
                                 tracing::warn!("could not open Skein: {e}");
                                 let text = format!("Could not open Skein: {e}");
                                 dirty |= state::set_notice(&mut state, text) == Effect::Changed;
