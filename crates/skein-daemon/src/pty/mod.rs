@@ -818,6 +818,9 @@ mod login_env_tests;
 #[cfg(test)]
 mod env_profile_tests;
 
+#[cfg(test)]
+mod appimage_env_tests;
+
 /// The default `LANG` is macOS-only, and so are its tests.
 #[cfg(all(test, target_os = "macos"))]
 mod locale_tests;
