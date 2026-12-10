@@ -10,12 +10,18 @@
 // while a process of an exe name it installs is alive, and a detached
 // daemon of another profile is exactly that.
 //
+// macOS release/local also get the tray at binaries/macos-helpers/<name>
+// (no triple): the bundle places it in Contents/Helpers through
+// bundle.macOS.files (tauri.macos.conf.json), not externalBin, because a
+// Contents/MacOS executable that creates an NSApplication is registered as
+// the app itself and breaks reopening it after Cmd+Q (#917).
+//
 // Usage: node scripts/build-sidecars.mjs <release|local|dev>
 // Env: TAURI_ENV_TARGET_TRIPLE (set by Tauri for before* hooks) picks the
 // target; SKEIN_BUILD_VERSION / SKEIN_BUILD_COMMIT pass through to cargo.
 
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, statSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -118,6 +124,20 @@ for (const crate of CRATES) {
 			continue;
 		}
 		console.error(`build-sidecars: copying ${src} -> ${to} failed: ${err.message}`);
+		process.exit(1);
+	}
+}
+
+if (process.platform === "darwin" && profile !== "dev") {
+	const helpersDir = path.join(destDir, "macos-helpers");
+	const to = path.join(helpersDir, `skein-tray${SUFFIX[profile]}`);
+	try {
+		mkdirSync(helpersDir, { recursive: true });
+		copyFileSync(path.join(outDir, "skein-tray"), to);
+		chmodSync(to, 0o755);
+		console.log(`build-sidecars: ${path.relative(appDir, to)}`);
+	} catch (err) {
+		console.error(`build-sidecars: copying the macOS tray helper to ${to} failed: ${err.message}`);
 		process.exit(1);
 	}
 }

@@ -7,6 +7,7 @@
 
 pub mod args;
 pub mod instance_lock;
+pub mod launch;
 pub mod link;
 pub mod logging;
 pub mod menu;

@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-/// The five required settings.
+/// The six required settings.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Args {
     /// The bundle identifier of the profile; names the daemon's endpoint.
@@ -18,6 +18,9 @@ pub struct Args {
     pub scheme: String,
     /// The display name ("Skein", "Skein (local)", "Skein (dev)").
     pub label: String,
+    /// The main executable of the app that started the tray (absolute):
+    /// "Open Skein" launches exactly this, never the OS's pick (#918).
+    pub app_exe: PathBuf,
 }
 
 /// Whether `s` is a URL scheme: an ASCII letter, then letters, digits,
@@ -39,6 +42,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
     let mut log_dir = None;
     let mut scheme = None;
     let mut label = None;
+    let mut app_exe = None;
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         let slot = match arg.as_str() {
@@ -47,6 +51,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
             "--log-dir" => &mut log_dir,
             "--scheme" => &mut scheme,
             "--label" => &mut label,
+            "--app-exe" => &mut app_exe,
             other => return Err(format!("unknown argument `{other}`")),
         };
         let value = it
@@ -62,12 +67,20 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
     if !is_scheme(&scheme) {
         return Err(format!("`--scheme` is not a URL scheme: `{scheme}`"));
     }
+    let app_exe = PathBuf::from(need(app_exe, "--app-exe")?);
+    if !app_exe.is_absolute() {
+        return Err(format!(
+            "`--app-exe` is not an absolute path: `{}`",
+            app_exe.display()
+        ));
+    }
     Ok(Args {
         identifier: need(identifier, "--identifier")?,
         data_dir: need(data_dir, "--data-dir")?.into(),
         log_dir: need(log_dir, "--log-dir")?.into(),
         scheme,
         label: need(label, "--label")?,
+        app_exe,
     })
 }
 
@@ -75,13 +88,20 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
 mod tests {
     use super::*;
 
-    const FULL: [(&str, &str); 5] = [
+    const FULL: [(&str, &str); 6] = [
         ("--identifier", "x.y"),
         ("--data-dir", "d"),
         ("--log-dir", "l"),
         ("--scheme", "skein-local"),
         ("--label", "Skein (local)"),
+        ("--app-exe", ABS),
     ];
+
+    /// Absolute on both Unix and Windows (a drive-less `/x` is relative there).
+    #[cfg(windows)]
+    const ABS: &str = "C:\\app\\skein-app.exe";
+    #[cfg(not(windows))]
+    const ABS: &str = "/app/skein-app";
 
     fn p(a: &[&str]) -> Result<Args, String> {
         parse(a.iter().map(ToString::to_string))
@@ -105,8 +125,18 @@ mod tests {
                 log_dir: "l".into(),
                 scheme: "skein-local".into(),
                 label: "Skein (local)".into(),
+                app_exe: ABS.into(),
             }
         );
+    }
+
+    #[test]
+    fn the_app_exe_must_be_an_absolute_path() {
+        for bad in ["skein-app", "./skein-app", "target/debug/skein-app"] {
+            let mut a = without("--app-exe");
+            a.extend(["--app-exe", bad]);
+            assert!(p(&a).unwrap_err().contains("not an absolute path"), "{bad}");
+        }
     }
 
     #[test]
@@ -123,6 +153,7 @@ mod tests {
         assert!(p(&["--nope"]).unwrap_err().contains("unknown argument"));
         assert!(p(&["--identifier"]).unwrap_err().contains("needs a value"));
         assert!(p(&["--label", ""]).is_err());
+        assert!(p(&["--app-exe", ""]).unwrap_err().contains("needs a value"));
         assert!(
             p(&["--identifier", "a", "--identifier", "b"])
                 .unwrap_err()
