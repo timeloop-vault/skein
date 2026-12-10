@@ -17,7 +17,11 @@ use crate::socket_test_support::{
 
 pub(super) async fn link_to(server: &TestServer) -> Arc<SocketLink> {
     let client = server.connect().await;
-    Arc::new(SocketLink::new(client, tokio::runtime::Handle::current()))
+    Arc::new(SocketLink::new(
+        client,
+        tokio::runtime::Handle::current(),
+        Arc::default(),
+    ))
 }
 
 #[allow(clippy::unnecessary_wraps, reason = "the shape of a Response")]

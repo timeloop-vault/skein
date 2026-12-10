@@ -32,7 +32,6 @@ pub(super) struct Core {
     pub owner: Option<u64>,
     pub grid: (u16, u16),
     pub exited: Option<ExitRecord>,
-    pub next_id: u64,
     pub activity: u64,
     /// Notices asked for while the child was live (#809): appended, in this
     /// order, once its output has ended.
@@ -47,7 +46,6 @@ impl Core {
             owner: None,
             grid: (rows, cols),
             exited: None,
-            next_id: 0,
             activity: 0,
             pending_notices: Vec::new(),
         }

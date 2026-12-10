@@ -5,6 +5,7 @@ import App from "./App.tsx";
 import { ControlCenterPopout } from "./controlCenter/ControlCenterPopout.tsx";
 import { POPOUT_LABEL } from "./controlCenter/popoutProtocol.ts";
 import { startDaemonStateMirror } from "./daemonStateMirror.ts";
+import { resetPageStreams } from "./pageBoot.ts";
 import "./tokens.css";
 import "./base.css";
 
@@ -19,4 +20,13 @@ const isPopout = getCurrentWindow().label === POPOUT_LABEL;
 // Both windows follow the daemon connection and reload on a new one (#800).
 startDaemonStateMirror();
 
-createRoot(rootEl).render(<StrictMode>{isPopout ? <ControlCenterPopout /> : <App />}</StrictMode>);
+const root = createRoot(rootEl);
+const render = () =>
+	root.render(<StrictMode>{isPopout ? <ControlCenterPopout /> : <App />}</StrictMode>);
+
+if (isPopout) {
+	render();
+} else {
+	// Main window only: close the previous page's streams before App opens any.
+	void resetPageStreams().then(render);
+}

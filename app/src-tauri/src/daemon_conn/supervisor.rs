@@ -17,6 +17,7 @@ use super::{ChildWatch, DaemonState, Seams, Timings};
 use crate::socket_calls::app_hello;
 use crate::socket_events::subscribe_into;
 use crate::socket_link::SocketLink;
+use crate::socket_link::page_streams::PageStreams;
 
 pub(super) struct Inner {
     pub(super) endpoint: Endpoint,
@@ -46,6 +47,9 @@ pub(super) struct Inner {
     pub(super) watch: mpsc::UnboundedSender<(u64, Closed)>,
     /// The last `daemon-stopping` seen: the generation it came on and why.
     pub(super) announced: Mutex<Option<(u64, String)>>,
+    /// The page's stream forwarders (#902). One for the app's life, handed to
+    /// every connection's link, since the page outlives a reconnect.
+    page_streams: Arc<PageStreams>,
 }
 
 pub(super) type Closed = Pin<Box<dyn Future<Output = ()> + Send>>;
@@ -139,12 +143,19 @@ impl Supervisor {
             restarting: tokio::sync::Mutex::new(()),
             watch,
             announced: Mutex::new(None),
+            page_streams: Arc::default(),
         };
         let inner = Arc::new(inner);
         inner
             .runtime
             .spawn(watch_connections(Arc::downgrade(&inner), watching));
         (Self(inner), link)
+    }
+
+    /// The registry every link of this app registers its forwarders in; the
+    /// page-load hook closes it (#902).
+    pub(crate) fn page_streams(&self) -> Arc<PageStreams> {
+        Arc::clone(&self.0.page_streams)
     }
 
     pub(crate) fn state(&self) -> DaemonState {
@@ -317,6 +328,7 @@ impl Supervisor {
         inner.link.set(Some(Arc::new(SocketLink::new(
             client.clone(),
             inner.runtime.clone(),
+            Arc::clone(&inner.page_streams),
         ))));
         let closed = client.closed();
         let build = client.build().to_owned();

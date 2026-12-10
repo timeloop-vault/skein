@@ -15,9 +15,11 @@
 //! a stream`) are repeated here, so a mismatch never reaches the daemon.
 
 mod forward;
+pub(crate) mod page_streams;
 
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use skein_client::Client;
@@ -26,6 +28,7 @@ use skein_daemon::transport::DaemonLink;
 use skein_proto::{Request, Response};
 
 use forward::{forward, kind_of};
+use page_streams::PageStreams;
 
 /// How long a synchronous request waits for the daemon. A sync Tauri command
 /// blocks its thread, and a wedged daemon must not hang the UI forever.
@@ -35,6 +38,7 @@ const SYNC_TIMEOUT: Duration = Duration::from_secs(10);
 pub(crate) struct SocketLink {
     client: Client,
     runtime: tokio::runtime::Handle,
+    page_streams: Arc<PageStreams>,
 }
 
 /// Checks the request and its stream agree, the way the dispatcher would.
@@ -54,9 +58,20 @@ fn check_stream(request: &Request, stream: Option<&ClientStream>) -> Result<(), 
 
 impl SocketLink {
     /// `runtime` is where stream forwarders are spawned, since the sync
-    /// callers of `request_now` are not on it.
-    pub(crate) fn new(client: Client, runtime: tokio::runtime::Handle) -> Self {
-        Self { client, runtime }
+    /// callers of `request_now` are not on it. `page_streams` is the
+    /// app-wide registry the link's forwarders go in, so a page load can end
+    /// them (#902); it is required because a private registry would be one
+    /// nothing closes.
+    pub(crate) fn new(
+        client: Client,
+        runtime: tokio::runtime::Handle,
+        page_streams: Arc<PageStreams>,
+    ) -> Self {
+        Self {
+            client,
+            runtime,
+            page_streams,
+        }
     }
 }
 
@@ -74,7 +89,8 @@ impl DaemonLink for SocketLink {
         };
         match self.client.request_stream(request, false) {
             Ok((response, receiver)) => {
-                self.runtime.spawn(forward(receiver, stream));
+                let task = self.runtime.spawn(forward(receiver, stream));
+                self.page_streams.register(task.abort_handle());
                 Box::pin(response)
             }
             Err(e) => Box::pin(async move { Err(e) }),
@@ -93,7 +109,8 @@ impl DaemonLink for SocketLink {
             .client
             .request_stream_now_blocking(request, SYNC_TIMEOUT);
         if let Some(receiver) = receiver {
-            self.runtime.spawn(forward(receiver, stream));
+            let task = self.runtime.spawn(forward(receiver, stream));
+            self.page_streams.register(task.abort_handle());
         }
         response
     }

@@ -26,6 +26,8 @@ pub(super) fn daemon(app: &tauri::App) {
     let (supervisor, link) = daemon_conn::for_app(app.handle(), calls);
     let link: Arc<dyn DaemonLink> = link;
     app.manage(link);
+    // The page-load hook in lib.rs closes the page's streams through this.
+    app.manage(supervisor.page_streams());
     app.manage(supervisor.clone());
 
     let (settled, wait) = std::sync::mpsc::channel::<DaemonState>();

@@ -154,6 +154,7 @@ fn a_late_viewer_sees_earlier_output_and_both_follow_the_child() {
     echo(&manager, "fr-2", None, "skein-before-attach");
     wait_text(&first, "skein-before-attach");
 
+    let first_id = manager.attach_id("fr-2").expect("first viewer");
     let second = Rec::default();
     let (outcome, second_id) = manager
         .attach_viewer("fr-2", Box::new(second.clone()), Some((24, 80)))
@@ -174,8 +175,7 @@ fn a_late_viewer_sees_earlier_output_and_both_follow_the_child() {
     wait_text(&first, "skein-both-see");
     wait_text(&second, "skein-both-see");
 
-    // The first viewer is the one with attach id 1.
-    assert!(manager.detach_if("fr-2", 1));
+    assert!(manager.detach_if("fr-2", first_id));
     echo(&manager, "fr-2", Some(second_id), "skein-only-second");
     wait_text(&second, "skein-only-second");
     assert!(!first.text().contains("skein-only-second"));

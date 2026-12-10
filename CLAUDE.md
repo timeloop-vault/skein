@@ -296,6 +296,9 @@ will tell you:
     │                                #   replace_older_views), keyed by StreamSink::client_view
     │                                #   (ClientView: connection + stream open order, stamped
     │                                #   in transport/streams.rs)
+    │                                #   #902: viewer attach ids are daemon-wide (pty/frames/
+    │                                #   attach_id.rs, seeded from the clock), so a late detach
+    │                                #   from a replaced PTY matches no viewer of the new one
     │                                #   Added harness_phase/launch_watch.rs (the Hermes launch
     │                                #   stand-in: `PhaseMachine::tick` samples the stored reading
     │                                #   once per `TICK_INTERVAL_MS`, two `waiting` in a row fire
@@ -812,7 +815,10 @@ will tell you:
     │       │                                   #   request_now, blocking up to 10 s) and a daemon
     │       │                                   #   event subscription forwarded into the app's
     │       │                                   #   EventSink; socket_calls.rs answers the daemon's
-    │       │                                   #   `design.*`, `files.dirty` and screenshot client calls
+    │       │                                   #   `design.*`, `files.dirty` and screenshot client calls.
+    │       │                                   #   socket_link/page_streams.rs (#902) registers every forwarder;
+    │       │                                   #   the main page's boot calls `page_streams_reset`, which aborts
+    │       │                                   #   them so StreamClose reaches the daemon
     │       └── src/harness_action_event.rs     # "harness-action" live broadcast (live rows only)
     ├── docs/
     │   ├── audit-2026-07-03.md      # Full-codebase audit; §5 = structural backlog. Predates
@@ -946,7 +952,8 @@ will tell you:
   bytes). Unmounting a view calls `harness_detach` with its attach id and
   never kills; the other viewers stay attached. A view that re-attaches
   without detaching (a webview reload) replaces its connection's earlier
-  viewer of that harness (#886). A harness stops when its record is
+  viewer of that harness (#886). The reloaded page's boot call also
+  closes every stream the old page opened (#902). A harness stops when its record is
   removed, its room is archived, or its `desiredRun` is stopped (or
   `harness_stop`). With no
   view attached the PTY's one engine still parses the output, keeps the

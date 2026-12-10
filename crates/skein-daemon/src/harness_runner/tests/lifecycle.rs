@@ -89,6 +89,41 @@ fn detaching_one_viewer_by_id_leaves_the_other_attached() {
 }
 
 #[test]
+fn a_late_detach_from_a_replaced_pty_leaves_the_new_viewer_attached() {
+    let fx = Fx::with_shell("byoh");
+    let first = Recording::default();
+    let old = fx
+        .ensure(false, Some(&first))
+        .unwrap()
+        .attach_id
+        .expect("attach id");
+
+    // The PTY is replaced; the new one's first viewer must not share the old
+    // viewer's id (#902), whatever order each hub counts in.
+    let second = Recording::default();
+    let restarted = fx.ensure(true, Some(&second)).unwrap();
+    assert!(restarted.started);
+    let new_pty = restarted.spawn.id.clone();
+    let new = restarted.attach_id.expect("attach id");
+
+    assert!(
+        !fx.runner().detach_view_if("h1", old),
+        "a stale detach removed a live viewer"
+    );
+    fx.daemon
+        .pty
+        .write(&new_pty, b"echo skein-replaced-pty-902\r\n")
+        .unwrap();
+    assert!(
+        second.wait_text("skein-replaced-pty-902"),
+        "the new viewer was detached; got {:?}",
+        second.text()
+    );
+    assert!(fx.runner().detach_view_if("h1", new));
+    assert_ne!(old, new, "a new PTY reused a viewer id");
+}
+
+#[test]
 fn an_unknown_harness_cannot_be_detached() {
     let fx = Fx::new();
     assert!(!fx.runner().detach_view("nope"));

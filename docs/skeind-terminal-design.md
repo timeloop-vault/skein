@@ -1329,6 +1329,119 @@ Consequences:
   across clients. Within one connection a harness has one viewer.
 - An in-process sink has no client view and is never affected.
 
+### Viewer identity and page streams (#902)
+
+Two gaps stayed after #886. This section closes both.
+
+**Attach ids.** Each `FrameHub` minted viewer ids from its own counter
+starting at 1. When a harness's PTY was replaced (Restart harness, or a
+stop and a start, common since #928), the new hub handed out the same
+numbers again. A late `harness_detach` from the old view then carried an
+id that named a live viewer of the new PTY, and removed it. Now one
+process-wide allocator (`pty/frames/attach_id.rs`, `next_attach_id`) is
+used by `FrameHub::attach`. Ids are unique across every hub of the
+daemon and strictly increasing. The first value is seeded from the wall
+clock (`seed_for`: unix seconds shifted left by 20), so ids from an
+earlier skeind process do not collide with a new one's, since a webview
+can outlive a skeind restart. Every id stays below 2^53 because the
+webview holds it as a JS number. There is no wire change: `attachId`
+keeps its type and JSON shape, and `PROTO_VERSION` is unchanged. The
+same id guards a view's PTY write and resize, so those are covered too.
+The test is `a_late_detach_from_a_replaced_pty_leaves_the_new_viewer_attached`
+in `harness_runner/tests/lifecycle.rs`.
+
+**Streams a page leaves behind.** The app forwards each daemon stream
+into a Tauri `Channel` with a detached task (`socket_link/forward.rs`,
+`pump`). The task ends only when the daemon ends the stream or
+`Channel::send` errors. In Tauri 2.13 the send keeps returning Ok after a
+page reload, so the old page's forwarders stayed open until the
+connection ended: git watch, git head watch, design watch, Claude events,
+opencode events and PTY viewers. This was found by reading the code, not
+seen in a running app.
+
+Now `socket_link/page_streams.rs` holds a registry (`PageStreams`) of the
+running forwarders. There is one per app, and it survives a link swap on
+reconnect (`daemon_conn/supervisor.rs` creates it, `setup/connect.rs`
+manages it). The main window's page calls the Tauri command
+`page_streams_reset` from its boot code (`resetPageStreams` in
+`app/src/pageBoot.ts`, called by `app/src/main.tsx`) and waits for the
+reply before its first render. The command aborts every registered forwarder. That
+drops its `StreamReceiver`, which sends `StreamClose` (`CloseGuard` in
+`skein-client/src/streams.rs`). On the daemon, a closed PTY viewer stream
+detaches exactly that viewer (the `on_close` hook in `dispatch/runner.rs`,
+`detach_view_if`). That is safe because ids are now unique. Other stream
+kinds just end. So a harness the reloaded page does not mount again no
+longer keeps a viewer or the size ownership.
+
+The trigger is the page's own boot call, not the native page-load event.
+wry raises "Started" from WebView2 `ContentLoading`, WKWebView
+`didCommitNavigation` and WebKitGTK `load-changed` COMMITTED, with no
+frame filter, and Microsoft's documentation does not rule out the
+top-level `ContentLoading` firing for a child iframe. The design pane's
+preview is a cross-origin iframe that navigates often. A false positive
+would close every live terminal stream.
+
+Limits:
+
+- The registry is app-wide and only the main window resets it. The
+  Control Center pop-out (label `control-center`) opens none of the six
+  stream commands today. A stream opened from it later would be closed
+  by a main-window reload.
+- A reload whose script never runs leaves the old streams open until the
+  connection ends.
+- A command from the old page that is still in flight when the new
+  page's reset runs can register its forwarder after the reset. That
+  stream then stays open until the connection ends. It needs the old
+  page to be mid-call at the moment of reload. For a terminal viewer,
+  the #886 replacement rule still removes it when the new page attaches
+  that harness.
+- The #886 rule stays as the daemon-side backstop.
+- No reload has been exercised in a running app.
+
+```mermaid
+sequenceDiagram
+    participant OP as Old page
+    participant NP as New page
+    participant A as App shell
+    participant R as skeind runner
+    participant H1 as FrameHub PTY 1
+    participant H2 as FrameHub PTY 2
+    OP->>A: 1 harness_ensure_running
+    A->>R: 2 ensure and attach
+    R->>H1: 3 attach, id a
+    Note over R,H2: 4 Restart harness replaces PTY 1 with PTY 2
+    OP->>A: 5 harness_ensure_running again
+    A->>R: 6 ensure and attach
+    R->>H2: 7 attach, id b, never equal to a
+    OP->>A: 8 late harness_detach, id a
+    A->>R: 9 detach a
+    R->>H2: 10 detach a, matches no viewer, b stays
+```
+
+Figure 10: viewer ids across a PTY replacement. Renders the attach ids
+paragraph above; the text is authoritative (non-normative).
+
+```mermaid
+sequenceDiagram
+    participant OP as Old page
+    participant NP as New page
+    participant A as App shell
+    participant R as skeind runner
+    participant H2 as FrameHub PTY 2
+    Note over OP,NP: 1 the main window reloads, no detach is sent
+    NP->>A: 2 page_streams_reset at boot
+    A->>A: 3 abort every registered forwarder
+    A->>R: 4 StreamClose for each dropped stream
+    R->>H2: 5 detach_view_if, viewer b only
+    A-->>NP: 6 reset done
+    NP->>A: 7 first render, harness_ensure_running
+    A->>R: 8 ensure and attach
+    R->>H2: 9 attach, id c, owns the size
+```
+
+Figure 11: a page reload and the boot reset. Renders the streams
+paragraphs above; the text is authoritative (non-normative).
+
 ### Deviations and open points
 
 - The composer check before a send still reads the client's buffer
@@ -1340,7 +1453,9 @@ Consequences:
   exist; they are history.
 - A harness that the reloaded page does not mount again keeps its old
   viewer until that connection ends. Other stream kinds the app forwards
-  are outside the #886 change.
+  are outside the #886 change. #902 closed this: the page's boot call
+  closes every stream the old page opened. See "Viewer identity and page
+  streams (#902)".
 - The #517 shell-follow hint and the #679 session notice stay React
   overlays, as in T-4.
 - A second viewer still cannot be opened from the desktop app. The
