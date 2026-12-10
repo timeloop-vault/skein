@@ -1,10 +1,14 @@
 //! #752: the resume builders and the restart path honour `launch`.
 
+use skein_proto::harness_kind::HarnessKind;
 use skein_proto::rooms::{Harness, LaunchMode, ShellClaim};
 
 use super::launch::{effective_shell_argv, infer_launch};
+use super::spawn::{ProbeAnswer, SpawnArgv, spawn_argv};
 use super::test_util::{SID, no_mint, room, sv, with};
-use super::{ResumeOneInput, resume_harness, resume_one_with, with_resume_cmds};
+use super::{
+    ResumeOneInput, resume_harness, resume_one_with, unarchive_room_transform, with_resume_cmds,
+};
 
 fn shell_mode(argv: &[&str]) -> LaunchMode {
     LaunchMode::Shell { argv: sv(argv) }
@@ -151,6 +155,90 @@ fn restart_leaves_a_tool_harness_alone() {
     let out = resume_one_with(ResumeOneInput { harness: h }, || "m".into());
     assert_eq!(out.harness.cmd, Some(sv(&["claude", "--resume", "s"])));
     assert_eq!(out.harness.launch, None);
+}
+
+fn unarchived(h: Harness) -> Harness {
+    let mut r = room(vec![h]);
+    r.archived = Some(1);
+    unarchive_room_transform(r, no_mint).harnesses.remove(0)
+}
+
+/// #745: reopening a room takes a post-exit-shell harness back to its tool,
+/// with no claim, a stale one or a live one, in both record shapes.
+#[test]
+fn unarchive_returns_a_shell_mode_harness_to_its_tool() {
+    let cases = [
+        (
+            legacy("claude", Some(SID)),
+            sv(&["claude", "--resume", SID]),
+        ),
+        (
+            new_shape("claude", Some(SID)),
+            sv(&["claude", "--resume", SID]),
+        ),
+        (
+            Harness {
+                shell_claim: claim("other"),
+                ..new_shape("claude", Some(SID))
+            },
+            sv(&["claude", "--resume", SID]),
+        ),
+        (
+            Harness {
+                shell_claim: claim(SID),
+                ..new_shape("claude", Some(SID))
+            },
+            sv(&["claude", "--resume", SID]),
+        ),
+        (
+            new_shape("opencode", Some("o1")),
+            sv(&["opencode", "--session", "o1"]),
+        ),
+        (
+            with("hermes", &["pwsh.exe"], Some("h1")),
+            sv(&["hermes", "--tui", "--resume", "h1"]),
+        ),
+    ];
+    for (h, cmd) in cases {
+        let kind = h.kind.clone();
+        let sid = h.session_id.clone();
+        let out = unarchived(h);
+        assert_eq!(out.cmd, Some(cmd), "{kind}");
+        assert_eq!(out.launch, None, "{kind}");
+        assert!(out.shell_claim.is_none(), "{kind}");
+        assert_eq!(out.session_id, sid, "{kind}");
+    }
+}
+
+#[test]
+fn unarchive_leaves_the_plain_shell_kind_alone() {
+    let h = Harness {
+        launch: Some(shell_mode(&["pwsh.exe"])),
+        ..with("byoh", &["pwsh.exe"], None)
+    };
+    let out = unarchived(h.clone());
+    assert_eq!(out.cmd, h.cmd);
+    assert_eq!(out.launch, h.launch);
+}
+
+/// What the spawn then runs for such a record: `--resume` while the probe
+/// finds the session, `--session-id` (same id) when it is gone.
+#[test]
+fn a_returned_claude_record_spawns_resume_or_fresh_by_the_probe() {
+    let h = unarchived(new_shape("claude", Some(SID)));
+    for (probe, argv) in [
+        (ProbeAnswer::Exists, sv(&["claude", "--resume", SID])),
+        (ProbeAnswer::Missing, sv(&["claude", "--session-id", SID])),
+    ] {
+        let got = spawn_argv(&h, HarnessKind::Claude, || probe, None, || "new".to_owned());
+        assert_eq!(
+            got,
+            Some(SpawnArgv {
+                cmd: argv,
+                session_id: Some(SID.to_owned())
+            })
+        );
+    }
 }
 
 #[test]

@@ -16,7 +16,9 @@
 //! 1. `migrate_launch`: fill in `Harness.launch` on pre-#752 records.
 //! 2. The #517 shell claim: a live claim turns a shell-mode Claude/opencode
 //!    harness back into its tool (`launch` and claim cleared, `cmd` reset to
-//!    the bare program); a stale one is just cleared.
+//!    the bare program); a stale one is just cleared. Since #745 a shell-mode
+//!    Claude/opencode/Hermes harness with no live claim goes back to its tool
+//!    too (`return_to_tool`); only a harness with no process is touched.
 //! 3. Legacy opencode cmds (#754): an opencode harness in tool mode loses the
 //!    `--port`, `--hostname` and `--continue` older builds stored in `cmd`.
 //!    The spawn picks the port itself; boot allocates and parses none.
@@ -38,7 +40,7 @@ use skein_proto::harness_kind::HarnessKind;
 use skein_proto::rooms::{Harness, Room};
 
 use crate::db::{Database, LoadOutcome};
-use crate::harness_argv::{migrate_launch, shell_argv};
+use crate::harness_argv::{migrate_launch, return_to_tool, shell_argv};
 use crate::room_store::RoomStore;
 use crate::spawn_env::state::SpawnEnvState;
 
@@ -147,6 +149,9 @@ pub fn prepare_with(
             if matches!(kind, HarnessKind::Claude | HarnessKind::Opencode) {
                 settle_shell_claim(h, kind, &probe);
             }
+            // #745: whatever shell mode is left (no claim, a stale one, a
+            // legacy shell `cmd`) goes back to the tool; `session_id` stays.
+            return_to_tool(h);
             if kind == HarnessKind::Opencode
                 && shell_argv(h).is_none()
                 && let Some(cleaned) = h.cmd.as_deref().and_then(strip_legacy_opencode_args)

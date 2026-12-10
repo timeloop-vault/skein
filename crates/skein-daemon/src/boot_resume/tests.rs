@@ -214,7 +214,7 @@ fn a_live_claim_puts_the_harness_back_on_its_tool() {
 }
 
 #[test]
-fn a_stale_claim_is_cleared_and_the_shell_is_kept() {
+fn a_stale_claim_is_cleared_and_the_harness_returns_to_its_tool() {
     let seed = vec![room(
         "r",
         false,
@@ -235,59 +235,86 @@ fn a_stale_claim_is_cleared_and_the_shell_is_kept() {
         },
         |_| false,
     );
-    for (id, sid) in [("gone", "sid"), ("other", "sid"), ("blank", " ")] {
+    // #745: the claim is dropped, the shell is not kept, the id stays.
+    for (id, program, sid) in [
+        ("gone", "opencode", "sid"),
+        ("other", "claude", "sid"),
+        ("blank", "claude", " "),
+    ] {
         let h = find(&rooms, id);
         assert_eq!(h.shell_claim, None, "{id}");
-        assert_eq!(h.cmd, Some(sv(&["pwsh.exe"])), "{id}");
-        assert!(h.launch.is_some(), "{id}");
+        assert_eq!(h.cmd, Some(sv(&[program])), "{id}");
+        assert_eq!(h.launch, None, "{id}");
         assert_eq!(h.session_id.as_deref(), Some(sid), "{id}");
     }
 }
 
 #[test]
-fn a_tool_mode_claim_is_dropped_and_other_kinds_keep_theirs() {
+fn a_shell_mode_tool_harness_with_no_claim_returns_to_its_tool_and_keeps_its_session() {
+    let seed = vec![room(
+        "r",
+        false,
+        vec![
+            shell_harness("c", "claude", Some("sid"), None),
+            shell_harness("o", "opencode", Some("sid"), None),
+            shell_harness("h", "hermes", Some("sid"), None),
+            shell_harness("nosid", "claude", None, None),
+        ],
+    )];
+    let rooms = prep(seed, |_| panic!("no claim, so no probe"));
+    for (id, program, sid) in [
+        ("c", "claude", Some("sid")),
+        ("o", "opencode", Some("sid")),
+        ("h", "hermes", Some("sid")),
+        ("nosid", "claude", None),
+    ] {
+        let h = find(&rooms, id);
+        assert_eq!(h.cmd, Some(sv(&[program])), "{id}");
+        assert_eq!((h.launch.clone(), h.shell_claim.clone()), (None, None));
+        assert_eq!(h.session_id.as_deref(), sid, "{id}");
+    }
+}
+
+#[test]
+fn a_plain_shell_kind_harness_is_untouched() {
+    let seed = vec![room(
+        "r",
+        false,
+        vec![
+            shell_harness("s", "byoh", Some("keep"), None),
+            shell_harness("rem", "remote", None, None),
+            shell_harness("gh", "copilot", None, None),
+        ],
+    )];
+    let rooms = prep(seed.clone(), |_| panic!("not probed"));
+    for id in ["s", "rem", "gh"] {
+        assert_eq!(as_json(find(&rooms, id)), as_json(find(&seed, id)), "{id}");
+    }
+}
+
+#[test]
+fn a_tool_mode_claim_is_dropped() {
     let mut tool = harness("c", "claude", Some("s"), &["claude"], &json!({}));
     tool.shell_claim = Some(ShellClaim {
         session_id: "s".into(),
         port: None,
     });
-    let mut hermes = shell_harness("h", "hermes", Some("s"), Some("s"));
-    hermes.shell_claim = Some(ShellClaim {
-        session_id: "s".into(),
-        port: None,
-    });
-    let rooms = prep(vec![room("r", false, vec![tool, hermes.clone()])], |_| {
-        panic!("not probed")
-    });
+    let rooms = prep(vec![room("r", false, vec![tool])], |_| panic!("not probed"));
     assert_eq!(find(&rooms, "c").shell_claim, None);
-    assert_eq!(as_json(find(&rooms, "h")), as_json(&hermes));
 }
 
 #[test]
-fn a_shell_mode_opencode_without_a_claim_is_untouched() {
-    let seed = vec![room(
-        "r",
-        false,
-        vec![shell_harness("o", "opencode", Some("s"), None)],
-    )];
-    let rooms = prepare_with(seed.clone(), |_| panic!("not probed"), |_| false);
-    assert_eq!(as_json(find(&rooms, "o")), as_json(find(&seed, "o")));
-}
-
-#[test]
-fn an_archived_room_is_migrated() {
+fn an_archived_room_is_migrated_and_returned_to_its_tool() {
     let legacy = harness("o", "opencode", Some("s"), &["pwsh.exe"], &json!({}));
     let rooms = prepare_with(
         vec![room("r", true, vec![legacy])],
         |_| panic!("not probed"),
         |_| false,
     );
-    assert_eq!(
-        find(&rooms, "o").launch,
-        Some(LaunchMode::Shell {
-            argv: sv(&["pwsh.exe"])
-        })
-    );
+    let o = find(&rooms, "o");
+    assert_eq!(o.launch, None);
+    assert_eq!(o.cmd, Some(sv(&["opencode"])));
+    assert_eq!(o.session_id.as_deref(), Some("s"));
 }
 
 #[test]
@@ -297,6 +324,8 @@ fn a_running_harness_is_left_alone() {
         false,
         vec![
             shell_harness("up", "opencode", Some("sid"), Some("sid")),
+            // #745: a live shell is never taken back to its tool.
+            shell_harness("up3", "claude", Some("sid"), None),
             harness(
                 "up2",
                 "opencode",
@@ -318,7 +347,7 @@ fn a_running_harness_is_left_alone() {
         |_| panic!("a running harness is not probed"),
         |id| id.starts_with("up"),
     );
-    for id in ["up", "up2"] {
+    for id in ["up", "up2", "up3"] {
         assert_eq!(as_json(find(&rooms, id)), as_json(find(&seed, id)), "{id}");
     }
     assert_eq!(find(&rooms, "down").cmd, Some(sv(&["opencode"])));
@@ -476,7 +505,7 @@ fn an_archived_rooms_legacy_opencode_cmd_is_cleaned_too() {
 }
 
 #[test]
-fn a_shell_mode_opencode_and_other_kinds_are_not_stripped() {
+fn a_shell_mode_opencode_is_reset_not_stripped_and_other_kinds_are_not_stripped() {
     let mut shell = shell_harness("o", "opencode", Some("s"), None);
     shell.cmd = Some(sv(&["pwsh.exe", "--port", "5", "--continue"]));
     shell.launch = Some(LaunchMode::Shell {
@@ -491,13 +520,12 @@ fn a_shell_mode_opencode_and_other_kinds_are_not_stripped() {
     );
     let seed = vec![room("r", false, vec![shell, claude])];
     let rooms = prep(seed.clone(), |_| panic!("not probed"));
-    for id in ["o", "c"] {
-        assert_eq!(as_json(find(&rooms, id)), as_json(find(&seed, id)), "{id}");
-    }
+    assert_eq!(find(&rooms, "o").cmd, Some(sv(&["opencode"])));
+    assert_eq!(as_json(find(&rooms, "c")), as_json(find(&seed, "c")));
 }
 
 #[test]
-fn prepare_migrates_a_legacy_shell_record_once() {
+fn prepare_migrates_a_legacy_shell_record_and_returns_it_to_its_tool() {
     let legacy = harness("c", "claude", Some("s"), &["pwsh.exe"], &json!({}));
     let tool = harness(
         "t",
@@ -507,13 +535,9 @@ fn prepare_migrates_a_legacy_shell_record_once() {
         &json!({}),
     );
     let out = prep(vec![room("r", false, vec![legacy, tool])], |_| Ok(true));
-    assert_eq!(
-        find(&out, "c").launch,
-        Some(LaunchMode::Shell {
-            argv: sv(&["pwsh.exe"])
-        })
-    );
-    assert_eq!(find(&out, "c").cmd, Some(sv(&["pwsh.exe"])));
+    assert_eq!(find(&out, "c").launch, None);
+    assert_eq!(find(&out, "c").cmd, Some(sv(&["claude"])));
+    assert_eq!(find(&out, "c").session_id.as_deref(), Some("s"));
     assert_eq!(find(&out, "t").launch, None);
     let again = prep(out.clone(), |_| Ok(true));
     assert_eq!(find(&again, "c").launch, find(&out, "c").launch);

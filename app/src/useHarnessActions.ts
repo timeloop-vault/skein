@@ -31,7 +31,7 @@ import { harnessActivity, TRANSITION_SOURCE } from "./harnessActivity.ts";
 import { withShellLaunch } from "./harnessCreation.ts";
 import { harnessInput } from "./harnessInput.ts";
 import type { GateResult } from "./harnessInputGate.ts";
-import { canRestart, exitedRestartable } from "./harnessRestart.ts";
+import { canRestart } from "./harnessRestart.ts";
 import { mailHold } from "./mailHold.ts";
 import { type RestartSource, sendPhaseInput } from "./phaseInput.ts";
 import type { RenameTarget } from "./RoomStrip.tsx";
@@ -226,7 +226,6 @@ export function useHarnessActions(
 				phase: harnessActivity.get(harnessId)?.phase ?? null,
 				mailHeld: mailHold.get(harnessId).held,
 				draft: harnessInput.draft(harnessId),
-				exitedRestartable: exitedRestartable(h),
 			});
 		const first = gate();
 		if (!first.ok) return first;

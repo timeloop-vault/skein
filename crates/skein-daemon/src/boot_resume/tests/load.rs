@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use serde_json::json;
 use skein_proto::rooms::Harness;
 
-use super::{find, harness, hooked_room, legacy_opencode_cmd, room, sample, sv};
+use super::{find, harness, hooked_room, legacy_opencode_cmd, room, sample, shell_harness, sv};
 use crate::boot_resume::BootResume;
 use crate::db::test_support::fresh_db;
 use crate::event_sink::EventSink;
@@ -84,14 +84,14 @@ fn the_outcome_seq_covers_the_boot_event_and_matches_the_rooms_returned() {
 #[test]
 fn a_failed_preparation_is_retried_by_the_next_load_only() {
     let (_dir, db, store) = setup();
-    // "o" has a legacy cmd (non-structural); "m" has an old shell-mode record
-    // with no `launch`, which the migration fills (structural, so the edit
-    // itself persists, and fails while the table is broken).
+    // "o" has a legacy cmd (non-structural); "m" is in shell mode, which boot
+    // returns to its tool (#745; `launch` is structural, so the edit itself
+    // persists, and fails while the table is broken).
     let mut seed = hooked_room();
     seed[0].harnesses.remove(0);
-    let mut m = harness("m", "claude", Some("m-sid"), &["pwsh.exe"], &json!({}));
-    m.launch = None;
-    seed[0].harnesses.push(m);
+    seed[0]
+        .harnesses
+        .push(shell_harness("m", "claude", Some("m-sid"), None));
     db.write_room_rows(&seed, &[], None).unwrap();
     let mut boot = BootResume::detached();
     let broken = Arc::clone(&db);
@@ -102,7 +102,7 @@ fn a_failed_preparation_is_retried_by_the_next_load_only() {
 
     let first = boot.load_rooms_with(&db, &store, no_probe).unwrap();
     assert_eq!(find(&first.rooms, "o").cmd, Some(legacy_opencode_cmd()));
-    assert!(find(&first.rooms, "m").launch.is_none());
+    assert!(find(&first.rooms, "m").launch.is_some());
 
     // The disk is back and holds the original rows; the next load retries.
     crate::db::test_support::repair_room_writes(&db);
@@ -110,7 +110,7 @@ fn a_failed_preparation_is_retried_by_the_next_load_only() {
     boot.busy = Arc::new(|_| false);
     let second = boot.load_rooms_with(&db, &store, no_probe).unwrap();
     assert_eq!(find(&second.rooms, "o").cmd, Some(sv(&["opencode"])));
-    assert!(find(&second.rooms, "m").launch.is_some());
+    assert!(find(&second.rooms, "m").launch.is_none());
     assert_eq!(find(&store.rooms(), "o").cmd, Some(sv(&["opencode"])));
     assert_eq!(
         find(&db.load_all().unwrap().rooms, "o").cmd,
@@ -294,13 +294,13 @@ fn a_concurrent_load_waits_for_the_preparation_and_returns_prepared_rows() {
 #[test]
 fn a_load_requests_the_start_only_once_the_preparation_is_done() {
     let (_dir, db, store) = setup();
-    // As in the retry test: the migration of "m" is structural, so its edit
+    // As in the retry test: the return of "m" to its tool is structural, so its edit
     // fails while the table is broken, and the preparation with it.
     let mut seed = hooked_room();
     seed[0].harnesses.remove(0);
-    let mut m = harness("m", "claude", Some("m-sid"), &["pwsh.exe"], &json!({}));
-    m.launch = None;
-    seed[0].harnesses.push(m);
+    seed[0]
+        .harnesses
+        .push(shell_harness("m", "claude", Some("m-sid"), None));
     db.write_room_rows(&seed, &[], None).unwrap();
     let mut boot = BootResume::detached();
     let calls = Arc::new(AtomicUsize::new(0));

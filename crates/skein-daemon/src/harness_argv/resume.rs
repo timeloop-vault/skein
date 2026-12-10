@@ -4,7 +4,7 @@
 use skein_proto::harness_kind::HarnessKind;
 use skein_proto::rooms::{Harness, LaunchMode, Room};
 
-use super::launch::effective_shell_argv;
+use super::launch::{effective_shell_argv, return_to_tool};
 use super::{hermes_base, remote_argv, with_agent};
 
 /// A random v4 uuid, the production minter for Claude session ids.
@@ -129,9 +129,9 @@ pub fn resume_harness(h: Harness, mint_session_id: impl FnOnce() -> String) -> H
     // the explicit launch mode `Shell` and leaves `cmd` as the tool's argv;
     // an older record instead has the user's shell in `cmd`, which the
     // argv[0] test (exact, and unlike argv-length matching it does not care
-    // how many flags Skein adds) still recognises. A shell-swapped harness
-    // keeps its shell; rebuilding it would resurrect a harness the user
-    // retired.
+    // how many flags Skein adds) still recognises. Here a shell-swapped
+    // harness keeps its shell (the room-wide path; `unarchive_room_transform`
+    // returns it to its tool first, #745).
     if effective_shell_argv(&h).is_some() || cmd.first().map(String::as_str) != kind.program() {
         return resume_shell(h, kind, cmd);
     }
@@ -236,5 +236,11 @@ pub fn unarchive_room_transform(mut room: Room, mint_session_id: impl FnMut() ->
     room.archived = None;
     room.retired = None;
     room.closed_by = None;
+    // #745: a harness left in the post-exit shell goes back to its tool, with
+    // or without a live claim; the resume rewrite below then derives the
+    // tool's resume form from the record.
+    for h in &mut room.harnesses {
+        return_to_tool(h);
+    }
     with_resume_cmds(room, mint_session_id)
 }

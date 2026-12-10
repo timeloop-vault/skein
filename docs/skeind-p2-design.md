@@ -1071,7 +1071,7 @@ absent means the kind's own tool):
 | --- | --- |
 | Enter on an exited pane (`withShellLaunch`, `harnessCreation.ts`) | Sets shell; `cmd` is left alone |
 | Restart harness (`back_to_tool`, `plan.rs`) | Clears it: back to the tool |
-| Boot preparation (#753), unarchive | Keep a shell launch |
+| Boot preparation (#753, #745), unarchive | Clear a shell launch of a non-running tool harness |
 | A live shell claim (#517; boot preparation, #753) | Clears it, the claimed session resumes |
 | `migrate_launch` (`launch.rs`, first in boot preparation) | Infers shell once for old records whose `cmd[0]` is not the kind's program |
 
@@ -1097,8 +1097,10 @@ day (see "Boot preparation after #753"):
   holds. The spawn never passes it.
 
 User decisions, 2026-11-13: Enter-for-shell is a launch mode, not a
-rewritten `cmd`; boot and unarchive keep a post-exit shell (#745 part 1);
-Restart harness returns a post-exit shell to its tool.
+rewritten `cmd`; Restart harness returns a post-exit shell to its tool.
+The 2026-11-13 rule that boot and unarchive keep a post-exit shell
+(#745 part 1) was reversed on 2026-12-10: they now return it to its tool
+(#745).
 
 Seams for the follow-ups: #754 shipped: the port is picked at spawn and
 `stored_opencode_port` is gone (see "Opencode port at spawn (#754)").
@@ -1122,8 +1124,11 @@ is unchanged. The preparation is now only this:
    and names a session that still exists goes back to its tool: `launch`
    and the claim are cleared and `cmd` is reduced to the program. This is
    the only probe boot still runs, and a probe error counts as existing. A
-   claim that is not live is removed and the shell is kept. A Claude
-   harness in tool mode just loses a leftover claim.
+   claim that is not live is removed. Since #745 (2026-12-10) a
+   non-running harness in shell mode then also has `launch` cleared, so it
+   returns to its tool whatever its claim said; see "Exited, post-exit
+   shell and restart (#745, #768)". A Claude harness in tool mode just
+   loses a leftover claim.
 3. Since #754, a cleanup that picks nothing. #753 gave each opencode
    harness in tool mode a fresh free port here and stored `cmd` as
    `opencode --port <p> --hostname 127.0.0.1`. Now, for each opencode
@@ -1201,6 +1206,65 @@ flowchart TD
 Figure 8: one rooms load through boot preparation. Renders this section
 and crates/skein-daemon/src/boot_resume.rs; the text is authoritative
 (non-normative).
+
+### Exited, post-exit shell and restart (#745, #768)
+
+A tool harness (Claude, opencode, Hermes: the kinds with `pty` and
+`resume`) is in one of three states. In `ToolRunning` its tool runs. In
+`Exited` the process ended, for example after `/exit`, and the daemon
+starts nothing by itself (#731). In `PostExitShell` the user pressed Enter
+on the exited pane, and the webview wrote `Harness.launch =
+{mode:"shell", argv}`. `cmd` and `sessionId` are left alone (#752).
+
+- Restart harness is the `RestartHarness` intent (#759). It clears
+  `launch` and `shellClaim`, bumps `restartGen` and sets running. It is
+  allowed from a waiting or idle tool, from an exited harness and from a
+  post-exit shell, and in all three it returns to the tool. The gate is
+  `canRestart` in `app/src/harnessRestart.ts`. Since #768 it passes phase
+  `exited` for every kind with `pty` and `resume`; before, only an
+  opencode v2 harness with a session did (#676). On a waiting or idle
+  harness, held mail or an unsent draft still refuse a restart. On an
+  exited harness neither does: no composer exists, so there is no unsent
+  text to lose and nothing mail could be pasted into.
+- The spawn derives the argv from the record (`harness_argv/spawn.rs`).
+  Claude gets `--resume <sid>` when the session probe finds the
+  transcript, and `--session-id <sid>` (a fresh conversation) otherwise.
+  opencode needs a session, and the restart is refused without one.
+- A harness left in post-exit-shell mode comes back as its tool at daemon
+  start and at room unarchive (#745, user decision 2026-12-10, replacing
+  the 2026-11-13 rule that boot and unarchive keep the shell). Boot
+  preparation (`crates/skein-daemon/src/boot_resume.rs`) clears `launch` and
+  `shellClaim` for a tool harness that is not running and whose launch is
+  a shell. A live shell claim still goes back to its tool with the claimed
+  session, as before. A running harness is never touched, and a plain
+  `shell` harness is unaffected. The reason is that the old shell died
+  with the daemon, and the tab is labelled as its tool. Closing only the
+  app window changes nothing, because the PTYs live in skeind (#800).
+- A harness that is `Exited` when the daemon starts is started like any
+  other wanted harness: the applied map is empty, so `start_wanted`
+  (`harness_runner/desired.rs`) starts every non-archived PTY harness
+  whose record wants it running.
+- Enter for a shell while the daemon runs is unchanged. When the post-exit
+  shell itself exits, the harness reads exited and keeps its shell launch,
+  so Enter starts the shell again and Restart harness returns to the tool.
+
+```mermaid
+stateDiagram-v2
+    [*] --> ToolRunning
+    ToolRunning --> Exited : process exits
+    Exited --> PostExitShell : Enter, launch = shell
+    PostExitShell --> Exited : shell process exits
+    ToolRunning --> ToolRunning : Restart harness, launch cleared, restartGen+1
+    Exited --> ToolRunning : Restart harness, launch cleared, restartGen+1
+    PostExitShell --> ToolRunning : Restart harness, launch cleared, restartGen+1
+    PostExitShell --> ToolRunning : daemon start or unarchive
+    Exited --> ToolRunning : daemon start
+```
+
+Figure 8b: the states of a tool harness and what moves it between them.
+Renders this subsection, `app/src/harnessRestart.ts` and
+`crates/skein-daemon/src/boot_resume.rs`; the text is
+authoritative (non-normative).
 
 ## Daemon-owned fields (#755)
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ComposerDraft } from "./composerDraft.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import type { ActivityPhase } from "./harnessActivityTypes.ts";
-import { type CanRestartInput, canRestart, exitedRestartable } from "./harnessRestart.ts";
+import { type CanRestartInput, canRestart } from "./harnessRestart.ts";
 import type { HarnessKind } from "./types.ts";
 
 const input = (over: Partial<CanRestartInput> = {}): CanRestartInput => ({
@@ -11,7 +11,6 @@ const input = (over: Partial<CanRestartInput> = {}): CanRestartInput => ({
 	phase: "waiting",
 	mailHeld: false,
 	draft: { kind: "clean" },
-	exitedRestartable: false,
 	...over,
 });
 
@@ -54,7 +53,7 @@ describe("canRestart: phase", () => {
 		["running", false, "busy"],
 		["permission", false, "permission dialog"],
 		["spawning", false, "starting"],
-		["exited", false, "exited"],
+		["exited", true, null],
 		[null, false, "no live process"],
 	];
 	for (const [phase, ok, fragment] of table) {
@@ -110,39 +109,44 @@ describe("canRestart: precedence", () => {
 	});
 });
 
-describe("canRestart: exited opencode v2 (#676)", () => {
-	type H = Parameters<typeof exitedRestartable>[0];
-	const h = (over: Partial<H> = {}): H => ({
-		kind: "opencode",
-		opencodeVersion: { major: 2, version: "2.0.0" },
-		sessionId: "ses_1",
-		...over,
+describe("canRestart: exited (#676, #768)", () => {
+	const exited = (over: Partial<CanRestartInput> = {}) => input({ phase: "exited", ...over });
+
+	it("exited claude and opencode (v1 or v2: the gate does not see the version) pass", () => {
+		expect(canRestart(exited()).ok).toBe(true);
+		expect(canRestart(exited(forKind("claude"))).ok).toBe(true);
+		expect(canRestart(exited(forKind("opencode"))).ok).toBe(true);
 	});
 
-	it("exited v2 with a session is restartable", () => {
-		const r = canRestart(
-			input({ ...forKind("opencode"), phase: "exited", exitedRestartable: exitedRestartable(h()) }),
-		);
-		expect(r.ok).toBe(true);
+	it("every kind with pty and resume passes when exited", () => {
+		for (const kind of Object.keys(HARNESS_KINDS) as HarnessKind[]) {
+			const c = HARNESS_KINDS[kind].capabilities;
+			expect(canRestart(exited(forKind(kind))).ok).toBe(c.pty && c.resume);
+		}
 	});
 
-	it("exited v2 still honours held mail", () => {
-		const r = canRestart(
-			input({ ...forKind("opencode"), phase: "exited", exitedRestartable: true, mailHeld: true }),
-		);
-		expect(reasonOf(r)).toContain("held mail");
+	it("exited passes with held mail (no composer to paste into)", () => {
+		expect(canRestart(exited({ mailHeld: true })).ok).toBe(true);
 	});
 
-	it("exited v2 without a session is refused", () => {
-		expect(exitedRestartable(h({ sessionId: undefined }))).toBe(false);
-		expect(exitedRestartable(h({ sessionId: "  " }))).toBe(false);
-		const r = canRestart(input({ ...forKind("opencode"), phase: "exited" }));
-		expect(reasonOf(r)).toContain("already exited");
+	it("exited passes with a stale typed or unknown draft", () => {
+		expect(canRestart(exited({ draft: { kind: "typed", chars: 2 } })).ok).toBe(true);
+		expect(canRestart(exited({ draft: { kind: "unknown" } })).ok).toBe(true);
 	});
 
-	it("v1, unversioned and claude are never exited-restartable", () => {
-		expect(exitedRestartable(h({ opencodeVersion: { major: 1, version: "1.4.0" } }))).toBe(false);
-		expect(exitedRestartable(h({ opencodeVersion: undefined }))).toBe(false);
-		expect(exitedRestartable(h({ kind: "claude" }))).toBe(false);
+	it("waiting and idle still refuse on mail and draft", () => {
+		for (const phase of ["waiting", "idle"] as const) {
+			expect(reasonOf(canRestart(input({ phase, mailHeld: true })))).toContain("held mail");
+			expect(reasonOf(canRestart(input({ phase, draft: { kind: "typed", chars: 2 } })))).toContain(
+				"unsent text",
+			);
+		}
+	});
+
+	it("exited without pty or without resume is refused", () => {
+		const base = HARNESS_KINDS.claude.capabilities;
+		expect(canRestart(exited({ capabilities: { ...base, pty: false } })).ok).toBe(false);
+		expect(canRestart(exited({ capabilities: { ...base, resume: false } })).ok).toBe(false);
+		expect(reasonOf(canRestart(exited(forKind("files"))))).toContain("can't be restarted");
 	});
 });
