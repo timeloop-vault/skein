@@ -13,6 +13,8 @@ import {
 	useEffect,
 } from "react";
 import { hydrateFailure } from "./hydrateFailure.ts";
+import { pickBootRoom } from "./lastActiveRoom.ts";
+import { loadLastActiveRoom } from "./prefs.ts";
 import { isStorable, nextRepoRoot } from "./repoIdentity.ts";
 import {
 	checkProbe,
@@ -168,10 +170,14 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 					const installed = finishHydrate(rows, withResume, seq);
 					setRooms(installed);
 					syncRepoMeta(installed);
-					// Pick the first *active* room; archived ones aren't
-					// supposed to be the boot-time selection.
-					const first = installed.find((r) => !r.archived);
-					if (first) setActiveRoomId(first.id);
+					// #767: the room last used, else the first *active* one;
+					// archived and gated rooms aren't the boot-time selection.
+					const boot = pickBootRoom(
+						installed,
+						loadLastActiveRoom(),
+						new Set([...initialMismatch, ...initialMissing]),
+					);
+					if (boot) setActiveRoomId(boot);
 				} else {
 					// Nothing stored, but a foreign client may have created rooms
 					// while we loaded.
@@ -179,8 +185,8 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 					if (installed.length > 0) {
 						setRooms(installed);
 						syncRepoMeta(installed);
-						const first = installed.find((r) => !r.archived);
-						if (first) setActiveRoomId(first.id);
+						const boot = pickBootRoom(installed, loadLastActiveRoom(), new Set());
+						if (boot) setActiveRoomId(boot);
 					}
 				}
 				loadedRef.current = true;

@@ -353,3 +353,22 @@ export const loadRemoteLast = (): { host: string; tool: string } => {
 export const saveRemoteLast = (last: { host: string; tool: string }): void => {
 	localStorage.setItem(REMOTE_LAST_KEY, JSON.stringify(last));
 };
+
+// #767: the room that was active when Skein was last used (raw id).
+export const LAST_ACTIVE_ROOM_KEY = `${KEY_PREFIX}lastActiveRoom`;
+
+export const loadLastActiveRoom = (): string | null => {
+	try {
+		return localStorage.getItem(LAST_ACTIVE_ROOM_KEY) || null;
+	} catch {
+		return null;
+	}
+};
+
+export const saveLastActiveRoom = (id: string): void => {
+	try {
+		localStorage.setItem(LAST_ACTIVE_ROOM_KEY, id);
+	} catch {
+		// Best effort: a full or blocked store just means no memory.
+	}
+};
