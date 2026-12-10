@@ -11,8 +11,8 @@ use crate::pty::attach::{AttachOutcome, ExitRecord};
 #[test]
 fn two_viewers_get_a_grid_then_a_redraw_then_identical_frames() {
     let fx = Fx::new();
-    let (_, a) = fx.viewer(None);
-    let (_, b) = fx.viewer(None);
+    let (id_a, a) = fx.viewer(None);
+    let (id_b, b) = fx.viewer(None);
     assert_eq!(a.kinds(), ["grid", "data"]);
     assert_eq!(b.kinds(), ["grid", "data"]);
     assert_eq!(a.grids(), ["24x80"]);
@@ -25,7 +25,6 @@ fn two_viewers_get_a_grid_then_a_redraw_then_identical_frames() {
     assert_eq!(fa, fb, "both viewers get byte-identical frames");
     assert!(fa[0].contains("hello"));
 
-    let (id_a, id_b) = (1, 2);
     assert!(fx.hub.detach_if(id_a));
     fx.hub.feed(b" more");
     fx.hub.cut();
@@ -50,13 +49,30 @@ fn a_viewer_attached_after_output_sees_it_in_its_first_frame() {
 }
 
 #[test]
-fn viewer_ids_start_at_one_and_increase() {
+fn viewer_ids_increase() {
     let fx = Fx::new();
     let ids: Vec<u64> = (0..3).map(|_| fx.viewer(None).0).collect();
-    assert_eq!(ids, [1, 2, 3]);
-    assert_eq!(fx.hub.latest_viewer(), Some(3));
-    fx.hub.detach_if(3);
-    assert_eq!(fx.viewer(None).0, 4, "ids are never reused");
+    assert!(ids[0] > 0 && ids[0] < ids[1] && ids[1] < ids[2], "{ids:?}");
+    assert_eq!(fx.hub.latest_viewer(), Some(ids[2]));
+    fx.hub.detach_if(ids[2]);
+    assert!(fx.viewer(None).0 > ids[2], "ids are never reused");
+}
+
+#[test]
+fn two_hubs_never_hand_out_the_same_viewer_id() {
+    let (one, two) = (Fx::new(), Fx::new());
+    let mut from_one = Vec::new();
+    let mut from_two = Vec::new();
+    for _ in 0..3 {
+        from_one.push(one.viewer(None).0);
+        from_two.push(two.viewer(None).0);
+    }
+    assert!(from_one.windows(2).all(|w| w[0] < w[1]), "{from_one:?}");
+    assert!(from_two.windows(2).all(|w| w[0] < w[1]), "{from_two:?}");
+    let mut all: Vec<u64> = from_one.iter().chain(&from_two).copied().collect();
+    all.sort_unstable();
+    all.dedup();
+    assert_eq!(all.len(), 6, "ids collided: {from_one:?} {from_two:?}");
 }
 
 #[test]
@@ -140,7 +156,7 @@ fn a_sink_that_fails_at_attach_is_dropped_without_a_panic() {
     let fx = Fx::new();
     let (outcome, id) = fx.hub.attach(Box::new(Dead), None);
     assert_eq!(outcome, AttachOutcome::Live);
-    assert_eq!(id, 1);
+    assert_ne!(id, 0);
     assert_eq!(fx.hub.viewer_count(), 0);
     assert_eq!(fx.hub.size_owner(), None);
     let (_, ok) = fx.viewer(None);

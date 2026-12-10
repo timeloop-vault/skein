@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use parking_lot::Mutex;
 
+use super::attach_id::next_attach_id;
 use super::state::{Core, Viewer, send};
 use crate::pty::PtyEvent;
 use crate::pty::attach::{AttachOutcome, ExitRecord};
@@ -127,7 +128,7 @@ impl FrameHub {
     /// Add a viewer: it gets the grid size, then a full redraw. `size` is
     /// the size its widget has. With no owner it becomes the owner and its
     /// size is applied first, so it sees one grid and one redraw. Returns the
-    /// outcome and the viewer's id (monotonic per hub, the first is 1).
+    /// outcome and the viewer's id (process-wide unique and increasing, #902).
     ///
     /// A sink that names its client (`StreamSink::client_view`, #886) also
     /// replaces that client's earlier views: a reloaded webview opens a new
@@ -143,8 +144,7 @@ impl FrameHub {
         size: Option<(u16, u16)>,
     ) -> (AttachOutcome, u64) {
         let mut core = self.core.lock();
-        core.next_id += 1;
-        let id = core.next_id;
+        let id = next_attach_id();
         let client_view = sink.client_view();
         if core.replace_older_views(client_view) {
             let outcome = core

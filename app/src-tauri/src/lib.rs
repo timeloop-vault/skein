@@ -102,6 +102,7 @@ pub fn run() {
             commands::daemon::daemon_stop,
             commands::daemon::daemon_start,
             commands::daemon::daemon_restart,
+            commands::daemon::page_streams_reset,
             commands::fs::list_dir,
             commands::fs::read_file_text,
             commands::fs::write_file_text,

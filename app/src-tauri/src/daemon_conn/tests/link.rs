@@ -35,6 +35,7 @@ async fn a_set_link_forwards_and_clearing_it_errors_again() {
     link.set(Some(Arc::new(SocketLink::new(
         client,
         tokio::runtime::Handle::current(),
+        Arc::default(),
     ))));
     assert_eq!(
         link.request(read_request(), None).await,
