@@ -17,10 +17,12 @@ import {
 	type MutableRefObject,
 	type SetStateAction,
 	useCallback,
+	useEffect,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
+import { saveLastActiveRoom } from "./prefs.ts";
 import type { RenameTarget } from "./RoomStrip.tsx";
 import { inspectFolderMissing } from "./roomsStoreProbe.ts";
 import type { Room } from "./types.ts";
@@ -62,6 +64,11 @@ export function useRoomsStore(
 	// `loaded` stays false and the auto-save effect stays parked —
 	// otherwise the empty initial state would clobber the DB before we read it.
 	const [loaded, setLoaded] = useState(false);
+	// #767: remember the active room for the next launch. Parked until
+	// loaded so the boot "" never overwrites the pref.
+	useEffect(() => {
+		if (loaded && activeRoomId) saveLastActiveRoom(activeRoomId);
+	}, [loaded, activeRoomId]);
 	// #167: the boot load failed wholesale (sqlite open/read error).
 	// While set, `loaded` stays false so the autosave stays parked —
 	// the empty in-memory state must never overwrite the unread DB —
