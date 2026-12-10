@@ -17,7 +17,7 @@ use super::swap_link::SwapLink;
 use super::{DaemonProcess, Launcher, Seams, Supervisor, Timings};
 use crate::daemon_proc::{
     ChildWatch, ProfileInfo, SidecarNames, app_exe_dir, resolve_helper_path, resolve_path,
-    spawn_detached, spawn_watched,
+    spawn_detached, spawn_watched, tray_app_exe,
 };
 use crate::socket_calls::{SocketAgentCalls, serve_calls};
 use crate::tauri_client::{TauriClientRequests, TauriWebviewCapture};
@@ -44,7 +44,12 @@ impl Launcher for ProcessLauncher {
 
     fn start_tray(&self) -> Result<(), String> {
         let app_exe = match std::env::current_exe() {
-            Ok(exe) => exe,
+            // AppImage is Linux-only; a stray `APPIMAGE` elsewhere must not
+            // replace the app's own executable (or macOS bundle).
+            Ok(exe) => tray_app_exe(
+                exe,
+                std::env::var_os("APPIMAGE").filter(|_| cfg!(target_os = "linux")),
+            ),
             Err(e) => {
                 tracing::warn!("cannot find the app executable; not starting the tray helper: {e}");
                 return Ok(());

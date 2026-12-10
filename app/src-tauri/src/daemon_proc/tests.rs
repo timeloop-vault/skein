@@ -179,6 +179,33 @@ fn tray_args_exact_and_need_a_scheme() {
     assert!(info(None).tray_args(Path::new("/app/skein-app")).is_none());
 }
 
+#[cfg(windows)]
+const ABS_IMAGE: &str = "C:\\apps\\Skein.AppImage";
+#[cfg(not(windows))]
+const ABS_IMAGE: &str = "/apps/Skein.AppImage";
+
+fn app_exe_arg(appimage: Option<&str>) -> OsString {
+    let exe = super::tray_app_exe(
+        PathBuf::from("mount/skein-app"),
+        appimage.map(OsString::from),
+    );
+    let args = info(Some("skein-dev")).tray_args(&exe).unwrap();
+    let at = args.iter().position(|a| a == "--app-exe").unwrap();
+    args[at + 1].clone()
+}
+
+#[test]
+fn tray_app_exe_prefers_an_absolute_appimage() {
+    assert_eq!(app_exe_arg(Some(ABS_IMAGE)), OsString::from(ABS_IMAGE));
+}
+
+#[test]
+fn tray_app_exe_falls_back_to_current_exe() {
+    for appimage in [None, Some(""), Some("relative/Skein.AppImage")] {
+        assert_eq!(app_exe_arg(appimage), OsString::from("mount/skein-app"));
+    }
+}
+
 #[test]
 fn missing_file_is_a_clear_error() {
     let dir = tempfile::tempdir().unwrap();

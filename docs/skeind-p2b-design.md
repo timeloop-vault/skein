@@ -2043,11 +2043,12 @@ section, `app/src-tauri/src/daemon_proc.rs`, `daemon_conn/launcher.rs` and
 - `Open Skein` has no fallback, by decision (#918): if the app executable named
   by `--app-exe` no longer exists, the tray shows its "Could not open Skein"
   notice. On a Linux AppImage the executable lives in the AppImage's temporary
-  mount, which can be gone after the app quits, so `Open Skein` may fail there.
-  The tray has not been tried on Linux; revisit this when it is.
-- The tray reads its arguments as UTF-8, so a non-UTF-8 path in `--data-dir`,
-  `--log-dir` or `--app-exe` makes it exit at start. This predates #918 (it
-  applied to `--data-dir` already) and is left for a separate change.
+  mount, which is gone after the app quits, so the app passes `$APPIMAGE` as
+  `--app-exe` when it is set on Linux (absolute, non-empty; #924) and `Open Skein`
+  starts the AppImage file itself. This has not been tried live on Linux.
+- Since #923 the tray reads `--data-dir`, `--log-dir` and `--app-exe` as
+  OS-native paths. Only `--identifier`, `--scheme` and `--label` must be UTF-8;
+  a non-UTF-8 value there makes it exit at start.
 
 **Verified.** On macOS 27.2 (Apple Silicon) with a local-profile build and the
 default settings, after Cmd+Q the app reopened from Finder and from the Dock

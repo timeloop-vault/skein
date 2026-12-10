@@ -3,6 +3,7 @@
 //! Every value is required and none has a default: the helper must never
 //! guess which profile's daemon it belongs to.
 
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 /// The six required settings.
@@ -31,12 +32,13 @@ fn is_scheme(s: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
 }
 
-/// Parses the arguments after the program name.
+/// Parses the arguments after the program name. The path values are taken
+/// as OS strings, so a non-UTF-8 path survives; the text values must be UTF-8.
 ///
 /// # Errors
 /// A message naming the unknown, repeated, valueless, missing or invalid
 /// argument.
-pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
+pub fn parse<I: IntoIterator<Item = OsString>>(args: I) -> Result<Args, String> {
     let mut identifier = None;
     let mut data_dir = None;
     let mut log_dir = None;
@@ -45,25 +47,30 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
     let mut app_exe = None;
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
-        let slot = match arg.as_str() {
+        let flag = arg.to_str().unwrap_or_default();
+        let slot = match flag {
             "--identifier" => &mut identifier,
             "--data-dir" => &mut data_dir,
             "--log-dir" => &mut log_dir,
             "--scheme" => &mut scheme,
             "--label" => &mut label,
             "--app-exe" => &mut app_exe,
-            other => return Err(format!("unknown argument `{other}`")),
+            _ => return Err(format!("unknown argument `{}`", arg.to_string_lossy())),
         };
         let value = it
             .next()
             .filter(|v| !v.is_empty())
-            .ok_or_else(|| format!("`{arg}` needs a value"))?;
+            .ok_or_else(|| format!("`{flag}` needs a value"))?;
         if slot.replace(value).is_some() {
-            return Err(format!("`{arg}` given twice"));
+            return Err(format!("`{flag}` given twice"));
         }
     }
-    let need = |v: Option<String>, name: &str| v.ok_or_else(|| format!("missing {name}"));
-    let scheme = need(scheme, "--scheme")?;
+    let need = |v: Option<OsString>, name: &str| v.ok_or_else(|| format!("missing {name}"));
+    let text = |v: OsString, name: &str| {
+        v.into_string()
+            .map_err(|_| format!("`{name}` is not valid UTF-8"))
+    };
+    let scheme = text(need(scheme, "--scheme")?, "--scheme")?;
     if !is_scheme(&scheme) {
         return Err(format!("`--scheme` is not a URL scheme: `{scheme}`"));
     }
@@ -75,11 +82,11 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Args, String> {
         ));
     }
     Ok(Args {
-        identifier: need(identifier, "--identifier")?,
+        identifier: text(need(identifier, "--identifier")?, "--identifier")?,
         data_dir: need(data_dir, "--data-dir")?.into(),
         log_dir: need(log_dir, "--log-dir")?.into(),
         scheme,
-        label: need(label, "--label")?,
+        label: text(need(label, "--label")?, "--label")?,
         app_exe,
     })
 }
@@ -104,7 +111,56 @@ mod tests {
     const ABS: &str = "/app/skein-app";
 
     fn p(a: &[&str]) -> Result<Args, String> {
-        parse(a.iter().map(ToString::to_string))
+        parse(a.iter().map(OsString::from))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn non_utf8_paths_round_trip() {
+        use std::os::unix::ffi::{OsStrExt, OsStringExt};
+        let os = |b: &[u8]| std::ffi::OsStr::from_bytes(b).to_os_string();
+        let (d, l, e) = (&b"/d\xff"[..], &b"/l\xfe"[..], &b"/app/sk\xffein"[..]);
+        let a = parse([
+            os(b"--identifier"),
+            os(b"x.y"),
+            os(b"--data-dir"),
+            os(d),
+            os(b"--log-dir"),
+            os(l),
+            os(b"--scheme"),
+            os(b"skein"),
+            os(b"--label"),
+            os(b"Skein"),
+            os(b"--app-exe"),
+            os(e),
+        ])
+        .unwrap();
+        assert_eq!(a.data_dir.into_os_string().into_vec(), d);
+        assert_eq!(a.log_dir.into_os_string().into_vec(), l);
+        assert_eq!(a.app_exe.into_os_string().into_vec(), e);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_non_utf8_label_is_an_error() {
+        use std::os::unix::ffi::OsStrExt;
+        let mut a: Vec<OsString> = without("--label").into_iter().map(Into::into).collect();
+        a.extend([
+            "--label".into(),
+            std::ffi::OsStr::from_bytes(b"Sk\xffein").to_os_string(),
+        ]);
+        assert!(parse(a).unwrap_err().contains("`--label`"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_unpaired_surrogate_path_round_trips() {
+        use std::os::windows::ffi::{OsStrExt, OsStringExt};
+        let wide = [0x43, 0x3A, 0x5C, 0xD800];
+        let mut a: Vec<OsString> = without("--data-dir").into_iter().map(Into::into).collect();
+        a.extend(["--data-dir".into(), OsString::from_wide(&wide)]);
+        let got = parse(a).unwrap().data_dir;
+        assert_eq!(got.as_os_str().encode_wide().collect::<Vec<_>>(), wide);
     }
 
     fn without(skip: &str) -> Vec<&'static str> {
