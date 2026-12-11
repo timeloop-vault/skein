@@ -40,6 +40,15 @@ impl HarnessRunner {
                 )
             })
             .collect();
+        let structured = self
+            .structured
+            .live()
+            .into_iter()
+            .map(|(harness_id, room_id)| LiveHarness {
+                harness_id,
+                room_id,
+                kind: HarnessKind::Claude,
+            });
         entries
             .into_iter()
             .filter(|(_, pty_id, _, _)| self.pty.is_alive(pty_id))
@@ -48,6 +57,7 @@ impl HarnessRunner {
                 room_id,
                 kind,
             })
+            .chain(structured)
             .collect()
     }
 
@@ -76,11 +86,15 @@ impl HarnessRunner {
     pub fn stop_all(&self) -> usize {
         let live = self.live_harnesses().len();
         let mut ids: Vec<String> = self.entries.lock().keys().cloned().collect();
+        ids.extend(self.structured.ids());
         ids.extend(self.spawns.lock().keys().cloned());
         ids.sort();
         ids.dedup();
         for id in ids {
             self.stop_harness(&id);
+            // A background stop of a structured session is bounded by the
+            // session's own stop; skeind must not exit inside it.
+            self.structured.join_reapers(&id);
         }
         live
     }

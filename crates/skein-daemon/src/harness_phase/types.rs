@@ -273,6 +273,11 @@ pub struct HarnessActivity {
     /// leaves `permission`, in the same place `permission_tool` is.
     /// In-memory only.
     pub permission_at: Option<i64>,
+    /// #937: the source that opened the current `permission` (`AcpPermission` =
+    /// an ACP request of a structured harness, whose daemon answers the
+    /// dialog itself and releases it exactly. Cleared with `permission_at`.
+    /// In-memory only, not on the wire.
+    pub permission_source: Option<TransitionSource>,
     /// #423: epoch ms of the user's last Enter/submit in this PTY (typed, or a
     /// `sendPrompt` seam submit), recorded whatever the watchdog does with it.
     /// `None` until the first. In-memory only, reset on every spawn.
@@ -313,6 +318,7 @@ impl HarnessActivity {
             last_adapter_event: None,
             authority_lost_at: None,
             permission_at: None,
+            permission_source: None,
             last_submit_at: None,
         }
     }
@@ -385,6 +391,12 @@ transition_sources! {
     L2c2OpencodeToolUse => "l2c2-opencode-tool-use",
     /// #86: permission promoted to its own phase.
     L2c1ClaudePermission => "l2c1-claude-permission-request",
+    /// #937: a structured harness's ACP `session/request_permission`; the
+    /// plugin's hook ping for the same dialog is dropped.
+    AcpPermission => "acp-permission-request",
+    /// #937: the last pending ACP dialog was answered or withdrawn, or the
+    /// session ended. See `structured_permission_closed`.
+    AcpPermissionResolved => "acp-permission-resolved",
     L2c2OpencodePermission => "l2c2-opencode-permission-asked",
     L2c2OpencodePermissionReplied => "l2c2-opencode-permission-replied",
     L2c2OpencodeQuestion => "l2c2-opencode-question-asked",

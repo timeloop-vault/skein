@@ -19,7 +19,14 @@ import { drainRoomsBounded } from "./roomsFlush.ts";
 import type { Room } from "./types.ts";
 
 /** The subset of `RoomCommand` the webview sends. */
-export type RoomCommand = { type: "restartHarness"; roomId: string; harnessId: string };
+export type RoomCommand =
+	| { type: "restartHarness"; roomId: string; harnessId: string }
+	| {
+			type: "setHarnessFrontEnd";
+			roomId: string;
+			harnessId: string;
+			frontEnd: "pty" | "structured";
+	  };
 
 export interface RefusedCommand {
 	index: number;

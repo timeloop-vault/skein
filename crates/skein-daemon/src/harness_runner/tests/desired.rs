@@ -4,7 +4,7 @@
 //! the fixture pauses the worker so nothing else starts a process.
 
 use skein_proto::room_commands::RoomCommand;
-use skein_proto::rooms::{DesiredRun, LaunchMode};
+use skein_proto::rooms::{DesiredRun, FrontEnd, LaunchMode};
 
 use super::*;
 
@@ -338,4 +338,15 @@ fn the_worker_starts_nothing_until_boot_preparation_has_armed_it() {
     assert!(pty(&fx).is_none(), "the worker started before it was armed");
     fx.runner().request_reconcile();
     assert!(wait_until(|| pty(&fx).is_some()), "armed, it starts it");
+}
+
+#[test]
+fn the_run_spec_differs_by_front_end_and_none_equals_pty() {
+    use super::super::desired::RunSpec;
+    let mut h = harness("h1", "claude", None, None);
+    let none = RunSpec::of(&h);
+    h.front_end = Some(FrontEnd::Pty);
+    assert_eq!(RunSpec::of(&h), none, "None and Pty are the same spec");
+    h.front_end = Some(FrontEnd::Structured);
+    assert_ne!(RunSpec::of(&h), none);
 }

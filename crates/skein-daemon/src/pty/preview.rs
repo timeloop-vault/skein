@@ -222,7 +222,7 @@ pub(super) fn describe_probe(outcome: &ProbeOutcome, settings: &SpawnSettings) -
 /// The executable-bit check on Unix matters — `portable-pty` uses
 /// `access(X_OK)`, so a present-but-non-executable file would report as
 /// resolved here while the spawn refuses it.
-pub(super) fn resolve_program(name: &str, path: &OsStr) -> Option<String> {
+pub fn resolve_program(name: &str, path: &OsStr) -> Option<String> {
     let exts = path_exts();
     // #207: on Windows an extensionless `dir\name` is only a candidate
     // when the caller already spelled an executable extension

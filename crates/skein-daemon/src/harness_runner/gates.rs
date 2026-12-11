@@ -32,6 +32,9 @@ pub enum Refusal {
     Stopped,
     /// The daemon is shutting down (#798): nothing starts.
     ShuttingDown,
+    /// The harness runs in structured mode (#937): there is no terminal to
+    /// attach. Not a failure: the session is started (or already running).
+    Structured,
 }
 
 impl Refusal {
@@ -48,6 +51,7 @@ impl Refusal {
             Self::EmptyShellArgv => "empty_shell_argv",
             Self::Stopped => "stopped",
             Self::ShuttingDown => "shutting_down",
+            Self::Structured => "structured",
         }
     }
 }
@@ -120,7 +124,10 @@ pub type PortPicker = std::sync::Arc<dyn Fn() -> Result<u16, String> + Send + Sy
 /// The spawn's reading of the session probe (#846): a failed probe is
 /// `Unknown`, never "exists", so a spawn can't emit a resume flag it has no
 /// proof for.
-fn spawn_probe(h: &Harness, probe: &dyn Fn(&Harness) -> Result<bool, String>) -> ProbeAnswer {
+pub(super) fn spawn_probe(
+    h: &Harness,
+    probe: &dyn Fn(&Harness) -> Result<bool, String>,
+) -> ProbeAnswer {
     match probe(h) {
         Ok(true) => ProbeAnswer::Exists,
         Ok(false) => ProbeAnswer::Missing,

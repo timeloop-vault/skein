@@ -157,6 +157,7 @@ fn patch_harness_refuses_each_owned_key_and_changes_nothing() {
         "opencodeVersion",
         "desiredRun",
         "restartGen",
+        "frontEnd",
     ] {
         let f = fixture();
         let before = json_of(&f.stored_room("r1"));

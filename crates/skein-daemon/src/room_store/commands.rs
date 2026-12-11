@@ -8,7 +8,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 use skein_proto::room_commands::RoomCommand;
-use skein_proto::rooms::{ClosedBy, DesiredRun, Harness, Room};
+use skein_proto::rooms::{ClosedBy, DesiredRun, FrontEnd, Harness, Room};
 
 use super::apply::{Applied, clear_daemon_owned, find, reorder};
 use super::structural::{harness_key_eq, room_key_eq};
@@ -32,13 +32,14 @@ const OWNED_ROOM_KEYS: [&str; 3] = ["id", "harnesses", "revision"];
 /// Harness keys a patch may not set: the daemon owns `sessionId` and
 /// `opencodeVersion` (#755), and a running process must not disagree with
 /// its record about `kind`.
-const OWNED_HARNESS_KEYS: [&str; 6] = [
+const OWNED_HARNESS_KEYS: [&str; 7] = [
     "id",
     "kind",
     "sessionId",
     "opencodeVersion",
     "desiredRun",
     "restartGen",
+    "frontEnd",
 ];
 
 // Every wire name of the record, the one list a patch key is checked against.
@@ -92,6 +93,7 @@ pub(super) const HARNESS_KEYS: &[&str] = &[
     "launch",
     "desiredRun",
     "restartGen",
+    "frontEnd",
 ];
 
 /// Apply `cmd` to `rooms`. `Err` carries the refusal reason.
@@ -168,6 +170,7 @@ fn room_id(cmd: &RoomCommand) -> &str {
         | RoomCommand::CloseHarness { room_id, .. }
         | RoomCommand::RestartHarness { room_id, .. }
         | RoomCommand::SetHarnessRun { room_id, .. }
+        | RoomCommand::SetHarnessFrontEnd { room_id, .. }
         | RoomCommand::SetHarnessAgent { room_id, .. }
         | RoomCommand::ReorderHarnesses { room_id, .. }
         | RoomCommand::PatchRoom { room_id, .. }
@@ -239,6 +242,25 @@ fn edit_room(room: &mut Room, cmd: RoomCommand, ctx: &Ctx) -> Result<(), &'stati
                 DesiredRun::Running => None,
                 DesiredRun::Stopped => Some(DesiredRun::Stopped),
             };
+        }
+        RoomCommand::SetHarnessFrontEnd {
+            harness_id,
+            front_end,
+            ..
+        } => {
+            let h = harness_mut(room, &harness_id)?;
+            let structured = front_end == FrontEnd::Structured;
+            if structured && h.kind != "claude" {
+                return Err("invalid_front_end");
+            }
+            if structured == h.is_structured() {
+                return Ok(());
+            }
+            h.front_end = structured.then_some(FrontEnd::Structured);
+            if structured {
+                h.launch = None;
+                h.shell_claim = None;
+            }
         }
         RoomCommand::SetHarnessAgent {
             harness_id, agent, ..

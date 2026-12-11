@@ -4,7 +4,8 @@
 //!
 //! Groups: rooms, git, fs, spawn env, resume, hermes profile, harness argv,
 //! review surface, review, phase, delivery, runner, pty, harness events,
-//! hermes actions, harness log, todos, agent API, design and daemon.
+//! hermes actions, harness log, todos, agent API, design, daemon, plan usage
+//! and structured.
 //!
 //! Adding a command group: a file in `skein-proto`'s `request/`, a module
 //! here that takes the group's request enum, and one arm in [`Dispatcher::dispatch`].
@@ -37,6 +38,7 @@ use crate::pty::{PtyEvent, PtyManager};
 use crate::room_store::RoomStore;
 use crate::spawn_env::state::SpawnEnvState;
 use crate::stream_sink::StreamSink;
+use crate::structured::permissions::StructuredPermissions;
 use crate::watcher::WatcherManager;
 
 mod agent_api;
@@ -59,6 +61,7 @@ mod review_surface;
 mod rooms;
 mod runner;
 mod spawn_env;
+mod structured;
 mod todos;
 
 #[cfg(test)]
@@ -115,6 +118,8 @@ pub struct Dispatcher {
     pub(crate) preview_endpoint: PreviewEndpoint,
     /// The harness runner (the same `Arc` the daemon holds).
     pub(crate) harness_runner: Arc<HarnessRunner>,
+    /// The structured harnesses' open permission dialogs (the same `Arc`; #937).
+    pub(crate) structured: Arc<StructuredPermissions>,
     /// The phase machine's service (the same `Arc`).
     pub(crate) phase: Arc<PhaseService>,
     /// The plan-usage model (the same `Arc`; #900).
@@ -156,6 +161,7 @@ impl Dispatcher {
             preview: Arc::clone(&d.preview),
             preview_endpoint: d.preview_endpoint.clone(),
             harness_runner: Arc::clone(&d.harness_runner),
+            structured: Arc::clone(&d.structured),
             phase: Arc::clone(&d.phase),
             plan_usage: Arc::clone(&d.plan_usage),
             delivery: d.delivery.clone(),
@@ -252,6 +258,10 @@ impl Dispatcher {
                 Request::PlanUsage(r) => {
                     reject_stream(name, stream.as_ref())?;
                     plan_usage::dispatch(&this, &r)
+                }
+                Request::Structured(r) => {
+                    reject_stream(name, stream.as_ref())?;
+                    structured::dispatch(&this, r).await
                 }
             }
         }

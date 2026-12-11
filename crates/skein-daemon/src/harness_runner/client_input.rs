@@ -18,6 +18,16 @@ impl HarnessRunner {
                 let Some(room_id) = self.stored_room_of(harness_id) else {
                     return not_stored(harness_id, "startFailed");
                 };
+                // A structured harness (#937) has no terminal to fail to
+                // start; the view's refused ensure is not a failure.
+                if self.is_structured_record(harness_id) {
+                    tracing::debug!(
+                        target: "skein::phase",
+                        harness = %harness_id,
+                        "startFailed dropped: the harness is structured"
+                    );
+                    return;
+                }
                 // Not blocking: a held gate is a spawn in progress, which
                 // makes the report stale anyway.
                 let gate = self.spawn_gate(harness_id);

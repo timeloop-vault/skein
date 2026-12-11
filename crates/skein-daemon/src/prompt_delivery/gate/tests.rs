@@ -19,6 +19,8 @@ fn facts(over: impl FnOnce(&mut GateFacts)) -> GateFacts {
     let mut f = GateFacts {
         kind: HarnessKind::Claude,
         pty_live: true,
+        structured: false,
+        structured_live: false,
         runs_its_tool: true,
         phase: Some(phase(|_| {})),
         last_output_at: None,

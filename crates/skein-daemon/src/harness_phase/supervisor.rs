@@ -201,6 +201,7 @@ impl PhaseMachine {
                 delegation_deferred_at: a.delegation_deferred_at,
                 delegation_emptied_at: a.delegation_emptied_at,
                 permission_at: a.permission_at,
+                permission_source: a.permission_source,
                 last_submit_at: a.last_submit_at,
                 permission_agent_id: a.permission_agent_id.clone(),
                 mail: f.mail.clone(),

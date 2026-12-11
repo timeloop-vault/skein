@@ -18,6 +18,7 @@ use super::env::{ContextSettings, DeliveryEnv, DraftState, UnreadMail};
 use super::facts::{GateFacts, PhaseFacts};
 use super::paste::SUBMIT;
 use super::shared::Shared;
+use super::structured_port::StructuredPort;
 use crate::agent_api::verbs::unread_mail_impl;
 use crate::db::Database;
 use crate::event_sink::{self, SharedEventSink};
@@ -82,9 +83,23 @@ pub struct DaemonEnv {
     pub db: Arc<Database>,
     pub events: SharedEventSink,
     pub pty: Arc<dyn PtyPort>,
+    /// Structured (no-PTY) harnesses' sessions (#937).
+    pub structured: Arc<dyn StructuredPort>,
     pub shared: Arc<Shared>,
     /// The live spawn settings: the context limit and its nudge (#689).
     pub spawn_env: Arc<SpawnEnvState>,
+}
+
+impl DaemonEnv {
+    fn emit_seam(&self, harness_id: &str, event: &'static str) {
+        let payload = DeliverySeam {
+            harness_id: harness_id.to_owned(),
+            event,
+        };
+        if let Err(e) = event_sink::emit(self.events.as_ref(), DELIVERY_SEAM_EVENT, &payload) {
+            tracing::warn!(harness = harness_id, error = %e, "prompt delivery: delivery-seam emit failed");
+        }
+    }
 }
 
 impl DeliveryEnv for DaemonEnv {
@@ -97,13 +112,20 @@ impl DeliveryEnv for DaemonEnv {
         // The engine knows; with no PTY the flag reads off, so the gate
         // refuses anything that needs bracketed paste.
         let bracketed_paste = self.pty.bracketed_paste(harness_id).unwrap_or(false);
+        let structured = record.as_ref().is_some_and(|(_, h)| h.is_structured());
         GateFacts {
             // Without a stored record of a known kind nothing is live: the
             // placeholder kind is never reached past `pty_live`.
             kind: kind.unwrap_or(HarnessKind::Byoh),
             pty_live: kind.is_some() && self.pty.live_pty(harness_id).is_some(),
-            // From the STORED record, so a post-exit shell gets nothing.
-            runs_its_tool: record.as_ref().is_some_and(|(_, h)| runs_its_tool(h)),
+            structured,
+            structured_live: kind.is_some() && structured && self.structured.live(harness_id),
+            // From the STORED record, so a post-exit shell gets nothing. A
+            // structured record has no shell: the runner ignores a stray
+            // `launch` on it, so the gate must too.
+            runs_its_tool: record
+                .as_ref()
+                .is_some_and(|(_, h)| h.is_structured() || runs_its_tool(h)),
             phase: self.phase.get(harness_id).as_ref().map(PhaseFacts::from),
             last_output_at,
             bracketed_paste,
@@ -130,13 +152,17 @@ impl DeliveryEnv for DaemonEnv {
             .is_some_and(|id| self.pty.write(&id, bytes));
         if ok {
             let event = if bytes == SUBMIT { "submit" } else { "paste" };
-            let payload = DeliverySeam {
-                harness_id: harness_id.to_owned(),
-                event,
-            };
-            if let Err(e) = event_sink::emit(self.events.as_ref(), DELIVERY_SEAM_EVENT, &payload) {
-                tracing::warn!(harness = harness_id, error = %e, "prompt delivery: delivery-seam emit failed");
-            }
+            self.emit_seam(harness_id, event);
+        }
+        ok
+    }
+
+    fn send_structured(&mut self, harness_id: &str, text: &str) -> bool {
+        let ok = self.structured.send_prompt(harness_id, text);
+        if ok {
+            // A structured send is paste and submit in one: the composer
+            // tracker hears the submit, which leaves nothing in the draft.
+            self.emit_seam(harness_id, "submit");
         }
         ok
     }

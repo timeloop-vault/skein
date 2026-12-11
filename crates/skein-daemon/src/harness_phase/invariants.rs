@@ -10,7 +10,7 @@
 //! a time, never at a store, timer or the backend.
 
 use super::constants::DELEGATION_SETTLE_MS;
-use super::types::{ActivityPhase, AdapterEvent, TurnSignal, TurnSignalKind};
+use super::types::{ActivityPhase, AdapterEvent, TransitionSource, TurnSignal, TurnSignalKind};
 
 pub(super) use super::supervisor_state::SupervisorEntry;
 pub use super::supervisor_state::{
@@ -42,6 +42,8 @@ pub struct SupervisorSnapshot {
     pub delegation_deferred_at: Option<i64>,
     pub delegation_emptied_at: Option<i64>,
     pub permission_at: Option<i64>,
+    /// what opened the dialog; `AcpPermission` = an ACP request (#937)
+    pub permission_source: Option<TransitionSource>,
     /// last user Enter / seam submit
     pub last_submit_at: Option<i64>,
     /// None = main-session dialog
@@ -277,7 +279,11 @@ fn permission_orphaned(s: &SupervisorSnapshot, now: i64) -> Verdict {
     let (ActivityPhase::Permission, Some(perm_at)) = (s.phase, s.permission_at) else {
         return Verdict::Ok;
     };
+    // An ACP-opened dialog (#937) is closed by the daemon itself, and the
+    // `tool_use` row reaches the transcript tail just after the request, so a
+    // newer turn signal proves nothing: skip this arm, keep the ceiling.
     if let Some(t) = s.last_turn_signal
+        && s.permission_source != Some(TransitionSource::AcpPermission)
         && s.permission_agent_id.is_none()
         // subagents only: background tasks open no dialogs
         && s.subagents_working == 0

@@ -1,0 +1,189 @@
+//! What a [`super::session::StructuredSession`] reports, and the machinery
+//! that turns the ACP connection's callbacks and the process exit into it.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use serde_json::Value;
+
+use crate::acp::{AcpError, AcpHandler, CloseReason, PermissionRequest};
+
+/// A permission dialog the agent is waiting on, answered with
+/// `StructuredSession::answer_permission(request_id, ..)`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PendingPermission {
+    /// The agent's JSON-RPC request id, echoed back in the answer.
+    pub request_id: Value,
+    pub tool_call_id: String,
+    pub title: Option<String>,
+    /// `toolCall._meta.claudeCode.toolName`.
+    pub tool_name: Option<String>,
+    /// Set when a subagent asks: the id of the parent `Agent` tool use.
+    pub parent_tool_use_id: Option<String>,
+    /// `(option_id, name, kind)` in the order the agent listed them.
+    pub options: Vec<(String, String, String)>,
+}
+
+/// Why the session ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndReason {
+    /// The adapter process exited by itself.
+    Exited,
+    /// The connection closed first (EOF, read error, oversize line).
+    Disconnected,
+    /// `StructuredSession::stop` was called.
+    Stopped,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionEnd {
+    /// `None` when unknown: killed by a signal, or the connection closed
+    /// before the process was seen to exit, or stopped.
+    pub exit_code: Option<i32>,
+    pub reason: EndReason,
+}
+
+/// Receives a session's events. Called from the ACP reader thread
+/// (`skein-acp-read`), the process waiter thread (`skein-acp-wait`) or the
+/// thread that calls `stop`/`start`. The ACP callbacks (permission, prompt,
+/// update) share the reader thread, in arrival order; `ended` may run on
+/// any of the others, concurrently with them. Implementations MUST NOT block:
+/// a blocked reader thread stalls every reply, a blocked waiter delays the
+/// exit notice. They may call the non-blocking session methods, including
+/// `stop` (which waits up to two seconds for the adapter, so hand it to
+/// another thread if that matters).
+pub trait SessionEvents: Send + Sync {
+    fn permission_requested(&self, permission: PendingPermission);
+    /// The agent withdrew a request (`$/cancel_request`).
+    fn permission_cancelled(&self, request_id: &Value);
+    /// A prompt from `send_prompt` finished: the stop reason, or why not.
+    fn prompt_finished(&self, prompt_id: u64, result: Result<String, AcpError>);
+    /// A raw `session/update`: its tag and the whole update object.
+    fn update(&self, tag: &str, update: &Value);
+    /// Exactly once per started session, whichever of the process exit, the
+    /// connection close and `stop` happens first. Not called when `start`
+    /// failed.
+    fn ended(&self, end: SessionEnd);
+}
+
+enum Gate {
+    /// `start` has not returned: an end is held back, and dropped when the
+    /// start fails.
+    Starting(Option<SessionEnd>),
+    Live,
+    Done,
+}
+
+/// The dedupe point for `ended`, shared by the handler, the process waiter
+/// and the session.
+pub(super) struct Core {
+    events: Arc<dyn SessionEvents>,
+    gate: Mutex<Gate>,
+    stopping: AtomicBool,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Core {
+    pub(super) fn new(events: Arc<dyn SessionEvents>) -> Arc<Self> {
+        Arc::new(Self {
+            events,
+            gate: Mutex::new(Gate::Starting(None)),
+            stopping: AtomicBool::new(false),
+        })
+    }
+
+    /// Mark that `stop` began: any end from here on is reported as stopped.
+    pub(super) fn begin_stop(&self) {
+        self.stopping.store(true, Ordering::SeqCst);
+    }
+
+    pub(super) fn end(&self, exit_code: Option<i32>, reason: EndReason) {
+        let reason = if self.stopping.load(Ordering::SeqCst) {
+            EndReason::Stopped
+        } else {
+            reason
+        };
+        let end = SessionEnd { exit_code, reason };
+        let mut gate = lock(&self.gate);
+        match &mut *gate {
+            Gate::Starting(held) => {
+                // The process exit carries the code: let it win over a close.
+                if held.is_none_or(|h| h.exit_code.is_none() && exit_code.is_some()) {
+                    *held = Some(end);
+                }
+            }
+            Gate::Live => {
+                *gate = Gate::Done;
+                drop(gate);
+                self.events.ended(end);
+            }
+            Gate::Done => {}
+        }
+    }
+
+    /// `start` succeeded: deliver an end that happened meanwhile, on the
+    /// calling thread.
+    pub(super) fn arm(&self) {
+        let mut gate = lock(&self.gate);
+        let held = match &mut *gate {
+            Gate::Starting(held) => held.take(),
+            _ => return,
+        };
+        if let Some(end) = held {
+            *gate = Gate::Done;
+            drop(gate);
+            self.events.ended(end);
+        } else {
+            *gate = Gate::Live;
+        }
+    }
+
+    /// `start` failed: nothing is ever reported.
+    pub(super) fn abandon(&self) {
+        *lock(&self.gate) = Gate::Done;
+    }
+
+    pub(super) fn is_done(&self) -> bool {
+        matches!(*lock(&self.gate), Gate::Done)
+    }
+}
+
+/// The [`AcpHandler`] of a session: forwards to the events.
+pub(super) struct Handler(pub(super) Arc<Core>);
+
+impl AcpHandler for Handler {
+    fn session_update(&mut self, _session_id: &str, tag: &str, update: &Value) {
+        self.0.events.update(tag, update);
+    }
+
+    fn permission_requested(&mut self, request_id: Value, req: PermissionRequest) {
+        let permission = PendingPermission {
+            request_id,
+            tool_call_id: req.tool_call.tool_call_id.clone(),
+            title: req.tool_call.title.clone(),
+            tool_name: req.tool_name().map(str::to_owned),
+            parent_tool_use_id: req.parent_tool_use_id().map(str::to_owned),
+            options: req
+                .options
+                .iter()
+                .map(|o| (o.option_id.clone(), o.name.clone(), o.kind.clone()))
+                .collect(),
+        };
+        self.0.events.permission_requested(permission);
+    }
+
+    fn permission_cancelled(&mut self, request_id: &Value) {
+        self.0.events.permission_cancelled(request_id);
+    }
+
+    fn prompt_finished(&mut self, id: u64, result: Result<String, AcpError>) {
+        self.0.events.prompt_finished(id, result);
+    }
+
+    fn closed(&mut self, _reason: CloseReason) {
+        self.0.end(None, EndReason::Disconnected);
+    }
+}

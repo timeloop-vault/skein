@@ -107,6 +107,12 @@ pub enum GateMode {
 /// # Errors
 /// The first failing check.
 pub fn can_insert(facts: &GateFacts) -> Result<(), Refusal> {
+    if facts.structured {
+        return refuse(
+            RefusalCode::NoTerminal,
+            "this harness has no terminal to insert text into",
+        );
+    }
     if !facts.kind.has_pty() {
         return refuse(
             RefusalCode::NoTerminal,
@@ -152,10 +158,20 @@ pub fn can_send(facts: &GateFacts, body: &str) -> Result<(), Refusal> {
             "this harness has no terminal to paste into",
         );
     }
-    let Some(p) = facts.phase.as_ref().filter(|_| facts.pty_live) else {
+    // A structured harness (#937) has a session, not a terminal.
+    let live = if facts.structured {
+        facts.structured_live
+    } else {
+        facts.pty_live
+    };
+    let Some(p) = facts.phase.as_ref().filter(|_| live) else {
         return refuse(
             RefusalCode::NotReady,
-            "this harness's terminal isn't ready yet",
+            if facts.structured {
+                "this harness's session isn't ready yet"
+            } else {
+                "this harness's terminal isn't ready yet"
+            },
         );
     };
     if !facts.runs_its_tool {
@@ -186,6 +202,11 @@ pub fn can_send(facts: &GateFacts, body: &str) -> Result<(), Refusal> {
         );
     }
     watched_and_injected(p)?;
+    if facts.structured {
+        // No PTY output to settle on and no paste mode: the text goes in
+        // as one structured call, newlines and all.
+        return Ok(());
+    }
     if !launch_settled(p, facts.last_output_at, facts.now_ms) {
         return refuse(
             RefusalCode::Settling,

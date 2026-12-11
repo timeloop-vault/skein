@@ -133,6 +133,8 @@ authoritative.
 - It ran its **own bundled** Claude Code binary, not the installed
   2.1.345 [run]. `CLAUDE_CODE_EXECUTABLE` can point it at an installed
   `claude`, which must be 2.1.328 or newer [docs]. Not tried.
+  (Tested in #937, 2026-12-11: pointing it at the installed `claude.exe`
+  on Windows works. An npm `.cmd` shim for `claude` was not tried.)
 - It reused the existing login. `authMethods` came back empty,
   `session/new` worked with no `authenticate` call and no API key in
   the environment, and the adapter reported an authenticated plan
@@ -244,10 +246,14 @@ deferral rules for subagents and background tasks exist to answer.
 That gives two results. Resume by session id works across ACP and PTY
 modes in the ACP → CLI direction [run]; the CLI → ACP direction is
 expected from the adapter passing the id to the SDK's `resume` [src]
-but was not run. And Skein's existing transcript tail has the same file
+but was not run. (Tested in #937, 2026-12-11: CLI → ACP works too, on
+the same transcript file, and the file survives going back to the CLI.)
+And Skein's existing transcript tail has the same file
 to read in ACP mode. That the tail parses an adapter-written transcript
 unchanged was **not** tested; the adapter's bundled Claude Code is a
-different build from the installed one.
+different build from the installed one. (Tested in #937, 2026-12-11,
+adapter 0.117.0 with the installed Claude Code 2.1.345: the existing
+tail parses adapter-written transcripts unchanged.)
 
 ### What is lost, and what is not
 
@@ -260,7 +266,7 @@ different build from the installed one.
 | User settings, hooks, skills | **Kept.** The adapter loads the user, project and local setting sources [src]; user skills showed in the command list [run]. |
 | The nudge seam (#238, #733) | **Changes shape.** There is no PTY to paste into. A nudge becomes a `session/prompt`. The adapter advertises prompt queueing and steering [run], untested here. The send gate's bracketed-paste check does not apply. |
 | The Skein status line (#900 plan usage) | **Unknown.** Not tested. The adapter emits its own quota updates [run]. |
-| Agent selection (`--agent`) | **Unknown.** Not tested. |
+| Agent selection (`--agent`) | **Unknown.** Not tested. (Tested in #937, 2026-12-11, adapter 0.117.0 with the installed Claude Code 2.1.345: **kept.** `_meta.claudeCode.options.agent` on `session/new` and `session/resume` ran the session as the agent, combined with the plugin option, and a permission dialog still arrived under it. An unknown name is silent on the adapter side, so skeind checks the reported agent and fails the start. A plugin-provided agent name was not run.) |
 | The TUI itself | **Lost.** Anything only the TUI renders is gone in structured mode. |
 
 ### Verdict for Claude Code
@@ -589,26 +595,26 @@ Recheck these pages before any of this is built. Two of them carry no
    mailbox. Keep skein-proto for #586.
 6. **Build nothing for outbound A2A.**
 
-## Follow-up issues (drafts)
+## Follow-up issues
 
-Drafts only. None is filed yet; the maintainer files them after reading
-this recon.
+Filed on 2026-12-11 after the maintainer read this recon. What #937
+built is described in [structured-mode.md](structured-mode.md).
 
-- **Structured mode for the claude kind, daemon side.** An ACP client
+- **#937: Structured mode for the claude kind, daemon side.** An ACP client
   in skeind, a launch mode on the harness record, the adapter located
   and version-pinned, permission mode set explicitly, the plugin folder
   and MCP servers passed at `session/new`, one permission signal not
   two, phase still from the transcript tail. Includes the test Q1 left
   open: does the tail parse an adapter-written transcript unchanged.
-- **Structured view.** The UI for Q3's list, prototyped in a design
+- **#938: Structured view.** The UI for Q3's list, prototyped in a design
   harness first. Includes "open in terminal" as a mode switch.
-- **Normalized harness update type.** The shape from Q4, introduced
+- **#939: Normalized harness update type.** The shape from Q4, introduced
   with the structured mode and adopted by the existing extractors one
   at a time. Feeds #319.
-- **opencode over ACP: close the gaps.** How it asks for permission
+- **#940: opencode over ACP: close the gaps.** How it asks for permission
   over ACP in a stricter mode, whether diffs can be had, and subagents;
   then a go or no-go.
-- **A2A gateway on skeind: design.** Q5's recommendation as a design
+- **#941: A2A gateway on skeind: design.** Q5's recommendation as a design
   doc, blocked on #585 and #587.
 
 ## The spikes

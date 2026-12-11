@@ -239,3 +239,25 @@ fn execute_outcome_has_the_documented_shape() {
     assert_eq!(back.revisions, out.revisions);
     assert_eq!(back.refused[0].index, 2);
 }
+
+#[test]
+fn set_harness_front_end_has_the_documented_wire_shape() {
+    let cmd = RoomCommand::SetHarnessFrontEnd {
+        room_id: "r1".into(),
+        harness_id: "h1".into(),
+        front_end: crate::rooms::FrontEnd::Structured,
+    };
+    let v = serde_json::to_value(&cmd).unwrap();
+    assert_eq!(
+        v,
+        json!({"type":"setHarnessFrontEnd","roomId":"r1","harnessId":"h1","frontEnd":"structured"})
+    );
+    let back: RoomCommand = serde_json::from_value(v).unwrap();
+    assert!(matches!(
+        back,
+        RoomCommand::SetHarnessFrontEnd {
+            front_end: crate::rooms::FrontEnd::Structured,
+            ..
+        }
+    ));
+}

@@ -1,0 +1,140 @@
+//! The seams of the structured runner (#937): what starts a session and
+//! what a started one can do (so tests need no adapter), and where the
+//! runner reports permission dialogs (the next step implements it).
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use serde_json::Value;
+
+use crate::acp::{AcpError, PermissionOutcome};
+use crate::spawn_settings::SpawnSettings;
+use crate::structured::adapter::{check_version, locate_for_settings, resolve_claude};
+use crate::structured::events::{PendingPermission, SessionEvents};
+use crate::structured::session::{SessionError, SessionSpec, StructuredSession};
+
+/// The two programs a session needs, resolved.
+#[derive(Debug, Clone)]
+pub struct Programs {
+    pub adapter: PathBuf,
+    pub claude: PathBuf,
+}
+
+/// Starts structured sessions.
+pub trait StructuredLauncher: Send + Sync {
+    /// Find the adapter (and check its version) and `claude`. Blocking.
+    ///
+    /// # Errors
+    /// A message safe to show the user (no paths, no environment values).
+    fn resolve(
+        &self,
+        settings: &SpawnSettings,
+        env: &[(OsString, OsString)],
+    ) -> Result<Programs, String>;
+
+    /// [`StructuredSession::start`]. Blocking (the handshake).
+    ///
+    /// # Errors
+    /// [`SessionError`], with a `user_message`.
+    fn start(
+        &self,
+        spec: &SessionSpec,
+        events: Arc<dyn SessionEvents>,
+    ) -> Result<Box<dyn StructuredHandle>, SessionError>;
+}
+
+/// A started session, as the runner uses it: [`StructuredSession`]'s methods.
+pub trait StructuredHandle: Send + Sync {
+    fn session_id(&self) -> String;
+    fn is_live(&self) -> bool;
+    /// # Errors
+    /// The connection is gone.
+    fn send_prompt(&self, text: &str) -> Result<u64, AcpError>;
+    /// # Errors
+    /// The request is not pending, or the connection is closed.
+    fn answer_permission(
+        &self,
+        request_id: &Value,
+        outcome: &PermissionOutcome,
+    ) -> Result<(), AcpError>;
+    /// # Errors
+    /// The connection is gone.
+    fn cancel_turn(&self) -> Result<(), AcpError>;
+    /// Idempotent; may block for about two seconds.
+    fn stop(&self);
+}
+
+impl StructuredHandle for StructuredSession {
+    fn session_id(&self) -> String {
+        StructuredSession::session_id(self).to_owned()
+    }
+
+    fn is_live(&self) -> bool {
+        StructuredSession::is_live(self)
+    }
+
+    fn send_prompt(&self, text: &str) -> Result<u64, AcpError> {
+        StructuredSession::send_prompt(self, text)
+    }
+
+    fn answer_permission(
+        &self,
+        request_id: &Value,
+        outcome: &PermissionOutcome,
+    ) -> Result<(), AcpError> {
+        StructuredSession::answer_permission(self, request_id, outcome)
+    }
+
+    fn cancel_turn(&self) -> Result<(), AcpError> {
+        StructuredSession::cancel_turn(self)
+    }
+
+    fn stop(&self) {
+        StructuredSession::stop(self);
+    }
+}
+
+/// The real launcher: the installed adapter over [`StructuredSession`].
+pub struct RealLauncher;
+
+impl StructuredLauncher for RealLauncher {
+    fn resolve(
+        &self,
+        settings: &SpawnSettings,
+        env: &[(OsString, OsString)],
+    ) -> Result<Programs, String> {
+        let adapter = locate_for_settings(settings).map_err(|e| e.user_message())?;
+        check_version(&adapter, env).map_err(|e| e.user_message())?;
+        let claude = resolve_claude(settings).ok_or_else(|| {
+            "claude was not found. Structured mode needs Claude Code installed.".to_owned()
+        })?;
+        Ok(Programs { adapter, claude })
+    }
+
+    fn start(
+        &self,
+        spec: &SessionSpec,
+        events: Arc<dyn SessionEvents>,
+    ) -> Result<Box<dyn StructuredHandle>, SessionError> {
+        StructuredSession::start(spec, events).map(|s| Box::new(s) as Box<dyn StructuredHandle>)
+    }
+}
+
+/// Where the runner reports a structured session's permission dialogs. The
+/// calls come from the session's reader thread: they must not block.
+pub trait StructuredPermissionSink: Send + Sync {
+    fn requested(&self, harness_id: &str, permission: PendingPermission);
+    fn cancelled(&self, harness_id: &str, request_id: &Value);
+    /// The session is gone (ended or stopped): every dialog it had is void.
+    fn session_ended(&self, harness_id: &str);
+}
+
+/// The sink until the next step binds a real one.
+pub struct NoPermissionSink;
+
+impl StructuredPermissionSink for NoPermissionSink {
+    fn requested(&self, _: &str, _: PendingPermission) {}
+    fn cancelled(&self, _: &str, _: &Value) {}
+    fn session_ended(&self, _: &str) {}
+}

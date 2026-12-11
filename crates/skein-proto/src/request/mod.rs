@@ -30,6 +30,7 @@ pub mod review_surface;
 pub mod rooms;
 pub mod runner;
 pub mod spawn_env;
+pub mod structured;
 pub mod todos;
 
 pub use agent_api::AgentApiRequest;
@@ -52,6 +53,7 @@ pub use review_surface::ReviewSurfaceRequest;
 pub use rooms::RoomsRequest;
 pub use runner::RunnerRequest;
 pub use spawn_env::SpawnEnvRequest;
+pub use structured::StructuredRequest;
 pub use todos::TodosRequest;
 
 /// One call from a client to the daemon.
@@ -79,6 +81,7 @@ pub enum Request {
     Design(DesignRequest),
     Daemon(DaemonRequest),
     PlanUsage(PlanUsageRequest),
+    Structured(StructuredRequest),
 }
 
 /// A request's group and command, displayed as `group.command`. It is `Copy`
@@ -129,6 +132,7 @@ impl Request {
             Self::Design(r) => RequestName::new("design", r.name()),
             Self::Daemon(r) => RequestName::new("daemon", r.name()),
             Self::PlanUsage(r) => RequestName::new("planUsage", r.name()),
+            Self::Structured(r) => RequestName::new("structured", r.name()),
         }
     }
 
@@ -160,5 +164,7 @@ pub enum Reply {
 /// `{"err":".."}` envelope of `skein_proto::wire`.
 pub type Response = Result<Reply, String>;
 
+#[cfg(test)]
+mod structured_tests;
 #[cfg(test)]
 mod tests;

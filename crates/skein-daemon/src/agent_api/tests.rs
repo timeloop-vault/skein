@@ -96,6 +96,7 @@ pub(super) fn harness(id: &str, kind: &str, name: &str) -> Harness {
         launch: None,
         desired_run: None,
         restart_gen: None,
+        front_end: None,
     }
 }
 

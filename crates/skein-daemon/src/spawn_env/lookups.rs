@@ -21,6 +21,10 @@ pub fn spawn_settings_store(
 ) -> Result<SpawnSettings, String> {
     let mut stored = spawn_env.settings.write();
     settings.default_agents.clone_from(&stored.default_agents);
+    // #937: no UI knows this field, so a save must never erase it.
+    settings
+        .structured_adapter_path
+        .clone_from(&stored.structured_adapter_path);
     crate::spawn_settings::save(&spawn_env.data_dir, &settings)?;
     *stored = settings.clone();
     Ok(settings)

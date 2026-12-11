@@ -1,0 +1,41 @@
+//! Structured-mode requests (#937): the open permission dialogs of a
+//! structured Claude harness, answering one, and stopping the turn. No
+//! client calls these yet (#938 builds the UI), and they are not agent verbs.
+
+use serde::{Deserialize, Serialize};
+
+use crate::structured::PermissionAnswer;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum StructuredRequest {
+    /// The harness's pending dialogs, oldest first (a `PendingDialog` list).
+    Permissions { harness_id: String },
+    /// Answer one dialog; `request_id` is echoed as `permissions` gave it.
+    /// Replies null, or an error `<code>: <sentence>` with the code one of
+    /// `unknown_harness`, `not_structured`, `unknown_request`,
+    /// `invalid_option`, `not_running`, `send_failed`.
+    PermissionAnswer {
+        harness_id: String,
+        request_id: serde_json::Value,
+        outcome: PermissionAnswer,
+    },
+    /// Ask the session to stop the current turn.
+    CancelTurn { harness_id: String },
+}
+
+impl StructuredRequest {
+    /// The command's name within the group.
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Permissions { .. } => "permissions",
+            Self::PermissionAnswer { .. } => "permissionAnswer",
+            Self::CancelTurn { .. } => "cancelTurn",
+        }
+    }
+}

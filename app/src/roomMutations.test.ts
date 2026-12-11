@@ -140,6 +140,16 @@ describe("diffRooms: daemon-owned harness keys (#759)", () => {
 	});
 });
 
+describe("diffRooms: front end (#937)", () => {
+	it("a frontEnd difference alone emits nothing", () => {
+		const a = room("r1");
+		a.harnesses = [harness("h1")];
+		const b = room("r1");
+		b.harnesses = [harness("h1", { frontEnd: "structured" } as unknown as Partial<Harness>)];
+		expect(diffRooms([a], [b])).toEqual([]);
+	});
+});
+
 describe("diffRooms: launch mode (#752)", () => {
 	const withLaunch = (launch?: Harness["launch"]): Room => {
 		const r = room("r1");

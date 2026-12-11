@@ -245,6 +245,7 @@ pub(super) fn assemble(id: String, spec: NewHarness, fresh: Option<FreshCmdOutpu
         launch: None,
         desired_run: None,
         restart_gen: None,
+        front_end: None,
     }
 }
 

@@ -35,8 +35,15 @@ mod phase_tap;
 mod record;
 mod run_shell;
 mod shutdown;
+mod structured;
+mod structured_seam;
 
 pub use self::record::{SESSION_REPORT_ORIGIN, SessionReport};
+pub use self::structured::StructuredInfo;
+pub use self::structured_seam::{
+    NoPermissionSink, Programs, RealLauncher, StructuredHandle, StructuredLauncher,
+    StructuredPermissionSink,
+};
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
@@ -50,6 +57,7 @@ pub use self::gates::{EnsureError, Refusal};
 use self::gates::{PortPicker, SpawnPlan, lookup, reported_port};
 pub use self::phase_tap::OutputTap;
 use self::phase_tap::RunnerObserver;
+use self::structured::StructuredState;
 use crate::agent_endpoint::AgentApiEndpoint;
 use crate::agents::AgentListDto;
 use crate::boot_resume::probe_session;
@@ -102,6 +110,9 @@ pub struct RunnerDeps {
     /// Picks the free port an opencode v1 spawn gets (#754); `None` = the
     /// real one ([`pick_free_port`]). Tests inject.
     pub port_picker: Option<PortPicker>,
+    /// Starts structured sessions (#937); `None` = the real adapter
+    /// ([`RealLauncher`]). Tests inject.
+    pub structured_launcher: Option<Arc<dyn StructuredLauncher>>,
 }
 
 #[derive(Debug, Clone)]
@@ -189,6 +200,8 @@ pub struct HarnessRunner {
     port_picker: Mutex<PortPicker>,
     agent_lister: Mutex<AgentLister>,
     entries: Mutex<HashMap<String, Running>>,
+    /// Structured (no-PTY) sessions (#937), a map of their own.
+    structured: Arc<StructuredState>,
     /// The spec of the last start attempt per harness (#759); see `desired`.
     applied: Mutex<HashMap<String, RunSpec>>,
     /// Wakes the reconcile worker.
@@ -259,6 +272,7 @@ impl HarnessRunner {
             phase,
             session_probe,
             port_picker,
+            structured_launcher,
         } = deps;
         let port_picker = port_picker.unwrap_or_else(|| Arc::new(pick_free_port));
         let session_probe = session_probe.unwrap_or_else(|| {
@@ -296,6 +310,7 @@ impl HarnessRunner {
             endpoint,
             harness_config,
             entries: Mutex::new(HashMap::new()),
+            structured: Arc::new(StructuredState::new(structured_launcher)),
             applied: Mutex::new(HashMap::new()),
             poke: Arc::new(Poke::default()),
             starts_armed: std::sync::atomic::AtomicBool::new(false),
@@ -327,7 +342,7 @@ impl HarnessRunner {
     /// blocks and creates no gate.
     #[must_use]
     pub fn is_busy(&self, harness_id: &str) -> bool {
-        if self.entries.lock().contains_key(harness_id) {
+        if self.entries.lock().contains_key(harness_id) || self.structured.contains(harness_id) {
             return true;
         }
         let gate = self.spawns.lock().get(harness_id).cloned();
@@ -377,6 +392,15 @@ impl HarnessRunner {
         if self.is_shutting_down() {
             return Err(EnsureError::Refused(Refusal::ShuttingDown));
         }
+
+        // A structured record (#937) has no terminal, no post-exit shell and
+        // no `cmd` to spawn: its own path, which never spawns a PTY.
+        if self.is_structured_record(&req.harness_id) {
+            return Err(self.ensure_structured(req));
+        }
+        // A session left from before a switch back to the PTY front end ends
+        // first (the phase record is kept for the spawn to replace).
+        self.end_structured_leftover(&req.harness_id);
 
         if let Some(argv) = &req.run_shell {
             self.switch_to_shell(req, argv)?;
@@ -587,6 +611,7 @@ impl HarnessRunner {
             self.stop_unlocked(harness_id)
         };
         self.prune_gate(harness_id, &gate);
+        self.structured.prune_reapers();
         removed
     }
 
@@ -599,6 +624,7 @@ impl HarnessRunner {
     /// Kill and detach; `forget_phase` also drops the harness's phase record.
     /// False only on the restart path, where the respawn replaces it.
     fn stop_process(&self, harness_id: &str, forget_phase: bool) -> bool {
+        let structured = self.stop_structured(harness_id, false);
         let removed = self.entries.lock().remove(harness_id);
         if let Some(run) = &removed {
             // Before the kill: the dying process's exit must not reach the
@@ -617,7 +643,7 @@ impl HarnessRunner {
             self.phase.forget(harness_id);
         }
         self.adapters.detach(harness_id);
-        removed.is_some()
+        removed.is_some() || structured
     }
 
     /// Bind the output tap (#733); a second call is ignored.

@@ -3,7 +3,7 @@
 //! `revision.rs`.
 
 use skein_proto::room_commands::{ClosedByRef, RoomCommand as C};
-use skein_proto::rooms::{DesiredRun, Harness, LaunchMode, Room, ShellClaim};
+use skein_proto::rooms::{DesiredRun, FrontEnd, Harness, LaunchMode, Room, ShellClaim};
 
 use super::{Fixture, harness, ids, refusals, room, room_with};
 
@@ -563,4 +563,66 @@ fn a_batch_emits_one_event_with_the_given_origin_and_reports_revisions() {
         .map(|r| (r.room_id.as_str(), r.revision))
         .collect();
     assert_eq!(revs, [("r1", 1), ("r3", 1)], "r2 untouched, r1 bumped once");
+}
+
+fn set_front_end(h: &str, front_end: FrontEnd) -> C {
+    C::SetHarnessFrontEnd {
+        room_id: "r1".into(),
+        harness_id: h.into(),
+        front_end,
+    }
+}
+
+#[test]
+fn set_front_end_structured_stores_it_clears_the_shell_and_bumps_once() {
+    let mut r1 = room_with("r1", &["h1"]);
+    r1.harnesses[0].launch = Some(launch_shell());
+    r1.harnesses[0].shell_claim = Some(claim());
+    let f = Fixture::with_rooms(&[r1]);
+    let out = f.execute("a", vec![set_front_end("h1", FrontEnd::Structured)]);
+    assert!(out.refused.is_empty());
+    let h = h_of(&f, "r1", "h1");
+    assert_eq!(h.front_end, Some(FrontEnd::Structured));
+    assert!(h.launch.is_none() && h.shell_claim.is_none());
+    assert_eq!(h.restart_gen, None, "the restart comes from the RunSpec");
+    assert_eq!(f.stored_room("r1").revision, 1);
+    assert_eq!(
+        f.disk_room("r1").unwrap().harnesses[0].front_end,
+        Some(FrontEnd::Structured),
+        "structural: on disk at once"
+    );
+}
+
+#[test]
+fn set_front_end_is_a_no_op_when_unchanged_and_pty_stores_none() {
+    let f = Fixture::with_rooms(&[room_with("r1", &["h1"])]);
+    let out = f.execute("a", vec![set_front_end("h1", FrontEnd::Pty)]);
+    assert!(out.refused.is_empty());
+    assert_eq!(f.stored_room("r1").revision, 0, "None == Pty: no bump");
+    f.execute("a", vec![set_front_end("h1", FrontEnd::Structured)]);
+    f.execute("a", vec![set_front_end("h1", FrontEnd::Structured)]);
+    assert_eq!(f.stored_room("r1").revision, 1, "same value: no bump");
+    f.execute("a", vec![set_front_end("h1", FrontEnd::Pty)]);
+    assert_eq!(h_of(&f, "r1", "h1").front_end, None);
+    assert_eq!(f.stored_room("r1").revision, 2);
+}
+
+#[test]
+fn set_front_end_structured_is_refused_for_a_non_claude_kind() {
+    let mut r1 = room_with("r1", &["h1"]);
+    r1.harnesses[0].kind = "opencode".into();
+    let f = Fixture::with_rooms(&[r1]);
+    let out = f.execute("a", vec![set_front_end("h1", FrontEnd::Structured)]);
+    assert_eq!(refusals(&out), [(0, "invalid_front_end")]);
+    assert_eq!(h_of(&f, "r1", "h1").front_end, None);
+    let out = f.execute("a", vec![set_front_end("ghost", FrontEnd::Structured)]);
+    assert_eq!(refusals(&out), [(0, "unknown_harness")]);
+}
+
+#[test]
+fn a_front_end_change_is_structural() {
+    let a = harness("h1");
+    let mut b = a.clone();
+    b.front_end = Some(FrontEnd::Structured);
+    assert!(!crate::room_store::structural::harness_key_eq(&a, &b));
 }

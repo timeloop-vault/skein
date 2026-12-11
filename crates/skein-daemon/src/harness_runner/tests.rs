@@ -40,6 +40,7 @@ mod shell_tail;
 mod shutdown;
 mod spawned_at;
 mod stops;
+mod structured;
 
 /// Keeps every event emitted, oldest first, as (name, JSON payload).
 #[derive(Default)]

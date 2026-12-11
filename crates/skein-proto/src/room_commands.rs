@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::rooms::{DesiredRun, Harness, Room};
+use crate::rooms::{DesiredRun, FrontEnd, Harness, Room};
 
 /// Who closed a room, as the caller names it. The daemon adds the time.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -75,6 +75,16 @@ pub enum RoomCommand {
         room_id: String,
         harness_id: String,
         run: DesiredRun,
+    },
+    /// Sets the harness's front end (#937). Refused `invalid_front_end` for
+    /// `structured` on a kind other than claude; clears `launch` and
+    /// `shell_claim` when switching to structured. Carries no
+    /// `expectedRevision` (it is never refused as stale); a real change bumps
+    /// the room's revision once, like every other write.
+    SetHarnessFrontEnd {
+        room_id: String,
+        harness_id: String,
+        front_end: FrontEnd,
     },
     /// `None` = the tool's own default. Takes effect at the next spawn.
     SetHarnessAgent {

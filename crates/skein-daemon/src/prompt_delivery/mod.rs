@@ -28,6 +28,9 @@ pub mod service;
 #[cfg(test)]
 mod service_tests;
 pub mod shared;
+pub mod structured_port;
+#[cfg(test)]
+mod structured_tests;
 pub mod submit_retry;
 pub mod supervisor_facts;
 #[cfg(test)]
@@ -45,3 +48,4 @@ pub use runner_pty::RunnerPty;
 pub use send::{SendEvent, SendOpts, SendStart, Sender};
 pub use service::{DeliveryHandle, DeliveryService, event_for_notice};
 pub use shared::Shared;
+pub use structured_port::{NoStructured, StructuredPort};

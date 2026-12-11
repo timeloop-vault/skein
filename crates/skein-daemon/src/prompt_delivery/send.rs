@@ -92,6 +92,10 @@ impl InFlight {
 #[derive(Debug, Default)]
 pub struct Sender {
     flights: BTreeMap<String, InFlight>,
+    /// Events of structured sends that ended inside `begin` (#937), handed
+    /// out by the next `on_timer`; `ready_at` is when they are due.
+    ready: Vec<SendEvent>,
+    ready_at: Option<i64>,
 }
 
 fn refused(code: RefusalCode, reason: impl Into<String>) -> SendStart {
@@ -155,6 +159,9 @@ impl Sender {
             tracing::info!(harness_id, %reason, "automatic send refused (#404)");
             return refused(RefusalCode::DraftHeld, reason);
         }
+        if facts.structured {
+            return self.begin_structured(env, harness_id, body, opts, now_ms);
+        }
         let Some(token) = env.spawn_token(harness_id) else {
             return refused(
                 RefusalCode::NotReady,
@@ -188,6 +195,43 @@ impl Sender {
         SendStart::Pasted
     }
 
+    /// A structured harness (#937): the gate and the draft check passed, so
+    /// the whole prompt goes out as one call and the send is over: there is
+    /// no paste, no gap, no Enter and no retry. `Submitted` and `Finished`
+    /// are queued for the next `on_timer` (as a PTY send's are), and
+    /// `next_deadline` asks for it at once.
+    fn begin_structured(
+        &mut self,
+        env: &mut dyn DeliveryEnv,
+        harness_id: &str,
+        body: &str,
+        opts: SendOpts,
+        now_ms: i64,
+    ) -> SendStart {
+        // Same ESC strip as a paste; newlines stay newlines.
+        let text = body.replace('\u{1b}', "");
+        if !env.send_structured(harness_id, &text) {
+            return refused(
+                RefusalCode::NotReady,
+                "sending to this harness's session failed",
+            );
+        }
+        tracing::info!(
+            harness_id,
+            automatic = opts.automatic,
+            "sendPrompt: sent structured (#937)"
+        );
+        env.note_prompt_submitted(harness_id);
+        self.ready_at = Some(self.ready_at.map_or(now_ms, |t| t.min(now_ms)));
+        self.ready.push(SendEvent::Submitted {
+            harness_id: harness_id.to_owned(),
+        });
+        self.ready.push(SendEvent::Finished {
+            harness_id: harness_id.to_owned(),
+        });
+        SendStart::Pasted
+    }
+
     /// A phase transition. Leaving `waiting` after the submit proves the
     /// first Enter landed (only counted once the submit is written).
     pub fn on_transition(&mut self, harness_id: &str, from: ActivityPhase, _to: ActivityPhase) {
@@ -203,7 +247,8 @@ impl Sender {
 
     /// Run every deadline that is due at `now_ms`.
     pub fn on_timer(&mut self, env: &mut dyn DeliveryEnv, now_ms: i64) -> Vec<SendEvent> {
-        let mut events = Vec::new();
+        let mut events = std::mem::take(&mut self.ready);
+        self.ready_at = None;
         let ids: Vec<String> = self
             .flights
             .iter()
@@ -228,7 +273,11 @@ impl Sender {
 
     #[must_use]
     pub fn next_deadline(&self) -> Option<i64> {
-        self.flights.values().map(InFlight::due).min()
+        self.flights
+            .values()
+            .map(InFlight::due)
+            .chain(self.ready_at)
+            .min()
     }
 
     /// Respawn or removal: drop the in-flight state and write nothing.

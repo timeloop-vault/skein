@@ -139,6 +139,12 @@ pub struct SpawnSettings {
     /// states no value keeps the stored one (see `spawn_settings_save_impl`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_agents: Option<std::collections::BTreeMap<String, String>>,
+    /// Where the experimental structured-mode ACP adapter
+    /// (`claude-agent-acp`, #937) lives, when it is not on the harness
+    /// `PATH`. Edited by hand in `settings.json`: there is no UI, and a
+    /// wholesale settings save never changes it (see `spawn_settings_store`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub structured_adapter_path: Option<String>,
 }
 
 impl Default for SpawnSettings {
@@ -162,6 +168,7 @@ impl Default for SpawnSettings {
             context_nudge: ContextNudgeSettings::default(),
             context_limits: Vec::new(),
             default_agents: None,
+            structured_adapter_path: None,
         }
     }
 }
