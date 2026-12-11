@@ -30,6 +30,7 @@ pub fn snap() -> SupervisorSnapshot {
         delegation_deferred_at: None,
         delegation_emptied_at: None,
         permission_at: None,
+        permission_source: None,
         last_submit_at: None,
         permission_agent_id: None,
         mail: None,

@@ -41,6 +41,11 @@ pub struct GateFacts {
     pub kind: HarnessKind,
     /// A live PTY is attached to the harness (TS "registered").
     pub pty_live: bool,
+    /// The record asks for the structured front-end (#937): no PTY, a
+    /// prompt is one ACP call.
+    pub structured: bool,
+    /// A live structured session is attached to the harness.
+    pub structured_live: bool,
     /// The pane runs its tool, not a post-exit shell.
     pub runs_its_tool: bool,
     /// `None` when the phase service has no record for the harness.

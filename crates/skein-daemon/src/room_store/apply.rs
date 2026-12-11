@@ -119,6 +119,7 @@ fn keep_daemon_owned(slot: &Harness, incoming: &mut Harness) {
     incoming.opencode_version.clone_from(&slot.opencode_version);
     incoming.desired_run = slot.desired_run;
     incoming.restart_gen = slot.restart_gen;
+    incoming.front_end = slot.front_end;
 }
 
 /// #759: a harness arriving as new cannot be created stopped or carry a
@@ -126,6 +127,7 @@ fn keep_daemon_owned(slot: &Harness, incoming: &mut Harness) {
 pub(super) fn clear_daemon_owned(harness: &mut Harness) {
     harness.desired_run = None;
     harness.restart_gen = None;
+    harness.front_end = None;
 }
 
 fn touched(id: String, structural: bool) -> Applied {

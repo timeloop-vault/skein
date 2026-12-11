@@ -61,6 +61,7 @@ export const DAEMON_OWNED_HARNESS_KEYS = [
 	"opencodeVersion",
 	"desiredRun",
 	"restartGen",
+	"frontEnd",
 ] as const;
 
 function equalIgnoring(a: Harness, b: Harness, keys: readonly string[]): boolean {

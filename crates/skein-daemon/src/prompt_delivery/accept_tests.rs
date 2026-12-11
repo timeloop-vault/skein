@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
-use skein_proto::rooms::{Harness, LaunchMode, Room};
+use skein_proto::rooms::{FrontEnd, Harness, LaunchMode, Room};
 use tempfile::TempDir;
 
 use super::daemon_env::{DaemonEnv, PtyPort};
@@ -82,6 +82,7 @@ fn harness(id: &str, launch: Option<LaunchMode>) -> Harness {
         launch,
         desired_run: None,
         restart_gen: None,
+        front_end: None,
     }
 }
 
@@ -122,11 +123,21 @@ struct Rig {
 
 impl Rig {
     fn new(launch: Option<LaunchMode>) -> Self {
+        Self::with_front_end(launch, None)
+    }
+
+    fn with_front_end(launch: Option<LaunchMode>, front_end: Option<FrontEnd>) -> Self {
         let (dir, db) = crate::db::test_support::fresh_db();
         let db = Arc::new(db);
         let rooms = vec![
             room("r1", vec![harness("h1", None)]),
-            room(ROOM, vec![harness(HARNESS, launch)]),
+            room(
+                ROOM,
+                vec![Harness {
+                    front_end,
+                    ..harness(HARNESS, launch)
+                }],
+            ),
         ];
         db.save_all(&rooms).unwrap();
         let sink = Arc::new(TestSink::default());
@@ -151,6 +162,7 @@ impl Rig {
             db: Arc::clone(&db),
             events: events.clone(),
             pty: pty.clone(),
+            structured: Arc::new(super::NoStructured),
             shared: Arc::clone(&shared),
             spawn_env: Arc::clone(&spawn_env),
         };
@@ -160,6 +172,7 @@ impl Rig {
             db: Arc::clone(&env.db),
             events: env.events.clone(),
             pty: env.pty.clone(),
+            structured: Arc::new(super::NoStructured),
             shared: Arc::clone(&shared),
             spawn_env: Arc::clone(&spawn_env),
         };
@@ -404,5 +417,56 @@ fn held_mail_is_published_and_snapshotted() {
             "skein://mail-held".to_owned(),
             r#"{"harnessId":"h2","held":true}"#.to_owned()
         )]
+    );
+}
+
+/// A structured session that is always live and takes every prompt.
+struct LiveSession;
+
+impl super::StructuredPort for LiveSession {
+    fn live(&self, _: &str) -> bool {
+        true
+    }
+    fn send_prompt(&self, _: &str, _: &str) -> bool {
+        true
+    }
+}
+
+fn shell_launch() -> LaunchMode {
+    LaunchMode::Shell {
+        argv: vec!["sh".into()],
+    }
+}
+
+#[test]
+fn a_stray_shell_launch_on_a_structured_record_still_runs_its_tool_at_the_gate() {
+    use super::env::DeliveryEnv;
+    let mut r = Rig::with_front_end(Some(shell_launch()), Some(FrontEnd::Structured));
+    r.env.structured = Arc::new(LiveSession);
+    r.waiting();
+
+    let f = r.env.gate_facts(HARNESS, 5);
+    assert!(f.structured && f.structured_live);
+    assert!(
+        f.runs_its_tool,
+        "the runner ignores `launch` on this record"
+    );
+    assert_ne!(
+        super::can_send(&f, "x").err().map(|e| e.code),
+        Some(super::RefusalCode::RunsShell)
+    );
+    assert_eq!(super::can_send(&f, "x"), Ok(()));
+}
+
+#[test]
+fn a_shell_launch_on_a_pty_record_is_still_refused_at_the_gate() {
+    use super::env::DeliveryEnv;
+    let r = Rig::new(Some(shell_launch()));
+    r.waiting();
+    let f = r.env.gate_facts(HARNESS, 5);
+    assert!(!f.structured && !f.runs_its_tool);
+    assert_eq!(
+        super::can_send(&f, "x").err().map(|e| e.code),
+        Some(super::RefusalCode::RunsShell)
     );
 }

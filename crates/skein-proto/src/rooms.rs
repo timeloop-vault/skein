@@ -90,9 +90,20 @@ pub struct Harness {
     /// means 0. Daemon-owned: written only by intents.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub restart_gen: Option<u64>,
+    /// How the harness is fronted (#937). Absent means a PTY. Daemon-owned:
+    /// written only by the `SetHarnessFrontEnd` intent, never by a client put
+    /// or patch. Only meaningful for kind `claude`.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub front_end: Option<FrontEnd>,
 }
 
 impl Harness {
+    /// True only when the record asks for the structured front end.
+    #[must_use]
+    pub fn is_structured(&self) -> bool {
+        self.front_end == Some(FrontEnd::Structured)
+    }
+
     /// True unless the record asks for the harness to stay stopped.
     #[must_use]
     pub fn wants_run(&self) -> bool {
@@ -112,6 +123,14 @@ impl Harness {
 pub enum DesiredRun {
     Running,
     Stopped,
+}
+
+/// How a harness is fronted (#937). JSON: `"pty"` / `"structured"`.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum FrontEnd {
+    Pty,
+    Structured,
 }
 
 /// What a harness runs: its tool, or the shell the user fell back to (#752).

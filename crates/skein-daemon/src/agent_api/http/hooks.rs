@@ -65,6 +65,19 @@ pub(super) async fn api_harness_permission(
         .and_then(Value::as_str)
         .map(str::to_owned);
     let session_id = valid_session_id(&payload);
+    // #937: a structured harness's dialog is signalled by its ACP request, so
+    // this ping is neither fed to the machine nor emitted.
+    if state.is_structured_harness(&caller.room_id, &harness_id) {
+        tracing::info!(
+            harness_id = %harness_id,
+            room_id = %caller.room_id,
+            tool_name = tool_name.as_deref(),
+            agent_type = agent_type.as_deref(),
+            agent_id = agent_id.as_deref(),
+            "agent api: harness permission ping ignored (structured harness)"
+        );
+        return StatusCode::NO_CONTENT.into_response();
+    }
     tracing::info!(
         harness_id = %harness_id,
         room_id = %caller.room_id,

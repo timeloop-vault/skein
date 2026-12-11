@@ -46,7 +46,11 @@ impl HarnessRunner {
 
     fn release_events_locked(&self, harness_id: &str) {
         let Some(run) = self.entries.lock().get(harness_id).cloned() else {
-            self.adapters.detach_for_good(harness_id);
+            // A structured session (#937) has no PTY entry and its transcript
+            // tail is the runner's own: a view's detach must not end it.
+            if !self.structured.contains(harness_id) {
+                self.adapters.detach_for_good(harness_id);
+            }
             return;
         };
         // An exited process has nothing to tail.

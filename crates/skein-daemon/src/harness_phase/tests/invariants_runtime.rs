@@ -45,6 +45,28 @@ fn matching<'a>(log: &'a [Violation], s: &str) -> Vec<&'a str> {
         .collect()
 }
 
+/// A dialog opened by `source`, a main-transcript work signal 150 ms later
+/// (the `tool_use` row), then supervisor passes up to 12 s after.
+fn orphan_lines(source: TransitionSource) -> usize {
+    let mut r = Rig::new();
+    let facts = SupervisorFacts::default();
+    spawn(&mut r, "sv");
+    r.skip(1000);
+    r.m.set_permission_from_adapter("sv", source, Some("Bash"), None, None, r.now);
+    r.skip(150);
+    r.m.set_running_from_adapter("sv", TransitionSource::L2c1ClaudeAssistant, false, r.now);
+    assert_eq!(r.m.get("sv").unwrap().phase, ActivityPhase::Permission);
+    let log = r.advance_supervised(12_000, &facts);
+    matching(&log, "code=permission_orphaned").len()
+}
+
+#[test]
+fn acp_opened_permission_is_not_orphaned_by_its_own_tool_use_row() {
+    assert_eq!(orphan_lines(TransitionSource::AcpPermission), 0);
+    // The hook-opened dialog (PTY mode) still fires on the same sequence.
+    assert!(orphan_lines(TransitionSource::L2c1ClaudePermission) >= 1);
+}
+
 #[test]
 fn regrants_authority_to_a_speaking_adapter() {
     let mut r = Rig::new();

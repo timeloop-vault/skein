@@ -1512,6 +1512,11 @@ Each is refused three ways, on purpose:
   answer `403`, so the answer reads as design rather than as "not
   implemented yet".
 
+Likewise, an agent cannot answer a permission dialog, its own or
+another's. The dialogs of a structured harness (#937) are answered only
+through the daemon's `structured` requests, which are not agent verbs;
+see [structured-mode.md](structured-mode.md).
+
 **Creating a room is allowed; only the room that opened it may close
 it, and only once it is done.** `create_room` (#330) was deliberately
 not paired with any `close_room` at first — the line it drew was

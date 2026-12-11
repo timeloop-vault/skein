@@ -1,4 +1,4 @@
-use skein_proto::rooms::{Harness, LaunchMode};
+use skein_proto::rooms::{FrontEnd, Harness, LaunchMode};
 
 use super::launch::{infer_launch, migrate_launch, runs_its_tool, shell_argv};
 use super::test_util::{harness, room, sv, with};
@@ -154,4 +154,26 @@ fn migration_is_idempotent_and_touches_only_launch() {
     let mut r = room(before);
     assert!(migrate_launch(&mut r));
     assert!(!migrate_launch(&mut r));
+}
+
+/// #937: the same record that infers `Shell` on the PTY front end (see
+/// "claude shell" in `inference_table`) infers nothing when structured, and
+/// the migration writes no `launch` onto it, so the stored record stays clean.
+#[test]
+fn a_structured_record_infers_and_migrates_no_launch() {
+    let structured = Harness {
+        front_end: Some(FrontEnd::Structured),
+        ..with("claude", &["pwsh.exe"], None)
+    };
+    assert_eq!(infer_launch(&structured), None);
+
+    let pty = with("claude", &["pwsh.exe"], None);
+    let mut r = room(vec![structured, pty]);
+    assert!(migrate_launch(&mut r), "the PTY record still migrates");
+    assert_eq!(r.harnesses[0].launch, None);
+    assert_eq!(r.harnesses[1].launch, Some(shell_mode(&["pwsh.exe"])));
+
+    let mut only = room(vec![r.harnesses[0].clone()]);
+    assert!(!migrate_launch(&mut only), "nothing to change");
+    assert_eq!(only.harnesses[0].launch, None);
 }

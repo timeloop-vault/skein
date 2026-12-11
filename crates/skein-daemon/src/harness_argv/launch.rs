@@ -30,7 +30,8 @@ pub fn runs_its_tool(h: &Harness) -> bool {
 /// a managed program, whose stored `cmd[0]` is something else.
 #[must_use]
 pub fn infer_launch(h: &Harness) -> Option<LaunchMode> {
-    if h.launch.is_some() {
+    // A structured harness (#937) has no shell launch to infer.
+    if h.launch.is_some() || h.is_structured() {
         return None;
     }
     let kind = HarnessKind::from_name(&h.kind)?;

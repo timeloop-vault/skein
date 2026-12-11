@@ -25,6 +25,7 @@ mod seq;
 mod service;
 mod service_fix;
 mod stream;
+mod structured_permission;
 mod supervisor;
 mod watchdog;
 mod watchdog_recover;

@@ -232,6 +232,7 @@ impl PhaseMachine {
             cur.permission_agent_type = None;
             cur.permission_agent_id = None;
             cur.permission_at = None;
+            cur.permission_source = None;
         }
         if from != phase {
             cur.phase_since = now_ms;

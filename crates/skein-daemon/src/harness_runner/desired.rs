@@ -21,7 +21,7 @@ use parking_lot::{Condvar, Mutex};
 use skein_proto::rooms::{Harness, LaunchMode, Room};
 
 use super::gates::wanted;
-use super::{EnsureRequest, HarnessRunner};
+use super::{EnsureError, EnsureRequest, HarnessRunner, Refusal};
 use crate::agents::AgentListDto;
 use crate::harness_argv::{AgentVerdict, validate_agent};
 use crate::harness_kind::HarnessKind;
@@ -33,13 +33,22 @@ pub(super) struct RunSpec {
     restart_gen: u64,
     /// `None` in the record reads as `Tool`.
     launch: LaunchMode,
+    /// The structured front end (#937); `None` and `Pty` are both false.
+    structured: bool,
 }
 
 impl RunSpec {
     pub(super) fn of(h: &Harness) -> Self {
         Self {
             restart_gen: h.restart_generation(),
-            launch: h.launch.clone().unwrap_or(LaunchMode::Tool),
+            // A structured harness has no post-exit shell (#937): a launch
+            // written on its record is no restart.
+            launch: if h.is_structured() {
+                LaunchMode::Tool
+            } else {
+                h.launch.clone().unwrap_or(LaunchMode::Tool)
+            },
+            structured: h.is_structured(),
         }
     }
 }
@@ -149,6 +158,14 @@ impl HarnessRunner {
             tracing::info!(harness = %id, "harness runner: records no longer want it running; stopping");
             self.stop_unlocked(&id);
         }
+        // Structured sessions (#937): the end of one can wait for the adapter,
+        // which this (a client's write) thread must not.
+        for id in self.structured_unwanted(|id| !wanted(&rooms, id) || !wants_run(&rooms, id)) {
+            tracing::info!(harness = %id, "harness runner: records no longer want the structured session; stopping");
+            self.stop_structured(&id, true);
+            self.phase.forget(&id);
+            self.adapters.detach(&id);
+        }
     }
 
     /// Start or restart every harness whose record wants it running and whose
@@ -192,12 +209,18 @@ impl HarnessRunner {
             kind,
         } in todo
         {
+            // A structured harness skips the agent-list check below: the
+            // session verifies the agent itself (the adapter's `configOptions`
+            // reply must name it) and fails the start loudly when it is not
+            // accepted, so no CLI listing is needed.
+            //
             // Only a FIRST start is refused for a vanished agent: with a
             // process already here, a changed spec (a restart) goes through
             // `ensure_running` like any other, or it would be marked applied
             // without restarting.
             let first_start = !self.entries.lock().contains_key(&harness_id);
             if first_start
+                && !spec.structured
                 && let (Some(agent), Some(kind), Some(cwd)) = (&agent, kind, &cwd)
                 && kind.takes_agent()
             {
@@ -232,6 +255,11 @@ impl HarnessRunner {
             match self.ensure_running(&req, None) {
                 Ok(out) => {
                     tracing::info!(harness = %harness_id, started = out.started, "harness runner: reconciled");
+                }
+                // A structured harness has no terminal: this is how its ensure
+                // reports "started, nothing to attach" (#937).
+                Err(EnsureError::Refused(Refusal::Structured)) => {
+                    tracing::info!(harness = %harness_id, "harness runner: reconciled structured session");
                 }
                 Err(e) => {
                     tracing::warn!(harness = %harness_id, code = e.code(), "harness runner: reconcile start did not run");

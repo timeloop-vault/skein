@@ -39,6 +39,7 @@ pub fn harness(kind: &str) -> Harness {
         launch: None,
         desired_run: None,
         restart_gen: None,
+        front_end: None,
     }
 }
 

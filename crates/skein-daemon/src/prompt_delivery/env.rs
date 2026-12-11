@@ -76,6 +76,9 @@ pub trait DeliveryEnv {
     fn draft(&self, harness_id: &str) -> DraftState;
     /// Write to the PTY. `false` when the write failed.
     fn write_pty(&mut self, harness_id: &str, bytes: &[u8]) -> bool;
+    /// Send `text` to a structured harness (#937) as one prompt. `false`
+    /// when it could not be sent.
+    fn send_structured(&mut self, harness_id: &str, text: &str) -> bool;
     /// The daemon records its own submit (`PhaseService::prompt_submitted`;
     /// formerly TS `notePromptSubmitted`).
     fn note_prompt_submitted(&mut self, harness_id: &str);

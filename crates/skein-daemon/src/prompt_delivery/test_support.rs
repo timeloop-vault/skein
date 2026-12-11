@@ -21,6 +21,9 @@ pub struct Fake {
     pub draft: DraftState,
     pub writes: Vec<Vec<u8>>,
     pub write_ok: bool,
+    /// Every `send_structured` text, in order (#937).
+    pub structured: Vec<String>,
+    pub structured_ok: bool,
     pub submitted: u32,
     pub recovered: u32,
     pub unread: Option<UnreadMail>,
@@ -59,6 +62,8 @@ pub fn fake(kind: HarnessKind) -> Fake {
         facts: GateFacts {
             kind,
             pty_live: true,
+            structured: false,
+            structured_live: false,
             runs_its_tool: true,
             phase: Some(sendable_phase()),
             last_output_at: None,
@@ -70,6 +75,8 @@ pub fn fake(kind: HarnessKind) -> Fake {
         draft: DraftState::Clean,
         writes: Vec::new(),
         write_ok: true,
+        structured: Vec::new(),
+        structured_ok: true,
         submitted: 0,
         recovered: 0,
         unread: None,
@@ -91,6 +98,14 @@ pub fn fake(kind: HarnessKind) -> Fake {
 impl Fake {
     pub fn set_phase(&mut self, f: impl FnOnce(&mut PhaseFacts)) {
         f(self.facts.phase.as_mut().unwrap());
+    }
+    /// A live structured session on a claude harness (#937): no PTY.
+    pub fn structured_fake() -> Self {
+        let mut f = fake(HarnessKind::Claude);
+        f.facts.pty_live = false;
+        f.facts.structured = true;
+        f.facts.structured_live = true;
+        f
     }
     pub fn enters(&self) -> usize {
         self.writes.iter().filter(|w| w.as_slice() == b"\r").count()
@@ -118,6 +133,12 @@ impl DeliveryEnv for Fake {
             self.writes.push(bytes.to_vec());
         }
         self.write_ok
+    }
+    fn send_structured(&mut self, _: &str, text: &str) -> bool {
+        if self.structured_ok {
+            self.structured.push(text.to_owned());
+        }
+        self.structured_ok
     }
     fn note_prompt_submitted(&mut self, _: &str) {
         self.submitted += 1;

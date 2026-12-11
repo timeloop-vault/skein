@@ -113,3 +113,5 @@ mod subagent_usage_tests;
 mod tail_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod transcript_probe_tests;

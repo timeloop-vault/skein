@@ -31,6 +31,7 @@ pub mod screen_reader;
 pub mod service;
 pub mod sinks;
 pub mod stream;
+mod structured_permission;
 pub mod subagents;
 mod supervisor;
 mod supervisor_state;
@@ -40,7 +41,7 @@ pub mod types;
 mod work;
 
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
 
@@ -55,6 +56,7 @@ pub use machine::{PhaseMachine, at_safe_stopping_point, is_decisive_input};
 pub use screen::ScreenReading;
 pub use service::PhaseService;
 pub use stream::{HARNESS_PHASE_EVENT, PhaseUpdate, PhaseView};
+pub use structured_permission::PermissionOpen;
 pub use transcript_sampler::{TranscriptSampler, now_ms};
 pub use types::{
     ActivityPhase, AdapterEvent, DegradedBy, HarnessActivity, Transition, TransitionSource,

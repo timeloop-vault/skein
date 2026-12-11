@@ -64,7 +64,7 @@ flowchart TD
 
 - `crates/skein-proto` is wire types: plain data that skeind and its
   clients both need to name. serde (and serde_json) only, no logic. It has
-  `PROTO_VERSION: u32 = 7` (1 until #796, 2 since #796, 3 since #798, 4 since #797, 5 since #800: the read-only `rooms` request `list`, 6 in #898, 7 since #900: the `planUsage` request group), the `Room`/`Harness` family (`rooms`),
+  `PROTO_VERSION: u32 = 8` (1 until #796, 2 since #796, 3 since #798, 4 since #797, 5 since #800: the read-only `rooms` request `list`, 6 in #898, 7 since #900: the `planUsage` request group, 8 since #937: the `setHarnessFrontEnd` room command and the `structured` request group), the `Room`/`Harness` family (`rooms`),
   `HarnessEvent`/`HarnessAction` (`harness_log`), `HarnessKind`
   (`harness_kind`), `PendingDto`/`TranscriptStatDto` (`resume`) and
   `DropReason` (`spawn_env`). Since #795 it also has `wire/`: the frame,

@@ -41,6 +41,8 @@ use crate::prompt_delivery::{DaemonEnv, DeliveryHandle, DeliveryService, RunnerP
 use crate::pty::PtyManager;
 use crate::room_store::RoomStore;
 use crate::spawn_env::state::SpawnEnvState;
+use crate::structured::permission_seams::{DiskSubagents, WeakRunner};
+use crate::structured::permissions::{PermissionsDeps, StructuredPermissions};
 use crate::transport::InProcessTransport;
 use crate::watcher::WatcherManager;
 
@@ -167,6 +169,9 @@ pub struct Daemon {
     pub boot_resume: Arc<BootResume>,
     /// Starts and stops harnesses from their records (#731).
     pub harness_runner: Arc<HarnessRunner>,
+    /// The open permission dialogs of structured harnesses (#937); the same
+    /// `Arc` the runner reports them to.
+    pub structured: Arc<StructuredPermissions>,
     /// Prompt delivery (#733): mail reaches a waiting harness from the
     /// daemon's own worker thread, with no client attached. The client's
     /// calls (manual send, deliver now, draft reports) go through this.
@@ -334,6 +339,7 @@ fn start_delivery(
     runner: &Arc<HarnessRunner>,
     agent_api: Option<&AgentApiState>,
     spawn_env: Arc<SpawnEnvState>,
+    structured: Arc<dyn crate::prompt_delivery::StructuredPort>,
 ) -> DeliveryHandle {
     let shared = Arc::new(crate::prompt_delivery::Shared::default());
     let env = DaemonEnv {
@@ -345,6 +351,7 @@ fn start_delivery(
             runner: Arc::clone(runner),
             pty: state.pty.clone(),
         }),
+        structured,
         shared: Arc::clone(&shared),
         spawn_env,
     };
@@ -506,8 +513,19 @@ impl Daemon {
             phase: Arc::clone(&phase),
             session_probe: None,
             port_picker: None,
+            structured_launcher: None,
         }));
         harness_runner.observe_store(runtime);
+        // #937: a structured session's permission dialogs feed the phase
+        // machine, and clients answer them through the dispatcher.
+        let structured = Arc::new(StructuredPermissions::new(PermissionsDeps {
+            phase: Arc::clone(&phase),
+            backend: Arc::new(WeakRunner(Arc::downgrade(&harness_runner))),
+            subagents: DiskSubagents::new(None),
+            events: state.events.clone(),
+            clock: phase.clock(),
+        }));
+        harness_runner.set_structured_permission_sink(structured.clone());
         let delivery = start_delivery(
             &rooms,
             &phase,
@@ -515,6 +533,7 @@ impl Daemon {
             &harness_runner,
             agent_api.as_deref(),
             delivery_env,
+            Arc::clone(&harness_runner) as Arc<dyn crate::prompt_delivery::StructuredPort>,
         );
         // After the delivery worker: the supervisor's mail facts read it.
         start_phase_driver(&phase, &state, &rooms, &delivery);
@@ -556,6 +575,7 @@ impl Daemon {
             spawn_env: daemon_env,
             rooms,
             harness_runner,
+            structured,
             delivery,
             boot_resume,
             db: state.db,

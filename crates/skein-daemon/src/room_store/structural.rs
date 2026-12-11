@@ -33,5 +33,6 @@ pub(super) fn harness_key_eq(a: &Harness, b: &Harness) -> bool {
         && a.launch == b.launch
         && a.desired_run == b.desired_run
         && a.restart_gen == b.restart_gen
+        && a.front_end == b.front_end
         && a.created_by == b.created_by
 }

@@ -62,6 +62,17 @@ impl AgentApiState {
         self.phase_tap.as_ref().map(|t| &t.service)
     }
 
+    /// Is the stored record of this harness structured (#937)? Its permission
+    /// pings are ignored: the ACP request is the signal. False without a tap
+    /// or a record.
+    pub(crate) fn is_structured_harness(&self, room_id: &str, harness_id: &str) -> bool {
+        self.phase_tap.as_ref().is_some_and(|tap| {
+            tap.rooms
+                .harness_record(room_id, harness_id)
+                .is_some_and(|h| h.is_structured())
+        })
+    }
+
     /// Feed a Claude `PermissionRequest` ping to the phase service, gated the
     /// way the webview gates it. No-op without a tap.
     pub(crate) fn phase_permission(
@@ -77,6 +88,11 @@ impl AgentApiState {
             return;
         };
         let harness = tap.rooms.harness_record(room_id, harness_id);
+        // #937: a structured harness's dialog is signalled by its ACP request
+        // (`StructuredPermissions`); this ping is the same dialog again.
+        if harness.as_ref().is_some_and(Harness::is_structured) {
+            return;
+        }
         let accepted = accepts_permission(harness.as_ref(), session_id);
         if accepted {
             tap.service

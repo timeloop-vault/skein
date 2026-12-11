@@ -124,6 +124,8 @@ mod room_links_tests;
 #[cfg(test)]
 mod room_listing_tests;
 #[cfg(test)]
+mod structured_hook_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod token_tests;

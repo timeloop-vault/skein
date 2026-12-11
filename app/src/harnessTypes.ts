@@ -93,6 +93,9 @@ export interface Harness {
 	// restartGen in; the daemon restarts the process when it changes.
 	desiredRun?: "running" | "stopped";
 	restartGen?: number;
+	// #937, daemon-owned: how the harness is fronted (absent = pty). Only the
+	// setHarnessFrontEnd intent writes it; only meaningful for kind claude.
+	frontEnd?: "pty" | "structured";
 	// Whether this harness has attention-worthy updates (working →
 	// idle/exited/waiting, or an API error) that happened while it was
 	// *not* the harness the user was viewing. Capped at 1 — a boolean

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use skein_proto::room_mutations::{RoomChange, RoomMutation as M};
-use skein_proto::rooms::{DesiredRun, Harness, OpencodeVersion};
+use skein_proto::rooms::{DesiredRun, FrontEnd, Harness, OpencodeVersion};
 
 use super::{Fixture, harness, room, room_with};
 
@@ -306,4 +306,21 @@ fn client_put_keeps_stored_run_state_and_a_new_harness_has_it_cleared() {
     f.apply("client", put("r1", fresh));
     let h = stored(&f, "r1", "h2");
     assert_eq!((h.desired_run, h.restart_gen), (None, None));
+}
+
+#[test]
+fn client_put_keeps_the_stored_front_end_and_a_new_harness_has_it_cleared() {
+    let mut r1 = room_with("r1", &["h1"]);
+    r1.harnesses[0].front_end = Some(FrontEnd::Structured);
+    let f = Fixture::with_rooms(&[r1]);
+
+    let mut incoming = stored(&f, "r1", "h1");
+    incoming.front_end = None;
+    f.apply("client", put("r1", incoming));
+    assert_eq!(stored(&f, "r1", "h1").front_end, Some(FrontEnd::Structured));
+
+    let mut fresh = harness("h2");
+    fresh.front_end = Some(FrontEnd::Structured);
+    f.apply("client", put("r1", fresh));
+    assert_eq!(stored(&f, "r1", "h2").front_end, None);
 }

@@ -63,11 +63,11 @@ use probe::probe_result;
 
 pub use attach::{AttachOutcome, ExitRecord};
 pub use observer::PtyObserver;
-pub use preview::{EnvPreview, env_preview, harness_program_lookup};
+pub use preview::{EnvPreview, env_preview, harness_program_lookup, resolve_program};
 #[cfg(not(target_os = "windows"))]
 pub use probe::probe_shell;
 pub use probe::{login_shell_path, prewarm_probe, reprobe};
-pub use sidecar::sidecar_env;
+pub use sidecar::{StructuredEnv, sidecar_env, structured_claude_env};
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -808,6 +808,8 @@ mod tests;
 /// below are the only thing that gets a harness to the review at all.
 #[cfg(test)]
 mod agent_env_tests;
+#[cfg(test)]
+mod structured_env_tests;
 
 #[cfg(test)]
 mod launch_tests;

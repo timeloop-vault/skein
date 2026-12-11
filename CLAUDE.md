@@ -126,8 +126,12 @@ will tell you:
     │                                #   form) and Endpoint. Golden tests pin the wire form;
     │                                #   changing it bumps PROTO_VERSION (2 since #796, 3 since #798, 4 since #797, 5 since #800:
     │                                #   the read-only `rooms` request `list`, every stored room,
-    │                                #   6 in #898, 7 since #900: the `plan_usage` request).
+    │                                #   6 in #898, 7 since #900: the `plan_usage` request,
+    │                                #   8 since #937: `structured` requests, `Harness.front_end`).
     │                                #   #900 added plan_usage.rs (PlanUsage, PlanUsageWindow)
+    │                                #   #937 added `FrontEnd` on the Harness record (rooms.rs),
+    │                                #   the `SetHarnessFrontEnd` room command, structured.rs
+    │                                #   (PendingDialog, PermissionAnswer) and request/structured.rs
     │                                #   #796 added wire/stream.rs (StreamKind,
     │                                #   `Request::stream_kind`, Subscribe, StreamItem and
     │                                #   the stream codecs), the kinds RequestNow 0x20,
@@ -326,6 +330,19 @@ will tell you:
     │                                #   #900 added plan_usage.rs (PlanUsageState: the latest
     │                                #   status line rate-limit report) and
     │                                #   harness_config/statusline.rs (the `--settings` status line)
+    │                                #   #937 added structured mode (experimental, claude only):
+    │                                #   acp/ (the ACP client: JSON-RPC lines over any Read/Write,
+    │                                #   no process, no harness), structured/ (adapter.rs: locate +
+    │                                #   exact version pin; process, session, events, permissions),
+    │                                #   harness_runner/structured*.rs (start/stop beside the PTY
+    │                                #   `entries`, `Refusal::Structured`), harness_phase/
+    │                                #   structured_permission.rs (the one permission signal),
+    │                                #   dispatch/structured.rs (the three `structured` requests),
+    │                                #   prompt_delivery/structured_port.rs (`session/prompt`),
+    │                                #   pty/sidecar.rs `structured_claude_env`, and the ignored
+    │                                #   transcript probe (harness_events_claude/
+    │                                #   transcript_probe_tests.rs, env SKEIN_TRANSCRIPT_PROBE).
+    │                                #   See docs/structured-mode.md
     │                                #   See docs/skeind-crates.md
     ├── crates/skein-review/         # The review model (#211 D3/D4, #212 D6). Tauri-free, pure.
     │   └── src/{content,hunks,      #   content+hunks: classify what is on disk
@@ -832,7 +849,9 @@ will tell you:
     │   ├── remote-harness.md        # The `remote` harness kind (#568): ssh + tmux, no daemon;
     │   │                            #   what works, what is lost. Argv builder: harness_argv/remote.rs in skein-daemon (#730)
     │   ├── structured-harness-recon.md # Recon (#935): ACP as a structured harness front-end per kind,
-    │   │                            #   and A2A as an opt-in gateway on skeind. Research, not shipped
+    │   │                            #   and A2A as an opt-in gateway on skeind. Research; #937 built the claude part (see docs/structured-mode.md)
+    │   ├── structured-mode.md       # Structured mode for claude (#937): prerequisites, switching, how it
+    │   │                            #   works, the `structured` requests, refreshing the pin, limits
     │   ├── grok-build-recon-*.md    # Recon of grok-build: reference designs for the review
     │   │                            #   surface (§3 xai-hunk-tracker) + git writes (§6)
     │   ├── files-pillar-design-brief.md  # Design brief behind #49 / #184 / #185
@@ -867,7 +886,7 @@ will tell you:
   apply (`roomChanges.ts`, `roomsRebase.ts`, `roomsSync.ts`,
   `useRoomsSync.ts`). **Coalesced (#594, now by the daemon, #729):** a
   change to which rooms/harnesses exist or their
-  scope (the structural key: ids, names, order, archived/retired, cwd, repo/branch, harness agent/session/remote, attribution)
+  scope (the structural key: ids, names, order, archived/retired, cwd, repo/branch, harness agent/session/remote/frontEnd, attribution)
   is written at once, because Rust reads the persisted rows; anything else is
   debounced 500 ms / max 2 s and flushed on window close, Cmd+Q, updater
   install and page hide (`roomsFlush.ts` drains the client's sync, then
@@ -887,7 +906,9 @@ will tell you:
   `PutHarness` keeps the stored values, `PatchHarness` refuses them, and
   both are in the structural key; only `RestartHarness` (bumps
   `restartGen`, clears `launch` and `shellClaim`, sets running) and
-  `SetHarnessRun` write them. `cmd`, `launch` and `shellClaim` are still
+  `SetHarnessRun` write them. `Harness.frontEnd` (absent = PTY, #937) is
+  daemon-owned the same way: only `SetHarnessFrontEnd` writes it, and it
+  is in the structural key. `cmd`, `launch` and `shellClaim` are still
   written by the webview through `PutHarness` (#754; Enter on an exited
   pane sets `launch`; the daemon has `run_shell` on ensure, and since
   #759 Restart harness is its `RestartHarness` intent, which clears
@@ -946,7 +967,8 @@ will tell you:
   repo yet gets its identity at the next launch.
 - **PTYs** live in `PtyManager`, and since #731 the daemon's
   `HarnessRunner` starts and stops them. A view calls
-  `harness_ensure_running`, which spawns from the stored record (or
+  `harness_ensure_running` (for a structured harness it refuses with code
+  `structured`, see Structured mode), which spawns from the stored record (or
   reuses the running process) and returns the spawn result; output
   streams over a per-attach `tauri::ipc::Channel<PtyEvent>` — a tagged
   enum `{kind:"data",chunk}` / `{kind:"exit",code}` — that is one
@@ -1012,7 +1034,8 @@ will tell you:
   active room's Live Context re-fetches `git_diff` and the status-bar
   branch on each tick.
 - **Harness telemetry** (epic #50 + issue #80): Claude Code — Skein
-  pre-allocates the session uuid (`--session-id`), tails
+  pre-allocates the session uuid (`--session-id`; PTY mode, in structured
+  mode the adapter chooses the id, see Structured mode), tails
   `~/.claude/projects/<encoded-cwd>/<sid>.jsonl` (50 ms debounce);
   opencode — Skein pins `--port` and subscribes to the embedded
   server's `/event` SSE stream. **Since #732 the machine, the #277/#446
@@ -1453,7 +1476,9 @@ will tell you:
   for a **user** message in the harness's **own** session says "last
   message to Y" (assistant messages report `compaction`; `/event` also
   carries subagent child sessions). The observation is never written
-  back to `Harness.agent`, which is what resume re-passes.
+  back to `Harness.agent`, which is what resume re-passes. A structured
+  Claude harness passes it through the adapter option instead of
+  `--agent` and verifies it (see Structured mode).
 - **Files** (#185): `FileTree` lists via `list_dir`, `FilesBody` reads
   via `read_file_text` and saves via `write_file_text`, which
   round-trips an mtime token to detect a stale write. Buffer text
@@ -1496,6 +1521,29 @@ will tell you:
   `PlanUsageState` keeps the latest report and the app mirrors it.
   Nothing else is read: no usage endpoint, no credentials. See
   docs/plan-usage.md.
+- **Structured mode (#937, experimental, opt-in):** `Harness.frontEnd`
+  (`pty`|`structured`, absent = PTY) is daemon-owned, written only by the
+  `SetHarnessFrontEnd` room command, and only for kind `claude` (else
+  `invalid_front_end`; switching to structured clears `launch` and
+  `shellClaim`). A structured harness has no PTY: skeind runs the adapter
+  `claude-agent-acp` (the user installs it, exact pin
+  `PINNED_ADAPTER_VERSION`, or `structuredAdapterPath` in settings.json)
+  over stdio and speaks ACP to it (`acp/`, `structured/`,
+  `harness_runner/structured.rs`). The adapter chooses a new session's id,
+  written back field-level. Phase, deferral, background tasks, subagents
+  and action rows still come from the transcript tail. Permission opens
+  from the ACP request and the plugin's hook ping is ignored for a
+  structured record (`agent_api/phase_tap.rs`); dialogs are answered
+  through the `structured` daemon requests (`permissions`,
+  `permissionAnswer`, `cancelTurn`, never the agent API). Prompts go out
+  as `session/prompt` through the one deliverer
+  (`prompt_delivery/structured_port.rs`). A view's terminal attach is
+  refused with code `structured`; no UI until #938. A view's Claude-events
+  detach keeps the adapters of a running structured session, and the send
+  gate treats a structured record as running its tool whatever `launch`
+  says. The record's agent is passed at session start (new and resume,
+  `_meta.claudeCode.options.agent`) and the start fails loudly when the
+  adapter does not confirm it. See docs/structured-mode.md.
 
 ## Running it
 

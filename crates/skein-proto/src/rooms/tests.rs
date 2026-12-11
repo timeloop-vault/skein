@@ -95,3 +95,25 @@ fn a_room_revision_round_trips_under_its_camel_case_key() {
     assert_eq!(r.revision, 7);
     assert_eq!(serde_json::to_value(&r).unwrap()["revision"], 7);
 }
+
+#[test]
+fn front_end_is_absent_by_default_and_omitted_from_the_wire() {
+    let h: Harness = serde_json::from_value(blob(&json!({}))).expect("parse");
+    assert_eq!(h.front_end, None);
+    assert!(!h.is_structured());
+    let back = serde_json::to_value(&h).expect("serialize");
+    assert!(back.get("frontEnd").is_none());
+}
+
+#[test]
+fn front_end_structured_round_trips_and_pty_is_not_structured() {
+    let h: Harness =
+        serde_json::from_value(blob(&json!({"frontEnd":"structured"}))).expect("parse");
+    assert_eq!(h.front_end, Some(super::FrontEnd::Structured));
+    assert!(h.is_structured());
+    let back = serde_json::to_value(&h).expect("serialize");
+    assert_eq!(back["frontEnd"], "structured");
+    let p: Harness = serde_json::from_value(blob(&json!({"frontEnd":"pty"}))).expect("parse");
+    assert!(!p.is_structured());
+    assert_eq!(serde_json::to_value(&p).unwrap()["frontEnd"], "pty");
+}

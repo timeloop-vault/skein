@@ -28,6 +28,10 @@ build step and no tests.
 - A logged-in Claude Code on this machine.
 - The scripts spend your own Claude plan quota. Do not set `ANTHROPIC_API_KEY`;
   the scripts remove it from the child environment on purpose.
+- When you run them from an agent's shell (for example a Claude Code
+  session), remove the `CLAUDE_CODE_*` and `CLAUDECODE` variables from the
+  environment first, or the adapter's Claude Code inherits that session's
+  state (found in #937).
 
 Pinned versions used: adapter 0.117.0, `@agentclientprotocol/sdk` 2.14.0,
 `@a2a-js/sdk` 1.3.0.

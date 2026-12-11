@@ -77,6 +77,7 @@ fn fixture() -> Fx {
         launch: None,
         desired_run: None,
         restart_gen: None,
+        front_end: None,
     };
     let r1 = Room {
         id: "r1".into(),

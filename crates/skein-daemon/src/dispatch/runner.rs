@@ -69,6 +69,9 @@ fn refusal_message(refusal: Refusal) -> String {
         Refusal::EmptyShellArgv => "the shell to run has no command",
         Refusal::Stopped => "the harness is set to stay stopped",
         Refusal::ShuttingDown => "the daemon is shutting down",
+        Refusal::Structured => {
+            "this harness runs in structured mode (experimental); it has no terminal"
+        }
     };
     format!("{}: {sentence}", refusal.code())
 }
