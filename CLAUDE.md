@@ -831,6 +831,8 @@ will tell you:
     │   ├── backlog.md               # Parked ideas (read before adding to any plan)
     │   ├── remote-harness.md        # The `remote` harness kind (#568): ssh + tmux, no daemon;
     │   │                            #   what works, what is lost. Argv builder: harness_argv/remote.rs in skein-daemon (#730)
+    │   ├── structured-harness-recon.md # Recon (#935): ACP as a structured harness front-end per kind,
+    │   │                            #   and A2A as an opt-in gateway on skeind. Research, not shipped
     │   ├── grok-build-recon-*.md    # Recon of grok-build: reference designs for the review
     │   │                            #   surface (§3 xai-hunk-tracker) + git writes (§6)
     │   ├── files-pillar-design-brief.md  # Design brief behind #49 / #184 / #185
