@@ -159,3 +159,35 @@ async fn the_forwarder_ends_when_the_daemon_drops_its_sink() {
     drop(daemon_sink);
     wait_until("the forwarder to end", || probe.is_dropped()).await;
 }
+
+#[tokio::test]
+async fn the_page_generation_of_a_stream_command_reaches_the_registry() {
+    use crate::commands::link::{Link, call_json_stream};
+
+    let server = TestServer::start();
+    let page_streams: Arc<PageStreams> = Arc::default();
+    let link: Link = Arc::new(SocketLink::new(
+        server.connect().await,
+        tokio::runtime::Handle::current(),
+        Arc::clone(&page_streams),
+    ));
+    let unit = || ClientStream::Unit(Box::new(recording::<()>().0));
+    assert_eq!(page_streams.reset(), (0, 1));
+
+    // A command from the previous page (generation 0) lands after the reset:
+    // its forwarder is closed on registration and never recorded.
+    call_json_stream(&link, watch_start(), unit(), Some(0))
+        .await
+        .unwrap();
+    assert_eq!(page_streams.reset(), (0, 2));
+
+    // One from the current page survives until the next reset.
+    call_json_stream(&link, watch_start(), unit(), Some(2))
+        .await
+        .unwrap();
+    // One with no generation counts as the current page.
+    call_json_stream(&link, watch_start(), unit(), None)
+        .await
+        .unwrap();
+    assert_eq!(page_streams.reset(), (2, 3));
+}

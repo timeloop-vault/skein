@@ -16,6 +16,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { pageGenArg } from "../pageBoot.ts";
 import {
 	fetchFile,
 	fetchScope,
@@ -48,7 +49,12 @@ export function useWorktreeWatcher(cwd: string, enabled: boolean, onTick: () => 
 		let watchId: string | null = null;
 		const channel = new Channel<null>();
 		channel.onmessage = () => cb.current();
-		invoke<string>("git_watch_start", { path: cwd, onChange: channel, skipIgnored: true })
+		invoke<string>("git_watch_start", {
+			path: cwd,
+			onChange: channel,
+			skipIgnored: true,
+			...pageGenArg(),
+		})
 			.then((id) => {
 				if (cancelled) {
 					void invoke("git_watch_stop", { id });

@@ -17,6 +17,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { joinRootRel as joinPath } from "./filesControl.ts";
 import { type DirEntryDto, visibleEntries } from "./fileTreeEntries.ts";
+import { pageGenArg } from "./pageBoot.ts";
 
 interface FileTreeProps {
 	cwd: string;
@@ -118,7 +119,7 @@ export const FileTree = ({
 		let watchId: string | null = null;
 		let cancelled = false;
 
-		invoke<string>("git_watch_start", { path: currentDir, onChange: channel })
+		invoke<string>("git_watch_start", { path: currentDir, onChange: channel, ...pageGenArg() })
 			.then((id) => {
 				if (cancelled) {
 					void invoke("git_watch_stop", { id });

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 
-import { resetPageStreams } from "./pageBoot.ts";
+import { pageGenArg, pageGeneration, resetPageStreams } from "./pageBoot.ts";
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -39,5 +39,15 @@ describe("resetPageStreams", () => {
 		const call = vi.fn(() => Promise.reject(new Error("boom")));
 		await expect(resetPageStreams(call as never)).resolves.toBeUndefined();
 		expect(warn).toHaveBeenCalledTimes(1);
+	});
+
+	it("stores the generation, and leaves it unknown on failure", async () => {
+		await resetPageStreams((() => Promise.resolve(7)) as never);
+		expect(pageGeneration()).toBe(7);
+		expect(pageGenArg()).toEqual({ pageGen: 7 });
+		vi.spyOn(console, "warn").mockImplementation(() => {});
+		await resetPageStreams((() => Promise.reject(new Error("x"))) as never);
+		expect(pageGeneration()).toBeUndefined();
+		expect(pageGenArg()).toEqual({});
 	});
 });

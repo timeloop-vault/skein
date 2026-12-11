@@ -36,8 +36,15 @@ pub async fn design_list_entries(
 pub async fn design_watch_start(
     room_id: String,
     on_change: Channel<()>,
+    page_gen: Option<u64>,
     link: tauri::State<'_, Link>,
 ) -> Result<serde_json::Value, String> {
     let sink = ClientStream::Unit(Box::new(TauriChannelSink::new(on_change)));
-    call_json_stream(&link, design(DesignRequest::WatchStart { room_id }), sink).await
+    call_json_stream(
+        &link,
+        design(DesignRequest::WatchStart { room_id }),
+        sink,
+        page_gen,
+    )
+    .await
 }

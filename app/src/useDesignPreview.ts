@@ -5,6 +5,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
 import { retryDelay } from "./designPreview.ts";
+import { pageGenArg } from "./pageBoot.ts";
 
 /** Run `fn`, retrying with backoff while `isCancelled()` is false. A new
  *  room's db row lands only after the pane's first invoke, so the first
@@ -75,7 +76,7 @@ export const useDesignPreview = (roomId: string) => {
 		let watchId: string | null = null;
 		let cancelled = false;
 		invokeWithRetry(
-			() => invoke<string>("design_watch_start", { roomId, onChange: channel }),
+			() => invoke<string>("design_watch_start", { roomId, onChange: channel, ...pageGenArg() }),
 			() => cancelled,
 		)
 			.then((id) => {

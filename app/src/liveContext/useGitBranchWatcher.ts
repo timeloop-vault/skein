@@ -11,6 +11,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef } from "react";
+import { pageGenArg } from "../pageBoot.ts";
 import { spanAsync } from "../perfTelemetry.ts";
 
 export function useGitBranchWatcher(
@@ -50,7 +51,7 @@ export function useGitBranchWatcher(
 			void refreshBranch();
 		};
 		let watchId: string | null = null;
-		invoke<string | null>("git_head_watch_start", { path: cwd, onChange: channel })
+		invoke<string | null>("git_head_watch_start", { path: cwd, onChange: channel, ...pageGenArg() })
 			.then((id) => {
 				if (id === null) return;
 				if (cancelled) {
