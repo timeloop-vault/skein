@@ -64,6 +64,8 @@ export interface EnsureArgs {
 	/** The stored record's tool argv and launch mode (#752); `cmd` is never the shell's. */
 	expectCmd: string[];
 	expectLaunch: LaunchMode;
+	/** #932: start this shell even if the record already stores it. */
+	runShell?: string[];
 	onEvent: Channel<PtyEvent>;
 }
 
@@ -122,6 +124,7 @@ export async function ensureRunning(
 				envProfile: a.envProfile ?? null,
 				expectCmd: a.expectCmd,
 				expectLaunch: a.expectLaunch,
+				...(a.runShell ? { runShell: a.runShell } : {}),
 				onEvent: a.onEvent,
 			});
 		} catch (err) {

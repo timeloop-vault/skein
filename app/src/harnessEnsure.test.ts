@@ -68,6 +68,15 @@ describe("ensureRunning", () => {
 		});
 	});
 
+	it("forwards runShell when given and omits it otherwise (#932)", async () => {
+		const d = deps();
+		await ensureRunning({ ...args, runShell: ["sh"] }, d);
+		expect(d.call).toHaveBeenCalledWith(expect.objectContaining({ runShell: ["sh"] }));
+		const call = vi.fn(async (_a: Record<string, unknown>) => ok);
+		await ensureRunning(args, deps({ call }));
+		expect(call.mock.calls[0]?.[0]).not.toHaveProperty("runShell");
+	});
+
 	it.each(["stale_record", "unknown_harness"])("retries on %s then succeeds", async (code) => {
 		const call = vi
 			.fn()
