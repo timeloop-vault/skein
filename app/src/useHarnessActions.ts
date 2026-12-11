@@ -38,6 +38,7 @@ import type { RenameTarget } from "./RoomStrip.tsx";
 import { forgetReported } from "./reportedSessions.ts";
 import { requestRestart } from "./roomCommands.ts";
 import { stillExists } from "./roomsStoreProbe.ts";
+import { needsShellRespawn, requestShellRespawn } from "./shellRespawn.ts";
 import { pickerAfterHarnessSelect } from "./tempView.ts";
 import type { Room } from "./types.ts";
 
@@ -182,6 +183,12 @@ export function useHarnessActions(
 	// #752: Enter on an exited pane records the post-exit shell as the
 	// harness's launch mode; the tool's `cmd` stays on the record.
 	const startShell = (roomId: string, harnessId: string, argv: string[]) => {
+		// #932: a record already on this shell changes no mount key, so ask for a
+		// remount and a `runShell` ensure. Otherwise the launch change does it.
+		const cur = roomsRef.current
+			.find((r) => r.id === roomId)
+			?.harnesses.find((x) => x.id === harnessId);
+		if (cur && needsShellRespawn(cur, argv)) requestShellRespawn(harnessId, argv);
 		setRooms((prev) => withShellLaunch(prev, roomId, harnessId, argv));
 	};
 
