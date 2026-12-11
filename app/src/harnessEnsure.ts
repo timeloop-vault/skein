@@ -6,6 +6,7 @@
 // record differs - a launch mismatch uses the same code, so the same retry.
 
 import { type Channel, invoke } from "@tauri-apps/api/core";
+import { pageGenArg } from "./pageBoot.ts";
 import { drainRoomsBounded } from "./roomsFlush.ts";
 import type { LaunchMode, OpencodeVersion } from "./types.ts";
 
@@ -96,7 +97,7 @@ export const errorMessage = (err: unknown): string =>
 
 export const defaultEnsureDeps = (isCancelled: () => boolean): EnsureDeps => ({
 	drain: () => drainRoomsBounded(),
-	call: (args) => invoke<EnsureResult>("harness_ensure_running", args),
+	call: (args) => invoke<EnsureResult>("harness_ensure_running", { ...args, ...pageGenArg() }),
 	sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 	isCancelled,
 });

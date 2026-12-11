@@ -28,7 +28,7 @@ use skein_daemon::transport::DaemonLink;
 use skein_proto::{Request, Response};
 
 use forward::{forward, kind_of};
-use page_streams::PageStreams;
+use page_streams::{PageStreams, current_page_gen};
 
 /// How long a synchronous request waits for the daemon. A sync Tauri command
 /// blocks its thread, and a wedged daemon must not hang the UI forever.
@@ -90,7 +90,8 @@ impl DaemonLink for SocketLink {
         match self.client.request_stream(request, false) {
             Ok((response, receiver)) => {
                 let task = self.runtime.spawn(forward(receiver, stream));
-                self.page_streams.register(task.abort_handle());
+                self.page_streams
+                    .register(&task.abort_handle(), current_page_gen());
                 Box::pin(response)
             }
             Err(e) => Box::pin(async move { Err(e) }),
@@ -110,7 +111,7 @@ impl DaemonLink for SocketLink {
             .request_stream_now_blocking(request, SYNC_TIMEOUT);
         if let Some(receiver) = receiver {
             let task = self.runtime.spawn(forward(receiver, stream));
-            self.page_streams.register(task.abort_handle());
+            self.page_streams.register(&task.abort_handle(), None);
         }
         response
     }

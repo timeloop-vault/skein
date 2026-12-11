@@ -29,6 +29,7 @@ fn events(request: HarnessEventsRequest) -> Request {
 /// Async: on first attach the daemon reads the whole existing JSONL
 /// file to derive the current phase and backfill actions (#80) before
 /// it starts tailing, on its blocking pool (#171).
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub(crate) async fn claude_events_attach(
     harness_id: String,
@@ -37,6 +38,7 @@ pub(crate) async fn claude_events_attach(
     cwd: String,
     fresh_process: bool,
     on_event: Channel<ClaudeEvent>,
+    page_gen: Option<u64>,
     link: tauri::State<'_, Link>,
 ) -> Result<serde_json::Value, String> {
     let request = HarnessEventsRequest::ClaudeAttach {
@@ -47,7 +49,7 @@ pub(crate) async fn claude_events_attach(
         fresh_process,
     };
     let stream = ClientStream::Claude(Box::new(TauriChannelSink::new(on_event)));
-    call_json_stream(&link, events(request), stream).await
+    call_json_stream(&link, events(request), stream, page_gen).await
 }
 
 /// The client's tail channel is going away. The runner swaps in its own
@@ -111,6 +113,7 @@ pub(crate) async fn opencode_events_attach(
     session_id: Option<String>,
     sidecar_generation: Option<u64>,
     on_event: Channel<OpencodeEvent>,
+    page_gen: Option<u64>,
     link: tauri::State<'_, Link>,
 ) -> Result<serde_json::Value, String> {
     let request = HarnessEventsRequest::OpencodeAttach {
@@ -122,7 +125,7 @@ pub(crate) async fn opencode_events_attach(
         sidecar_generation,
     };
     let stream = ClientStream::Opencode(Box::new(TauriChannelSink::new(on_event)));
-    call_json_stream(&link, events(request), stream).await
+    call_json_stream(&link, events(request), stream, page_gen).await
 }
 
 /// The client's SSE channel is going away; same handling as

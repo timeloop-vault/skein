@@ -1381,20 +1381,36 @@ top-level `ContentLoading` firing for a child iframe. The design pane's
 preview is a cross-origin iframe that navigates often. A false positive
 would close every live terminal stream.
 
+**Page generation (#933).** The reset alone left one gap: a command from
+the old page that was still in flight could register its forwarder after
+the new page's reset, and that stream stayed open. Now `page_streams_reset`
+bumps an app-wide generation and returns it. The page keeps it
+(`pageGeneration()` and `pageGenArg()` in `app/src/pageBoot.ts`) and sends
+it as `pageGen` on the six stream commands (`git_watch_start`,
+`git_head_watch_start`, `claude_events_attach`, `opencode_events_attach`,
+`harness_ensure_running`, `design_watch_start`). `call_json_stream` scopes
+a task-local `PAGE_GEN` around `link.request`, and `SocketLink::request`
+registers the forwarder with it. `PageStreams::register` aborts a
+forwarder of an older generation at once. The reset aborts every forwarder
+of an older generation. One mutex covers the generation and the list, so a
+register and a reset are atomic with each other. The page supplies the
+number because Tauri evaluates an async command's arguments and body only
+when its task is first polled, so a stamp taken in Rust would come after
+the reset it races. The daemon logs each viewer attach and detach with the
+viewer count at debug level (`viewers`, target `skein_daemon`), so exactly
+one viewer after a reload can be checked. The hub carries no harness id,
+so those lines do not name the harness.
+
 Limits:
 
 - The registry is app-wide and only the main window resets it. The
   Control Center pop-out (label `control-center`) opens none of the six
-  stream commands today. A stream opened from it later would be closed
-  by a main-window reload.
+  stream commands today. Such a command would pass no `pageGen`. A stream
+  registered with none counts as the current generation, so the main
+  window's next reset would close it.
 - A reload whose script never runs leaves the old streams open until the
-  connection ends.
-- A command from the old page that is still in flight when the new
-  page's reset runs can register its forwarder after the reset. That
-  stream then stays open until the connection ends. It needs the old
-  page to be mid-call at the moment of reload. For a terminal viewer,
-  the #886 replacement rule still removes it when the new page attaches
-  that harness.
+  connection ends. The native page-load event stays rejected, for the
+  iframe reason above.
 - The #886 rule stays as the daemon-side backstop.
 - No reload has been exercised in a running app.
 
@@ -1430,17 +1446,18 @@ sequenceDiagram
     participant H2 as FrameHub PTY 2
     Note over OP,NP: 1 the main window reloads, no detach is sent
     NP->>A: 2 page_streams_reset at boot
-    A->>A: 3 abort every registered forwarder
+    A->>A: 3 bump generation to n, abort every older forwarder
     A->>R: 4 StreamClose for each dropped stream
     R->>H2: 5 detach_view_if, viewer b only
-    A-->>NP: 6 reset done
-    NP->>A: 7 first render, harness_ensure_running
-    A->>R: 8 ensure and attach
+    A-->>NP: 6 reset done, generation n
+    NP->>A: 7 first render, harness_ensure_running with pageGen n
+    A->>R: 8 ensure and attach, forwarder tagged n
     R->>H2: 9 attach, id c, owns the size
+    OP->>A: 10 a late call with pageGen n-1, closed on registration
 ```
 
 Figure 11: a page reload and the boot reset. Renders the streams
-paragraphs above; the text is authoritative (non-normative).
+and page generation paragraphs above; the text is authoritative (non-normative).
 
 ### Deviations and open points
 

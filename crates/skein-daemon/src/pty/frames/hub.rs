@@ -146,7 +146,13 @@ impl FrameHub {
         let mut core = self.core.lock();
         let id = next_attach_id();
         let client_view = sink.client_view();
+        let before = core.viewers.len();
         if core.replace_older_views(client_view) {
+            tracing::debug!(
+                viewer = id,
+                viewers = core.viewers.len(),
+                "frame hub: stale attach refused, a later view of the same client is attached"
+            );
             let outcome = core
                 .exited
                 .map_or(AttachOutcome::Live, |e| AttachOutcome::Exited {
@@ -154,6 +160,7 @@ impl FrameHub {
                 });
             return (outcome, id);
         }
+        let replaced = before - core.viewers.len();
         let stamp = core.next_stamp();
         if core.owner.is_none() {
             core.owner = Some(id);
@@ -184,6 +191,12 @@ impl FrameHub {
             None => AttachOutcome::Live,
         };
         core.settle(&self.io);
+        tracing::debug!(
+            viewer = id,
+            replaced,
+            viewers = core.viewers.len(),
+            "frame hub: viewer attached"
+        );
         (outcome, id)
     }
 
@@ -191,6 +204,12 @@ impl FrameHub {
     pub fn detach_if(&self, viewer: u64) -> bool {
         let mut core = self.core.lock();
         let Some(idx) = core.index_of(viewer) else {
+            tracing::debug!(
+                viewer,
+                matched = false,
+                viewers = core.viewers.len(),
+                "frame hub: detach matched no viewer"
+            );
             return false;
         };
         core.viewers.remove(idx);
@@ -198,16 +217,23 @@ impl FrameHub {
             core.owner = None;
         }
         core.settle(&self.io);
+        tracing::debug!(
+            viewer,
+            matched = true,
+            viewers = core.viewers.len(),
+            "frame hub: viewer detached"
+        );
         true
     }
 
     /// Remove every viewer. Whether any was attached.
     pub fn detach_all(&self) -> bool {
         let mut core = self.core.lock();
-        let had = !core.viewers.is_empty();
+        let removed = core.viewers.len();
         core.viewers.clear();
         core.owner = None;
-        had
+        tracing::debug!(removed, viewers = 0, "frame hub: all viewers detached");
+        removed > 0
     }
 
     /// The most recently attached viewer that is still attached.

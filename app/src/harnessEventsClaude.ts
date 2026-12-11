@@ -8,6 +8,7 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { claudeVersionStore } from "./claudeVersionStore.ts";
 import { logToRust } from "./frontendLog.ts";
 import { guardChannelHandler } from "./harnessEventsShared.ts";
+import { pageGenArg } from "./pageBoot.ts";
 import type { HarnessKind } from "./types.ts";
 
 /// Mirror of the Rust enum. `kind` is the serde tag from
@@ -148,6 +149,7 @@ export function attachClaudeEvents(
 		cwd,
 		freshProcess,
 		onEvent: channel,
+		...pageGenArg(),
 	}).catch((err: unknown) => {
 		const msg = err instanceof Error ? err.message : String(err);
 		console.warn(`[skein] claude_events_attach failed for ${harnessId}:`, msg);

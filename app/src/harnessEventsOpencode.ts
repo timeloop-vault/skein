@@ -8,6 +8,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { observedAgents } from "./harnessAgent.ts";
 import { guardChannelHandler } from "./harnessEventsShared.ts";
+import { pageGenArg } from "./pageBoot.ts";
 import { followedOpencodeSession } from "./sessionTracking.ts";
 
 /// Mirror of the Rust `OpencodeEvent` enum in
@@ -95,6 +96,7 @@ export function attachOpencodeEvents(
 		sessionId: sessionId ?? null,
 		onEvent: channel,
 		...(sidecarGeneration !== undefined ? { sidecarGeneration } : {}),
+		...pageGenArg(),
 	}).catch((err: unknown) => {
 		const msg = err instanceof Error ? err.message : String(err);
 		console.warn(`[skein] opencode_events_attach failed for ${harnessId}:`, msg);

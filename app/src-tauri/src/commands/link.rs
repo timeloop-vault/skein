@@ -7,6 +7,8 @@ use skein_daemon::dispatch::ClientStream;
 use skein_daemon::transport::DaemonLink;
 use skein_proto::{Reply, Request, Response};
 
+use crate::socket_link::page_streams::with_page_gen;
+
 /// The managed link, as a command takes it: `link: State<'_, Link>`.
 pub(crate) type Link = Arc<dyn DaemonLink>;
 
@@ -24,13 +26,16 @@ pub(crate) async fn call_json(link: &Link, request: Request) -> Result<serde_jso
 }
 
 /// An async command that opens a stream: send the request with its sink,
-/// await, unwrap.
+/// await, unwrap. `page_gen` is the generation of the page that asked, so a
+/// forwarder from a page that has since been reset is closed (#933).
 pub(crate) async fn call_json_stream(
     link: &Link,
     request: Request,
     stream: ClientStream,
+    page_gen: Option<u64>,
 ) -> Result<serde_json::Value, String> {
-    json_reply(link.request(request, Some(stream)).await)
+    let call = async { json_reply(link.request(request, Some(stream)).await) };
+    with_page_gen(page_gen, call).await
 }
 
 /// Fire-and-forget for the sync commands that must keep call order (#907):

@@ -129,11 +129,12 @@ pub async fn git_watch_start(
     path: String,
     on_change: Channel<()>,
     skip_ignored: Option<bool>,
+    page_gen: Option<u64>,
     link: tauri::State<'_, Link>,
 ) -> Result<serde_json::Value, String> {
     let sink = ClientStream::Unit(Box::new(TauriChannelSink::new(on_change)));
     let request = GitRequest::WatchStart { path, skip_ignored };
-    call_json_stream(&link, git(request), sink).await
+    call_json_stream(&link, git(request), sink, page_gen).await
 }
 
 /// Watch only the git dir that holds `path`'s `HEAD` (non-recursive) and
@@ -143,10 +144,17 @@ pub async fn git_watch_start(
 pub async fn git_head_watch_start(
     path: String,
     on_change: Channel<()>,
+    page_gen: Option<u64>,
     link: tauri::State<'_, Link>,
 ) -> Result<serde_json::Value, String> {
     let sink = ClientStream::Unit(Box::new(TauriChannelSink::new(on_change)));
-    call_json_stream(&link, git(GitRequest::HeadWatchStart { path }), sink).await
+    call_json_stream(
+        &link,
+        git(GitRequest::HeadWatchStart { path }),
+        sink,
+        page_gen,
+    )
+    .await
 }
 
 #[tauri::command]

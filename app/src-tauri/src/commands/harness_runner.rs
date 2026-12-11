@@ -34,6 +34,7 @@ pub(crate) async fn harness_ensure_running(
     expect_launch: Option<LaunchMode>,
     run_shell: Option<Vec<String>>,
     on_event: Channel<crate::pty::PtyEvent>,
+    page_gen: Option<u64>,
     link: tauri::State<'_, Link>,
 ) -> Result<serde_json::Value, String> {
     let request = RunnerRequest::EnsureRunning {
@@ -47,7 +48,7 @@ pub(crate) async fn harness_ensure_running(
         run_shell,
     };
     let stream = ClientStream::Pty(Box::new(TauriChannelSink::new(on_event)));
-    call_json_stream(&link, runner(request), stream).await
+    call_json_stream(&link, runner(request), stream, page_gen).await
 }
 
 /// Kill the harness's process and forget it. Idempotent; `true` when the
