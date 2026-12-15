@@ -36,6 +36,7 @@ import { type RestartSource, sendPhaseInput } from "./phaseInput.ts";
 import type { RenameTarget } from "./RoomStrip.tsx";
 import { forgetReported } from "./reportedSessions.ts";
 import { requestRestart, requestStartShell } from "./roomCommands.ts";
+import { requestRenameRoom } from "./roomLifecycleCommands.ts";
 import { stillExists } from "./roomsStoreProbe.ts";
 import { pickerAfterHarnessSelect } from "./tempView.ts";
 import type { Room } from "./types.ts";
@@ -59,9 +60,11 @@ export function useHarnessActions(
 	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: setRenaming is a plain useState setter passed in from App.tsx (#19) — stable across renders like any local useState, but biome can't prove that through a function parameter.
 	const endRenameRoom = useCallback(() => setRenaming(null), []);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: setRooms is a plain useState setter passed in from App.tsx (#19) — stable across renders like any local useState, but biome can't prove that through a function parameter.
+	// #758 batch 2: the daemon renames; the name follows rooms-changed.
 	const commitRenameRoom = useCallback((roomId: string, name: string) => {
-		setRooms((prev) => prev.map((r) => (r.id === roomId ? { ...r, name } : r)));
+		requestRenameRoom(roomId, name).catch((err) => {
+			console.warn("[skein] rename room refused:", err);
+		});
 	}, []);
 
 	const switchHarnessInRoom = (roomId: string, harnessId: string) => {

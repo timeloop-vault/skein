@@ -11,11 +11,13 @@ import {
 	type SetStateAction,
 	useCallback,
 	useEffect,
+	useRef,
 } from "react";
 import { hydrateFailure } from "./hydrateFailure.ts";
 import { pickBootRoom } from "./lastActiveRoom.ts";
 import { loadLastActiveRoom } from "./prefs.ts";
-import { isStorable, nextRepoRoot } from "./repoIdentity.ts";
+import { isStorable, repoMetaFields } from "./repoIdentity.ts";
+import { patchRoom } from "./roomPatch.ts";
 import {
 	checkProbe,
 	type DbLoadOutcome,
@@ -77,6 +79,12 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 	// `repoRoot` is re-derived when it differs, but ONLY when the
 	// identity check says "same": unknown or mismatch keep the old
 	// group. Never clears anything.
+	const roomsRef = useRef(rooms);
+	roomsRef.current = rooms;
+	const localRevisionOf = useCallback(
+		(roomId: string) => roomsRef.current.find((q) => q.id === roomId)?.revision,
+		[],
+	);
 	const syncRepoMeta = useCallback(
 		(targets: Room[]) => {
 			const pending = targets.filter((r) => r.cwd);
@@ -92,23 +100,20 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 					const derived = probe.info.exists && probe.info.isRepo ? probe.info.root : undefined;
 					const fillIdentity =
 						!r.repoIdentity && isStorable(probe.identity) ? probe.identity : undefined;
-					setRooms((prev) =>
-						prev.map((x) => {
-							if (x.id !== r.id || x.cwd !== r.cwd) return x;
-							const root = nextRepoRoot(x.repoRoot, derived, check);
-							const identity = x.repoIdentity ?? fillIdentity;
-							if (root === x.repoRoot && identity === x.repoIdentity) return x;
-							return {
-								...x,
-								...(root ? { repoRoot: root } : {}),
-								...(identity ? { repoIdentity: identity } : {}),
-							};
-						}),
-					);
+					// #758: judged against the CURRENT room and sent as a daemon
+					// patch; the result arrives through rooms-changed.
+					const x = roomsRef.current.find((q) => q.id === r.id) ?? r;
+					if (x.cwd !== r.cwd) return;
+					const fields = repoMetaFields(x, derived, fillIdentity, check);
+					try {
+						await patchRoom(x.id, fields, { localRevision: localRevisionOf });
+					} catch (err) {
+						console.warn(`[skein] repo metadata patch failed for room ${x.id}:`, err);
+					}
 				}),
 			);
 		},
-		[identityTriedRef, mismatchedRef, setRooms],
+		[identityTriedRef, mismatchedRef, localRevisionOf],
 	);
 	const hydrateRooms = useCallback(() => {
 		// #729: buffer foreign room events until the rooms are installed;

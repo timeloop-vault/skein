@@ -69,19 +69,3 @@ export const pruneTo = (sel: Selection, orderedIds: readonly string[]): Selectio
 	if (ids.size === sel.ids.size && anchor === sel.anchor) return sel;
 	return { ids, anchor };
 };
-
-/** Stamp `retired: now` on archived rooms in `ids`; never on an open room. */
-export const retireRooms = (rooms: Room[], ids: readonly string[], now: number): Room[] => {
-	const set = new Set(ids);
-	return rooms.map((r) => (set.has(r.id) && r.archived !== undefined ? { ...r, retired: now } : r));
-};
-
-/** Remove the `retired` key (absent, not undefined) from rooms in `ids`. */
-export const unretireRooms = (rooms: Room[], ids: readonly string[]): Room[] => {
-	const set = new Set(ids);
-	return rooms.map((r) => {
-		if (!set.has(r.id) || r.retired === undefined) return r;
-		const { retired: _retired, ...rest } = r;
-		return rest;
-	});
-};

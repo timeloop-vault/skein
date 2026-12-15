@@ -1,9 +1,9 @@
 // invoke wrappers for the daemon's harness argv commands (#730). The argv
 // itself is built in crates/skein-daemon/src/harness_argv/; the frontend
-// only asks. Results merge back through harnessArgvApply.ts, never wholesale.
+// only asks. Results are the daemon's; nothing is merged back client-side.
 
 import { invoke } from "@tauri-apps/api/core";
-import type { HarnessKind, RemoteSpec, Room } from "./types.ts";
+import type { HarnessKind, RemoteSpec } from "./types.ts";
 
 export interface FreshCmdInput {
 	kind: HarnessKind;
@@ -28,12 +28,3 @@ export type FreshCmdFn = (input: FreshCmdInput) => Promise<FreshCmdResult>;
 
 export const harnessFreshCmd: FreshCmdFn = (input) =>
 	invoke<FreshCmdResult>("harness_fresh_cmd", { input });
-
-export interface ResumedRooms {
-	rooms: Room[];
-}
-
-export const roomsResumeCmds = (rooms: Room[], unarchive = false): Promise<ResumedRooms> =>
-	invoke<ResumedRooms>("rooms_resume_cmds", {
-		input: { rooms, ...(unarchive ? { unarchive } : {}) },
-	});

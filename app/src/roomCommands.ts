@@ -16,10 +16,31 @@
 import { invoke } from "@tauri-apps/api/core";
 import { HARNESS_KINDS } from "./data.tsx";
 import { drainRoomsBounded } from "./roomsFlush.ts";
-import type { Room } from "./types.ts";
+import type { RepoIdentity, Room } from "./types.ts";
 
 /** The subset of `RoomCommand` the webview sends. */
 export type RoomCommand =
+	| { type: "createRoom"; room: Room }
+	| { type: "renameRoom"; roomId: string; name: string }
+	| { type: "archiveRoom"; roomId: string }
+	| { type: "unarchiveRoom"; roomId: string }
+	| { type: "reorderRooms"; roomIds: string[] }
+	| { type: "deleteRoom"; roomId: string }
+	| { type: "setRoomRetired"; roomId: string; retired: boolean }
+	| {
+			type: "repointRoom";
+			roomId: string;
+			cwd: string;
+			repoRoot?: string;
+			repoIdentity?: RepoIdentity;
+	  }
+	| {
+			type: "patchRoom";
+			roomId: string;
+			expectedRevision: number;
+			/** A JSON null value removes the key. */
+			fields: Record<string, unknown>;
+	  }
 	| { type: "restartHarness"; roomId: string; harnessId: string }
 	| { type: "startShell"; roomId: string; harnessId: string; argv: string[] }
 	| {
@@ -83,26 +104,39 @@ export const restartCommandsFor = (room: Room): RoomCommand[] =>
  *  without awaiting each other (release a claim, then set one). */
 let chain: Promise<unknown> = Promise.resolve();
 
-async function runRoomCommands(commands: RoomCommand[], deps: CommandDeps): Promise<void> {
+async function runRoomCommands(
+	commands: RoomCommand[],
+	deps: CommandDeps,
+): Promise<RoomsExecuteOutcome> {
 	await deps.drain();
-	const outcome = await deps.execute(commands);
-	if (outcome.refused.length > 0) {
-		const why = outcome.refused.map((r) => `${commands[r.index]?.type ?? "?"}: ${r.reason}`);
-		throw new Error(`the daemon refused ${why.join("; ")}`);
-	}
+	return deps.execute(commands);
+}
+
+/** Like `executeRoomCommands`, but returns the outcome (refusals included)
+ *  instead of throwing on a refusal. Same drain, same serialisation. An empty
+ *  batch sends nothing. */
+export function executeRoomCommandsOutcome(
+	commands: RoomCommand[],
+	deps: CommandDeps = defaultCommandDeps,
+): Promise<RoomsExecuteOutcome> {
+	if (commands.length === 0) return Promise.resolve({ refused: [], revisions: [] });
+	const result = chain.then(() => runRoomCommands(commands, deps));
+	chain = result.catch(() => undefined);
+	return result;
 }
 
 /** Drains the pending room sync (so the daemon acts on current records), then
  *  executes the commands in one batch. Throws when any is refused. Serialised
  *  with every other call (see `chain`); a failed call does not affect later ones. */
-export function executeRoomCommands(
+export async function executeRoomCommands(
 	commands: RoomCommand[],
 	deps: CommandDeps = defaultCommandDeps,
 ): Promise<void> {
-	if (commands.length === 0) return Promise.resolve();
-	const result = chain.then(() => runRoomCommands(commands, deps));
-	chain = result.catch(() => undefined);
-	return result;
+	const outcome = await executeRoomCommandsOutcome(commands, deps);
+	if (outcome.refused.length > 0) {
+		const why = outcome.refused.map((r) => `${commands[r.index]?.type ?? "?"}: ${r.reason}`);
+		throw new Error(`the daemon refused ${why.join("; ")}`);
+	}
 }
 
 /** Restart one harness: exactly one `restartHarness` command. */

@@ -33,6 +33,7 @@ import type { CreateRoomArgs } from "./NewRoomDialog.tsx";
 import { captureOpencodeSessionId } from "./opencodeCapture.ts";
 import { buildRemoteSpec, type RemoteInput } from "./remoteCmd.ts";
 import { pendingSessionIds } from "./reportedSessions.ts";
+import { requestCreateRoom } from "./roomLifecycleCommands.ts";
 import { defaultRoomName } from "./roomName.ts";
 import type { HarnessKind, Room } from "./types.ts";
 import { useHarnessWriteBacks } from "./useHarnessWriteBacks.ts";
@@ -295,7 +296,9 @@ export function useHarnessCreation(
 			repoRoot,
 			folderName,
 		});
-		setRooms((prev) => [...prev, newRoom]);
+		// #758 batch 2: the daemon creates the room; it reaches state on
+		// rooms-changed. A refusal rejects like a failed prepare above.
+		await requestCreateRoom(newRoom);
 		setActiveRoomId(sid);
 		setShowNewRoom(false);
 		// Phase 2b sqlite-poll fallback (see pickHarness comment for
