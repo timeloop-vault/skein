@@ -94,6 +94,8 @@ pub(super) struct Fx {
     /// What the phase service emitted.
     pub(super) phase_sink: Arc<RecordingSink>,
     pub(super) now: Arc<AtomicI64>,
+    /// What the dialogs published to the update stream.
+    pub(super) stream: Arc<super::super::stream::StructuredStream>,
 }
 
 impl Fx {
@@ -124,12 +126,14 @@ impl Fx {
             answers: Mutex::new(Vec::new()),
         });
         let events = Arc::new(RecordingSink::default());
+        let stream = Arc::new(super::super::stream::StructuredStream::new());
         let perms = Arc::new(StructuredPermissions::new(PermissionsDeps {
             phase: Arc::clone(&phase),
             backend: backend.clone(),
             subagents: lookup,
             events: events.clone(),
             clock,
+            stream: Arc::clone(&stream),
         }));
         Self {
             perms,
@@ -139,6 +143,7 @@ impl Fx {
             events,
             phase_sink,
             now,
+            stream,
         }
     }
 

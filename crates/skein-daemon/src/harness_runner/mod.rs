@@ -36,6 +36,7 @@ mod record;
 mod run_shell;
 mod shutdown;
 mod structured;
+mod structured_hooks;
 mod structured_seam;
 
 pub use self::record::{SESSION_REPORT_ORIGIN, SessionReport};

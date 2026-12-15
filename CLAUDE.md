@@ -127,11 +127,17 @@ will tell you:
     │                                #   changing it bumps PROTO_VERSION (2 since #796, 3 since #798, 4 since #797, 5 since #800:
     │                                #   the read-only `rooms` request `list`, every stored room,
     │                                #   6 in #898, 7 since #900: the `plan_usage` request,
-    │                                #   8 since #937: `structured` requests, `Harness.front_end`).
+    │                                #   8 since #937: `structured` requests, `Harness.front_end`,
+    │                                #   9 since #938: `structured` attach/detach, the Structured stream kind).
     │                                #   #900 added plan_usage.rs (PlanUsage, PlanUsageWindow)
     │                                #   #937 added `FrontEnd` on the Harness record (rooms.rs),
     │                                #   the `SetHarnessFrontEnd` room command, structured.rs
     │                                #   (PendingDialog, PermissionAnswer) and request/structured.rs
+    │                                #   #938/#939 added harness_update/ (`HarnessUpdate`, tagged
+    │                                #   `sessionUpdate`, ACP's variant names plus Skein's own
+    │                                #   turn_ended/permission_request/permission_resolved and
+    │                                #   `unknown {tag, raw}`) and `StructuredStreamItem` (structured.rs:
+    │                                #   attached/started/update/ended/live, `seq` per harness)
     │                                #   #796 added wire/stream.rs (StreamKind,
     │                                #   `Request::stream_kind`, Subscribe, StreamItem and
     │                                #   the stream codecs), the kinds RequestNow 0x20,
@@ -339,11 +345,16 @@ will tell you:
     │                                #   harness_runner/structured*.rs (start/stop beside the PTY
     │                                #   `entries`, `Refusal::Structured`), harness_phase/
     │                                #   structured_permission.rs (the one permission signal),
-    │                                #   dispatch/structured.rs (the three `structured` requests),
+    │                                #   dispatch/structured.rs (the five `structured` requests),
     │                                #   prompt_delivery/structured_port.rs (`session/prompt`),
     │                                #   pty/sidecar.rs `structured_claude_env`, and the ignored
     │                                #   transcript probe (harness_events_claude/
     │                                #   transcript_probe_tests.rs, env SKEIN_TRANSCRIPT_PROBE).
+    │                                #   #938 added structured/translate.rs (ACP update ->
+    │                                #   HarnessUpdate; the only place that knows `_meta.claudeCode`),
+    │                                #   structured/stream.rs (`StructuredStream`: per-harness 4 MiB
+    │                                #   replay log, seq, subscribers) and harness_runner/
+    │                                #   structured_hooks.rs (the session's events into it)
     │                                #   See docs/structured-mode.md
     │                                #   See docs/skeind-crates.md
     ├── crates/skein-review/         # The review model (#211 D3/D4, #212 D6). Tauri-free, pure.
@@ -502,6 +513,9 @@ will tell you:
     │   │   │                        #   harnessActivity{Types,Constants,Labels}.ts and
     │   │   │                        #   useHarnessActivity.ts (the React hooks); Core,
     │   │   │                        #   Lifecycle, Permission, Supervisor, Io are gone
+    │   │   ├── structured/          # Structured mode client side (#938): types.ts (mirrors the
+    │   │   │                        #   wire types) + api.ts (`subscribeStructured`, the permission
+    │   │   │                        #   and cancel wrappers, `setHarnessFrontEnd`). No view yet
     │   │   ├── reportedStatus/      # A room's latest `status: <state> — <task>` mail (#913), read via
     │   │   │                        #   `mail_last_status_by_room`, shown as "reported ..." on the status
     │   │   │                        #   bar chip and in the two status popovers. Display-only: never a
@@ -682,7 +696,9 @@ will tell you:
     │       │                        #   build a `Request`, send it over the managed `Link`
     │       │                        #   (commands/link.rs; since #800 the socket link);
     │       │                        #   commands/daemon.rs: `daemon_state`, `daemon_status`,
-    │       │                        #   `daemon_stop`, `daemon_start`
+    │       │                        #   `daemon_stop`, `daemon_start`; commands/structured.rs
+    │       │                        #   (#938): structured_attach (the stream), _detach,
+    │       │                        #   _permissions, _permission_answer, _cancel_turn
     │       ├── (pty/)               # Moved to crates/skein-daemon (#581), re-exported here at
     │       │                        #   the old path (commands/pty.rs keeps the Tauri wrappers).
     │       │                        #   PtyManager (portable-pty); 4 threads per spawn (reader +
@@ -853,7 +869,8 @@ will tell you:
     │   ├── structured-harness-recon.md # Recon (#935): ACP as a structured harness front-end per kind,
     │   │                            #   and A2A as an opt-in gateway on skeind. Research; #937 built the claude part (see docs/structured-mode.md)
     │   ├── structured-mode.md       # Structured mode for claude (#937): prerequisites, switching, how it
-    │   │                            #   works, the `structured` requests, refreshing the pin, limits
+    │   │                            #   works, the session updates stream (late attach), the
+    │   │                            #   `structured` requests, refreshing the pin, limits
     │   ├── grok-build-recon-*.md    # Recon of grok-build: reference designs for the review
     │   │                            #   surface (§3 xai-hunk-tracker) + git writes (§6)
     │   ├── files-pillar-design-brief.md  # Design brief behind #49 / #184 / #185
@@ -1540,7 +1557,13 @@ will tell you:
   `permissionAnswer`, `cancelTurn`, never the agent API). Prompts go out
   as `session/prompt` through the one deliverer
   (`prompt_delivery/structured_port.rs`). A view's terminal attach is
-  refused with code `structured`; no UI until #938. A view's Claude-events
+  refused with code `structured`. What the session does is a normalized
+  update stream (#938/#939): `structured` `attach` opens it, the first item
+  is `attached`, then the daemon's per-harness log of the current session
+  (4 MiB cap, `seq` strictly increasing), then `live`; a client resets on
+  `attached` and `started`. The log holds nothing from before the session
+  started in this skeind (resume replays nothing); the view itself is still
+  to come (#938). A view's Claude-events
   detach keeps the adapters of a running structured session, and the send
   gate treats a structured record as running its tool whatever `launch`
   says. The record's agent is passed at session start (new and resume,

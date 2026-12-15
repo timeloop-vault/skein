@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
+use skein_proto::structured::StructuredStreamItem;
 use skein_proto::{Request, RequestName, Response};
 
 use crate::agent_api::AgentApiState;
@@ -91,6 +92,8 @@ mod runner_pty_tests;
 #[cfg(test)]
 mod spawn_env_tests;
 #[cfg(test)]
+mod structured_tests;
+#[cfg(test)]
 pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
@@ -101,6 +104,7 @@ pub enum ClientStream {
     Pty(Box<dyn StreamSink<PtyEvent>>),
     Claude(Box<dyn StreamSink<ClaudeEvent>>),
     Opencode(Box<dyn StreamSink<OpencodeEvent>>),
+    Structured(Box<dyn StreamSink<StructuredStreamItem>>),
 }
 
 /// Shared handles to the daemon pieces the commands need. Held in an `Arc`:
@@ -124,6 +128,7 @@ pub struct Dispatcher {
     pub(crate) harness_runner: Arc<HarnessRunner>,
     /// The structured harnesses' open permission dialogs (the same `Arc`; #937).
     pub(crate) structured: Arc<StructuredPermissions>,
+    pub(crate) structured_stream: Arc<crate::structured::stream::StructuredStream>,
     /// The phase machine's service (the same `Arc`).
     pub(crate) phase: Arc<PhaseService>,
     /// The plan-usage model (the same `Arc`; #900).
@@ -166,6 +171,7 @@ impl Dispatcher {
             preview_endpoint: d.preview_endpoint.clone(),
             harness_runner: Arc::clone(&d.harness_runner),
             structured: Arc::clone(&d.structured),
+            structured_stream: Arc::clone(&d.structured_stream),
             phase: Arc::clone(&d.phase),
             plan_usage: Arc::clone(&d.plan_usage),
             delivery: d.delivery.clone(),
@@ -295,10 +301,7 @@ impl Dispatcher {
                     reject_stream(name, stream.as_ref())?;
                     plan_usage::dispatch(&this, &r)
                 }
-                Request::Structured(r) => {
-                    reject_stream(name, stream.as_ref())?;
-                    structured::dispatch(&this, r).await
-                }
+                Request::Structured(r) => structured::dispatch(&this, name, r, stream).await,
             }
         }
         .boxed()

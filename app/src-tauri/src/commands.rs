@@ -36,6 +36,8 @@
 //! - `git` — the git commands: repo inspection, worktrees, status, diff and
 //!   the two watchers.
 //! - `rooms` — `db_load_rooms` / `rooms_apply` / `rooms_execute` / `rooms_flush`.
+//! - `structured` — the structured (ACP) harness stream, permission
+//!   dialogs and turn cancel (#937).
 //! - `todos` — `db_load_global_todos` / `db_save_global_todos` (#335).
 //! - `spawn_env` — `SpawnEnvState`, the Settings environment commands,
 //!   agent discovery, and the default shell / home / cwd lookups.
@@ -55,4 +57,5 @@ pub(crate) mod plan_usage;
 pub(crate) mod pty;
 pub(crate) mod rooms;
 pub(crate) mod spawn_env;
+pub(crate) mod structured;
 pub(crate) mod todos;

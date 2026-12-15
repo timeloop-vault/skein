@@ -166,6 +166,9 @@ impl HarnessRunner {
             self.phase.forget(&id);
             self.adapters.detach(&id);
         }
+        // The stream of a harness that is gone for good (a merely stopped one
+        // keeps its log).
+        self.forget_unwanted_streams();
     }
 
     /// Start or restart every harness whose record wants it running and whose

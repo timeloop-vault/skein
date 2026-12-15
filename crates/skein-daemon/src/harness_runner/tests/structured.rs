@@ -22,6 +22,7 @@ use crate::structured::session::{SessionError, SessionSpec};
 mod agent;
 mod lifecycle;
 mod requests;
+mod stream;
 
 #[derive(Default)]
 struct FakeHandle {

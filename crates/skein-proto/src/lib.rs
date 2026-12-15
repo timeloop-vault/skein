@@ -10,6 +10,7 @@
 pub mod events;
 pub mod harness_kind;
 pub mod harness_log;
+pub mod harness_update;
 pub mod lifecycle;
 pub mod plan_usage;
 pub mod request;
@@ -29,4 +30,8 @@ pub use request::{Reply, Request, RequestName, Response};
 pub use wire::{Endpoint, FrameHeader, FrameKind, WireError};
 
 /// The protocol version the `hello` handshake carries (#795); exact match.
-pub const PROTO_VERSION: u32 = 8;
+///
+/// 8 since #937: `structured` requests, `Harness.front_end`. 9 since #938:
+/// the `structured` attach/detach requests, the Structured stream kind,
+/// `HarnessUpdate`.
+pub const PROTO_VERSION: u32 = 9;

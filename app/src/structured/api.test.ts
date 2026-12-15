@@ -1,0 +1,167 @@
+import { describe, expect, it, vi } from "vitest";
+import type { CommandDeps } from "../roomCommands.ts";
+import {
+	answerStructuredPermission,
+	cancelStructuredTurn,
+	type ItemChannel,
+	listStructuredPermissions,
+	onStructuredPermissionsChanged,
+	type StructuredDeps,
+	setHarnessFrontEnd,
+	setHarnessFrontEndCommand,
+	subscribeStructured,
+} from "./api.ts";
+import type { StructuredStreamItem } from "./types.ts";
+
+type Call = { command: string; args: Record<string, unknown> };
+
+function fakeDeps(replies: Record<string, unknown> = {}) {
+	const calls: Call[] = [];
+	const channel: ItemChannel = { onmessage: () => {} };
+	let releaseAttach: (() => void) | undefined;
+	let holdAttach = false;
+	const deps: StructuredDeps = {
+		invoke: async <T>(command: string, args: Record<string, unknown>) => {
+			calls.push({ command, args });
+			if (command === "structured_attach" && holdAttach) {
+				await new Promise<void>((r) => {
+					releaseAttach = r;
+				});
+			}
+			return (replies[command] ?? null) as T;
+		},
+		newChannel: () => channel,
+		pageGen: () => ({ pageGen: 4 }),
+		listen: vi.fn(async () => () => {}),
+	};
+	return {
+		deps,
+		calls,
+		channel,
+		hold: () => {
+			holdAttach = true;
+		},
+		release: () => releaseAttach?.(),
+	};
+}
+
+const live: StructuredStreamItem = { kind: "live" };
+const attached: StructuredStreamItem = {
+	kind: "attached",
+	sessionId: null,
+	running: false,
+	truncated: false,
+};
+
+describe("subscribeStructured", () => {
+	it("attaches with the harness id, a channel and the page generation", async () => {
+		const f = fakeDeps({ structured_attach: { attachId: 9 } });
+		await subscribeStructured("h1", () => {}, f.deps);
+		expect(f.calls).toEqual([
+			{
+				command: "structured_attach",
+				args: { harnessId: "h1", onItem: f.channel, pageGen: 4 },
+			},
+		]);
+	});
+
+	it("delivers items in order", async () => {
+		const f = fakeDeps({ structured_attach: { attachId: 9 } });
+		const got: StructuredStreamItem[] = [];
+		await subscribeStructured("h1", (i) => got.push(i), f.deps);
+		f.channel.onmessage(attached);
+		f.channel.onmessage({ kind: "ended", seq: 1, reason: "x" });
+		f.channel.onmessage(live);
+		expect(got.map((i) => i.kind)).toEqual(["attached", "ended", "live"]);
+	});
+
+	it("delivers items that arrive before the attach reply", async () => {
+		const f = fakeDeps({ structured_attach: { attachId: 9 } });
+		f.hold();
+		const got: StructuredStreamItem[] = [];
+		const pending = subscribeStructured("h1", (i) => got.push(i), f.deps);
+		f.channel.onmessage(attached);
+		f.release();
+		await pending;
+		expect(got).toEqual([attached]);
+	});
+
+	it("unsubscribe silences later items and detaches once with the attach id", async () => {
+		const f = fakeDeps({ structured_attach: { attachId: 9 } });
+		const got: StructuredStreamItem[] = [];
+		const unsubscribe = await subscribeStructured("h1", (i) => got.push(i), f.deps);
+		f.channel.onmessage(attached);
+		const first = unsubscribe();
+		f.channel.onmessage(live);
+		await first;
+		await unsubscribe();
+		expect(got).toEqual([attached]);
+		const detaches = f.calls.filter((c) => c.command === "structured_detach");
+		expect(detaches).toEqual([
+			{ command: "structured_detach", args: { harnessId: "h1", attachId: 9 } },
+		]);
+	});
+});
+
+describe("permissions and cancel", () => {
+	it("lists dialogs", async () => {
+		const f = fakeDeps({ structured_permissions: [] });
+		expect(await listStructuredPermissions("h1", f.deps)).toEqual([]);
+		expect(f.calls).toEqual([{ command: "structured_permissions", args: { harnessId: "h1" } }]);
+	});
+
+	it("answers with the request id as given", async () => {
+		const f = fakeDeps();
+		await answerStructuredPermission("h1", 7, { outcome: "selected", optionId: "allow" }, f.deps);
+		await answerStructuredPermission("h1", "7", { outcome: "cancelled" }, f.deps);
+		expect(f.calls).toEqual([
+			{
+				command: "structured_permission_answer",
+				args: {
+					harnessId: "h1",
+					requestId: 7,
+					outcome: { outcome: "selected", optionId: "allow" },
+				},
+			},
+			{
+				command: "structured_permission_answer",
+				args: { harnessId: "h1", requestId: "7", outcome: { outcome: "cancelled" } },
+			},
+		]);
+	});
+
+	it("cancels the turn", async () => {
+		const f = fakeDeps();
+		await cancelStructuredTurn("h1", f.deps);
+		expect(f.calls).toEqual([{ command: "structured_cancel_turn", args: { harnessId: "h1" } }]);
+	});
+
+	it("listens on the structured-permissions event", async () => {
+		const f = fakeDeps();
+		const cb = vi.fn();
+		await onStructuredPermissionsChanged(cb, f.deps);
+		expect(f.deps.listen).toHaveBeenCalledWith("skein://structured-permissions", cb);
+	});
+});
+
+describe("front end command", () => {
+	it("builds the exact command", () => {
+		expect(setHarnessFrontEndCommand("r", "h", "structured")).toEqual({
+			type: "setHarnessFrontEnd",
+			roomId: "r",
+			harnessId: "h",
+			frontEnd: "structured",
+		});
+	});
+
+	it("sends it through executeRoomCommands", async () => {
+		const drain = vi.fn(async () => {});
+		const execute = vi.fn(async () => ({ refused: [], revisions: [] }));
+		const deps: CommandDeps = { drain, execute };
+		await setHarnessFrontEnd("r", "h", "pty", deps);
+		expect(drain).toHaveBeenCalledOnce();
+		expect(execute).toHaveBeenCalledWith([
+			{ type: "setHarnessFrontEnd", roomId: "r", harnessId: "h", frontEnd: "pty" },
+		]);
+	});
+});

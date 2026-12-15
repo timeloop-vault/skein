@@ -37,6 +37,7 @@ flowchart LR
 | `git_watch_start` | `()` | `commands/git.rs` | `git_watch_start_impl` | ignored |
 | `git_head_watch_start` | `()` | `commands/git.rs` | `git_head_watch_start_impl` | ignored |
 | `design_watch_start` | `()` | `design/commands.rs` | same file, no `_impl` | ignored |
+| `structured_attach` (#938) | `StructuredStreamItem` | `commands/structured.rs` | `StructuredStream::attach` via `dispatch/structured.rs` | the sink is dropped and the subscriber removed |
 
 ## Binary reads
 
@@ -56,11 +57,12 @@ base64.
 `transport/streams.rs` has `SocketSink<T>`, the `StreamSink<T>` of a
 stream opened by a request on the socket. The connection chooses it from
 `Request::stream_kind()` and passes it to the handler as a `ClientStream`
-variant (`Unit`, `Pty`, `Claude`, `Opencode`). The command sees the same
+variant (`Unit`, `Pty`, `Claude`, `Opencode`, `Structured`). The command sees the same
 trait as with Tauri.
 
 - Encoding. A `PtyEvent::Data` is a `StreamBytes` frame with the chunk's
-  bytes. The other `PtyEvent`s, `ClaudeEvent`, `OpencodeEvent` and `()` are
+  bytes. The other `PtyEvent`s, `ClaudeEvent`, `OpencodeEvent`,
+  `StructuredStreamItem` and `()` are
   `StreamJson` frames. The codecs are in `skein-proto` `wire/stream.rs`.
 - `send` never blocks. It queues on the connection's outgoing queue and
   fails when the stream has ended, the connection is gone, an item is over

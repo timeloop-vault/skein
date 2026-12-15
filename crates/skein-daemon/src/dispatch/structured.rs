@@ -1,13 +1,15 @@
 //! The structured-mode group (#937): the open permission dialogs of a
 //! structured Claude harness, answering one, and stopping the turn. Errors
 //! read `<code>: <sentence>` so a client can branch on the code. Nothing here
-//! is an agent verb: an agent must never answer its own dialog.
+//! is an agent verb: an agent must never answer its own dialog. `attach` (#938)
+//! is the one command that takes a stream: the harness's update stream.
 
-use skein_proto::Response;
 use skein_proto::request::StructuredRequest;
 use skein_proto::structured::PermissionAnswer;
+use skein_proto::structured::StructuredAttached;
+use skein_proto::{RequestName, Response};
 
-use super::{Dispatcher, blocking, json};
+use super::{ClientStream, Dispatcher, blocking, json, missing_stream, reject_stream};
 use crate::acp::PermissionOutcome;
 
 /// The harness exists and its record is structured.
@@ -30,9 +32,33 @@ impl From<PermissionAnswer> for PermissionOutcome {
     }
 }
 
-pub(super) async fn dispatch(d: &Dispatcher, request: StructuredRequest) -> Response {
+pub(super) async fn dispatch(
+    d: &Dispatcher,
+    name: RequestName,
+    request: StructuredRequest,
+    stream: Option<ClientStream>,
+) -> Response {
     match request {
+        StructuredRequest::Attach { harness_id } => {
+            let sink = match stream {
+                Some(ClientStream::Structured(sink)) => sink,
+                Some(_) => return Err(format!("{name} needs a structured stream")),
+                None => return Err(missing_stream(name)),
+            };
+            structured_harness(d, &harness_id)?;
+            let attach_id = d.structured_stream.attach(&harness_id, sink);
+            json(&StructuredAttached { attach_id })
+        }
+        StructuredRequest::Detach {
+            harness_id,
+            attach_id,
+        } => {
+            reject_stream(name, stream.as_ref())?;
+            d.structured_stream.detach(&harness_id, attach_id);
+            json(&())
+        }
         StructuredRequest::Permissions { harness_id } => {
+            reject_stream(name, stream.as_ref())?;
             structured_harness(d, &harness_id)?;
             json(&d.structured.pending(&harness_id))
         }
@@ -41,6 +67,7 @@ pub(super) async fn dispatch(d: &Dispatcher, request: StructuredRequest) -> Resp
             request_id,
             outcome,
         } => {
+            reject_stream(name, stream.as_ref())?;
             structured_harness(d, &harness_id)?;
             let permissions = std::sync::Arc::clone(&d.structured);
             let outcome = PermissionOutcome::from(outcome);
@@ -54,6 +81,7 @@ pub(super) async fn dispatch(d: &Dispatcher, request: StructuredRequest) -> Resp
             json(&())
         }
         StructuredRequest::CancelTurn { harness_id } => {
+            reject_stream(name, stream.as_ref())?;
             structured_harness(d, &harness_id)?;
             let runner = std::sync::Arc::clone(&d.harness_runner);
             blocking(move || {
@@ -77,6 +105,9 @@ pub(super) async fn dispatch(d: &Dispatcher, request: StructuredRequest) -> Resp
 pub(super) fn yields(request: &StructuredRequest) -> bool {
     match request {
         StructuredRequest::PermissionAnswer { .. } | StructuredRequest::CancelTurn { .. } => true,
-        StructuredRequest::Permissions { .. } => false,
+        // Attach and detach only take the stream's own mutex; nothing awaits.
+        StructuredRequest::Permissions { .. }
+        | StructuredRequest::Attach { .. }
+        | StructuredRequest::Detach { .. } => false,
     }
 }
