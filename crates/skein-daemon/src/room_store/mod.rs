@@ -11,6 +11,7 @@
 mod apply;
 mod commands;
 mod edit;
+pub mod normalize;
 mod persist;
 mod structural;
 #[cfg(test)]
@@ -97,18 +98,40 @@ impl RoomStore {
     /// the replace. A persist failure returns before `load` runs, so a
     /// load-once latch inside it is not consumed. Returns the loader's
     /// outcome.
+    ///
+    /// The first fill of the process also normalises the loaded rooms
+    /// ([`normalize::normalize_loaded`], #785), so the store and the outcome
+    /// hold the normalised rooms; later loads never do, or a shell the user
+    /// started in this process would be undone by a reload. The changed rooms
+    /// are written at once. A failed write does not fail the load: they stay
+    /// dirty and the debounced write retries. No event and no revision bump:
+    /// no client has a baseline before the first fill. No observer runs here.
     pub fn load_with(
         &self,
         load: impl FnOnce() -> Result<LoadOutcome, String>,
     ) -> Result<LoadOutcome, String> {
         let mut st = self.shared.lock();
-        if st.loaded {
+        let first_fill = !st.loaded;
+        if !first_fill {
             self.shared.persist_or_rearm(&mut st)?;
         }
         let mut outcome = load()?;
+        let changed = if first_fill {
+            normalize::normalize_loaded(&mut outcome.rooms)
+        } else {
+            Vec::new()
+        };
         st.clear_dirty();
         st.rooms.clone_from(&outcome.rooms);
         st.loaded = true;
+        if !changed.is_empty() {
+            for id in &changed {
+                st.mark_room(id);
+            }
+            if let Err(e) = self.shared.persist_or_rearm(&mut st) {
+                tracing::error!(error = %e, rooms = changed.len(), "room_store: writing the normalised rooms failed; retrying in the background");
+            }
+        }
         // Under the same lock as the install, so the seq is valid for these rooms.
         outcome.seq = self.shared.events.current_seq();
         Ok(outcome)

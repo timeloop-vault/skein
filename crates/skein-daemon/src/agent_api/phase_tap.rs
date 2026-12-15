@@ -29,8 +29,8 @@ pub struct PhaseTap {
 }
 
 /// Is the Claude harness in post-exit-shell mode (#318)? The record says so
-/// (#752): its launch mode is `Shell`. Boot preparation migrates a legacy
-/// record (no `launch`, `cmd[0]` not `claude`) before anything spawns, so the
+/// (#752): its launch mode is `Shell`. The first rooms load of a process
+/// normalises a legacy record (no `launch`, `cmd[0]` not `claude`, #785), so the
 /// argv is no longer read here. A record with no argv at all is still treated
 /// as shell mode, as the webview's `noteSpawn` did.
 fn in_shell_mode(h: &Harness) -> bool {

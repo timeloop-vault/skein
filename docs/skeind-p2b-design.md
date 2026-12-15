@@ -30,7 +30,7 @@ It absorbs three thin-client issues of epic #751 that say "with #584":
 
 It leaves two things alone. The network transport and device tokens
 are #585. The client becoming a pure projection of daemon state is
-#758, which depends on #757 and is not part of this work. #785 removes
+#758, which depends on #757 and is not part of this work. #785 removed
 boot preparation after #758.
 
 ## Goals and Non-goals
@@ -1454,11 +1454,12 @@ has been built yet). The lock is released last, after the log guard drops.
 
 `skeind` starts the open rooms' harnesses itself, at daemon start, with no
 client. A client that disconnects only detaches its view; the PTYs keep
-running. On a fresh data dir there is nothing to start. Boot preparation
-runs on the first rooms load that returns a room (see "Desired run state"
-in `skeind-p2-design.md`), but since #956 a successful load that returns no
-rooms arms the runner's worker too, so a room created after an empty boot
-is started by the worker without waiting for a client's load.
+running. On a fresh data dir there is nothing to start. Since #785 there is
+no boot preparation: the store normalises records on its first fill (see
+"Boot preparation removed (#785)" in `skeind-p2-design.md`), and every
+successful load, including one that returns no rooms (#956), pokes the
+runner's worker, so a room created after an empty boot is started by the
+worker without waiting for a client's load.
 
 ### Logging
 

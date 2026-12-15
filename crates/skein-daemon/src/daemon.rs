@@ -16,7 +16,6 @@ use std::sync::Arc;
 use crate::agent_api::AgentApiState;
 use crate::agent_api::phase_tap::PhaseTap;
 use crate::agent_api::state::{AgentApiEndpoint, AgentApiStateArgs};
-use crate::boot_resume::BootResume;
 use crate::client_router::ClientRouter;
 use crate::db::Database;
 use crate::design::PreviewState;
@@ -40,6 +39,7 @@ use crate::prompt_delivery::supervisor_facts::mail_state_for;
 use crate::prompt_delivery::{DaemonEnv, DeliveryHandle, DeliveryService, RunnerPty};
 use crate::pty::PtyManager;
 use crate::room_store::RoomStore;
+use crate::rooms_load::RoomsLoader;
 use crate::spawn_env::state::SpawnEnvState;
 use crate::structured::permission_seams::{DiskSubagents, WeakRunner};
 use crate::structured::permissions::{PermissionsDeps, StructuredPermissions};
@@ -165,8 +165,8 @@ pub struct Daemon {
     pub db: Arc<Database>,
     /// The authoritative in-memory rooms (#729), filled by `rooms::load_rooms`.
     pub rooms: Arc<RoomStore>,
-    /// Once-per-process boot preparation of the rooms (#731); load through it.
-    pub boot_resume: Arc<BootResume>,
+    /// The rooms load (#731, #785); load through it.
+    pub rooms_loader: Arc<RoomsLoader>,
     /// Starts and stops harnesses from their records (#731).
     pub harness_runner: Arc<HarnessRunner>,
     /// The open permission dialogs of structured harnesses (#937); the same
@@ -214,24 +214,24 @@ pub struct Daemon {
 }
 
 impl Daemon {
-    /// Start with no client (#759): load the stored rooms and prepare them
+    /// Start with no client (#759): load the stored rooms
     /// (what a client's `db_load_rooms` does), after which the runner's worker
-    /// starts every PTY harness of every open room. Blocking (the load probes
-    /// sessions): run it off the executor, inside the tokio runtime. Safe to
+    /// starts every PTY harness of every open room. Blocking (sqlite): run it
+    /// off the executor, inside the tokio runtime. Safe to
     /// call more than once and beside a client's load; see
-    /// [`BootResume::start_rooms`].
+    /// [`RoomsLoader::start_rooms`].
     ///
     /// # Errors
     /// The load failed; a client's own load retries.
     pub fn start_rooms(&self) -> Result<(), String> {
-        self.boot_resume.start_rooms(&self.db, &self.rooms)
+        self.rooms_loader.start_rooms(&self.db, &self.rooms)
     }
 
     /// [`start_rooms`](Self::start_rooms) as an owned closure, for an embedder
     /// that moves the daemon's pieces out before it starts.
     pub fn rooms_starter(&self) -> impl FnOnce() -> Result<(), String> + Send + 'static {
         let (boot, db, rooms) = (
-            Arc::clone(&self.boot_resume),
+            Arc::clone(&self.rooms_loader),
             Arc::clone(&self.db),
             Arc::clone(&self.rooms),
         );
@@ -498,7 +498,6 @@ impl Daemon {
             }
         };
 
-        let boot_probe_env = Arc::clone(&boot_env);
         // #731: the runner drives the same managers the app manages (clones
         // share their registries) and hears of every applied room batch.
         let harness_runner = Arc::new(HarnessRunner::new(RunnerDeps {
@@ -556,24 +555,15 @@ impl Daemon {
                 tracing::error!("agent api: daemon handles were already set");
             }
         }
-        // #753/#755: a retried boot preparation leaves a harness that has a
-        // process, or a spawn in flight, alone (called under the store lock).
-        let boot_resume = Arc::new(BootResume::new(
-            boot_probe_env,
-            {
-                let runner = Arc::clone(&harness_runner);
-                Arc::new(move |id: &str| runner.is_busy(id))
-            },
-            // #759: a finished load has the worker start the open rooms.
-            {
-                let weak = Arc::downgrade(&harness_runner);
-                Arc::new(move || {
-                    if let Some(runner) = weak.upgrade() {
-                        runner.request_reconcile();
-                    }
-                })
-            },
-        ));
+        // #759: a finished load has the worker start the open rooms.
+        let rooms_loader = Arc::new(RoomsLoader::new({
+            let weak = Arc::downgrade(&harness_runner);
+            Arc::new(move || {
+                if let Some(runner) = weak.upgrade() {
+                    runner.request_reconcile();
+                }
+            })
+        }));
         Ok(Self {
             phase,
             plan_usage,
@@ -584,7 +574,7 @@ impl Daemon {
             structured,
             structured_stream,
             delivery,
-            boot_resume,
+            rooms_loader,
             db: state.db,
             pty: state.pty,
             sidecars: state.sidecars,

@@ -26,6 +26,7 @@ mod failure;
 mod intents;
 mod launch_owned;
 mod load;
+mod normalize;
 mod owned_fields;
 mod patches;
 mod persistence;

@@ -113,7 +113,7 @@ fn a_shell_without_a_claim_drops_the_ping() {
 }
 
 /// Shell mode is the record's launch mode, not the text of `cmd`: a legacy
-/// record that boot preparation has not migrated is not read by argv0.
+/// record that the first-fill normalisation (#785) has not migrated is not read by argv0.
 #[test]
 fn shell_mode_does_not_come_from_the_argv_text() {
     let x = fx("claude", &["bash"], None);

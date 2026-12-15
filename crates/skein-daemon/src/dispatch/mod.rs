@@ -21,7 +21,6 @@ use skein_proto::{Request, RequestName, Response};
 
 use crate::agent_api::AgentApiState;
 use crate::agent_api::state::AgentApiEndpoint;
-use crate::boot_resume::BootResume;
 use crate::daemon::Daemon;
 use crate::db::Database;
 use crate::design::PreviewState;
@@ -39,6 +38,7 @@ use crate::opencode_sidecar::OpencodeSidecarManager;
 use crate::prompt_delivery::DeliveryHandle;
 use crate::pty::{PtyEvent, PtyManager};
 use crate::room_store::RoomStore;
+use crate::rooms_load::RoomsLoader;
 use crate::spawn_env::state::SpawnEnvState;
 use crate::stream_sink::StreamSink;
 use crate::structured::permissions::StructuredPermissions;
@@ -112,7 +112,7 @@ pub enum ClientStream {
 pub struct Dispatcher {
     pub(crate) db: Arc<Database>,
     pub(crate) rooms: Arc<RoomStore>,
-    pub(crate) boot_resume: Arc<BootResume>,
+    pub(crate) rooms_loader: Arc<RoomsLoader>,
     /// Shares its watch table with the daemon's own `WatcherManager`.
     pub(crate) watcher: WatcherManager,
     /// The daemon's settings state (the same `Arc`).
@@ -162,7 +162,7 @@ impl Dispatcher {
         Self {
             db: Arc::clone(&d.db),
             rooms: Arc::clone(&d.rooms),
-            boot_resume: Arc::clone(&d.boot_resume),
+            rooms_loader: Arc::clone(&d.rooms_loader),
             watcher: d.watcher.clone(),
             spawn_env: Arc::clone(&d.spawn_env),
             harness_config: d.harness_config.clone(),

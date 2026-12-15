@@ -31,6 +31,7 @@ mod derived_boot;
 mod desired;
 mod hermes_work;
 mod lifecycle;
+mod old_records;
 mod opencode_port;
 mod phase;
 mod record_race;

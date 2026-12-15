@@ -10,7 +10,7 @@ pub fn fresh_db() -> (TempDir, Database) {
 }
 
 /// Make every later room write fail: drops the table the rows live in.
-#[allow(dead_code)] // used by the boot-resume tests only
+#[allow(dead_code)] // used by the rooms-load tests only
 pub fn break_room_writes(db: &Database) {
     db.conn
         .lock()
@@ -19,7 +19,7 @@ pub fn break_room_writes(db: &Database) {
 }
 
 /// Undo `break_room_writes`: the table is back, empty.
-#[allow(dead_code)] // used by the boot-resume tests only
+#[allow(dead_code)] // used by the rooms-load tests only
 pub fn repair_room_writes(db: &Database) {
     Database::init_schema(&db.conn.lock()).unwrap();
 }
