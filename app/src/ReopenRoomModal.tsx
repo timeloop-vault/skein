@@ -45,7 +45,7 @@ interface ReopenRoomModalProps {
 	allRooms: Room[];
 	onReopen: (id: string) => void;
 	// #89: permanently remove archived rooms from state (and, via the
-	// autosave, from the DB).
+	// delete room command, from the DB).
 	onDelete: (ids: readonly string[]) => void;
 	// #89: re-insert rooms dropped by `onDelete`, for the undo window.
 	onRestore: (rooms: Room[]) => void;

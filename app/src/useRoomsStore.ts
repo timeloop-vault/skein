@@ -1,13 +1,13 @@
 // Room lifecycle + persistence state, extracted out of App.tsx (#19) —
 // pure move, no behaviour change. Owns the `rooms` array itself (hydrate
-// from sqlite on boot, autosave on every change, #167 quarantine/backup
+// from sqlite on boot, daemon-driven changes after that, #167 quarantine/backup
 // surfacing), the active-room/harness selection, per-room folder-missing
 // tracking (#164), and the close/unarchive/delete/restore room lifecycle.
 // App.tsx destructures the return value at the spot this state used to be
 // declared.
 //
 // #459: the state and refs stay here; the behaviour is split by the
-// question a reader has — useRoomsHydrate (boot load, autosave, repo
+// question a reader has — useRoomsHydrate (boot load, repo
 // metadata sync), useRoomsArchive (close / unarchive / delete / retire)
 // and useRoomsRepoIdentity (missing-folder recovery, #418 identity
 // actions) — over roomsStoreProbe (the non-React probes).
@@ -61,8 +61,8 @@ export function useRoomsStore(
 	archivedRoomsRef.current = archivedRooms;
 
 	// Phase 3: hydrate rooms from sqlite on boot. Until that round-trips,
-	// `loaded` stays false and the auto-save effect stays parked —
-	// otherwise the empty initial state would clobber the DB before we read it.
+	// `loaded` stays false and the rooms state is not installed —
+	// the empty initial state must never stand in for rooms not yet read.
 	const [loaded, setLoaded] = useState(false);
 	// #767: remember the active room for the next launch. Parked until
 	// loaded so the boot "" never overwrites the pref.
@@ -70,8 +70,8 @@ export function useRoomsStore(
 		if (loaded && activeRoomId) saveLastActiveRoom(activeRoomId);
 	}, [loaded, activeRoomId]);
 	// #167: the boot load failed wholesale (sqlite open/read error).
-	// While set, `loaded` stays false so the autosave stays parked —
-	// the empty in-memory state must never overwrite the unread DB —
+	// While set, `loaded` stays false and no rooms state is installed —
+	// the empty in-memory state must never stand in for the unread DB —
 	// and the boot shell shows a retry surface instead of a blank pane.
 	const [loadFailed, setLoadFailed] = useState<string | null>(null);
 	// #167: rows the backend quarantined during an otherwise-good load.
@@ -119,15 +119,15 @@ export function useRoomsStore(
 	const folderCheckTokenRef = useRef(new Map<string, number>());
 	// #167: once any hydrate has succeeded, a late rejection from a
 	// concurrent sibling call (dev StrictMode double-mount) must not
-	// set loadFailed — that would park the autosave for the whole
+	// set loadFailed — that would show the failure for the whole
 	// session with no visible surface (the retry card only renders
 	// pre-load).
 	const hydratedOnceRef = useRef(false);
 	// #294: mirrors `loaded`, set at the exact same call site — unlike
-	// `hydratedOnceRef` (flipped earlier, before the resume
-	// await chain), this is only true once `rooms` actually holds
-	// the hydrated set. A live click-listener poke that lands in that
-	// gap must not drain against the still-empty `roomsRef`.
+	// `hydratedOnceRef` (flipped as soon as the load returns), this is
+	// only true once `rooms` actually holds the hydrated set. A live
+	// click-listener poke (the open-request drain) that lands in that
+	// gap must not run against the still-empty `roomsRef`.
 	const loadedRef = useRef(false);
 	// #164: re-check a single room and flip its membership in
 	// `missingFolders` if the answer changed. Used on unarchive and
@@ -160,7 +160,6 @@ export function useRoomsStore(
 	const { syncRepoMeta, hydrateRooms, flushRoomsSave } = useRoomsHydrate({
 		rooms,
 		loaded,
-		loadFailed,
 		setRooms,
 		setActiveRoomId,
 		setLoaded,

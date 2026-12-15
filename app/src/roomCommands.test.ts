@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-vi.mock("./roomsFlush.ts", () => ({ drainRoomsBounded: vi.fn() }));
 
 import {
 	type CommandDeps,
@@ -21,7 +20,6 @@ function deps(refused: { index: number; reason: string }[] = []) {
 	const order: string[] = [];
 	const sent: RoomCommand[][] = [];
 	const d: CommandDeps = {
-		drain: vi.fn(async () => void order.push("drain")),
 		execute: vi.fn(async (commands) => {
 			order.push("execute");
 			sent.push(commands);
@@ -35,10 +33,10 @@ const harness = (id: string, kind: Harness["kind"]): Harness =>
 	({ id, kind, name: id, cmd: [kind] }) as unknown as Harness;
 
 describe("requestRestart", () => {
-	it("drains the room sync, then sends exactly one restartHarness command", async () => {
+	it("sends exactly one restartHarness command", async () => {
 		const { d, order, sent } = deps();
 		await requestRestart("r1", "h1", d);
-		expect(order).toEqual(["drain", "execute"]);
+		expect(order).toEqual(["execute"]);
 		expect(sent).toEqual([[{ type: "restartHarness", roomId: "r1", harnessId: "h1" }]]);
 	});
 
@@ -61,10 +59,10 @@ describe("restartCommandsFor / executeRoomCommands", () => {
 		]);
 	});
 
-	it("sends the repoint's restarts in one batch after the drain", async () => {
+	it("sends the repoint's restarts in one batch", async () => {
 		const { d, order, sent } = deps();
 		await executeRoomCommands(restartCommandsFor(room), d);
-		expect(order).toEqual(["drain", "execute"]);
+		expect(order).toEqual(["execute"]);
 		expect(sent).toHaveLength(1);
 		expect(sent[0]).toHaveLength(2);
 	});
@@ -72,7 +70,6 @@ describe("restartCommandsFor / executeRoomCommands", () => {
 	it("sends nothing for an empty batch", async () => {
 		const { d } = deps();
 		await executeRoomCommands([], d);
-		expect(d.drain).not.toHaveBeenCalled();
 		expect(d.execute).not.toHaveBeenCalled();
 	});
 });
@@ -114,17 +111,18 @@ describe("executeRoomCommands ordering", () => {
 	const outcome = { refused: [], revisions: [] };
 	const cmd = (id: string) => restartCommand("r", id);
 
-	it("executes in call order even when the first drain is slower", async () => {
+	it("executes in call order even when the first execute is slower", async () => {
 		const order: string[] = [];
 		let releaseFirst: () => void = () => {};
 		const slow: CommandDeps = {
-			drain: () => new Promise<void>((r) => (releaseFirst = r)),
 			execute: async (c) => {
-				order.push(c[0]?.type === "restartHarness" ? c[0].harnessId : "?");
+				const id = c[0]?.type === "restartHarness" ? c[0].harnessId : "?";
+				if (id === "first") await new Promise<void>((r) => (releaseFirst = r));
+				order.push(id);
 				return outcome;
 			},
 		};
-		const fast: CommandDeps = { ...slow, drain: () => Promise.resolve() };
+		const fast: CommandDeps = slow;
 		const a = executeRoomCommands([cmd("first")], slow);
 		const b = executeRoomCommands([cmd("second")], fast);
 		await Promise.resolve();
@@ -135,11 +133,10 @@ describe("executeRoomCommands ordering", () => {
 
 	it("a rejected call does not block or fail the next one", async () => {
 		const failing: CommandDeps = {
-			drain: () => Promise.reject(new Error("boom")),
-			execute: vi.fn(),
+			execute: vi.fn(async () => Promise.reject(new Error("boom"))),
 		};
 		const execute = vi.fn(async () => outcome);
-		const ok: CommandDeps = { drain: () => Promise.resolve(), execute };
+		const ok: CommandDeps = { execute };
 		const a = executeRoomCommands([cmd("a")], failing);
 		const b = executeRoomCommands([cmd("b")], ok);
 		await expect(a).rejects.toThrow("boom");

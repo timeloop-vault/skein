@@ -26,7 +26,6 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useCallback, useRef } from "react";
 import { claudeVersionStore } from "./claudeVersionStore.ts";
-import { markClosing, unmarkClosing } from "./closingHarnesses.ts";
 import { confirmDialog } from "./confirmDialog.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import type { DesignDevice } from "./designDevice.ts";
@@ -174,15 +173,12 @@ export function useHarnessActions(
 		const proceed = () => {
 			// #758 batch 3: the daemon closes it; the record leaves state on
 			// rooms-changed. Local forgets only once it succeeded.
-			// Until the echo removes it, the legacy sync must not write it back.
-			markClosing(harnessId);
 			requestCloseHarness(roomId, harnessId)
 				.then(() => {
 					claudeVersionStore.forget(harnessId);
 					forgetReported(harnessId);
 				})
 				.catch((err: unknown) => {
-					unmarkClosing(harnessId);
 					console.warn("[skein] close harness refused:", err);
 				});
 		};

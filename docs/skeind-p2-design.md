@@ -30,7 +30,7 @@ paragraph above is the state at #583.
 | opencode port, sidecar | Daemon since slice 2 (#730); before it, the frontend | Until #754 the port was allocated inside the argv commands; since #754 the argv commands pick none and the spawn picks it (`SpawnPlan::from_record`) and reports `opencodePort`. The spawn (`ensure_running` since slice 3, `pty_spawn` before) probes the version and starts the sidecar. `opencodeV2Spawn.ts` is gone |
 | Spawn and kill of the PTY | Daemon since slice 3 (#731); before it, the frontend | `harness_runner/`: spawns from the stored record on first request, stops when the record goes. `useTerminalSpawn.ts` asks, attaches and detaches |
 | PTY output | Replaceable sink per PTY | `pty/sink_slot.rs`. No ring buffer in the daemon (#584); with no sink attached output is dropped |
-| Room and harness records | Daemon since slice 1 (#729); before it, the frontend saved wholesale | `RoomStore` (`room_store/`); clients send mutations through `rooms_apply`. `db_save_rooms` and `roomsSaveScheduler.ts` are gone |
+| Room and harness records | Daemon since slice 1 (#729); before it, the frontend saved wholesale | `RoomStore` (`room_store/`); clients sent mutations through `rooms_apply` (since #758 batch 5 the app sends room commands only). `db_save_rooms` and `roomsSaveScheduler.ts` are gone |
 | Boot resume | Daemon since slice 3 (#731); before it, the frontend | `boot_resume.rs`: launch migration, shell claims, a legacy opencode cmd cleanup (a fresh opencode port until #754); retried until it succeeds (#753), saved under origin `daemon-boot`. `useRoomsHydrate.ts` keeps the folder and identity gates |
 | Adapters (Claude JSONL, opencode SSE, Hermes) | Daemon attaches them after a spawn (slice 3); the client still attaches its own Claude and opencode event channels, teed into the daemon's phase sink, for non-phase consumers (slice 4) | `harness_runner/adapters.rs`, `terminalSpawnAdapters.ts` |
 | Transition log (`harness_events`), action rows (`harness_actions`) | Daemon: action rows since slice 3, the transition log since slice 4 | `harness_phase/stream.rs`, `useHarnessActions.ts` |
@@ -489,7 +489,8 @@ two the remote always wins. See "Daemon-owned fields (#755)".
 - The client subscribes to `skein://rooms-changed` at mount, not after
   load. Events from other clients that arrive during the load are
   buffered and replayed when the loaded rooms are installed
-  (`beginHydrate` / `finishHydrate` in `roomsSync.ts`), so none is
+  (`beginHydrate` / `finishHydrate`, in `roomsSync.ts` at the time, now
+  `roomsProjection.ts`), so none is
   merged against an empty list. An event emitted before the listener
   has registered is not seen; the load that follows reflects it.
 
@@ -1780,7 +1781,8 @@ daemon. `PROTO_VERSION` is 10 (eight new room commands, the table above; 11 sinc
   writes `cmd`. `RenameHarness` and `SetActiveHarness` still have none. Batch 3 gave `RenameHarness` a caller.)
 
 Figure: the room-write path for this domain, before and after. Renders the
-text above; the text is authoritative.
+text above; the text is authoritative. The Before path shown (`diffRooms`,
+`rooms_apply`) was removed in batch 5.
 
 ```mermaid
 flowchart TD
@@ -1802,7 +1804,8 @@ flowchart TD
    so the runner could act on a claim the webview had already changed.
 2. After: the webview states an intent, the daemon applies it under the
    store lock and the webview only mirrors the result.
-3. The other domains still use the Before path until batches 2 to 5.
+3. The other domains still used the Before path until batches 2 to 5. The
+   Before side (`diffRooms`, `rooms_apply`) was removed in batch 5.
 
 Known limits after batch 1, both decided with the user on 2026-12-15:
 
@@ -1816,7 +1819,7 @@ Known limits after batch 1, both decided with the user on 2026-12-15:
 - The client half of #932 is unused: nothing calls `requestShellRespawn`
   or `needsShellRespawn`, so `runShell` is never sent on an ensure
   (`shellRespawn.ts`, `takeShellRespawn` in `useTerminalSpawn.ts`,
-  `runShell` in `harnessEnsure.ts`). Batch 5 removes it.
+  `runShell` in `harnessEnsure.ts`). Batch 5 removed it.
 
 ## Thin client G, batch 2 (#758): room lifecycle
 
@@ -1893,7 +1896,8 @@ FAILED `git_inspect_folder` keeps the old root.
   harness: `desiredRun`, `restartGen`, `frontEnd` and `shellClaim`
   (`clear_daemon_owned`), and the room `revision` is reset, as for any new room. The
   `launch` field is kept.
-- A narrow race in the legacy sync remains until batch 5. If a legacy
+- (Gone in batch 5, with the sync.) A narrow race in the legacy sync remained
+  after this batch. If a legacy
   `rooms_apply` is in flight when a command's event arrives, the next diff
   can send the old value back once (`roomsSync.ts`). Commands drain the sync
   first, which makes it rare.
@@ -1904,7 +1908,8 @@ FAILED `git_inspect_folder` keeps the old root.
   focuses the room.
 
 Figure: the room-lifecycle write path after batch 2. Renders the text above;
-the text is authoritative.
+the text is authoritative. The legacy sync nodes (`drain legacy sync`,
+`roomsSync rebase`, `legacy rooms_apply`) were removed in batch 5.
 
 ```mermaid
 flowchart TD
@@ -2013,8 +2018,8 @@ It cannot be dropped from new records yet:
 - The legacy `rooms_apply` sync still carries `activeHarnessId`, attention,
   `pendingNotifications` and todos (batch 4 moved them to commands, see
   "Thin client G, batch 4"). The same narrow race as in
-  batch 2 applies to them. Removing `roomMutations`, `roomsSync`,
-  `roomsRebase` and `roomChanges` is batch 5.
+  batch 2 applies to them. Batch 5 removed `roomMutations`, `roomsSync` and
+  `roomsRebase` (`roomChanges` stays, as the event applier).
 - `cmd` is still part of the new record (see above). Decided: it stays
   client-supplied on the new record only for now; full daemon ownership is a
   later step.
@@ -2031,7 +2036,8 @@ It cannot be dropped from new records yet:
   where it turns a diff into the mutations it sends, keeps the old version of
   such a harness in its baseline (so an edit dropped before a failed close
   still syncs later) and forgets an id once the harness has left the rooms
-  state. No daemon change. It goes away with the legacy sync in batch 5.
+  state. No daemon change. It went away with the legacy sync in batch 5: the
+  client no longer sends whole records, so there is nothing to guard.
 - Left for batch 4 (done there, see "The empty pane"): a local
   `activeHarnessId` switch to a harness that is being or has been closed (for
   example a toast click) can leave the room's active harness pointing at a
@@ -2042,7 +2048,8 @@ It cannot be dropped from new records yet:
   message in terms of argv.
 
 Figure: the harness-lifecycle write path after batch 3. Renders the text
-above; the text is authoritative.
+above; the text is authoritative. The legacy sync nodes shown were removed in
+batch 5.
 
 ```mermaid
 flowchart TD
@@ -2072,7 +2079,9 @@ flowchart TD
 6. A patch refused as `stale_revision` reads the revision through
    `rooms_list` and goes round again, up to three attempts.
 7. The legacy `rooms_apply` path still reaches the store for the fields that
-   have not moved (dashed).
+   have not moved (dashed). Batch 3's own text; batch 5 removed `roomsSync`,
+   `rooms_apply` and the drain, so the dashed path and the "drain legacy sync"
+   step no longer exist.
 
 ### Live checks
 
@@ -2206,7 +2215,7 @@ fields.
 Each queued step computes its list from the latest known one, sends it, and
 then waits (25 ms poll, 3 s at most) until the rooms state shows the sent
 list. The comparison (the wait and the no-op check) ignores key order
-(`deepEqual` from `roomMutations.ts`), because the daemon stores todos as JSON
+(`deepEqual`, now in `roomsWire.ts`; it lived in `roomMutations.ts` until batch 5), because the daemon stores todos as JSON
 values with sorted keys and the list comes back reordered; a plain
 `JSON.stringify` comparison never matched and every write waited the full 3 s.
 On timeout the step warns and the sent list is carried to the next
@@ -2243,15 +2252,17 @@ Removing the last todo sends `[]`. Global todos are not touched
   2 s) and flushed on close, as before.
 - Each patch bumps the room revision, so a burst of badge changes raises it
   as well.
-- The legacy sync still exists: `rooms_apply` (`useRoomsSync.ts`,
-  `roomsSync.ts`), `roomMutations`, `roomsRebase`, `roomChanges` and
-  `closingHarnesses.ts` are removed in batch 5. The webview has no local write
-  left for these fields. The only `setRooms` callers in `app/src` outside
-  tests are `useRoomsHydrate.ts` (installing the loaded rooms, two places) and
-  `useRoomsSync.ts` (rebasing an event onto the state).
+- At the end of batch 4 the legacy sync still existed: `rooms_apply`
+  (`useRoomsSync.ts`, `roomsSync.ts`), `roomMutations`, `roomsRebase` and
+  `closingHarnesses.ts`. Batch 5 removed them (see "Thin client G, batch 5").
+  The webview had no local write left for these fields. The only `setRooms`
+  callers in `app/src` outside tests were `useRoomsHydrate.ts` (installing the
+  loaded rooms, two places) and `useRoomsSync.ts` (rebasing an event onto the
+  state); the second is now `useRoomsProjection.ts`.
 
 Figure: the view-field write path after batch 4. Renders the text above; the
-text is authoritative.
+text is authoritative. The `roomsSync rebase` node is the legacy path, removed
+in batch 5; the projection took its place.
 
 ```mermaid
 flowchart TD
@@ -2307,6 +2318,138 @@ flowchart TD
 - Have an agent create a room: its attention mark clears when you open it.
 - Todos: add two quickly, add then tick, add a note, remove the last one, then
   reload and see them persist. Repeat in two rooms and check they stay apart.
+
+## Thin client G, batch 5 (#758): remove the legacy room sync
+
+After batch 4 the webview wrote no room field locally, so the whole-record
+sync had nothing left to send. Batch 5 removed it. The webview's `rooms`
+state is now the daemon's snapshot (`db_load_rooms`) plus the
+`skein://rooms-changed` stream, and nothing else. No wire change: the daemon
+still answers the `rooms` request `apply` (`RoomsRequest::Apply`) and
+`RunnerRequest::EnsureRunning` still carries `run_shell`, but the app sends
+neither. `PROTO_VERSION` stays 11.
+
+### What was removed
+
+| Removed | What it did |
+| --- | --- |
+| `roomMutations.ts` (`diffRooms`) and `roomStoreModel.testutil.ts` | Turned a change of `rooms` state into whole-record mutations; the test model |
+| `roomsSync.ts`, `roomsRebase.ts`, `useRoomsSync.ts` | Sent those mutations through `rooms_apply`, rebased events onto local state, dropped own-origin events |
+| `closingHarnesses.ts` | Batch 3's guard against a legacy `putHarness` bringing a closing harness back |
+| The Tauri command `rooms_apply` | The app's send path for the sync |
+| `registerRoomsDrainer` and `drainRoomsBounded` | Made a room command or an ensure wait for the sync to send first |
+| The sync's own client id and the own-origin event filter | Skipped the echo of its own `rooms_apply` |
+| `shellRespawn.ts`, `takeShellRespawn` in `useTerminalSpawn.ts`, `runShell` in `harnessEnsure.ts`, the `run_shell` parameter of the Tauri command `harness_ensure_running` | The unused client half of #932 (see batch 1's known limits). The command still builds the daemon request with `run_shell: None` |
+
+Their tests went with them. `spawnGen` was already gone from the code
+before this batch.
+
+### What exists now
+
+- `roomsWire.ts`: the inbound types (`RoomChange`, `RoomsChanged`), the event
+  name `ROOMS_CHANGED_EVENT` and `deepEqual` (key order ignored).
+- `roomChanges.ts`: `applyRoomChanges`, which applies `roomPut`,
+  `roomRemoved` and `roomsOrder`. It keeps the same object for a room or
+  harness that did not change.
+- `roomsProjection.ts`: pure, no React and no Tauri. `begin()` starts
+  buffering events and clears the watermark (calling it again is the retry
+  of a failed load). `finish(rows, seq)` records the load's event seq as the
+  watermark, drops buffered events stamped at or below it, applies the rest
+  in arrival order and returns the rooms. After that, `apply(event)` returns
+  a pure state updater, or null for an empty event or one the load already
+  covers.
+- `useRoomsProjection.ts`: the `rooms-changed` listener (subscribed once at
+  mount, consulted outside any `setRooms` updater), the flusher and the page
+  hide flush. It exposes `beginHydrate`, `finishHydrate` and `flushRoomsSave`.
+
+`setRooms` is called only by `useRoomsHydrate.ts` (the snapshot, two places)
+and `useRoomsProjection.ts` (events). Every `rooms-changed` event is applied,
+whatever its origin, including the ones caused by this webview's own room
+commands. `origin` is informational.
+
+### Flush
+
+The daemon debounces non-structural writes (500 ms, max 2 s) for every write
+path. Window close, Cmd+Q, updater install and page hide therefore still call
+`rooms_flush`, through `roomsFlush.ts` (`flushRoomsBounded`, bounded to 1.5 s
+so an exit path never hangs). There is no client-side queue left to drain
+first. A room command that has not reached the daemon when the app quits is
+not waited for, except where its sender awaits it.
+
+### Races that are gone
+
+- Batch 2's legacy-sync revert race (a diff sending an old value back after a
+  command's event) and batch 3's closing-harness race existed only because
+  the client sent whole records. It sends none now.
+
+### Known limits
+
+- `rooms-changed` has no gap or out-of-order handling. Events are applied in
+  arrival order and checked only against the load's watermark. This was
+  already so.
+- The event seq restarts with the daemon. A client that outlives its daemon
+  must hydrate again; the watermark is reset only by `begin()`.
+- `requestedActiveHarness.ts` and the in-flight tracking in
+  `viewFieldWrites.ts` and `todos/todoWrites.ts` stay. They cover the time
+  between sending a command and its event, which is a property of the
+  projection and not of the legacy sync.
+- A failed room command is still handled at each call site. A failed todo
+  write, for example, only logs a console warning.
+- The daemon's `rooms` `apply` request and `run_shell` on the ensure request
+  are unused by the app. They stay for tests and other clients.
+
+Figure: the rooms state after batch 5. Renders the text above; the text is
+authoritative.
+
+```mermaid
+flowchart TD
+    A["webview action"] --> B["room command builders, roomPatch.ts"]
+    B --> C[rooms_execute]
+    C --> D["RoomStore under the lock"]
+    X["daemon edits: session, boot, agent verbs"] --> D
+    D --> E[rooms-changed, with seq]
+    E --> F["useRoomsProjection listener"]
+    F --> G{"roomsProjection.apply"}
+    G -- "hydrating" --> Q["buffer"]
+    G -- "seq at or below watermark" --> Z["dropped, covered by the load"]
+    G -- "newer" --> H["applyRoomChanges"]
+    H -- "setRooms" --> S["rooms state"]
+    L["db_load_rooms: rows and seq"] --> M["useRoomsHydrate: finish(rows, seq)"]
+    Q --> M
+    M -- "setRooms" --> S
+    D -. "non-structural writes, debounced" .-> W["rooms_flush on exit or page hide"]
+```
+
+1. The webview action builds a room command and sends it with
+   `rooms_execute`. The state does not change yet.
+2. The `RoomStore` applies it under its lock. Daemon-side edits (session
+   capture, boot preparation, agent verbs) reach the store the same way.
+3. The store broadcasts `rooms-changed`, stamped with the per-daemon seq.
+4. The listener in `useRoomsProjection.ts` gives the event to
+   `roomsProjection.apply`. While the page is hydrating the event is
+   buffered. An event at or below the load's watermark is dropped. A newer
+   one becomes a state updater built on `applyRoomChanges`.
+5. Hydrate asks `db_load_rooms` for rows and the seq, and
+   `finish(rows, seq)` returns the rows with the buffered newer events
+   applied in order.
+6. The state changes only from step 4 or 5. Non-structural writes persist on
+   the daemon's debounce, and `rooms_flush` asks it to write them out when
+   the app exits or the page hides.
+
+### Live checks
+
+- Two windows or clients: each sees the other's rename, reorder, archive and
+  harness add and close.
+- Reload the webview mid-session: the rooms come back identical.
+- Archive a room and reopen it.
+- Add and close a harness of each kind, including closing one while a
+  notification badge is pending on it.
+- Edit todos quickly in succession.
+- Change something non-structural (a todo or a badge), quit at once with
+  Cmd+Q or by closing the window, relaunch and see it kept.
+- Enter on an exited pane still opens the shell, and Restart harness returns
+  to the tool.
+- Kill skeind while the app runs, then check the rooms after it reconnects.
 
 ## Desired run state and two-way reconcile (#759)
 
@@ -2465,7 +2608,9 @@ The wrapper uses its own client id, `<uuid>:commands`. The sync controller
 drops events whose origin is its own client id, as the echo of its own
 `rooms_apply`. The command's response carries revisions only, so the new
 `restartGen` and the cleared launch must arrive through `rooms-changed`,
-and that works only if the id is not the sync's.
+and that works only if the id is not the sync's. (Since batch 5 there is no
+sync and no own-origin filter: the projection applies every event, see
+"Thin client G, batch 5".)
 
 `harness_ensure_running` takes no `restart` (the Tauri command passes
 false). `EnsureRequest.restart` stays in the daemon for tests, and

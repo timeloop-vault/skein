@@ -43,8 +43,8 @@ export const BootBody = ({
 	<>
 		<Titlebar {...titlebarProps} />
 		{loadFailed !== null ? (
-			// #167: the load failed wholesale. The autosave is
-			// parked (loaded stays false) so the DB is untouched;
+			// #167: the load failed wholesale. No rooms are
+			// installed (loaded stays false) and the DB is untouched;
 			// offer retry instead of silently starting empty.
 			<div className="sk-boot-error">
 				<div className="sk-boot-error-card">

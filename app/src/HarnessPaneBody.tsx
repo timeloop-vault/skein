@@ -9,7 +9,6 @@ import { launchOf, runsItsTool, spawnArgv } from "./harnessLaunch.ts";
 import { mountKeyFor } from "./harnessMounts.ts";
 import { LiveTerminal } from "./LiveTerminal.tsx";
 import type { ShellClaimSink } from "./opencodeShellClaim.ts";
-import { mountKeyWithGen, useShellRespawnGen } from "./shellRespawn.ts";
 import { StructuredView } from "./structured/StructuredView.tsx";
 import type { Harness, Room } from "./types.ts";
 
@@ -51,7 +50,6 @@ const HarnessBody = ({
 	onSessionFollowed,
 	opencodeClaim,
 }: HarnessBodyProps) => {
-	const respawnGen = useShellRespawnGen(harness.id);
 	if (harness.cmd && harness.cwd !== undefined) {
 		// mountKey is a pure function of the record (#759): the daemon's
 		// restartGen and the launch mode (tool, or the post-exit shell, #752),
@@ -64,7 +62,7 @@ const HarnessBody = ({
 				expectCmd={harness.cmd}
 				expectLaunch={launchOf(harness)}
 				cwd={harness.cwd}
-				mountKey={mountKeyWithGen(mountKeyFor(harness), respawnGen)}
+				mountKey={mountKeyFor(harness)}
 				harnessId={harness.id}
 				roomId={roomId}
 				harnessKind={harness.kind}

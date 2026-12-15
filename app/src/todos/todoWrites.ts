@@ -6,7 +6,7 @@
 // computes its list from the latest known one, sends it, and waits (bounded)
 // until the state shows what was sent. Pure and dependency-injected.
 
-import { deepEqual } from "../roomMutations.ts";
+import { deepEqual } from "../roomsWire.ts";
 import type { Todo } from "./model.ts";
 
 export const TODO_WAIT_MS = 3000;

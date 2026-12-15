@@ -1,7 +1,7 @@
 // What a failed boot hydrate should do (#167). `hydratedOnceRef` flips as
 // soon as `db_load_rooms` succeeds, so a late rejection from a concurrent
-// sibling hydrate (dev StrictMode double mount) is not allowed to park the
-// autosave. The daemon prepares the resume cmds inside that load (#731), so
+// sibling hydrate (dev StrictMode double mount) is not allowed to show the
+// retry card over loaded rooms. The daemon prepares the resume cmds inside that load (#731), so
 // there is no separate resume call left to fail.
 
 export interface HydrateFailure {

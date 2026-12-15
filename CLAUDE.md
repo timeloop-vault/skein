@@ -467,7 +467,7 @@ will tell you:
     │   │   ├── App.tsx              # The root component (~750 LOC) — hook wiring
     │   │   │                        #   + layout; its own state and effects moved
     │   │   │                        #   into use*.ts hooks (#19): useRoomsStore
-    │   │   │                        #   (rooms state, hydrate/autosave #167,
+    │   │   │                        #   (rooms state, hydrate #167, follows the daemon,
     │   │   │                        #   archive/unarchive, missing folders #164),
     │   │   │                        #   useHarnessCreation, useHarnessActions,
     │   │   │                        #   useHarnessNotifications (badge/toast/OS
@@ -593,6 +593,12 @@ will tell you:
     │   │   ├── roomCommands.ts      # Typed wrapper over `rooms_execute` for the intent
     │   │   │                        #   commands (restart, startShell, setShellClaim,
     │   │   │                        #   releaseShellClaim, ...), #759, #758
+    │   │   ├── roomsProjection.ts   # The webview's rooms state, a pure projection (#758 batch 5):
+    │   │   │                        #   events buffer during a load, the load's event seq is the
+    │   │   │                        #   watermark, later events apply in arrival order. roomsWire.ts
+    │   │   │                        #   = inbound types + event name; roomChanges.ts =
+    │   │   │                        #   `applyRoomChanges`; useRoomsProjection.ts = the
+    │   │   │                        #   `skein://rooms-changed` listener, the flusher, the page hide flush
     │   │   ├── roomLifecycleCommands.ts # Room lifecycle command builders + `request*` helpers
     │   │   │                        #   (rename, reorder, create, archive, unarchive, delete,
     │   │   │                        #   retire, repoint), #758 batch 2. roomPatch.ts =
@@ -604,9 +610,7 @@ will tell you:
     │   │   │                        #   `patchHarness` (roomPatch.ts) shares `patchRoom`'s
     │   │   │                        #   stale-revision retry; harnessReorder.ts = the pure
     │   │   │                        #   tab-drag decision; waitForHarness.ts = the bounded
-    │   │   │                        #   wait for an added record to reach state;
-    │   │   │                        #   closingHarnesses.ts = ids being closed, which the
-    │   │   │                        #   legacy sync must not write back (until batch 5)
+    │   │   │                        #   wait for an added record to reach state
     │   │   ├── viewFieldWrites.ts   # Senders for the view marks (#758 batch 4): a harness's
     │   │   │                        #   `pendingNotifications` badge (PatchHarness) and a room's
     │   │   │                        #   `attention` clear (PatchRoom), from the pure decisions
@@ -935,22 +939,19 @@ will tell you:
   hydrates once on mount (`db_load_rooms`), which also fills the daemon's
   in-memory `RoomStore` (#729), the authoritative copy (the load persists
   anything dirty first, under the store lock, so it cannot overwrite a
-  mutation). After a successful
-  load the frontend diffs its last-synced rooms against the current
-  `rooms` state (`roomMutations.ts` `diffRooms`) and sends the result as
-  mutations through `rooms_apply`; the store applies them, writes the
+  mutation). The webview only reads: every write is a room command
+  through `rooms_execute`; the store applies it, writes the
   changed rows only (`Database::write_room_rows`, never a wipe +
-  re-insert) and broadcasts `skein://rooms-changed`, which other clients
-  apply (`roomChanges.ts`, `roomsRebase.ts`, `roomsSync.ts`,
-  `useRoomsSync.ts`). **Coalesced (#594, now by the daemon, #729):** a
+  re-insert) and broadcasts `skein://rooms-changed`, which every client
+  applies whatever its origin (`roomsProjection.ts`, `roomChanges.ts`,
+  `useRoomsProjection.ts`). **Coalesced (#594, now by the daemon, #729):** a
   change to which rooms/harnesses exist or their
   scope (the structural key: ids, names, order, archived/retired, cwd, repo/branch, harness agent/session/remote/frontEnd/shellClaim, attribution)
   is written at once, because Rust reads the persisted rows; anything else is
   debounced 500 ms / max 2 s and flushed on window close, Cmd+Q, updater
-  install and page hide (`roomsFlush.ts` drains the client's sync, then
-  calls `rooms_flush`). **#167 hardening:** unparseable rows
+  install and page hide (`roomsFlush.ts` calls `rooms_flush`). **#167 hardening:** unparseable rows
   are quarantined to `sessions_quarantine` (never silently dropped);
-  a wholesale load failure parks the autosave and shows a retry card;
+  a failed load installs no rooms and shows a retry card;
   the store refuses every mutation before a successful load; WAL +
   `skein.db.bak` / `.bak.1` last-known-good snapshots rotate on the
   first clean non-empty load per process. **Daemon-owned fields (#755):**
@@ -980,8 +981,7 @@ will tell you:
   batch 3 not through `PutHarness`); the spawn still needs it for PTY records. **Per-room revision and
   intent commands (#756):** `Room.revision` is daemon-owned: every write
   path (`apply`, `execute`, `edit_harness(es)`) bumps it once per touched
-  room, a client value is ignored (`DAEMON_OWNED_ROOM_KEYS` in the diff
-  and the rebase), and a new room starts at 1. `rooms_execute` /
+  room, a client value is ignored, and a new room starts at 1. `rooms_execute` /
   `RoomStore::execute` take `RoomCommand`s (rename, archive, add/close
   harness, `RestartHarness`, `SetHarnessRun`, patches, ...);
   `PatchRoom`/`PatchHarness` are refused, never merged, on a stale
@@ -995,12 +995,19 @@ will tell you:
   `envProfile`/`designEntry`/`designDevice` patches through `PatchHarness`);
   `activeHarnessId`, attention, `pendingNotifications` and todos go through
   commands too (#758 batch 4: `SetActiveHarness`, `PatchHarness` of
-  `pendingNotifications`, `PatchRoom` of `attention` and `todos`), so no
-  webview write goes through `rooms_apply` any more; the legacy sync files are
-  removed in batch 5. See docs/skeind-p2-design.md.
+  `pendingNotifications`, `PatchRoom` of `attention` and `todos`). Batch 5
+  removed the legacy sync (`roomMutations`, `roomsSync`, `roomsRebase`, and
+  the app's `rooms_apply` command): the webview's rooms state is a pure
+  projection of the `db_load_rooms` snapshot plus the `rooms-changed`
+  stream, and only `useRoomsHydrate.ts` and `useRoomsProjection.ts` call
+  `setRooms`. The daemon still answers the `rooms` request `apply` (no
+  wire change, PROTO_VERSION stays 11), and the ensure request still has
+  its `run_shell` field, but the app sends neither; so the `PutHarness`
+  sentences above describe the daemon's handling only. See
+  docs/skeind-p2-design.md.
   **Event seq (#757):** `rooms-changed` carries the per-daemon event seq,
   and `db_load_rooms` returns the seq its rooms are valid at; the client
-  drops events at or below it (`roomsSync.ts`). See
+  drops events at or below it (`roomsProjection.ts`). See
   docs/skeind-event-sink.md. **Field policy: every field
   added to Room/Harness after v0.2.5 MUST be `#[serde(default)]` or
   `Option`** — a required field makes old blobs unparseable.

@@ -1,7 +1,7 @@
 // Applies daemon room changes (#729) to the local rooms state. Idempotent, and
 // keeps object identity for anything that did not change.
 
-import { deepEqual, harnessRemoteEqual, type RoomChange } from "./roomMutations";
+import { deepEqual, type RoomChange } from "./roomsWire";
 import type { Harness, Room } from "./types";
 
 function mergeHarnesses(local: readonly Harness[], remote: readonly Harness[]): Harness[] {
@@ -10,7 +10,7 @@ function mergeHarnesses(local: readonly Harness[], remote: readonly Harness[]): 
 		const old = localById.get(h.id);
 		if (old === undefined) return h;
 		// Replace: the remote harness is the truth.
-		return harnessRemoteEqual(old, h) ? old : h;
+		return deepEqual(old, h) ? old : h;
 	});
 	const same = merged.length === local.length && merged.every((h, i) => h === local[i]);
 	return same ? (local as Harness[]) : merged;

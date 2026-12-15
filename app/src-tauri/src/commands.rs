@@ -35,7 +35,7 @@
 //! - `fs` — the Files overlay's list / read / write commands (#185, #409).
 //! - `git` — the git commands: repo inspection, worktrees, status, diff and
 //!   the two watchers.
-//! - `rooms` — `db_load_rooms` / `rooms_apply` / `rooms_execute` / `rooms_flush`.
+//! - `rooms` — `db_load_rooms` / `rooms_execute` / `rooms_list` / `rooms_flush`.
 //! - `structured` — the structured (ACP) harness stream, permission
 //!   dialogs and turn cancel (#937).
 //! - `todos` — `db_load_global_todos` / `db_save_global_todos` (#335).
