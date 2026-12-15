@@ -10,6 +10,7 @@
 //! runner and the disk.
 
 pub mod adapter;
+pub(crate) mod config_options;
 pub mod events;
 pub mod permission_seams;
 pub mod permissions;

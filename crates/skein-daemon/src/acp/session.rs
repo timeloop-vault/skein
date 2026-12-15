@@ -132,6 +132,25 @@ pub fn load_session(
     existing(conn, "session/load", session, LOAD_TIMEOUT)
 }
 
+/// `session/set_config_option`: the reply is `{configOptions: [...]}`, the full
+/// list after the change.
+///
+/// # Errors
+/// The agent's error (an unknown id or value is -32602), or a closed
+/// connection.
+pub fn set_config_option(
+    conn: &Connection,
+    session_id: &str,
+    config_id: &str,
+    value: &str,
+) -> Result<Value, AcpError> {
+    conn.request(
+        "session/set_config_option",
+        json!({"sessionId": session_id, "configId": config_id, "value": value}),
+        INITIALIZE_TIMEOUT,
+    )
+}
+
 pub fn set_mode(conn: &Connection, session_id: &str, mode_id: &str) -> Result<Value, AcpError> {
     conn.request(
         "session/set_mode",

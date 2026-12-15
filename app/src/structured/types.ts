@@ -139,6 +139,22 @@ export interface PendingDialog {
 
 export type PermissionAnswer = { outcome: "selected"; optionId: string } | { outcome: "cancelled" };
 
+export interface ConfigOptionValue {
+	value: string;
+	name: string;
+	description?: string;
+}
+
+/** One session config option (`mode`, `model`, `effort`, ...). */
+export interface ConfigOption {
+	id: string;
+	name: string;
+	description?: string;
+	category?: string;
+	currentValue: string;
+	options: ConfigOptionValue[];
+}
+
 export type HarnessUpdate =
 	| ({ sessionUpdate: "user_message_chunk" } & MessageChunk)
 	| ({ sessionUpdate: "agent_message_chunk" } & MessageChunk)
@@ -148,6 +164,8 @@ export type HarnessUpdate =
 	| { sessionUpdate: "plan"; entries: PlanEntry[] }
 	| { sessionUpdate: "available_commands_update"; availableCommands: AvailableCommand[] }
 	| { sessionUpdate: "current_mode_update"; currentModeId: string }
+	/** The FULL list of the session's config options, replacing any earlier one. */
+	| { sessionUpdate: "config_option_update"; configOptions: ConfigOption[] }
 	| { sessionUpdate: "usage_update"; used: number; size: number; cost?: Cost }
 	/** Skein's own: the turn ended. `stopReason` is `error` when the prompt failed. */
 	| { sessionUpdate: "turn_ended"; stopReason: string }

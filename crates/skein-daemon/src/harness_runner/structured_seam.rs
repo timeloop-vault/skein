@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use serde_json::Value;
+use skein_proto::harness_update::ConfigOption;
 
 use crate::acp::{AcpError, PermissionOutcome};
 use crate::spawn_settings::SpawnSettings;
@@ -47,6 +48,10 @@ pub trait StructuredLauncher: Send + Sync {
 /// A started session, as the runner uses it: [`StructuredSession`]'s methods.
 pub trait StructuredHandle: Send + Sync {
     fn session_id(&self) -> String;
+    /// The config options the start reply listed; none by default.
+    fn initial_config_options(&self) -> Vec<ConfigOption> {
+        Vec::new()
+    }
     fn is_live(&self) -> bool;
     /// # Errors
     /// The connection is gone.
@@ -61,6 +66,16 @@ pub trait StructuredHandle: Send + Sync {
     /// # Errors
     /// The connection is gone.
     fn cancel_turn(&self) -> Result<(), AcpError>;
+    /// `session/set_config_option`; the adapter's updated list when its
+    /// reply has one. Blocks on the reply.
+    ///
+    /// # Errors
+    /// The adapter's error reply ([`AcpError::Rpc`]) or a failed connection.
+    fn set_config_option(
+        &self,
+        config_id: &str,
+        value: &str,
+    ) -> Result<Option<Vec<ConfigOption>>, AcpError>;
     /// Idempotent; may block for about two seconds.
     fn stop(&self);
 }
@@ -68,6 +83,10 @@ pub trait StructuredHandle: Send + Sync {
 impl StructuredHandle for StructuredSession {
     fn session_id(&self) -> String {
         StructuredSession::session_id(self).to_owned()
+    }
+
+    fn initial_config_options(&self) -> Vec<ConfigOption> {
+        StructuredSession::initial_config_options(self).to_vec()
     }
 
     fn is_live(&self) -> bool {
@@ -88,6 +107,14 @@ impl StructuredHandle for StructuredSession {
 
     fn cancel_turn(&self) -> Result<(), AcpError> {
         StructuredSession::cancel_turn(self)
+    }
+
+    fn set_config_option(
+        &self,
+        config_id: &str,
+        value: &str,
+    ) -> Result<Option<Vec<ConfigOption>>, AcpError> {
+        StructuredSession::set_config_option(self, config_id, value)
     }
 
     fn stop(&self) {

@@ -4,6 +4,7 @@
 use std::ffi::OsString;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use skein_proto::harness_update::ConfigOption;
 use skein_proto::room_commands::RoomCommand;
 use skein_proto::rooms::{DesiredRun, FrontEnd, LaunchMode};
 
@@ -32,11 +33,39 @@ struct FakeHandle {
     cancels: AtomicUsize,
     prompts: Mutex<Vec<String>>,
     answers: Mutex<Vec<(Value, PermissionOutcome)>>,
+    config: Vec<ConfigOption>,
+    /// Every `set_config_option` that reached the handle.
+    config_sets: Mutex<Vec<(String, String)>>,
+    /// What the next one answers; `Ok(None)` when unset.
+    config_reply: Mutex<Option<Result<Option<Vec<ConfigOption>>, AcpError>>>,
+    /// When set, `set_config_option` signals on the sender, then waits for
+    /// the receiver before answering.
+    config_gate: Mutex<Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>>,
 }
 
 impl StructuredHandle for Arc<FakeHandle> {
+    fn set_config_option(
+        &self,
+        id: &str,
+        value: &str,
+    ) -> Result<Option<Vec<ConfigOption>>, AcpError> {
+        if self.dead.load(Ordering::SeqCst) {
+            return Err(AcpError::Closed);
+        }
+        self.config_sets
+            .lock()
+            .push((id.to_owned(), value.to_owned()));
+        if let Some((started, release)) = self.config_gate.lock().take() {
+            started.send(()).unwrap();
+            release.recv().unwrap();
+        }
+        self.config_reply.lock().clone().unwrap_or(Ok(None))
+    }
     fn session_id(&self) -> String {
         self.session_id.clone()
+    }
+    fn initial_config_options(&self) -> Vec<ConfigOption> {
+        self.config.clone()
     }
     fn is_live(&self) -> bool {
         !self.dead.load(Ordering::SeqCst)
@@ -73,6 +102,8 @@ struct FakeState {
     events: Mutex<Vec<Arc<dyn SessionEvents>>>,
     handles: Mutex<Vec<Arc<FakeHandle>>>,
     fail: Mutex<Option<SessionError>>,
+    /// What each started handle reports as its start-time config options.
+    config: Mutex<Vec<ConfigOption>>,
 }
 
 impl FakeState {
@@ -116,6 +147,7 @@ impl StructuredLauncher for FakeLauncher {
                 .resume
                 .clone()
                 .unwrap_or_else(|| format!("adapter-{n}")),
+            config: self.0.config.lock().clone(),
             ..FakeHandle::default()
         });
         self.0.handles.lock().push(Arc::clone(&handle));

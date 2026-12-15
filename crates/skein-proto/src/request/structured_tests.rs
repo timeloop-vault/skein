@@ -61,6 +61,22 @@ fn the_cancel_turn_request_pins_its_wire_form() {
 }
 
 #[test]
+fn the_set_config_option_request_pins_its_wire_form() {
+    let req = Request::Structured(StructuredRequest::SetConfigOption {
+        harness_id: "h".into(),
+        config_id: "model".into(),
+        value: "opus".into(),
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "structured", "request": {
+            "type": "setConfigOption", "harnessId": "h",
+            "configId": "model", "value": "opus"}})
+    );
+    assert_eq!(req.name(), "structured.setConfigOption");
+}
+
+#[test]
 fn the_permission_answer_request_pins_both_outcome_forms() {
     let selected = Request::Structured(StructuredRequest::PermissionAnswer {
         harness_id: "h".into(),

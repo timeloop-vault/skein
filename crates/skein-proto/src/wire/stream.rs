@@ -74,6 +74,7 @@ impl Request {
                 StructuredRequest::Permissions { .. }
                 | StructuredRequest::PermissionAnswer { .. }
                 | StructuredRequest::CancelTurn { .. }
+                | StructuredRequest::SetConfigOption { .. }
                 | StructuredRequest::Detach { .. } => None,
             },
             Self::Rooms(_)

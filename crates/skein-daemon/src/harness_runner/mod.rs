@@ -36,12 +36,14 @@ mod record;
 mod run_shell;
 mod shutdown;
 mod structured;
+mod structured_config;
 mod structured_hooks;
 mod structured_seam;
 
 pub use self::events::OpencodeTarget;
 pub use self::record::{SESSION_REPORT_ORIGIN, SessionReport};
 pub use self::structured::StructuredInfo;
+pub use self::structured_config::SetConfigError;
 pub use self::structured_seam::{
     NoPermissionSink, Programs, RealLauncher, StructuredHandle, StructuredLauncher,
     StructuredPermissionSink,

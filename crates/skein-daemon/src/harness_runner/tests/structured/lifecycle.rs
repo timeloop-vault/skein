@@ -136,6 +136,13 @@ impl StructuredHandle for SlowStop {
     fn cancel_turn(&self) -> Result<(), AcpError> {
         self.inner.cancel_turn()
     }
+    fn set_config_option(
+        &self,
+        id: &str,
+        value: &str,
+    ) -> Result<Option<Vec<skein_proto::harness_update::ConfigOption>>, AcpError> {
+        self.inner.set_config_option(id, value)
+    }
     fn stop(&self) {
         let hold = self.hold.lock().take();
         if let Some(release) = hold {

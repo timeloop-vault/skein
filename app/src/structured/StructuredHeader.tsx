@@ -1,11 +1,13 @@
 // The 32px bar above the structured transcript (#938): tags, the mode and
-// model pickers (placeholders until #947), the context meter and the switch
+// model pickers (#947), the context meter and the switch
 // back to the terminal.
 
 import { useState } from "react";
 import type { Harness, Room } from "../types.ts";
 import { setHarnessFrontEnd } from "./api.ts";
+import { OptionPicker } from "./OptionPicker.tsx";
 import { fmtK, meterReading } from "./promptLogic.ts";
+import { MODE_OPTION_ID, MODEL_OPTION_ID, pickerModel } from "./sessionOptions.ts";
 import type { TranscriptState } from "./transcript.ts";
 import "./header.css";
 
@@ -14,8 +16,6 @@ interface Props {
 	harness: Harness;
 	state: TranscriptState;
 }
-
-const SOON = "coming in #947";
 
 export const StructuredHeader = ({ room, harness, state }: Props) => {
 	const [confirming, setConfirming] = useState(false);
@@ -42,12 +42,16 @@ export const StructuredHeader = ({ room, harness, state }: Props) => {
 				<span className="sv-tag dim">experimental</span>
 				{state.sessionId ? <span className="sv-sid">{state.sessionId}</span> : null}
 				<span className="sv-hsep" />
-				<button type="button" className="sv-hbtn" disabled title={SOON}>
-					{state.currentModeId ?? "mode"} <span className="sv-hcaret">▾</span>
-				</button>
-				<button type="button" className="sv-hbtn" disabled title={SOON}>
-					model <span className="sv-hcaret">▾</span>
-				</button>
+				<OptionPicker
+					harnessId={harness.id}
+					name="mode"
+					model={pickerModel(state.configOptions, MODE_OPTION_ID)}
+				/>
+				<OptionPicker
+					harnessId={harness.id}
+					name="model"
+					model={pickerModel(state.configOptions, MODEL_OPTION_ID)}
+				/>
 				{usage && reading ? (
 					<span className="sv-menu">
 						<button

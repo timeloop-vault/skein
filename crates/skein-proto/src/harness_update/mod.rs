@@ -12,10 +12,12 @@ use serde_json::Value;
 
 use crate::structured::PendingDialog;
 
+mod config;
 mod content;
 #[cfg(test)]
 mod tests;
 
+pub use config::{ConfigOption, ConfigOptionValue};
 pub use content::{
     AvailableCommand, ContentBlock, Cost, PlanEntry, PlanPriority, PlanStatus, ToolCallContent,
     ToolCallLocation, ToolCallStatus, ToolKind,
@@ -134,8 +136,12 @@ pub enum HarnessUpdate {
     PermissionResolved {
         request_id: Value,
     },
+    /// The session's config options, the full list (#947).
+    ConfigOptionUpdate {
+        config_options: Vec<ConfigOption>,
+    },
     /// An ACP update Skein does not model yet (`plan_update`,
-    /// `config_option_update`, ...), kept raw so nothing is dropped.
+    /// `session_info_update`, ...), kept raw so nothing is dropped.
     Unknown {
         tag: String,
         raw: Value,

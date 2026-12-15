@@ -104,6 +104,16 @@ export const cancelStructuredTurn = async (
 	await deps.invoke<null>("structured_cancel_turn", { harnessId });
 };
 
+/** Set one session config option (mode, model, ...). Rejects with the daemon's error. */
+export const setStructuredConfigOption = async (
+	harnessId: string,
+	configId: string,
+	value: string,
+	deps: StructuredDeps = defaultStructuredDeps,
+): Promise<void> => {
+	await deps.invoke<null>("structured_set_config_option", { harnessId, configId, value });
+};
+
 /** Listen for a harness's dialogs changing (open or answered). Re-read with
  *  `listStructuredPermissions`: the event carries only the count. */
 export const onStructuredPermissionsChanged = (

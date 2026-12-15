@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use skein_proto::harness_update::ConfigOption;
 
 use crate::acp::{
     AcpError, Connection, ExistingSession, NewSession, PermissionOutcome, initialize, new_session,
@@ -18,6 +19,7 @@ use crate::acp::{
 use crate::spawn_settings::ChildPriority;
 
 use super::adapter::AdapterError;
+use super::config_options::parse_config_options;
 use super::events::{Core, EndReason, Handler, SessionEvents};
 use super::process::AdapterProcess;
 
@@ -219,6 +221,7 @@ pub(super) struct Open<'a> {
 /// dropping it only kills the adapter process.
 pub struct StructuredSession {
     session_id: String,
+    config_options: Vec<ConfigOption>,
     conn: Connection,
     core: Arc<Core>,
     writer: CloseableWriter,
@@ -285,10 +288,11 @@ impl StructuredSession {
         let writer = CloseableWriter::new(writer);
         let conn = Connection::start(reader, writer.clone(), Box::new(Handler(Arc::clone(core))));
         match handshake(&conn, open) {
-            Ok(session_id) => {
+            Ok((session_id, config_options)) => {
                 let pid = process.as_ref().map(AdapterProcess::pid);
                 let session = Self {
                     session_id,
+                    config_options,
                     conn,
                     core: Arc::clone(core),
                     writer,
@@ -317,6 +321,12 @@ impl StructuredSession {
     #[must_use]
     pub fn session_id(&self) -> &str {
         &self.session_id
+    }
+
+    /// The config options the start reply listed (empty when it listed none).
+    #[must_use]
+    pub fn initial_config_options(&self) -> &[ConfigOption] {
+        &self.config_options
     }
 
     /// The adapter's pid; `None` without a process (tests).
@@ -363,6 +373,20 @@ impl StructuredSession {
         self.conn.cancel(&self.session_id)
     }
 
+    /// Set one session option; the adapter's updated list when the reply has
+    /// one (the reply is the only confirmation for `model`).
+    ///
+    /// # Errors
+    /// The adapter's error reply or a closed connection.
+    pub fn set_config_option(
+        &self,
+        config_id: &str,
+        value: &str,
+    ) -> Result<Option<Vec<ConfigOption>>, AcpError> {
+        crate::acp::set_config_option(&self.conn, &self.session_id, config_id, value)
+            .map(|reply| parse_config_options(&reply))
+    }
+
     /// End the session: close the adapter's stdin, give it two seconds to
     /// exit, then kill its tree. Pending permission requests die with the
     /// connection. Idempotent; `ended` is reported once, as `Stopped` unless
@@ -393,7 +417,11 @@ impl StructuredSession {
 }
 
 /// initialize, then `session/new` or `session/resume`, then the forced mode.
-fn handshake(conn: &Connection, open: &Open<'_>) -> Result<String, SessionError> {
+/// Returns the session id and the config options the start reply listed.
+fn handshake(
+    conn: &Connection,
+    open: &Open<'_>,
+) -> Result<(String, Vec<ConfigOption>), SessionError> {
     let step = |name: &'static str| move |e| SessionError::Acp(name, e);
     initialize(conn, "skein", crate::build_info::version()).map_err(step("start the adapter"))?;
     let cwd = open.cwd.to_string_lossy();
@@ -439,7 +467,9 @@ fn handshake(conn: &Connection, open: &Open<'_>) -> Result<String, SessionError>
             }
         }
     }
+    let mut config = parse_config_options(&started.raw).unwrap_or_default();
     let session_id = started.session_id;
     set_mode(conn, &session_id, PERMISSION_MODE).map_err(step("set the permission mode"))?;
-    Ok(session_id)
+    super::config_options::set_mode_current(&mut config, PERMISSION_MODE);
+    Ok((session_id, config))
 }

@@ -26,6 +26,12 @@ pub enum StructuredRequest {
     },
     /// Ask the session to stop the current turn.
     CancelTurn { harness_id: String },
+    /// Set one config option of the session (#947). Replies null.
+    SetConfigOption {
+        harness_id: String,
+        config_id: String,
+        value: String,
+    },
     /// Open the harness's update stream (a `StructuredStreamItem` stream);
     /// replies `StructuredAttached`.
     Attach { harness_id: String },
@@ -41,6 +47,7 @@ impl StructuredRequest {
             Self::Permissions { .. } => "permissions",
             Self::PermissionAnswer { .. } => "permissionAnswer",
             Self::CancelTurn { .. } => "cancelTurn",
+            Self::SetConfigOption { .. } => "setConfigOption",
             Self::Attach { .. } => "attach",
             Self::Detach { .. } => "detach",
         }

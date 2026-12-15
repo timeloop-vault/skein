@@ -3,7 +3,7 @@
 //! hooks' (translated updates, `turn_ended`), in order, once each. Over the
 //! parent module's fake launcher.
 
-use skein_proto::harness_update::{ContentBlock, HarnessUpdate, MessageChunk};
+use skein_proto::harness_update::{ConfigOption, ContentBlock, HarnessUpdate, MessageChunk};
 use skein_proto::structured::StructuredStreamItem;
 
 use super::*;
@@ -17,11 +17,11 @@ impl StreamSink<StructuredStreamItem> for Collect {
     }
 }
 
-type Seen = Arc<Mutex<Vec<StructuredStreamItem>>>;
+pub(super) type Seen = Arc<Mutex<Vec<StructuredStreamItem>>>;
 
 /// A subscriber on the daemon's structured stream, attached before the
 /// session starts.
-fn watch(fx: &Fx) -> Seen {
+pub(super) fn watch(fx: &Fx) -> Seen {
     let seen = Seen::default();
     let _ = fx
         .daemon
@@ -57,7 +57,7 @@ fn labels(seen: &Seen) -> Vec<String> {
         .collect()
 }
 
-fn seqs(seen: &Seen) -> Vec<u64> {
+pub(super) fn seqs(seen: &Seen) -> Vec<u64> {
     seen.lock()
         .iter()
         .filter_map(|item| match item {
@@ -94,6 +94,9 @@ impl StructuredHandle for PromptFails {
     }
     fn cancel_turn(&self) -> Result<(), AcpError> {
         self.0.cancel_turn()
+    }
+    fn set_config_option(&self, id: &str, v: &str) -> Result<Option<Vec<ConfigOption>>, AcpError> {
+        self.0.set_config_option(id, v)
     }
     fn stop(&self) {
         self.0.stop();
@@ -146,6 +149,43 @@ fn a_session_streams_started_prompt_updates_turn_end_and_one_stop() {
     assert_eq!(all.iter().filter(|l| l.starts_with("ended")).count(), 1);
     let seqs = seqs(&seen);
     assert_eq!(seqs, [1, 2, 3, 4, 5]);
+}
+
+#[test]
+fn the_start_reply_config_options_follow_started_as_one_update() {
+    let (fx, state) = structured_fixture();
+    *state.config.lock() = vec![ConfigOption {
+        id: "model".into(),
+        name: "Model".into(),
+        description: None,
+        category: None,
+        current_value: "opus".into(),
+        options: Vec::new(),
+    }];
+    let seen = watch(&fx);
+    fx.runner().reconcile_now();
+    let items: Vec<_> = seen
+        .lock()
+        .iter()
+        .filter(|i| {
+            !matches!(
+                i,
+                StructuredStreamItem::Attached { .. } | StructuredStreamItem::Live
+            )
+        })
+        .cloned()
+        .collect();
+    assert!(matches!(
+        items.as_slice(),
+        [
+            StructuredStreamItem::Started { .. },
+            StructuredStreamItem::Update {
+                update: HarnessUpdate::ConfigOptionUpdate { config_options },
+                ..
+            },
+        ] if config_options[0].id == "model"
+    ));
+    assert_eq!(seqs(&seen), [1, 2]);
 }
 
 #[test]

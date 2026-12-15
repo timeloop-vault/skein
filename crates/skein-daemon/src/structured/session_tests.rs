@@ -283,12 +283,70 @@ fn prompt_text_goes_out_unchanged_and_finishes() {
 }
 
 #[test]
+fn the_start_snapshot_reports_the_mode_the_session_was_set_to() {
+    let (mut agent, handle, _rx) = begin(Some("s1"), None);
+    expect_initialize(&mut agent);
+    let req = agent.read();
+    assert_eq!(req["method"], "session/resume");
+    reply(
+        &mut agent,
+        &req,
+        &json!({"configOptions": [{
+            "id": "mode", "name": "Mode", "type": "select",
+            "currentValue": "bypassPermissions",
+            "options": [{"value": "default", "name": "Default"},
+                        {"value": "bypassPermissions", "name": "Bypass"}]
+        }]}),
+    );
+    expect_set_mode(&mut agent, "s1");
+    let session = handle.join().unwrap().expect("started");
+    assert_eq!(session.initial_config_options()[0].current_value, "default");
+}
+
+#[test]
 fn cancel_turn_sends_session_cancel() {
     let (mut agent, session, _rx) = live("s1");
     session.cancel_turn().unwrap();
     let msg = agent.read();
     assert_eq!(msg["method"], "session/cancel");
     assert_eq!(msg["params"]["sessionId"], "s1");
+}
+
+#[test]
+fn set_config_option_sends_its_request_and_returns_the_parsed_list() {
+    let (mut agent, session, _rx) = live("s1");
+    let list = std::thread::scope(|scope| {
+        let call = scope.spawn(|| session.set_config_option("model", "haiku"));
+        let req = agent.read();
+        assert_eq!(req["method"], "session/set_config_option");
+        assert_eq!(
+            req["params"],
+            json!({"sessionId": "s1", "configId": "model", "value": "haiku"})
+        );
+        reply(
+            &mut agent,
+            &req,
+            &json!({"configOptions": [{
+                "id": "model", "name": "Model", "type": "select",
+                "currentValue": "haiku",
+                "options": [{"value": "haiku", "name": "Haiku"}]
+            }]}),
+        );
+        call.join().unwrap()
+    });
+    let list = list.unwrap().expect("a list");
+    assert_eq!(list[0].id, "model");
+    assert_eq!(list[0].current_value, "haiku");
+
+    // An error reply is the adapter's, not a transport failure.
+    let err = std::thread::scope(|scope| {
+        let call = scope.spawn(|| session.set_config_option("model", "nope"));
+        let req = agent.read();
+        agent.send(&json!({"jsonrpc": "2.0", "id": req["id"],
+            "error": {"code": -32602, "message": "Invalid params"}}));
+        call.join().unwrap()
+    });
+    assert!(matches!(err, Err(AcpError::Rpc { code: -32602, .. })));
 }
 
 #[test]

@@ -520,6 +520,48 @@ fn current_mode_update() {
 }
 
 #[test]
+fn config_option_update_keeps_select_entries_and_drops_the_agent() {
+    let got = tr(
+        &json!({"sessionUpdate": "config_option_update", "configOptions": [
+            {"id": "agent", "name": "Agent", "currentValue": "x",
+             "options": [{"value": "x", "name": "X"}]},
+            {"id": "mode", "name": "Mode", "type": "select", "currentValue": "plan",
+             "options": [{"value": "plan", "name": "Plan"}]},
+            {"id": "flag", "name": "Flag", "type": "boolean", "currentValue": "on", "options": []}
+        ]}),
+    );
+    let HarnessUpdate::ConfigOptionUpdate { config_options } = got else {
+        panic!("{got:?}");
+    };
+    assert_eq!(config_options.len(), 1);
+    assert_eq!(config_options[0].id, "mode");
+}
+
+#[test]
+fn config_option_update_without_an_array_is_unknown() {
+    let u = json!({"sessionUpdate": "config_option_update"});
+    assert_eq!(
+        tr(&u),
+        HarnessUpdate::Unknown {
+            tag: "config_option_update".into(),
+            raw: u
+        }
+    );
+}
+
+#[test]
+fn config_option_update_with_an_empty_list_is_unknown() {
+    let u = json!({"sessionUpdate": "config_option_update", "configOptions": []});
+    assert_eq!(
+        tr(&u),
+        HarnessUpdate::Unknown {
+            tag: "config_option_update".into(),
+            raw: u
+        }
+    );
+}
+
+#[test]
 fn usage_update_with_and_without_cost() {
     assert_eq!(
         tr(&json!({"sessionUpdate": "usage_update", "used": 100, "size": 200_000})),
@@ -551,7 +593,7 @@ fn usage_update_with_and_without_cost() {
 fn unmodelled_tags_pass_through_raw() {
     for tag in [
         "plan_update",
-        "config_option_update",
+        "session_info_update",
         "notice",
         "subagent_update",
         "made_up_tag",

@@ -131,7 +131,8 @@ will tell you:
     │                                #   9 since #938: `structured` attach/detach, the Structured stream kind,
     │                                #   10 since #758: eight room commands, StartShell, SetShellClaim,
     │                                #   ReleaseShellClaim, DeleteRoom, SetRoomRetired, RepointRoom,
-    │                                #   RenameHarness, SetActiveHarness).
+    │                                #   RenameHarness, SetActiveHarness,
+    │                                #   11 since #947: `structured` setConfigOption, the config_option_update update).
     │                                #   #900 added plan_usage.rs (PlanUsage, PlanUsageWindow)
     │                                #   #937 added `FrontEnd` on the Harness record (rooms.rs),
     │                                #   the `SetHarnessFrontEnd` room command, structured.rs
@@ -520,8 +521,9 @@ will tell you:
     │   │   │                        #   wire types) + api.ts (`subscribeStructured`, the permission
     │   │   │                        #   and cancel wrappers, `setHarnessFrontEnd`). The view:
     │   │   │                        #   StructuredView.tsx (mounted by HarnessPaneBody for
-    │   │   │                        #   frontEnd structured), transcript.ts reducer, header,
-    │   │   │                        #   permission dock, prompt box. useSetFrontEnd.ts (in
+    │   │   │                        #   frontEnd structured), transcript.ts reducer, header
+    │   │   │                        #   (mode and model pickers: sessionOptions.ts,
+    │   │   │                        #   OptionPicker.tsx), permission dock, prompt box. useSetFrontEnd.ts (in
     │   │   │                        #   src/) sends the switch for the palette items and the
     │   │   │                        #   header button; see docs/structured-mode.md
     │   │   ├── reportedStatus/      # A room's latest `status: <state> — <task>` mail (#913), read via
@@ -1608,7 +1610,13 @@ will tell you:
   gate treats a structured record as running its tool whatever `launch`
   says. The record's agent is passed at session start (new and resume,
   `_meta.claudeCode.options.agent`) and the start fails loudly when the
-  adapter does not confirm it. See docs/structured-mode.md.
+  adapter does not confirm it. Session options ride the stream as
+  `config_option_update` (the full list, `agent` dropped), with a snapshot
+  logged right after `started` at each session start. The `structured`
+  request `setConfigOption` sets one (`agent` is refused, `owned_option`);
+  the reply's list is published into the stream and that is what every view
+  follows. Picks are session-only and never written to the record: each
+  start returns to mode Manual. See docs/structured-mode.md.
 
 ## Running it
 
