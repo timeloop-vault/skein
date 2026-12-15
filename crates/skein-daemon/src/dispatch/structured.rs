@@ -105,6 +105,9 @@ pub(super) async fn dispatch(
 pub(super) fn yields(request: &StructuredRequest) -> bool {
     match request {
         StructuredRequest::PermissionAnswer { .. } | StructuredRequest::CancelTurn { .. } => true,
-        StructuredRequest::Permissions { .. } => false,
+        // Attach and detach only take the stream's own mutex; nothing awaits.
+        StructuredRequest::Permissions { .. }
+        | StructuredRequest::Attach { .. }
+        | StructuredRequest::Detach { .. } => false,
     }
 }
