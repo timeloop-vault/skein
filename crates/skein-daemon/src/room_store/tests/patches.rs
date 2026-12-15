@@ -65,7 +65,14 @@ fn patch_room_null_clears_an_optional_field() {
 
 #[test]
 fn patch_room_refuses_each_owned_key_and_changes_nothing() {
-    for key in ["id", "harnesses", "revision"] {
+    for key in [
+        "id",
+        "harnesses",
+        "revision",
+        "gate",
+        "repoRoot",
+        "repoIdentity",
+    ] {
         let f = fixture();
         let before = json_of(&f.stored_room("r1"));
         let out = f.execute(

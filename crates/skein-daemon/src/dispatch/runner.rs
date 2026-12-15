@@ -66,7 +66,6 @@ fn refusal_message(refusal: Refusal) -> String {
         Refusal::FolderMissing => "the room's folder does not exist",
         Refusal::RepoMismatch => "the folder holds a different repository than the room recorded",
         Refusal::StaleRecord => "the harness's command changed since the caller read it",
-        Refusal::EmptyShellArgv => "the shell to run has no command",
         Refusal::Stopped => "the harness is set to stay stopped",
         Refusal::ShuttingDown => "the daemon is shutting down",
         Refusal::Structured => {
@@ -110,7 +109,6 @@ pub(super) async fn dispatch(
         env_profile,
         expect_cmd,
         expect_launch,
-        run_shell,
     } = request
     {
         let sink = pty_sink(name, stream)?;
@@ -145,7 +143,6 @@ pub(super) async fn dispatch(
                         restart: false,
                         expect_cmd,
                         expect_launch,
-                        run_shell,
                         initiator: skein_proto::harness_started::StartInitiator::View,
                     },
                     Some(sink),

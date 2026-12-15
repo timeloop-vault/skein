@@ -67,13 +67,12 @@ fn restart_harness_leaves_the_shell_and_tails_claude_again() {
     assert!(!fx.daemon.claude.is_attached("h1"));
 
     fx.runner().set_stand_in(shell_cmd());
-    fx.apply(RoomMutation::PutHarness {
-        room_id: "r1".to_owned(),
-        harness: harness("h1", "claude", Some(vec!["claude".to_owned()]), Some(SID)),
-    });
     fx.daemon
         .rooms
-        .edit_harness("test", "r1", "h1", |h| h.launch = None)
+        .edit_harness("test", "r1", "h1", |h| {
+            h.cmd = Some(vec!["claude".to_owned()]);
+            h.launch = None;
+        })
         .unwrap();
     fx.ensure(true, None).unwrap();
     assert!(fx.daemon.claude.is_attached("h1"));

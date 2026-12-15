@@ -297,7 +297,6 @@ impl HarnessRunner {
                 restart: false,
                 expect_cmd: None,
                 expect_launch: None,
-                run_shell: None,
                 initiator: StartInitiator::Reconcile,
             };
             match self.ensure_running(&req, None) {
@@ -351,8 +350,15 @@ impl HarnessRunner {
                 if n > 0 {
                     tracing::info!(rooms = n, "room gate: updated after a folder change");
                 }
-                for r in changed {
-                    seen.insert(r.id.clone(), room_look(r));
+                // Record the look the room holds once the verdict is applied
+                // (a first identity backfill included), so the poke the write
+                // causes finds nothing changed.
+                for (r, v) in changed.into_iter().zip(&verdicts) {
+                    let mut look = room_look(r);
+                    if look.2.is_none() {
+                        look.2.clone_from(&v.repo_identity);
+                    }
+                    seen.insert(r.id.clone(), look);
                 }
             }
             Err(e) => tracing::warn!(error = %e, "room gate: storing the verdicts failed"),

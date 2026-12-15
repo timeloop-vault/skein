@@ -205,7 +205,7 @@ mod store_step {
     use super::super::*;
     use super::spec;
     use crate::agent_api::tests::{agent_api_state_with_room_records, fixture, harness, room};
-    use skein_proto::room_mutations::RoomMutation;
+    use skein_proto::room_commands::RoomCommand;
 
     fn stored_harnesses(store: &RoomStore, id: &str) -> Vec<Harness> {
         store
@@ -225,11 +225,13 @@ mod store_step {
         );
         let built = assemble("hn".to_owned(), spec(HarnessKind::Files, None), None);
         // The archive lands between the guards and the put.
-        let mut archived = store.rooms().into_iter().next().unwrap();
-        archived.archived = Some(5);
-        store
-            .apply("client", vec![RoomMutation::UpdateRoom { room: archived }])
-            .unwrap();
+        store.execute_ok(
+            "client",
+            vec![RoomCommand::ArchiveRoom {
+                room_id: "r1".to_owned(),
+                closed_by: None,
+            }],
+        );
         let err = store_harness(&state, "r1", built, 8).await.unwrap_err();
         assert!(
             matches!(&err, VerbError::Refused(m) if m.starts_with("archived:")),

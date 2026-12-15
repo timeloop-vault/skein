@@ -13,7 +13,7 @@ use crate::room_store::RoomStore;
 pub const SESSION_REPORT_ORIGIN: &str = "daemon-session";
 
 /// A client's observation about a harness's conversation id (#755). The
-/// session id is daemon-owned: a whole-record put cannot change it, so a
+/// session id is daemon-owned: `PatchHarness` refuses it, so a
 /// client that sees a new one says so here.
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(

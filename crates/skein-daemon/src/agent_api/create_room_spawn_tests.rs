@@ -6,7 +6,7 @@ use super::create_room_tests::{create_room_args, init_repo};
 use super::open_harness_spawn_tests::{build_daemon, clientless_state, wait_until};
 use super::tests::{caller_for, harness, room};
 use super::verbs::{self, MailContext};
-use skein_proto::room_mutations::RoomMutation;
+use skein_proto::room_commands::RoomCommand;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn create_room_with_no_client_leaves_the_first_harness_running() {
@@ -17,8 +17,7 @@ async fn create_room_with_no_client_leaves_the_first_harness_running() {
     r1.cwd = Some(repo);
     daemon
         .rooms
-        .apply("test", vec![RoomMutation::CreateRoom { room: r1 }])
-        .unwrap();
+        .execute_ok("test", vec![RoomCommand::CreateRoom { room: r1 }]);
     let state = clientless_state(&daemon);
     let caller = caller_for(&daemon.db, "r1", Some("h1"));
 
@@ -58,8 +57,7 @@ async fn create_room_with_no_client_spawns_a_harness_whose_phase_and_events_upda
     r1.cwd = Some(repo);
     daemon
         .rooms
-        .apply("test", vec![RoomMutation::CreateRoom { room: r1 }])
-        .unwrap();
+        .execute_ok("test", vec![RoomCommand::CreateRoom { room: r1 }]);
     let state = clientless_state(&daemon);
     let caller = caller_for(&daemon.db, "r1", Some("h1"));
 

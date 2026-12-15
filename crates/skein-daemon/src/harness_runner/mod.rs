@@ -31,7 +31,6 @@ mod notices;
 mod phase_tap;
 mod record;
 mod refusal;
-mod run_shell;
 mod shutdown;
 mod started;
 mod structured;
@@ -137,19 +136,6 @@ pub struct EnsureRequest {
     /// record reads as `Tool`). When set and different, the request is
     /// refused as `stale_record`, like `expect_cmd`.
     pub expect_launch: Option<LaunchMode>,
-    /// "Press Enter for shell" (#756; wire name `runShell`). When `Some(argv)`
-    /// the daemon switches the harness to the post-exit shell: one field-level
-    /// edit (origin `daemon-runner`) sets `launch = Shell { argv }` and clears
-    /// `shell_claim`, under the spawn gate, and the request then proceeds as a
-    /// restart whatever `restart` says (a running process is stopped and the
-    /// shell spawned). `cmd` and `session_id` are not written. An empty argv is
-    /// refused (`empty_shell_argv`). `expect_launch` is not checked: the launch
-    /// the caller expects is the one it asks for. `expect_cmd` still is.
-    /// A request refused for any reason (the lookup, `expect_cmd`, `no_cmd`,
-    /// `folder_missing`, `repo_mismatch`, `empty_shell_argv`) writes nothing.
-    /// A spawn that fails after the edit (`spawn_failed`) is not a refusal and
-    /// leaves the record in shell mode.
-    pub run_shell: Option<Vec<String>>,
     /// Who asked for this start (#842); reported on the `harness-started`
     /// event, never on the wire request.
     pub initiator: StartInitiator,
@@ -407,10 +393,6 @@ impl HarnessRunner {
         // first (the phase record is kept for the spawn to replace).
         self.end_structured_leftover(&req.harness_id);
 
-        if let Some(argv) = &req.run_shell {
-            self.switch_to_shell(req, argv)?;
-        }
-
         let rooms = self.store.rooms();
         let (room, harness, kind) =
             lookup(&rooms, &req.room_id, &req.harness_id).map_err(EnsureError::Refused)?;
@@ -425,15 +407,14 @@ impl HarnessRunner {
             .lock()
             .get(&req.harness_id)
             .is_some_and(|applied| *applied != spec);
-        let restart = req.restart || req.run_shell.is_some() || spec_changed;
+        let restart = req.restart || spec_changed;
 
         if let Some(expect) = &req.expect_cmd
             && harness.cmd.as_ref() != Some(expect)
         {
             return Err(EnsureError::Refused(Refusal::StaleRecord));
         }
-        if req.run_shell.is_none()
-            && let Some(expect) = &req.expect_launch
+        if let Some(expect) = &req.expect_launch
             && harness.launch.clone().unwrap_or(LaunchMode::Tool) != *expect
         {
             return Err(EnsureError::Refused(Refusal::StaleRecord));

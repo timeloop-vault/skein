@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use skein_proto::room_mutations::RoomMutation;
+use skein_proto::room_commands::RoomCommand;
 
 use super::close_room_tests::{room_created_by, signed_off_room};
 use super::open_harness_tests::open_harness_args;
@@ -35,13 +35,15 @@ fn clean_after(
     });
 }
 
-/// A client-style whole-room update renaming `room_id`.
+/// A client-style rename of `room_id`.
 fn rename(store: &RoomStore, room_id: &str, name: &str) {
-    let mut room = stored(store, room_id);
-    room.name = name.to_owned();
-    store
-        .apply("client", vec![RoomMutation::UpdateRoom { room }])
-        .unwrap();
+    store.execute_ok(
+        "client",
+        vec![RoomCommand::RenameRoom {
+            room_id: room_id.to_owned(),
+            name: name.to_owned(),
+        }],
+    );
 }
 
 fn close_args(harness: &str) -> verbs::CloseHarnessArgs {
@@ -118,14 +120,13 @@ async fn close_harness_refuses_the_last_harness_when_another_close_won_the_windo
     );
     // While the question for `hf` is out, the other harness is closed.
     clean_after(&state, &store, |s| {
-        s.apply(
+        s.execute_ok(
             "client",
-            vec![RoomMutation::RemoveHarness {
+            vec![RoomCommand::CloseHarness {
                 room_id: "r2".to_owned(),
                 harness_id: "h2b".to_owned(),
             }],
-        )
-        .unwrap();
+        );
     });
     let caller = caller_for(&f.db, "r1", Some("h1"));
     let err = verbs::close_harness(&state, &caller, &close_args("hf"), true)

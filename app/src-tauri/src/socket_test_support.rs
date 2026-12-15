@@ -274,7 +274,6 @@ pub(crate) fn ensure_running() -> Request {
         env_profile: None,
         expect_cmd: None,
         expect_launch: None,
-        run_shell: None,
     })
 }
 

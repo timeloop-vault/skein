@@ -551,7 +551,7 @@ fn a_shell_launch_on_a_structured_record_changes_nothing() {
     assert_eq!(state.starts(), 1);
     assert_eq!(state.stops(0), 0);
     assert_eq!(fx.runner().spawned_argv().len(), 0);
-    // A view's run_shell is not honoured either, and writes nothing.
+    // A view's ensure is refused too, and writes nothing.
     let req = EnsureRequest {
         room_id: "r1".to_owned(),
         harness_id: "h1".to_owned(),
@@ -561,7 +561,6 @@ fn a_shell_launch_on_a_structured_record_changes_nothing() {
         restart: false,
         expect_cmd: None,
         expect_launch: None,
-        run_shell: Some(shell_cmd()),
         initiator: skein_proto::harness_started::StartInitiator::View,
     };
     let err = fx.runner().ensure_running(&req, None).err().unwrap();

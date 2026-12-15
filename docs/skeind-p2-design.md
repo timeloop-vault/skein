@@ -327,6 +327,8 @@ authoritative (non-normative).
 
 ## Slice 1 as built (#729)
 
+(The `apply` request and the `RoomMutation` vocabulary described here were removed in #970, see "Legacy apply request and run_shell removed (#970)".)
+
 The daemon now holds the room and harness records in memory, in
 `RoomStore` (`crates/skein-daemon/src/room_store/`). That copy is the
 authority. A client diffs what it has against what the daemon is known
@@ -1281,6 +1283,8 @@ authoritative (non-normative).
 
 ## Daemon-owned fields (#755)
 
+(The `apply` request and `keep_daemon_owned` described here were removed in #970, see "Legacy apply request and run_shell removed (#970)".)
+
 (Boot preparation, its plan and the `daemon-boot` origin below were removed
 by #785; see "Boot preparation removed (#785)". The field-level edit path
 and the ownership table still stand.)
@@ -1557,6 +1561,8 @@ store an opencode `cmd` at all is the legacy shape the cleanup removes.
 
 ## Intent commands and a per-room revision (#756)
 
+(The `apply` request and `run_shell` described here were removed in #970, see "Legacy apply request and run_shell removed (#970)".)
+
 `RoomMutation` (slice 1) says what a record should look like: a whole room,
 a whole harness. Two clients that each send the whole record overwrite each
 other's fields, and every rule about what a change means (what archiving
@@ -1778,6 +1784,8 @@ the webview.
   removed (#785)".)
 
 ## Thin client G, batch 1 (#758, #775): launch and shell claim
+
+(The `apply` request and `run_shell` described here were removed in #970, see "Legacy apply request and run_shell removed (#970)".)
 
 `Harness.launch` and `Harness.shellClaim` moved from the webview to the
 daemon. `PROTO_VERSION` is 10 (eight new room commands, the table above; 11 since #947).
@@ -2353,10 +2361,11 @@ flowchart TD
 After batch 4 the webview wrote no room field locally, so the whole-record
 sync had nothing left to send. Batch 5 removed it. The webview's `rooms`
 state is now the daemon's snapshot (`db_load_rooms`) plus the
-`skein://rooms-changed` stream, and nothing else. No wire change: the daemon
-still answers the `rooms` request `apply` (`RoomsRequest::Apply`) and
-`RunnerRequest::EnsureRunning` still carries `run_shell`, but the app sends
-neither. `PROTO_VERSION` stays 11.
+`skein://rooms-changed` stream, and nothing else. No wire change in batch 5:
+the daemon still answered the `rooms` request `apply` (`RoomsRequest::Apply`)
+and `RunnerRequest::EnsureRunning` still carried `run_shell`, but the app sent
+neither, and `PROTO_VERSION` stayed 11. Both were removed later, in #970 (see
+"Legacy apply request and run_shell removed (#970)").
 
 ### What was removed
 
@@ -2368,7 +2377,7 @@ neither. `PROTO_VERSION` stays 11.
 | The Tauri command `rooms_apply` | The app's send path for the sync |
 | `registerRoomsDrainer` and `drainRoomsBounded` | Made a room command or an ensure wait for the sync to send first |
 | The sync's own client id and the own-origin event filter | Skipped the echo of its own `rooms_apply` |
-| `shellRespawn.ts`, `takeShellRespawn` in `useTerminalSpawn.ts`, `runShell` in `harnessEnsure.ts`, the `run_shell` parameter of the Tauri command `harness_ensure_running` | The unused client half of #932 (see batch 1's known limits). The command still builds the daemon request with `run_shell: None` |
+| `shellRespawn.ts`, `takeShellRespawn` in `useTerminalSpawn.ts`, `runShell` in `harnessEnsure.ts`, the `run_shell` parameter of the Tauri command `harness_ensure_running` | The unused client half of #932 (see batch 1's known limits). The command then still built the daemon request with `run_shell: None` (the field went in #970) |
 
 Their tests went with them. `spawnGen` was already gone from the code
 before this batch.
@@ -2424,8 +2433,9 @@ not waited for, except where its sender awaits it.
   projection and not of the legacy sync.
 - A failed room command is still handled at each call site. A failed todo
   write, for example, only logs a console warning.
-- The daemon's `rooms` `apply` request and `run_shell` on the ensure request
-  are unused by the app. They stay for tests and other clients.
+- At the time, the daemon's `rooms` `apply` request and `run_shell` on the
+  ensure request were unused by the app and stayed for tests and other
+  clients. #970 removed both.
 
 Figure: the rooms state after batch 5. Renders the text above; the text is
 authoritative.
@@ -2479,6 +2489,36 @@ flowchart TD
 - Enter on an exited pane still opens the shell, and Restart harness returns
   to the tool.
 - Kill skeind while the app runs, then check the rooms after it reconnects.
+
+## Legacy apply request and run_shell removed (#970)
+
+Batch 5 left two things on the wire that no client sent: the `rooms` request
+`apply` (`RoomsRequest::Apply`, with the whole-record `RoomMutation`
+vocabulary, `SkippedMutation` and `RoomsApplyOutcome`; in the daemon
+`RoomStore::apply`, `apply_one` and `keep_daemon_owned`) and the `run_shell`
+field of the ensure request (in the daemon `switch_to_shell`,
+`harness_runner/run_shell.rs` and the `empty_shell_argv` refusal). #970
+removed both. It rode the `PROTO_VERSION` 12 bump of #842, so there is one
+break instead of two.
+
+### What replaced each
+
+- Every write to a room record is a room command through `rooms` `execute`
+  (`RoomStore::execute`), plus the daemon's own field-level edits
+  (`edit_harness(es)`, `edit_room(s)`). `RoomChange`, `RoomsChanged` and the
+  `skein://rooms-changed` event are unchanged.
+- Enter on an exited pane is the `StartShell` room command (batch 1), as it
+  was in the app. The ensure request no longer writes `launch`.
+- The daemon-owned field rules no longer need a "keep the stored value" step:
+  `PatchRoom` and `PatchHarness` refuse those fields (`owned_field`), and a
+  client value counts only in a new record (`AddHarness`, `CreateRoom`) or
+  in `RepointRoom`'s parameters. A new harness starts with no claim and no
+  stored size, a new room with no gate.
+
+### Tests
+
+Tests that set up state through `apply` or `run_shell` now use room commands
+and the daemon's edits instead.
 
 ## Desired run state and two-way reconcile (#759)
 
@@ -2649,8 +2689,8 @@ sync and no own-origin filter: the projection applies every event, see
 "Thin client G, batch 5".)
 
 `harness_ensure_running` takes no `restart` (the Tauri command passes
-false). `EnsureRequest.restart` stays in the daemon for tests, and
-`run_shell` is still a restart whatever the flag says.
+false). `EnsureRequest.restart` stays in the daemon for tests. (`run_shell`
+counted as a restart whatever the flag said, until #970 removed it.)
 
 ### The mount key
 

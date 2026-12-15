@@ -1,6 +1,6 @@
 //! Applying one intent command to the in-memory room list (#756).
 //!
-//! The same bookkeeping as `apply_one` ([`Applied`]), so the store's batch
+//! The same bookkeeping as the batch loop ([`Applied`]), so the store's batch
 //! loop treats both alike. A command that leaves the room JSON-identical
 //! touches nothing: no revision bump, no event.
 
@@ -13,7 +13,7 @@ use skein_proto::rooms::{ClosedBy, DesiredRun, FrontEnd, Harness, LaunchMode, Ro
 
 use crate::harness_argv::return_to_tool;
 
-use super::apply::{Applied, clear_daemon_owned, find, reorder, return_harnesses_to_tool};
+use super::shared::{Applied, clear_daemon_owned, find, reorder, return_harnesses_to_tool};
 use super::structural::{harness_key_eq, room_key_eq};
 
 /// Per-batch inputs, read once before the batch runs.

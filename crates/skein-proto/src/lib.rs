@@ -38,5 +38,7 @@ pub use wire::{Endpoint, FrameHeader, FrameKind, WireError};
 /// `SetShellClaim`, `ReleaseShellClaim`, `DeleteRoom`, `SetRoomRetired`,
 /// `RepointRoom`, `RenameHarness`, `SetActiveHarness`). 11 since #947: the
 /// `structured` request `SetConfigOption` and the `ConfigOptionUpdate`
-/// harness update. 12 since #842: `Harness.last_size` (`TermSize`).
+/// harness update. 12 since #842: `Harness.last_size` (`TermSize`); it also removed the
+/// `rooms` `apply` request (and its mutation types) and the ensure request's
+/// `run_shell` field (#970).
 pub const PROTO_VERSION: u32 = 12;

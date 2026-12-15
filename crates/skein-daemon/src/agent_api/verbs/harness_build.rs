@@ -356,7 +356,6 @@ pub(super) async fn spawn_without_client(state: &AgentApiState, room_id: &str, h
         restart: false,
         expect_cmd: None,
         expect_launch: None,
-        run_shell: None,
         initiator: skein_proto::harness_started::StartInitiator::Agent,
     };
     match tokio::task::spawn_blocking(move || runner.ensure_running(&req, None)).await {

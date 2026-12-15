@@ -1,4 +1,4 @@
-//! The rooms group (#794): what `db_load_rooms`, `rooms_apply`,
+//! The rooms group (#794): what `db_load_rooms`,
 //! `rooms_execute` and `rooms_flush` did in the Tauri shell. The store writes
 //! sqlite, so the work runs on the blocking pool, off the runtime's core
 //! threads (#171). Blocking-pool tasks can overtake each other; the client
@@ -18,13 +18,6 @@ pub(super) async fn dispatch(d: &Dispatcher, request: RoomsRequest) -> Response 
         RoomsRequest::Load => {
             let (db, store, loader) = (d.db.clone(), d.rooms.clone(), d.rooms_loader.clone());
             json(&blocking(move || loader.load_rooms(&db, &store)).await?)
-        }
-        RoomsRequest::Apply {
-            client_id,
-            mutations,
-        } => {
-            let store = d.rooms.clone();
-            json(&blocking(move || store.apply(&client_id, mutations)).await?)
         }
         RoomsRequest::Execute {
             client_id,
@@ -65,7 +58,6 @@ pub(super) async fn dispatch(d: &Dispatcher, request: RoomsRequest) -> Response 
 pub(super) fn yields(request: &RoomsRequest) -> bool {
     match request {
         RoomsRequest::Load
-        | RoomsRequest::Apply { .. }
         | RoomsRequest::Execute { .. }
         | RoomsRequest::List
         | RoomsRequest::Flush

@@ -48,7 +48,6 @@ fn request(initiator: StartInitiator, rows: u16, cols: u16) -> EnsureRequest {
         restart: false,
         expect_cmd: None,
         expect_launch: None,
-        run_shell: None,
         initiator,
     }
 }

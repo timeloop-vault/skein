@@ -28,8 +28,6 @@ pub enum Refusal {
     RepoMismatch,
     /// The caller expected a different argv than the record now holds.
     StaleRecord,
-    /// `run_shell` was given an empty argv: there is nothing to spawn.
-    EmptyShellArgv,
     /// The record asks for the harness to stay stopped (#759).
     Stopped,
     /// The daemon is shutting down (#798): nothing starts.
@@ -50,7 +48,6 @@ impl Refusal {
             Self::FolderMissing => "folder_missing",
             Self::RepoMismatch => "repo_mismatch",
             Self::StaleRecord => "stale_record",
-            Self::EmptyShellArgv => "empty_shell_argv",
             Self::Stopped => "stopped",
             Self::ShuttingDown => "shutting_down",
             Self::Structured => "structured",

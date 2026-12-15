@@ -11,7 +11,6 @@ use serde_json::{Value, json};
 use skein_client::{Client, StreamReceiver};
 use skein_proto::request::{PtyRequest, RoomsRequest, RunnerRequest};
 use skein_proto::room_commands::RoomCommand;
-use skein_proto::room_mutations::RoomMutation;
 use skein_proto::rooms::{Harness, Room};
 use skein_proto::streams::PtyEvent;
 use skein_proto::wire::{StreamItem, decode_pty_event};
@@ -104,11 +103,8 @@ impl E2e {
         d.harness_runner.pause_worker(true);
         if shell {
             let room = room(ROOM, ROOM, &work, vec![harness()]);
-            let out = d
-                .rooms
-                .apply("e2e", vec![RoomMutation::CreateRoom { room }])
-                .unwrap();
-            assert!(out.skipped.is_empty(), "{:?}", out.skipped);
+            d.rooms
+                .execute_ok("e2e", vec![RoomCommand::CreateRoom { room }]);
         }
         let link = Arc::new(InProcessLink::new(Arc::clone(&d)));
         let served = serve_with(test_endpoint(), link.clone(), d.event_seq.clone(), None);
@@ -146,7 +142,6 @@ pub fn ensure(rows: u16, cols: u16) -> Request {
         env_profile: None,
         expect_cmd: None,
         expect_launch: None,
-        run_shell: None,
     })
 }
 

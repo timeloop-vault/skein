@@ -80,7 +80,6 @@ fn ensure_at(
                 restart: false,
                 expect_cmd: None,
                 expect_launch: None,
-                run_shell: None,
                 initiator: skein_proto::harness_started::StartInitiator::View,
             },
             sink.map(|s| s()),

@@ -254,7 +254,7 @@ impl HarnessRunner {
     /// asking for a terminal gets the `structured` refusal whether the
     /// session was already running or has just been started; a start that
     /// failed is `spawn_failed` with the user message. Never spawns a PTY, and
-    /// ignores `launch`, `run_shell`, `expect_cmd` and `expect_launch`.
+    /// ignores `launch`, `expect_cmd` and `expect_launch`.
     pub(super) fn ensure_structured(&self, req: &EnsureRequest) -> EnsureError {
         let rooms = self.store.rooms();
         let (room, harness, kind) = match lookup(&rooms, &req.room_id, &req.harness_id) {

@@ -2077,7 +2077,10 @@ at its own start, so open rooms' harnesses start with no client (D5).
 Slice 3 (#759) made the daemon start open rooms' harnesses at its own
 start. This part moves what the app still decided before a harness
 mounted: the missing-folder and repo-mismatch verdicts, the last terminal
-size and the resume marker. `PROTO_VERSION` is 12.
+size and the resume marker. `PROTO_VERSION` is 12. The same bump carries
+#970's removals: the `rooms` request `apply` (with `RoomMutation`) and the
+ensure request's `run_shell` field (see "Legacy apply request and run_shell
+removed (#970)" in skeind-p2-design.md).
 
 ### The last terminal size
 

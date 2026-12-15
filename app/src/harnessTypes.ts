@@ -87,7 +87,7 @@ export interface Harness {
 	// Rust round-trips it opaquely (`design_device: Option<Value>`); the
 	// frontend validates on read via `normalizeDevice`.
 	designDevice?: DesignDevice;
-	// #759, daemon-owned (a client putHarness never changes them): whether
+	// #759, daemon-owned (a client PatchHarness is refused for them): whether
 	// the harness should run (absent = running) and the restart counter
 	// RestartHarness bumps (absent = 0). The terminal's mountKey folds
 	// restartGen in; the daemon restarts the process when it changes.

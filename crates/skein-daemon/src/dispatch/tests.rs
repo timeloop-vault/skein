@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use skein_proto::request::RoomsRequest;
-use skein_proto::room_mutations::RoomMutation;
+use skein_proto::room_commands::RoomCommand;
 use skein_proto::rooms::Room;
 use skein_proto::{Reply, Request, Response};
 
@@ -42,31 +42,25 @@ fn rooms_req(r: RoomsRequest) -> Request {
 async fn rooms_requests_round_trip_through_the_dispatcher() {
     let (_dir, d) = dispatcher();
 
-    // Refused until a load filled the store.
-    let apply = || RoomsRequest::Apply {
-        client_id: "c".into(),
-        mutations: vec![RoomMutation::CreateRoom { room: room("r1") }],
+    let execute = || {
+        rooms_req(RoomsRequest::Execute {
+            client_id: "c".into(),
+            commands: vec![],
+        })
     };
-    assert!(d.dispatch(rooms_req(apply()), None).await.is_err());
+    // Refused until a load filled the store.
+    assert!(d.dispatch(execute(), None).await.is_err());
 
     let loaded = json_of(d.dispatch(rooms_req(RoomsRequest::Load), None).await);
     assert_eq!(loaded["rooms"], json!([]));
     assert!(loaded.get("skipped").is_some());
     assert!(loaded.get("firstLoad").is_none());
 
-    let applied = json_of(d.dispatch(rooms_req(apply()), None).await);
-    assert_eq!(applied["skipped"], json!([]));
-
-    let executed = json_of(
-        d.dispatch(
-            rooms_req(RoomsRequest::Execute {
-                client_id: "c".into(),
-                commands: vec![],
-            }),
-            None,
-        )
-        .await,
-    );
+    let create = rooms_req(RoomsRequest::Execute {
+        client_id: "c".into(),
+        commands: vec![RoomCommand::CreateRoom { room: room("r1") }],
+    });
+    let executed = json_of(d.dispatch(create, None).await);
     assert!(executed.is_object());
 
     let flushed = json_of(d.dispatch(rooms_req(RoomsRequest::Flush), None).await);
@@ -74,6 +68,8 @@ async fn rooms_requests_round_trip_through_the_dispatcher() {
 
     let again = json_of(d.dispatch(rooms_req(RoomsRequest::Load), None).await);
     assert_eq!(again["rooms"][0]["id"], "r1");
+    let listed = json_of(d.dispatch(rooms_req(RoomsRequest::List), None).await);
+    assert_eq!(listed[0]["id"], "r1");
 }
 
 #[tokio::test]

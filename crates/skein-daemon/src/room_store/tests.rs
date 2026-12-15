@@ -1,4 +1,4 @@
-//! `RoomStore` tests (#729). `semantics` covers what a batch does to the
+//! `RoomStore` tests (#729). `semantics` covers what a command batch does to the
 //! in-memory list and the events it emits; `persistence` covers when and
 //! how it reaches sqlite. The shared fixture lives here.
 
@@ -9,9 +9,7 @@ use std::time::Duration;
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use skein_proto::room_commands::{RoomCommand, RoomsExecuteOutcome};
-use skein_proto::room_mutations::{
-    ROOMS_CHANGED_EVENT, RoomChange, RoomMutation, RoomsApplyOutcome, RoomsChanged,
-};
+use skein_proto::room_mutations::{ROOMS_CHANGED_EVENT, RoomChange, RoomsChanged};
 use skein_proto::rooms::{Harness, Room};
 use tempfile::TempDir;
 
@@ -135,10 +133,6 @@ impl Fixture {
         assert!(out.skipped.is_empty());
         f.store.fill(out.rooms).unwrap();
         f
-    }
-
-    fn apply(&self, origin: &str, ms: Vec<RoomMutation>) -> RoomsApplyOutcome {
-        self.store.apply(origin, ms).unwrap()
     }
 
     fn execute(&self, origin: &str, cs: Vec<RoomCommand>) -> RoomsExecuteOutcome {

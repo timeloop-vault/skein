@@ -2,7 +2,7 @@
 //!
 //! The daemon owns a room's `gate` and writes the repo backfill
 //! (`repoRoot`, `repoIdentity`) after checking the disk; it does that here,
-//! in place, so a client's whole-record put can never race it. Bookkeeping is
+//! in place, so a client's write can never race it. Bookkeeping is
 //! the one `edit_harness` uses: one revision bump per changed room, the
 //! changed rows written, one `rooms-changed`, nothing at all when nothing
 //! changed.

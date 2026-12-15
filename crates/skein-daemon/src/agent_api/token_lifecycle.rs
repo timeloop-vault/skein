@@ -1,7 +1,7 @@
 //! A room's agent token lives as long as the room is open (#734, design D1).
 //!
 //! One [`RoomStore`] observer sees every applied batch, whichever path made
-//! it (an agent verb, a client's `rooms_apply`, `RemoveRoom`), and revokes the
+//! it (an agent verb, a client's room command), and revokes the
 //! tokens of each room that left the open set. A reopened room mints a fresh
 //! token at its next spawn (`ensure_room_token`).
 
@@ -28,8 +28,8 @@ fn open_ids(rooms: &[Room]) -> HashSet<String> {
 /// of concurrent batches run in (the batch argument is not trusted).
 ///
 /// A room id absent from the store counts as closed. That is only safe after
-/// the first load, and a batch is only ever observed after one: `apply`
-/// refuses until `fill`/`load_with` has run (`apply_locked`'s `loaded` check).
+/// the first load, and a batch is only ever observed after one: the store
+/// refuses every mutation until `fill`/`load_with` has run.
 ///
 /// The observer holds the store weakly: the store owns its observers.
 pub fn revoke_tokens_of_closed_rooms(rooms: &Arc<RoomStore>, db: &Arc<Database>) {
@@ -65,7 +65,7 @@ mod tests {
     use super::*;
     use crate::agent_api::auth::{self, AuthError};
     use crate::agent_api::tests::{agent_api_state_with_rooms, fixture, room};
-    use skein_proto::room_mutations::RoomMutation;
+    use skein_proto::room_commands::RoomCommand;
 
     fn open_store(db: &Arc<Database>, ids: &[&str]) -> Arc<RoomStore> {
         let store = crate::agent_api::tests::store_with(db, ids);
@@ -74,11 +74,16 @@ mod tests {
     }
 
     fn archive(store: &RoomStore, id: &str, at: Option<i64>) {
-        let mut r = store.rooms().into_iter().find(|r| r.id == id).unwrap();
-        r.archived = at;
-        store
-            .apply("test", vec![RoomMutation::UpdateRoom { room: r }])
-            .unwrap();
+        let room_id = id.to_owned();
+        let command = if at.is_some() {
+            RoomCommand::ArchiveRoom {
+                room_id,
+                closed_by: None,
+            }
+        } else {
+            RoomCommand::UnarchiveRoom { room_id }
+        };
+        store.execute_ok("test", vec![command]);
     }
 
     #[test]
@@ -101,14 +106,18 @@ mod tests {
         let store = open_store(&f.db, &["r1", "r2"]);
         let t1 = f.db.ensure_room_token("r1", 1).unwrap();
         let t2 = f.db.ensure_room_token("r2", 1).unwrap();
-        store
-            .apply(
-                "test",
-                vec![RoomMutation::RemoveRoom {
+        store.execute_ok(
+            "test",
+            vec![
+                RoomCommand::ArchiveRoom {
                     room_id: "r1".to_owned(),
-                }],
-            )
-            .unwrap();
+                    closed_by: None,
+                },
+                RoomCommand::DeleteRoom {
+                    room_id: "r1".to_owned(),
+                },
+            ],
+        );
         assert!(matches!(
             auth::authenticate(&f.db, Some(&t1), None),
             Err(AuthError::Revoked)
@@ -137,11 +146,13 @@ mod tests {
         let f = fixture();
         let store = open_store(&f.db, &["r1"]);
         let t1 = f.db.ensure_room_token("r1", 1).unwrap();
-        let mut r = store.rooms().remove(0);
-        r.name = "renamed".to_owned();
-        store
-            .apply("test", vec![RoomMutation::UpdateRoom { room: r }])
-            .unwrap();
+        store.execute_ok(
+            "test",
+            vec![RoomCommand::RenameRoom {
+                room_id: "r1".to_owned(),
+                name: "renamed".to_owned(),
+            }],
+        );
         assert!(auth::authenticate(&f.db, Some(&t1), None).is_ok());
     }
 
@@ -176,14 +187,18 @@ mod tests {
         let store = late_filled_store(&f.db, &["r1", "r2"]);
         let t1 = f.db.ensure_room_token("r1", 1).unwrap();
         let t2 = f.db.ensure_room_token("r2", 1).unwrap();
-        store
-            .apply(
-                "test",
-                vec![RoomMutation::RemoveRoom {
+        store.execute_ok(
+            "test",
+            vec![
+                RoomCommand::ArchiveRoom {
                     room_id: "r1".to_owned(),
-                }],
-            )
-            .unwrap();
+                    closed_by: None,
+                },
+                RoomCommand::DeleteRoom {
+                    room_id: "r1".to_owned(),
+                },
+            ],
+        );
         assert!(matches!(
             auth::authenticate(&f.db, Some(&t1), None),
             Err(AuthError::Revoked)
@@ -213,11 +228,13 @@ mod tests {
         let store = late_filled_store(&f.db, &["r1"]);
         let t1 = f.db.ensure_room_token("r1", 1).unwrap();
         for i in 0..4 {
-            let mut r = store.rooms().remove(0);
-            r.name = format!("name {i}");
-            store
-                .apply("test", vec![RoomMutation::UpdateRoom { room: r }])
-                .unwrap();
+            store.execute_ok(
+                "test",
+                vec![RoomCommand::RenameRoom {
+                    room_id: "r1".to_owned(),
+                    name: format!("name {i}"),
+                }],
+            );
             assert!(auth::authenticate(&f.db, Some(&t1), None).is_ok());
         }
     }

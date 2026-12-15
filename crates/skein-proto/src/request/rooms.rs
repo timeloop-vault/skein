@@ -1,10 +1,9 @@
-//! Room persistence requests: `db_load_rooms`, `rooms_apply`,
+//! Room persistence requests: `db_load_rooms`,
 //! `rooms_execute`, `rooms_flush`, and the read-only `list` (#800).
 
 use serde::{Deserialize, Serialize};
 
 use crate::room_commands::RoomCommand;
-use crate::room_mutations::RoomMutation;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(
@@ -15,11 +14,6 @@ use crate::room_mutations::RoomMutation;
 pub enum RoomsRequest {
     /// `db_load_rooms`.
     Load,
-    /// `rooms_apply`.
-    Apply {
-        client_id: String,
-        mutations: Vec<RoomMutation>,
-    },
     /// `rooms_execute`.
     Execute {
         client_id: String,
@@ -48,7 +42,6 @@ impl RoomsRequest {
     pub fn name(&self) -> &'static str {
         match self {
             Self::Load => "load",
-            Self::Apply { .. } => "apply",
             Self::Execute { .. } => "execute",
             Self::Flush => "flush",
             Self::List => "list",

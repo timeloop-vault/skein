@@ -1,20 +1,22 @@
 //! The daemon's in-memory, authoritative copy of the room records (#729).
 //!
-//! Clients send [`RoomMutation`]s through [`RoomStore::apply`]; the store
-//! applies them in order, broadcasts one [`RoomsChanged`] event, and writes
+//! Clients send [`RoomCommand`]s through [`RoomStore::execute`]; the store
+//! runs them in order, broadcasts one [`RoomsChanged`] event, and writes
 //! per row: structural batches at once, everything else debounced.
 //!
 //! Lock order: the store lock, then the db connection lock inside
 //! `write_room_rows`; never the reverse. Events are emitted under the store
-//! lock so they leave in apply order.
+//! lock so they leave in execution order.
 
-mod apply;
 mod commands;
 mod edit;
 mod edit_room;
 pub mod normalize;
 mod persist;
+mod shared;
 mod structural;
+#[cfg(test)]
+pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
 
@@ -22,9 +24,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use skein_proto::room_commands::{RefusedCommand, RoomCommand, RoomRevision, RoomsExecuteOutcome};
-use skein_proto::room_mutations::{
-    ROOMS_CHANGED_EVENT, RoomChange, RoomMutation, RoomsApplyOutcome, RoomsChanged, SkippedMutation,
-};
+use skein_proto::room_mutations::{ROOMS_CHANGED_EVENT, RoomChange, RoomsChanged};
 use skein_proto::rooms::{Harness, Room};
 
 use crate::db::{Database, LoadOutcome};
@@ -37,7 +37,7 @@ use persist::{Shared, spawn_driver};
 /// left them, and never under the store lock (see [`RoomStore::observe`]).
 type Observer = Box<dyn Fn(&[Room]) + Send + Sync>;
 
-/// What [`RoomStore::run_batch`] reports back to `apply` and `execute`.
+/// What [`RoomStore::run_batch`] reports back to `execute`.
 struct Batch {
     /// `(index, reason)` of each item that was not applied.
     refused: Vec<(usize, &'static str)>,
@@ -82,11 +82,11 @@ impl RoomStore {
         })
     }
 
-    /// Register a callback run after every `apply` that changed something
+    /// Register a callback run after every `execute` that changed something
     /// (#731: the harness runner stops what the records no longer want).
     ///
     /// It runs on the applying thread, after the store lock is released, so
-    /// it may call `rooms()` or do slow work, and may even call `apply`
+    /// it may call `rooms()` or do slow work, and may even call `execute`
     /// itself (observers then run again, so it must converge). It sees the
     /// snapshot taken under the lock, not a re-read. Two concurrent applies
     /// can run their observers in either order.
@@ -95,7 +95,7 @@ impl RoomStore {
     }
 
     /// Persist anything dirty, then run `load` and install its rooms, all
-    /// under the store lock so no `apply` can commit between the read and
+    /// under the store lock so no `execute` can commit between the read and
     /// the replace. A persist failure returns before `load` runs, so a
     /// load-once latch inside it is not consumed. Returns the loader's
     /// outcome.
@@ -140,7 +140,7 @@ impl RoomStore {
 
     /// Replace the in-memory list and mark the store loaded. For tests and
     /// first fills only: the caller read `rooms` outside the lock, so use
-    /// [`Self::load_with`] wherever `apply` can run concurrently. Anything
+    /// [`Self::load_with`] wherever `execute` can run concurrently. Anything
     /// still dirty is persisted first; if that fails the list is untouched.
     pub fn fill(&self, rooms: Vec<Room>) -> Result<(), String> {
         let mut st = self.shared.lock();
@@ -153,44 +153,10 @@ impl RoomStore {
         Ok(())
     }
 
-    /// Apply a batch in order. Refused wholesale until [`Self::fill`] ran.
-    /// Daemon-owned harness fields (see `apply::keep_daemon_owned`) are not
-    /// changed by a put; use [`Self::edit_harness`] for those.
-    pub fn apply(
-        &self,
-        origin: &str,
-        mutations: Vec<RoomMutation>,
-    ) -> Result<RoomsApplyOutcome, String> {
-        let (outcome, snapshot) = self.apply_locked(origin, mutations)?;
-        // The store lock is gone by here: an observer may block or re-enter.
-        self.notify_observers(snapshot);
-        Ok(outcome)
-    }
-
-    /// The body of [`Self::apply`], returning also the rooms to show the
-    /// observers (taken under the lock, only when there is an observer and
-    /// the batch changed something).
-    fn apply_locked(
-        &self,
-        origin: &str,
-        mutations: Vec<RoomMutation>,
-    ) -> Result<(RoomsApplyOutcome, Option<Vec<Room>>), String> {
-        let batch = self.run_batch(origin, mutations, apply::apply_one)?;
-        let skipped = batch
-            .refused
-            .into_iter()
-            .map(|(index, reason)| SkippedMutation {
-                index,
-                reason: reason.to_owned(),
-            })
-            .collect();
-        Ok((RoomsApplyOutcome { skipped }, batch.snapshot))
-    }
-
     /// Execute a batch of intent commands in order (#756). Refused wholesale
     /// until the store is loaded; a refused command is reported by index and
     /// the rest still run. One `RoomsChanged` event, structural persist or
-    /// debounce and observers as in [`Self::apply`].
+    /// debounce and observers as usual.
     pub fn execute(
         &self,
         origin: &str,
@@ -220,14 +186,14 @@ impl RoomStore {
         })
     }
 
-    /// The batch loop shared by `apply` and `execute`: runs `one` per item
+    /// The batch loop of `execute`: runs `one` per item
     /// under the store lock, bumps the revision of every touched room once,
     /// emits the one event and persists.
     fn run_batch<T>(
         &self,
         origin: &str,
         items: Vec<T>,
-        mut one: impl FnMut(&mut Vec<Room>, T) -> Result<apply::Applied, &'static str>,
+        mut one: impl FnMut(&mut Vec<Room>, T) -> Result<shared::Applied, &'static str>,
     ) -> Result<Batch, String> {
         let mut st = self.shared.lock();
         if !st.loaded {

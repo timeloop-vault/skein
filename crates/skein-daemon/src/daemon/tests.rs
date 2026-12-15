@@ -99,13 +99,10 @@ fn an_event_from_a_daemon_built_component_arrives_stamped() {
         "badge": 0, "harnesses": [], "activeHarnessId": ""
     }))
     .unwrap();
-    daemon
-        .rooms
-        .apply(
-            "test",
-            vec![skein_proto::room_mutations::RoomMutation::CreateRoom { room }],
-        )
-        .unwrap();
+    daemon.rooms.execute_ok(
+        "test",
+        vec![skein_proto::room_commands::RoomCommand::CreateRoom { room }],
+    );
 
     let seen = raw.0.lock().unwrap();
     let (name, payload) = seen

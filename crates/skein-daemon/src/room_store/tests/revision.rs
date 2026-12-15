@@ -2,9 +2,9 @@
 
 use serde_json::{Map, Value, json};
 use skein_proto::room_commands::RoomCommand as C;
-use skein_proto::room_mutations::{RoomChange, RoomMutation as M};
+use skein_proto::room_mutations::RoomChange;
 
-use super::{Fixture, harness, refusals, room, room_with};
+use super::{Fixture, refusals, room, room_with};
 
 fn rev(f: &Fixture, id: &str) -> u64 {
     f.stored_room(id).revision
@@ -27,30 +27,6 @@ fn rename(room_id: &str, name: &str) -> C {
         room_id: room_id.into(),
         name: name.into(),
     }
-}
-
-#[test]
-fn legacy_apply_bumps_once_per_touched_room_per_call() {
-    let f = Fixture::with_rooms(&[room_with("r1", &["h1"]), room("r2")]);
-    let mut r1 = room("r1");
-    r1.task = "a".into();
-    let mut h = harness("h1");
-    h.tokens = "9".into();
-    f.apply(
-        "a",
-        vec![
-            M::UpdateRoom { room: r1 },
-            M::PutHarness {
-                room_id: "r1".into(),
-                harness: h,
-            },
-        ],
-    );
-    assert_eq!(rev(&f, "r1"), 1, "two mutations, one bump");
-    assert_eq!(rev(&f, "r2"), 0, "untouched room keeps its revision");
-    f.apply("a", vec![M::CreateRoom { room: room("r3") }]);
-    assert_eq!(rev(&f, "r3"), 1);
-    assert_eq!(rev(&f, "r1"), 1);
 }
 
 #[test]
@@ -140,33 +116,6 @@ fn a_patch_that_sets_the_value_already_there_does_not_bump() {
     let out = f.execute("a", vec![patch_task("r1", 0, "")]);
     assert_eq!(out.refused.len() + out.revisions.len(), 0);
     assert_eq!(rev(&f, "r1"), 0);
-}
-
-#[test]
-fn a_legacy_update_cannot_set_or_lower_the_revision() {
-    let f = Fixture::with_rooms(&[room("r1")]);
-    f.execute("a", vec![rename("r1", "n1")]);
-    f.execute("a", vec![rename("r1", "n2")]);
-    assert_eq!(rev(&f, "r1"), 2);
-
-    for bogus in [0, 1, 999] {
-        let mut r = room("r1");
-        r.task = format!("t{bogus}");
-        r.revision = bogus;
-        f.apply("a", vec![M::UpdateRoom { room: r }]);
-    }
-    // Three real updates: stored 2 + 3 bumps, whatever the payloads said.
-    assert_eq!(rev(&f, "r1"), 5);
-    assert_eq!(f.stored_room("r1").task, "t999");
-}
-
-#[test]
-fn a_legacy_create_starts_at_revision_one_whatever_the_payload_said() {
-    let f = Fixture::with_rooms(&[]);
-    let mut r = room("r1");
-    r.revision = 42;
-    f.apply("a", vec![M::CreateRoom { room: r }]);
-    assert_eq!(rev(&f, "r1"), 1);
 }
 
 #[test]
@@ -285,7 +234,7 @@ fn two_clients_editing_different_fields_both_land() {
     let f = Fixture::with_rooms(&[room_with("r1", &["h1"])]);
     let seen = rev(&f, "r1"); // both clients last saw this
 
-    // The legacy whole-record path could not do this: the second stale-copy write would revert the first.
+    // Field-level commands: the second client's write must not revert the first's field.
     let from_a = f.execute("client-a", vec![rename("r1", "renamed by A")]);
     let from_b = f.execute(
         "client-b",

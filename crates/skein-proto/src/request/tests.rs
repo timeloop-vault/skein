@@ -1,7 +1,6 @@
 use serde_json::json;
 
 use super::*;
-use crate::room_mutations::RoomMutation;
 
 fn round_trip(r: &Request) -> serde_json::Value {
     let v = serde_json::to_value(r).unwrap();
@@ -36,22 +35,16 @@ fn field_requests_use_camel_case_fields() {
         v,
         json!({"group": "rooms", "request": {"type": "execute", "clientId": "c1", "commands": []}})
     );
-    let apply: Request = serde_json::from_value(json!({
-        "group": "rooms",
-        "request": {"type": "apply", "clientId": "c2",
-            "mutations": [{"type": "removeRoom", "roomId": "r1"}]}
-    }))
-    .unwrap();
-    let Request::Rooms(RoomsRequest::Apply {
-        client_id,
-        mutations,
-    }) = &apply
-    else {
-        panic!("not apply: {apply:?}");
-    };
-    assert_eq!(client_id, "c2");
-    assert!(matches!(mutations[0], RoomMutation::RemoveRoom { .. }));
-    assert_eq!(apply.name(), "rooms.apply");
+}
+
+#[test]
+fn the_removed_rooms_apply_request_no_longer_parses() {
+    let old = json!({"group": "rooms", "request": {"type": "apply", "clientId": "c1",
+        "mutations": []}});
+    let err = serde_json::from_value::<Request>(old)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("unknown variant"), "{err}");
 }
 
 #[test]
@@ -327,14 +320,12 @@ fn runner_requests_round_trip_with_camel_case_fields() {
         expect_launch: Some(crate::rooms::LaunchMode::Shell {
             argv: vec!["sh".into()],
         }),
-        run_shell: None,
     });
     assert_eq!(
         round_trip(&req),
         json!({"group": "runner", "request": {"type": "ensureRunning", "roomId": "r",
             "harnessId": "h", "rows": 24, "cols": 80, "envProfile": null,
-            "expectCmd": ["claude"], "expectLaunch": {"mode": "shell", "argv": ["sh"]},
-            "runShell": null}})
+            "expectCmd": ["claude"], "expectLaunch": {"mode": "shell", "argv": ["sh"]}}})
     );
     assert_eq!(req.name(), "runner.ensureRunning");
     round_trip(&Request::Runner(RunnerRequest::Stop {

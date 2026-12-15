@@ -112,7 +112,7 @@ will tell you:
     │                                #   rewrite it, if an issue ever needs writes
     ├── crates/skein-proto/          # Wire types skeind and its clients share (#580, epic #575).
     │   └── src/lib.rs               #   Pure data, serde only: the Room/Harness family (rooms),
-    │                                #   RoomMutation/RoomChange/RoomsChanged (room_mutations,
+    │                                #   RoomChange/RoomsChanged (room_mutations; RoomMutation itself is gone, #970,
     │                                #   #729), RoomCommand/RoomsExecuteOutcome (room_commands,
     │                                #   #756), HarnessEvent/HarnessAction (harness_log), HarnessKind,
     │                                #   PendingDto/TranscriptStatDto (resume), DropReason
@@ -135,7 +135,9 @@ will tell you:
     │                                #   11 since #947: `structured` setConfigOption, the config_option_update update,
     │                                #   12 since #842: `Harness.lastSize` (`TermSize`), `Room.gate` (`RoomGate`),
     │                                #   the `rooms` requests recheckGate and confirmSameRepo, and
-    │                                #   harness_started.rs (`HarnessStarted`, the `skein://harness-started` event)).
+    │                                #   harness_started.rs (`HarnessStarted`, the `skein://harness-started` event);
+    │                                #   #970 removed in the same bump the `rooms` request `apply`
+    │                                #   and the ensure request's `run_shell`).
     │                                #   #900 added plan_usage.rs (PlanUsage, PlanUsageWindow)
     │                                #   #937 added `FrontEnd` on the Harness record (rooms.rs),
     │                                #   the `SetHarnessFrontEnd` room command, structured.rs
@@ -203,8 +205,10 @@ will tell you:
     │                                #   RoomStore observer revoking a room's token on
     │                                #   archive or removal) and daemon_handles.rs (store,
     │                                #   runner, harness config). #729 added room_store/ (the
-    │                                #   in-memory authoritative RoomStore: apply, structural,
-    │                                #   persist; #755 added edit, the field-level path; #756
+    │                                #   in-memory authoritative RoomStore: structural,
+    │                                #   persist, shared (the helpers `execute` uses, incl.
+    │                                #   `clear_daemon_owned`), edit_room (field-level room
+    │                                #   edits); `apply` went in #970; #755 added edit, the field-level path; #756
     │                                #   added commands, the intent path behind
     │                                #   `RoomStore::execute`, and the per-room revision) and
     │                                #   db/room_rows (per-row writes).
@@ -973,13 +977,15 @@ will tell you:
   `skein.db.bak` / `.bak.1` last-known-good snapshots rotate on the
   first clean non-empty load per process. **Daemon-owned fields (#755):**
   `Harness.sessionId` and `opencodeVersion` are written only by the
-  daemon, field-level (`RoomStore::edit_harness(es)`); a client
-  `PutHarness` for an existing harness keeps the stored values, and the
+  daemon, field-level (`RoomStore::edit_harness(es)`); a client write
+  to an existing harness cannot change them (`PatchHarness` refuses them,
+  `owned_field`); only a new record (`AddHarness`, `CreateRoom`) carries a
+  value, and the
   client reports what it observed through `harness_session_report`
   (capture / replace / clear, origin `daemon-session`), seeing the result
   on `rooms-changed`. `Harness.desiredRun` (`running`|`stopped`, absent
   = running) and `restartGen` (absent = 0) are daemon-owned too (#759):
-  `PutHarness` keeps the stored values, `PatchHarness` refuses them, and
+  `PatchHarness` refuses them, and
   both are in the structural key; only `RestartHarness` (bumps
   `restartGen`, clears `launch` and `shellClaim`, sets running) and
   `SetHarnessRun` write them. `Harness.frontEnd` (absent = PTY, #937) is
@@ -994,18 +1000,17 @@ will tell you:
   daemon writes the rest (`room_gate/`, field-level `RoomStore::edit_room`,
   origin `daemon-gate`). `Harness.launch` and `shellClaim` are
   daemon-owned too (#758, closing #775 gap 2): `PatchHarness` refuses them
-  (`owned_field`), a client `PutHarness` for an existing harness keeps the
-  stored values and a new harness starts with no claim. They are written
+  (`owned_field`), and a new harness starts with no claim. They are written
   only by `StartShell` (Enter on an exited pane: `launch` = shell, claim
   cleared, `restartGen` bumped, running), `SetShellClaim` /
   `ReleaseShellClaim` (the #517 follow; the former also writes `sessionId`
   and is refused `not_in_shell` outside shell mode), `RestartHarness`,
-  `SetHarnessFrontEnd`, the ensure's `run_shell`, the first-fill normalisation (#785) and
+  `SetHarnessFrontEnd`, the first-fill normalisation (#785) and
   unarchive. The webview sends `cmd` only inside the new record of
   `AddHarness` / `CreateRoom` (#754; since #758 batch 2 not at unarchive, since
-  batch 3 not through `PutHarness`); the spawn still needs it for PTY records. **Per-room revision and
+  batch 3 not as a whole record); the spawn still needs it for PTY records. **Per-room revision and
   intent commands (#756):** `Room.revision` is daemon-owned: every write
-  path (`apply`, `execute`, `edit_harness(es)`) bumps it once per touched
+  path (`execute`, `edit_harness(es)`, `edit_room(s)`) bumps it once per touched
   room, a client value is ignored, and a new room starts at 1. `rooms_execute` /
   `RoomStore::execute` take `RoomCommand`s (rename, archive, add/close
   harness, `RestartHarness`, `SetHarnessRun`, patches, ...);
@@ -1025,11 +1030,10 @@ will tell you:
   the app's `rooms_apply` command): the webview's rooms state is a pure
   projection of the `db_load_rooms` snapshot plus the `rooms-changed`
   stream, and only `useRoomsHydrate.ts` and `useRoomsProjection.ts` call
-  `setRooms`. The daemon still answers the `rooms` request `apply` (no
-  wire change in #758), and the ensure request still has
-  its `run_shell` field, but the app sends neither; so the `PutHarness`
-  sentences above describe the daemon's handling only. See
-  docs/skeind-p2-design.md.
+  `setRooms`. #970 then removed the `rooms` request `apply` (with
+  `RoomMutation`) and the ensure request's `run_shell` field at
+  PROTO_VERSION 12: every write is a room command or a daemon field-level
+  edit. See docs/skeind-p2-design.md.
   **Event seq (#757):** `rooms-changed` carries the per-daemon event seq,
   and `db_load_rooms` returns the seq its rooms are valid at; the client
   drops events at or below it (`roomsProjection.ts`). See
