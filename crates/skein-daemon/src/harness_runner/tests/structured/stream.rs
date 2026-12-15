@@ -38,7 +38,7 @@ fn text_of(chunk: &MessageChunk) -> String {
 }
 
 /// One short label per item, `attached` and `live` left out.
-fn labels(seen: &Seen) -> Vec<String> {
+pub(super) fn labels(seen: &Seen) -> Vec<String> {
     seen.lock()
         .iter()
         .filter_map(|item| match item {

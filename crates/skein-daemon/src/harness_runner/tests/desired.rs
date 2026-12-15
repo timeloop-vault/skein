@@ -343,3 +343,27 @@ fn the_run_spec_differs_by_front_end_and_none_equals_pty() {
     h.front_end = Some(FrontEnd::Structured);
     assert_ne!(RunSpec::of(&h), none);
 }
+
+#[test]
+fn a_daemon_booted_with_no_rooms_still_starts_a_harness_the_worker_alone_starts() {
+    // #956: the boot load returned no rooms, so the preparation was never
+    // "done"; the worker must be armed all the same, or a room created later
+    // gets nothing the worker alone starts (here, the first start of a record
+    // no view ensured). Not `pause_worker(false)`: it arms as a side effect.
+    let fx = Fx::new();
+    fx.runner()
+        .worker_paused
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    fx.daemon.start_rooms().unwrap();
+    assert!(fx.daemon.rooms.rooms().is_empty());
+
+    fx.create(room(
+        "r1",
+        &fx.work,
+        vec![harness("h1", "byoh", Some(shell_cmd()), None)],
+    ));
+    assert!(
+        wait_until(|| pty(&fx).is_some()),
+        "the worker was never armed by the empty boot load"
+    );
+}

@@ -1454,10 +1454,11 @@ has been built yet). The lock is released last, after the log guard drops.
 
 `skeind` starts the open rooms' harnesses itself, at daemon start, with no
 client. A client that disconnects only detaches its view; the PTYs keep
-running. One limit was observed: on a fresh data dir the harnesses start
-only after a rooms load that returns a room, because boot preparation runs
-on such a load (see "Desired run state" in `skeind-p2-design.md`). A
-client's first rooms load triggers it.
+running. On a fresh data dir there is nothing to start. Boot preparation
+runs on the first rooms load that returns a room (see "Desired run state"
+in `skeind-p2-design.md`), but since #956 a successful load that returns no
+rooms arms the runner's worker too, so a room created after an empty boot
+is started by the worker without waiting for a client's load.
 
 ### Logging
 

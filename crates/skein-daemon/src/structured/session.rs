@@ -244,6 +244,7 @@ impl StructuredSession {
     pub fn start(spec: &SessionSpec, events: Arc<dyn SessionEvents>) -> Result<Self, SessionError> {
         let core = Core::new(events);
         let exit_core = Arc::clone(&core);
+        let spawn_began = std::time::Instant::now();
         let mut process = AdapterProcess::spawn(
             &spec.adapter_program,
             &spec.cwd,
@@ -263,6 +264,10 @@ impl StructuredSession {
                 "no stdio".into(),
             )));
         };
+        tracing::info!(
+            adapter_spawn_ms = spawn_began.elapsed().as_millis(),
+            "structured: adapter process spawned"
+        );
         let open = Open {
             cwd: &spec.cwd,
             resume: spec.resume.as_deref(),
@@ -423,7 +428,10 @@ fn handshake(
     open: &Open<'_>,
 ) -> Result<(String, Vec<ConfigOption>), SessionError> {
     let step = |name: &'static str| move |e| SessionError::Acp(name, e);
+    let began = std::time::Instant::now();
     initialize(conn, "skein", crate::build_info::version()).map_err(step("start the adapter"))?;
+    let initialize_ms = began.elapsed().as_millis();
+    let open_began = std::time::Instant::now();
     let cwd = open.cwd.to_string_lossy();
     let options = claude_options(open.plugin_dir, open.agent);
     let started = match open.resume {
@@ -469,7 +477,21 @@ fn handshake(
     }
     let mut config = parse_config_options(&started.raw).unwrap_or_default();
     let session_id = started.session_id;
+    let open_ms = open_began.elapsed().as_millis();
+    let mode_began = std::time::Instant::now();
     set_mode(conn, &session_id, PERMISSION_MODE).map_err(step("set the permission mode"))?;
     super::config_options::set_mode_current(&mut config, PERMISSION_MODE);
+    tracing::info!(
+        initialize_ms,
+        open_ms,
+        open_kind = if open.resume.is_some() {
+            "session/resume"
+        } else {
+            "session/new"
+        },
+        set_mode_ms = mode_began.elapsed().as_millis(),
+        handshake_ms = began.elapsed().as_millis(),
+        "structured: handshake done"
+    );
     Ok((session_id, config))
 }

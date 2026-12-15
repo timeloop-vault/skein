@@ -646,10 +646,20 @@ On Windows, 2026-12-11, adapter 0.117.0 and the installed Claude Code
   Skein forces mode `default` at each start and shows what the adapter reports.
 - Effort, fast and ultracode reach the view and can be set through
   `setConfigOption`, but the view has no control for them yet.
-- Known issue (#956): in the live check (claude-agent-acp
-  0.117.0, Windows) the first structured start after a switch took about 70 s
-  (a later restart, under 1 s), and a prompt sent during that start was lost.
-  The cause is not diagnosed; it is on the daemon side.
+- A structured start was measured on 2026-12-15 (Windows 11,
+  claude-agent-acp 0.117.0) at 1.7 to 2.8 s: version check about 0.5 s,
+  initialize 0.5 to 0.9 s, session open 0.7 to 1.1 s. skeind logs the time of each phase for every start
+  (`structured: start finished ... phases=...`) and warns `structured: slow
+  start` above 10 s. The 70 s first start seen in the live check (#956) was
+  not the start itself: the daemon's worker, which alone starts a harness a
+  view did not ask for (a switch to structured, a restart), was never armed
+  when skeind booted with no rooms, so nothing started until some later
+  rooms load. A boot load that returns no rooms now arms it too.
+- A prompt sent before the session is ready is refused with the code
+  `notReady` and "this harness's session isn't ready yet". Nothing is sent
+  to the adapter or logged to the update stream, and skeind does not hold it
+  and send it when the session comes up: the view keeps the text as a draft
+  and the user sends it again.
 - After a failed start the phase reads `exited`. The reason is in the
   daemon log, and is returned to a view that asks for the harness (how a
   pane shows it was not checked).
