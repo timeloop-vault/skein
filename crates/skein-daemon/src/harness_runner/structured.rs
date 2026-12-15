@@ -15,6 +15,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 
 use parking_lot::Mutex;
 use serde_json::Value;
@@ -41,6 +42,9 @@ use crate::structured::events::{SessionEnd, SessionEvents};
 use crate::structured::permission_seams::AnswerError;
 use crate::structured::session::SessionSpec;
 use crate::structured::stream::StructuredStream;
+
+/// A structured start slower than this logs a warning (#956).
+const SLOW_START_MS: u128 = 10_000;
 
 /// One structured session the runner started.
 pub(super) struct StructuredRunning {
@@ -278,7 +282,13 @@ impl HarnessRunner {
         if present || self.entries.lock().contains_key(id) {
             // A restart, or the PTY of a harness switched to structured. The
             // phase record is kept for the new session to replace.
+            let stop_began = Instant::now();
             self.stop_process(id, false);
+            tracing::info!(
+                harness = %id,
+                stop_old_session_ms = stop_began.elapsed().as_millis(),
+                "structured: the old session stopped"
+            );
         }
         // The attempt counts whether it starts, is refused or fails.
         self.applied.lock().insert(id.clone(), spec);
@@ -288,12 +298,56 @@ impl HarnessRunner {
         }
     }
 
-    /// Start the session of a structured claude harness from its record.
+    /// [`start_structured_timed`](Self::start_structured_timed) with one
+    /// summary line (and a warning when slow) whatever the outcome (#956).
     fn start_structured(
         &self,
         room: &Room,
         harness: &Harness,
         request_profile: Option<&str>,
+    ) -> Result<(), EnsureError> {
+        let id = harness.id.as_str();
+        // Spans of the steps this function owns; the resolve, adapter spawn and
+        // handshake lines are logged where they happen, inside this span.
+        let _span = tracing::info_span!("structured_start", harness = %id).entered();
+        let began = Instant::now();
+        let mut phases: Vec<(&'static str, u128)> = Vec::new();
+        let result = self.start_structured_timed(room, harness, request_profile, &mut phases);
+        let total_ms = began.elapsed().as_millis();
+        let summary = phases
+            .iter()
+            .map(|(name, ms)| format!("{name}={ms}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        tracing::info!(
+            harness = %id,
+            total_ms,
+            ok = result.is_ok(),
+            phases = %summary,
+            "structured: start finished"
+        );
+        if total_ms > SLOW_START_MS {
+            let slowest = phases
+                .iter()
+                .max_by_key(|(_, ms)| *ms)
+                .map_or("none", |(n, _)| *n);
+            tracing::warn!(
+                harness = %id,
+                total_ms,
+                slowest_phase = slowest,
+                "structured: slow start"
+            );
+        }
+        result
+    }
+
+    /// Start the session of a structured claude harness from its record.
+    fn start_structured_timed(
+        &self,
+        room: &Room,
+        harness: &Harness,
+        request_profile: Option<&str>,
+        phases: &mut Vec<(&'static str, u128)>,
     ) -> Result<(), EnsureError> {
         let id = harness.id.as_str();
         let room_id = room.id.as_str();
@@ -317,11 +371,13 @@ impl HarnessRunner {
         }
         // The same probe a PTY claude spawn resolves `--resume` with. A new
         // session gets no id of ours: the adapter picks it.
+        let probe_began = Instant::now();
         let stored = harness.session_id.clone().filter(|s| !blank(s));
         let resume = stored.clone().filter(|_| {
             let probe = Arc::clone(&self.session_probe.lock());
             spawn_probe(harness, &*probe) == ProbeAnswer::Exists
         });
+        phases.push(("resume_probe", probe_began.elapsed().as_millis()));
 
         let settings = self.spawn_env.snapshot();
         let identity = harness_identity(&self.endpoint, &self.db, room_id, id);
@@ -333,7 +389,10 @@ impl HarnessRunner {
             request_profile.or(harness.env_profile.as_deref()),
         );
         let launcher = Arc::clone(&self.structured.launcher.lock());
-        let programs = match launcher.resolve(&settings, &env.env) {
+        let resolve_began = Instant::now();
+        let resolved = launcher.resolve(&settings, &env.env);
+        phases.push(("resolve", resolve_began.elapsed().as_millis()));
+        let programs = match resolved {
             Ok(programs) => programs,
             Err(message) => return Err(self.structured_failed(id, room_id, &message)),
         };
@@ -363,21 +422,26 @@ impl HarnessRunner {
         // Under the spawn gate: an earlier session's background stop (the
         // reconcile's, or an adapter crash's) must be done before this one
         // may resume the same Claude session id.
+        let reapers_began = Instant::now();
         self.structured.join_reapers(id);
+        phases.push(("join_reapers", reapers_began.elapsed().as_millis()));
         self.pause_point("before_structured_start");
         let started_at_ms = crate::review::now_ms();
         // Before the adapter runs: what it sends before the session id is
         // known is held, not lost.
         self.structured.stream().session_starting(id);
-        let handle: Arc<dyn StructuredHandle> =
-            match launcher.start(&spec, Arc::clone(&hooks) as Arc<dyn SessionEvents>) {
-                Ok(handle) => Arc::from(handle),
-                Err(e) => {
-                    // Discards the held updates; no `started` was logged.
-                    self.structured.stream().session_ended(id, "failed");
-                    return Err(self.structured_failed(id, room_id, &e.user_message()));
-                }
-            };
+        let launch_began = Instant::now();
+        let started = launcher.start(&spec, Arc::clone(&hooks) as Arc<dyn SessionEvents>);
+        // Adapter spawn plus handshake; the split is logged by the session.
+        phases.push(("session_start", launch_began.elapsed().as_millis()));
+        let handle: Arc<dyn StructuredHandle> = match started {
+            Ok(handle) => Arc::from(handle),
+            Err(e) => {
+                // Discards the held updates; no `started` was logged.
+                self.structured.stream().session_ended(id, "failed");
+                return Err(self.structured_failed(id, room_id, &e.user_message()));
+            }
+        };
         let session_id = handle.session_id();
         self.structured.failures.lock().remove(id);
 
@@ -407,7 +471,9 @@ impl HarnessRunner {
                 hooks: Arc::clone(&hooks),
             },
         );
+        let attach_began = Instant::now();
         self.attach_structured_adapters(id, room_id, &cwd, &session_id);
+        phases.push(("attach_adapters", attach_began.elapsed().as_millis()));
         // The session answered its handshake: the same fact the SessionStart
         // hook reports for a PTY claude, and what the gate needs to see.
         self.phase.client_input(id, ClientPhaseInput::LaunchSignal);

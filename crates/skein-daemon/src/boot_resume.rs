@@ -60,7 +60,8 @@ pub struct BootResume {
     /// Does the harness have a process, or one starting, right now? A retried
     /// preparation must not rewrite a harness that is up.
     busy: Arc<dyn Fn(&str) -> bool + Send + Sync>,
-    /// Called after every load that leaves the preparation done (#759): the
+    /// Called after every load that leaves the preparation done, and after
+    /// every load that returns no rooms (#759, #956): the
     /// runner's `request_reconcile`, which only pokes its worker, so the
     /// load never waits for a spawn. Called with the barrier held.
     ready: Arc<dyn Fn() + Send + Sync>,
@@ -265,8 +266,10 @@ impl BootResume {
     /// holds and what the outcome returns. A load that starts while the
     /// preparation runs waits for it and then reads the prepared rows; so
     /// does every later load. A failed load does not use up the preparation,
-    /// and neither does a load with no rooms. A preparation failure is logged
-    /// and the unprepared rooms are returned; the next load tries again. A
+    /// and neither does a load with no rooms; that one still arms the runner's
+    /// worker, since there is nothing to prepare (#956). A preparation failure
+    /// is logged and the unprepared rooms are returned, the worker is not
+    /// armed by it, and the next load tries again. A
     /// retry can run while harnesses are up, so the running check is what
     /// keeps it from touching a live harness.
     ///
@@ -294,10 +297,21 @@ impl BootResume {
                 }
             }
         }
-        // A failed preparation starts nothing; the next load retries it. The
-        // poke is cheap and the worker's pass is a no-op for what it has
-        // already applied, so every later load may repeat it.
-        if *done {
+        // A failed preparation starts nothing; the next load retries it. A
+        // load with no rooms has nothing to prepare, so nothing can be
+        // started unprepared: it arms the worker too (#956), or a daemon that
+        // boots with no rooms would never start a harness the worker alone
+        // starts (a front end switch, a restart). It leaves `done` false, so a
+        // later load that returns rooms is still prepared. The poke is cheap
+        // and the worker's pass is a no-op for what it has already applied,
+        // so every later load may repeat it.
+        // Accepted window: after an empty load has armed the worker, a later
+        // load that returns rooms installs them before `prepare` writes its
+        // edits, and a concurrent store `apply` then notifies the observers,
+        // so the worker could start a stored harness unprepared. It needs a
+        // concurrent mutation during a load; the same window exists after the
+        // first successful preparation.
+        if *done || outcome.rooms.is_empty() {
             (self.ready)();
         }
         Ok(outcome)

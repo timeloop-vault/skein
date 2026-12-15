@@ -21,6 +21,7 @@ use crate::structured::events::{EndReason, PendingPermission, SessionEnd, Sessio
 use crate::structured::session::{SessionError, SessionSpec};
 
 mod agent;
+mod early_prompt;
 mod lifecycle;
 mod requests;
 mod stream;

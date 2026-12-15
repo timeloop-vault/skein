@@ -131,9 +131,29 @@ impl StructuredLauncher for RealLauncher {
         settings: &SpawnSettings,
         env: &[(OsString, OsString)],
     ) -> Result<Programs, String> {
+        let began = std::time::Instant::now();
         let adapter = locate_for_settings(settings).map_err(|e| e.user_message())?;
-        check_version(&adapter, env).map_err(|e| e.user_message())?;
-        let claude = resolve_claude(settings).ok_or_else(|| {
+        let locate_ms = began.elapsed().as_millis();
+        let version_began = std::time::Instant::now();
+        let version = check_version(&adapter, env).map_err(|e| e.user_message());
+        let check_version_ms = version_began.elapsed().as_millis();
+        if let Err(message) = version {
+            tracing::info!(
+                locate_ms,
+                check_version_ms,
+                "structured: resolve failed at the version check"
+            );
+            return Err(message);
+        }
+        let claude_began = std::time::Instant::now();
+        let claude = resolve_claude(settings);
+        tracing::info!(
+            locate_ms,
+            check_version_ms,
+            resolve_claude_ms = claude_began.elapsed().as_millis(),
+            "structured: adapter and claude resolved"
+        );
+        let claude = claude.ok_or_else(|| {
             "claude was not found. Structured mode needs Claude Code installed.".to_owned()
         })?;
         Ok(Programs { adapter, claude })

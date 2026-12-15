@@ -302,6 +302,8 @@ fn a_load_requests_the_start_only_once_the_preparation_is_done() {
         .harnesses
         .push(shell_harness("m", "claude", Some("m-sid"), None));
     db.write_room_rows(&seed, &[], None).unwrap();
+    // Spend the first load so no backup thread races the drop and repair.
+    db.load_all().unwrap();
     let mut boot = BootResume::detached();
     let calls = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&calls);
@@ -325,4 +327,71 @@ fn a_load_requests_the_start_only_once_the_preparation_is_done() {
 
     boot.load_rooms_with(&db, &store, no_probe).unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 2, "later loads poke again");
+}
+
+/// A `BootResume` whose `ready` counts its calls.
+fn counting() -> (BootResume, Arc<AtomicUsize>) {
+    let mut boot = BootResume::detached();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    boot.ready = Arc::new(move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+    });
+    (boot, calls)
+}
+
+#[test]
+fn a_load_with_no_rooms_arms_the_worker_and_keeps_the_preparation() {
+    // #956: a daemon that boots with no rooms must still start what the
+    // worker alone starts, so an empty load pokes `ready`.
+    let (_dir, db, store) = setup();
+    let (boot, calls) = counting();
+
+    let empty = boot.load_rooms_with(&db, &store, no_probe).unwrap();
+    assert!(empty.rooms.is_empty());
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "an empty load arms");
+
+    // The preparation is not used up: a later load with rooms runs it, once.
+    db.write_room_rows(&sample(), &[], None).unwrap();
+    let later = boot.load_rooms_with(&db, &store, no_probe).unwrap();
+    assert_eq!(find(&later.rooms, "o2").cmd, Some(sv(&["opencode"])));
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+    db.write_room_rows(&hooked_room(), &[], None).unwrap();
+    let third = boot.load_rooms_with(&db, &store, no_probe).unwrap();
+    assert_eq!(find(&third.rooms, "o").cmd, Some(legacy_opencode_cmd()));
+}
+
+#[test]
+fn a_failed_preparation_does_not_arm_the_worker() {
+    let (_dir, db, store) = setup();
+    let mut seed = hooked_room();
+    seed[0].harnesses.remove(0);
+    seed[0]
+        .harnesses
+        .push(shell_harness("m", "claude", Some("m-sid"), None));
+    db.write_room_rows(&seed, &[], None).unwrap();
+    // Spend the database's first load: the first `load_rooms` would otherwise
+    // start the room backup on a thread with its own connection, which races
+    // the table drop and repair below ("database is locked").
+    db.load_all().unwrap();
+    let (mut boot, calls) = counting();
+    let broken = Arc::clone(&db);
+    boot.busy = Arc::new(move |_| {
+        crate::db::test_support::break_room_writes(&broken);
+        false
+    });
+
+    boot.load_rooms_with(&db, &store, no_probe).unwrap();
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        0,
+        "unprepared rooms start nothing"
+    );
+
+    crate::db::test_support::repair_room_writes(&db);
+    db.write_room_rows(&seed, &[], None).unwrap();
+    boot.busy = Arc::new(|_| false);
+    boot.load_rooms_with(&db, &store, no_probe).unwrap();
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "the retry arms it");
 }
