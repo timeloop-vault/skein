@@ -12,19 +12,13 @@ import { useTodos } from "./useTodos.ts";
 export function useTodoWiring(
 	store: Pick<
 		ReturnType<typeof useRoomsStore>,
-		| "rooms"
-		| "setRooms"
-		| "roomsRef"
-		| "activeRooms"
-		| "activeRoomId"
-		| "setActiveRoomId"
-		| "roomSelectSeq"
+		"rooms" | "roomsRef" | "activeRooms" | "activeRoomId" | "setActiveRoomId" | "roomSelectSeq"
 	>,
 	pushToast: (entry: NewToast) => void,
 	segments: StripSegment[],
 	selectHarness: (roomId: string, harnessId: string) => void,
 ) {
-	const todos = useTodos(store.rooms, store.setRooms);
+	const todos = useTodos(store.rooms);
 	const addTodo = makeAddTodoWithFeedback(store.roomsRef, todos.add, pushToast);
 	const cc = useControlCenter(
 		store.activeRooms,

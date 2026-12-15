@@ -236,6 +236,38 @@ fn set_active_harness_switches_refuses_a_stranger_and_ignores_a_repeat() {
 }
 
 #[test]
+fn set_active_harness_refuses_a_harness_that_was_closed() {
+    let f = Fixture::with_rooms(&[room_with("r1", &["h1", "h2", "h3"])]);
+    let close = |h: &str| C::CloseHarness {
+        room_id: "r1".into(),
+        harness_id: h.into(),
+    };
+    let set = |h: &str| C::SetActiveHarness {
+        room_id: "r1".into(),
+        harness_id: h.into(),
+    };
+    let exists = |f: &Fixture| {
+        let r = f.stored_room("r1");
+        r.harnesses.iter().any(|h| h.id == r.active_harness_id)
+    };
+    // A non-active harness closed, then switched to.
+    f.execute("a", vec![set("h1")]);
+    f.execute("a", vec![close("h3")]);
+    let out = f.execute("a", vec![set("h3")]);
+    assert_eq!(refusals(&out), [(0, "unknown_harness")]);
+    assert!(exists(&f));
+    // The active harness closed (the daemon moves the active one), then
+    // switched back to the closed id.
+    f.execute("a", vec![set("h2")]);
+    f.execute("a", vec![close("h2")]);
+    assert!(exists(&f));
+    let out = f.execute("a", vec![set("h2")]);
+    assert_eq!(refusals(&out), [(0, "unknown_harness")]);
+    assert!(exists(&f));
+    assert_eq!(f.stored_room("r1").active_harness_id, "h1");
+}
+
+#[test]
 fn set_shell_claim_refuses_a_blank_session_id() {
     let f = Fixture::with_rooms(&[room_with("r1", &["h1"])]);
     f.execute("a", vec![start_shell(&["sh"]), claim("s1", Some(3))]);

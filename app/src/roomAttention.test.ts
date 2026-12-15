@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clearAttention } from "./roomAttention.ts";
+import { attentionClearPatch } from "./roomAttention.ts";
 import type { Room } from "./types.ts";
 
 function room(id: string, opts: Partial<Room> = {}): Room {
@@ -15,34 +15,26 @@ function room(id: string, opts: Partial<Room> = {}): Room {
 	};
 }
 
-describe("clearAttention", () => {
-	it("drops the attention mark on the active room", () => {
+describe("attentionClearPatch", () => {
+	it("patches attention to null on the active room", () => {
 		const rooms = [room("a", { attention: true }), room("b")];
-		const next = clearAttention(rooms, "a");
-		expect(next[0]?.attention).toBeUndefined();
-		expect("attention" in (next[0] ?? {})).toBe(false);
-		expect(next[1]).toBe(rooms[1]);
+		expect(attentionClearPatch(rooms, "a")).toEqual({ roomId: "a", fields: { attention: null } });
 	});
 
-	it("leaves other rooms' attention marks untouched", () => {
+	it("only targets the active room", () => {
 		const rooms = [room("a", { attention: true }), room("b", { attention: true })];
-		const next = clearAttention(rooms, "a");
-		expect(next[0]?.attention).toBeUndefined();
-		expect(next[1]?.attention).toBe(true);
+		expect(attentionClearPatch(rooms, "b")?.roomId).toBe("b");
 	});
 
-	it("returns the same array reference when activeId is null", () => {
-		const rooms = [room("a", { attention: true })];
-		expect(clearAttention(rooms, null)).toBe(rooms);
+	it("sends nothing when activeId is null", () => {
+		expect(attentionClearPatch([room("a", { attention: true })], null)).toBeNull();
 	});
 
-	it("returns the same array reference when the active room is not found", () => {
-		const rooms = [room("a", { attention: true })];
-		expect(clearAttention(rooms, "missing")).toBe(rooms);
+	it("sends nothing when the active room is not found", () => {
+		expect(attentionClearPatch([room("a", { attention: true })], "missing")).toBeNull();
 	});
 
-	it("returns the same array reference when the active room has no mark", () => {
-		const rooms = [room("a"), room("b", { attention: true })];
-		expect(clearAttention(rooms, "a")).toBe(rooms);
+	it("sends nothing when the active room has no mark", () => {
+		expect(attentionClearPatch([room("a"), room("b", { attention: true })], "a")).toBeNull();
 	});
 });

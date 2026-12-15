@@ -44,6 +44,7 @@ export type RoomCommand =
 	| { type: "addHarness"; roomId: string; harness: Harness; activate: boolean }
 	| { type: "closeHarness"; roomId: string; harnessId: string }
 	| { type: "renameHarness"; roomId: string; harnessId: string; name: string }
+	| { type: "setActiveHarness"; roomId: string; harnessId: string }
 	| { type: "reorderHarnesses"; roomId: string; harnessIds: string[] }
 	| {
 			type: "patchHarness";

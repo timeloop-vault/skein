@@ -33,18 +33,17 @@ import {
 	isNotifiable,
 	newToastId,
 	osNotificationLabel,
-	setHarnessPending,
 	toastState,
 } from "./harnessNotifyLogic.ts";
 import { BADGE_COALESCE_MS, enqueueOsNotification } from "./notifications.tsx";
 import { appendToast, type NewToast, type ToastEntry } from "./toastStack.ts";
 import type { Room } from "./types.ts";
 import type { NotificationPermission } from "./useWindowFocusPermission.ts";
+import { pendingSetInFlight, writePending } from "./viewFieldWrites.ts";
 
 export function useTransitionNotifications(
 	roomsRef: MutableRefObject<Room[]>,
 	activeRoomIdRef: MutableRefObject<string>,
-	setRooms: Dispatch<SetStateAction<Room[]>>,
 	setToasts: Dispatch<SetStateAction<ToastEntry[]>>,
 	notifyBadgeRef: MutableRefObject<boolean>,
 	notifyToastRef: MutableRefObject<boolean>,
@@ -53,7 +52,7 @@ export function useTransitionNotifications(
 	windowFocusedRef: MutableRefObject<boolean>,
 	notificationPermissionRef: MutableRefObject<NotificationPermission>,
 ) {
-	// biome-ignore lint/correctness/useExhaustiveDependencies: roomsRef/activeRoomIdRef/setRooms come from useRoomsStore (#19) — refs/a setState setter, stable across renders, but biome can't prove that through a destructured custom-hook return.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: roomsRef/activeRoomIdRef come from useRoomsStore (#19) — refs, stable across renders, but biome can't prove that through a destructured custom-hook return.
 	useEffect(() => {
 		const unsub = harnessActivity.subscribeTransitions((harnessId, from, to, source) => {
 			const cls = classifyTransition(from, to);
@@ -116,10 +115,12 @@ export function useTransitionNotifications(
 			const curPending =
 				owningRoom?.harnesses.find((h) => h.id === harnessId)?.pendingNotifications ?? 0;
 			const lastBadgeAt = lastBadgeAtRef.current.get(harnessId) ?? 0;
-			const coalesced = curPending > 0 && nowMs - lastBadgeAt < BADGE_COALESCE_MS;
+			// A set still in flight is pending too: the state shows it on the event.
+			const isPending = curPending > 0 || pendingSetInFlight(roomsRef, harnessId);
+			const coalesced = isPending && nowMs - lastBadgeAt < BADGE_COALESCE_MS;
 			lastBadgeAtRef.current.set(harnessId, nowMs);
 			if (notifyBadgeRef.current && !(isViewedHarness && isWindowFocused) && !coalesced) {
-				setRooms((prev) => setHarnessPending(prev, harnessId));
+				void writePending(roomsRef, harnessId, 1);
 			}
 			const harness = owningRoom?.harnesses.find((h) => h.id === harnessId);
 			const kindName = harness ? HARNESS_KINDS[harness.kind].name : "harness";

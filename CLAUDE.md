@@ -599,13 +599,27 @@ will tell you:
     │   │   │                        #   `patchRoom`, retries `stale_revision` via `rooms_list`;
     │   │   │                        #   roomReorder.ts = the pure drag-reorder decision
     │   │   ├── harnessLifecycleCommands.ts # Harness lifecycle builders + `request*` helpers
-    │   │   │                        #   (add, close, rename, reorder), #758 batch 3.
+    │   │   │                        #   (add, close, rename, reorder), #758 batch 3;
+    │   │   │                        #   batch 4 added setActiveHarness (`switchActiveHarness`).
     │   │   │                        #   `patchHarness` (roomPatch.ts) shares `patchRoom`'s
     │   │   │                        #   stale-revision retry; harnessReorder.ts = the pure
     │   │   │                        #   tab-drag decision; waitForHarness.ts = the bounded
     │   │   │                        #   wait for an added record to reach state;
     │   │   │                        #   closingHarnesses.ts = ids being closed, which the
     │   │   │                        #   legacy sync must not write back (until batch 5)
+    │   │   ├── viewFieldWrites.ts   # Senders for the view marks (#758 batch 4): a harness's
+    │   │   │                        #   `pendingNotifications` badge (PatchHarness) and a room's
+    │   │   │                        #   `attention` clear (PatchRoom), from the pure decisions
+    │   │   │                        #   `pendingPatch` / `attentionClearPatch`; no echo, a gone
+    │   │   │                        #   harness or room is a quiet no-op; tracks badge sets in flight (3 s max)
+    │   │   ├── requestedActiveHarness.ts # The last active harness the webview ASKED for, per room
+    │   │   │                        #   (#758 batch 4): send-side memory, never rendered; ends on the
+    │   │   │                        #   event, a refusal or 3 s (the on-view clear re-checks then). Switch skip, Mod+Tab and the on-view
+    │   │   │                        #   badge clear read it, because state follows the daemon's event
+    │   │   ├── todos/todoWrites.ts  # `createTodoWriter` (#758 batch 4): room todos as a
+    │   │   │                        #   whole-list PatchRoom through a per-room serial queue
+    │   │   │                        #   (no echo, so a second write would clobber the first),
+    │   │   │                        #   waiting (25 ms, 3 s) for state to show each sent list
     │   │   ├── roomGroups.ts        # Pure room-group model (#76), a two-level strip: group
     │   │   │                        #   key = normalized Room.repoRoot, the main checkout;
     │   │   │                        #   the main room leads. buildStrip → top-level
@@ -979,8 +993,11 @@ will tell you:
   optimistic echo: the state follows `rooms-changed`), and so do the harness
   lifecycle actions (#758 batch 3: add, close, reorder, rename, and the
   `envProfile`/`designEntry`/`designDevice` patches through `PatchHarness`);
-  `activeHarnessId`, attention, `pendingNotifications` and todos still sync
-  through `rooms_apply` until the later batches. See docs/skeind-p2-design.md.
+  `activeHarnessId`, attention, `pendingNotifications` and todos go through
+  commands too (#758 batch 4: `SetActiveHarness`, `PatchHarness` of
+  `pendingNotifications`, `PatchRoom` of `attention` and `todos`), so no
+  webview write goes through `rooms_apply` any more; the legacy sync files are
+  removed in batch 5. See docs/skeind-p2-design.md.
   **Event seq (#757):** `rooms-changed` carries the per-daemon event seq,
   and `db_load_rooms` returns the seq its rooms are valid at; the client
   drops events at or below it (`roomsSync.ts`). See

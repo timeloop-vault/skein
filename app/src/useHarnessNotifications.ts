@@ -11,10 +11,16 @@
 // the point this state used to be declared and destructures the
 // return value the same way it does `useRoomsStore`/`useHarnessCreation`.
 
-import type { Dispatch, MutableRefObject, SetStateAction } from "react";
+import type { MutableRefObject } from "react";
 import { useEffect, useRef, useState } from "react";
-import { clearHarnessPending, dropToastsFor } from "./harnessNotifyLogic.ts";
-import { clearAttention } from "./roomAttention.ts";
+import { dropToastsFor } from "./harnessNotifyLogic.ts";
+import {
+	recheckDelay,
+	requestedActive,
+	scheduleRecheck,
+	shouldClearDisplayedBadge,
+	shouldClearOnRecheck,
+} from "./requestedActiveHarness.ts";
 import { appendToast, type NewToast, type ToastEntry } from "./toastStack.ts";
 import type { Room } from "./types.ts";
 import { useApiErrorToasts } from "./useApiErrorToasts.ts";
@@ -24,11 +30,11 @@ import {
 	type NotificationPermission,
 	useWindowFocusPermission,
 } from "./useWindowFocusPermission.ts";
+import { writeAttentionClear, writePending } from "./viewFieldWrites.ts";
 
 export function useHarnessNotifications(
 	roomsRef: MutableRefObject<Room[]>,
 	activeRoomIdRef: MutableRefObject<string>,
-	setRooms: Dispatch<SetStateAction<Room[]>>,
 	activeRoomId: string,
 	displayedHarnessId: string | null,
 	notifyBadge: boolean,
@@ -88,13 +94,7 @@ export function useHarnessNotifications(
 	// the subscription effect on every focus change.
 	const windowFocusedRef = useRef(true);
 	const notificationPermissionRef = useRef<NotificationPermission>("unknown");
-	useWindowFocusPermission(
-		roomsRef,
-		activeRoomIdRef,
-		setRooms,
-		windowFocusedRef,
-		notificationPermissionRef,
-	);
+	useWindowFocusPermission(roomsRef, activeRoomIdRef, windowFocusedRef, notificationPermissionRef);
 	useHarnessHookEvents(
 		roomsRef,
 		replaceHarnessSessionId,
@@ -104,7 +104,6 @@ export function useHarnessNotifications(
 	useTransitionNotifications(
 		roomsRef,
 		activeRoomIdRef,
-		setRooms,
 		setToasts,
 		notifyBadgeRef,
 		notifyToastRef,
@@ -116,7 +115,6 @@ export function useHarnessNotifications(
 	useApiErrorToasts(
 		roomsRef,
 		activeRoomIdRef,
-		setRooms,
 		setToasts,
 		notifyBadgeRef,
 		notifyToastRef,
@@ -131,15 +129,46 @@ export function useHarnessNotifications(
 	// cleared; other harnesses in the same room keep their pending
 	// counts so a multi-harness room only loses badges as the user
 	// visits each tab.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: setRooms comes from useRoomsStore (#19) — a setState setter, stable across renders, but biome can't prove that through a destructured custom-hook return.
+	// #758 batch 4: both clears are daemon patches now; the state follows
+	// `rooms-changed`. The effect depends only on the tuple, so it cannot
+	// loop on the echo, and a clear is sent only while the mark is set.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: roomsRef comes from useRoomsStore (#19) — a ref, stable across renders, but biome can't prove that through a destructured custom-hook return.
 	useEffect(() => {
 		// #328: the room-level `attention` mark clears independently of
 		// `displayedHarnessId` below — a room becoming active is what
 		// "visited" means for it, not which harness inside it happens to
 		// be showing.
-		setRooms((prev) => clearAttention(prev, activeRoomId));
+		void writeAttentionClear(roomsRef, activeRoomId);
 		if (!activeRoomId || !displayedHarnessId) return;
-		setRooms((prev) => clearHarnessPending(prev, activeRoomId, displayedHarnessId));
+		// A jump switches the room at once but the harness only on the event:
+		// until then the displayed one is the room's OLD harness, which the user
+		// never saw. Skip its badge while another harness is pending as
+		// requested; the event changes `displayedHarnessId` and re-runs this, and
+		// a refusal clears the old one itself (useHarnessActions).
+		const room = roomsRef.current.find((r) => r.id === activeRoomId);
+		const now = Date.now();
+		const pendingRequested = room ? requestedActive.pending(room, now) : null;
+		if (!shouldClearDisplayedBadge(pendingRequested, displayedHarnessId)) {
+			// Nothing re-runs this if the pending entry just expires (another client
+			// moved the active harness, or the event was lost): re-check once then.
+			return scheduleRecheck(
+				recheckDelay(
+					pendingRequested,
+					displayedHarnessId,
+					room ? requestedActive.expiresIn(room, now) : null,
+				),
+				() => {
+					const r = roomsRef.current.find((x) => x.id === activeRoomId);
+					const shown = r?.activeHarnessId;
+					if (!r || !shown) return;
+					const stillActive = activeRoomIdRef.current === activeRoomId;
+					const pend = requestedActive.pending(r, Date.now());
+					if (!shouldClearOnRecheck(stillActive, pend, shown)) return;
+					void writePending(roomsRef, shown, 0, activeRoomId);
+				},
+			);
+		}
+		void writePending(roomsRef, displayedHarnessId, 0, activeRoomId);
 		// Landing on a harness means you're now looking at it, so drop any
 		// lingering toast for it — regardless of how you got here (Mod+J/L,
 		// palette, tab, Mod+1..9). Clicking a toast already dismisses it via

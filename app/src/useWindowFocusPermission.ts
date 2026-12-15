@@ -11,21 +11,21 @@ import {
 	requestPermission,
 } from "@choochmeque/tauri-plugin-notifications-api";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Dispatch, MutableRefObject, SetStateAction } from "react";
+import type { MutableRefObject } from "react";
 import { useEffect } from "react";
-import { clearHarnessPending } from "./harnessNotifyLogic.ts";
+import { requestedActive, shouldClearDisplayedBadge } from "./requestedActiveHarness.ts";
 import type { Room } from "./types.ts";
+import { writePending } from "./viewFieldWrites.ts";
 
 export type NotificationPermission = "unknown" | "granted" | "denied";
 
 export function useWindowFocusPermission(
 	roomsRef: MutableRefObject<Room[]>,
 	activeRoomIdRef: MutableRefObject<string>,
-	setRooms: Dispatch<SetStateAction<Room[]>>,
 	windowFocusedRef: MutableRefObject<boolean>,
 	notificationPermissionRef: MutableRefObject<NotificationPermission>,
 ) {
-	// biome-ignore lint/correctness/useExhaustiveDependencies: roomsRef/activeRoomIdRef/setRooms come from useRoomsStore (#19) — refs/a setState setter, stable across renders, but biome can't prove that through a destructured custom-hook return.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: roomsRef/activeRoomIdRef come from useRoomsStore (#19) — refs, stable across renders, but biome can't prove that through a destructured custom-hook return.
 	useEffect(() => {
 		const win = getCurrentWindow();
 		let unlisten: (() => void) | null = null;
@@ -41,7 +41,13 @@ export function useWindowFocusPermission(
 			if (!room) return;
 			const displayedH = room.activeHarnessId;
 			if (!displayedH) return;
-			setRooms((prev) => clearHarnessPending(prev, room.id, displayedH));
+			// Same rule as the on-view effect: mid-jump the displayed harness is unseen.
+			const req = requestedActive.pending(room, Date.now());
+			// A skip here needs no re-check of its own: the on-view effect in
+			// useHarnessNotifications re-checks at the pending entry's expiry (it
+			// runs for the same room and harness when focus is on a displayed one).
+			if (!shouldClearDisplayedBadge(req, displayedH)) return;
+			void writePending(roomsRef, displayedH, 0, room.id);
 		};
 		void win.isFocused().then((f) => {
 			windowFocusedRef.current = f;

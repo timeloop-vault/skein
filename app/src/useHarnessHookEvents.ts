@@ -187,7 +187,7 @@ export function useHarnessHookEvents(
 
 	// #318: SessionEnd releases the shell claim so the next claude typed in
 	// the same shell can claim. No phase change.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: clearHarnessShellClaim only wraps the stable setRooms (#520).
+	// biome-ignore lint/correctness/useExhaustiveDependencies: clearHarnessShellClaim only sends a daemon command (releaseShellClaim, #758) and closes over nothing that changes (#520).
 	useEffect(() => {
 		const un = listen<{
 			roomId: string;
