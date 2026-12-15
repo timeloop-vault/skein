@@ -17,8 +17,10 @@
 // needs it later and it has no other reason to live here.
 
 import { invoke } from "@tauri-apps/api/core";
-import type { Dispatch, MutableRefObject, SetStateAction } from "react";
+import type { MutableRefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { requestReorderHarnesses } from "./harnessLifecycleCommands.ts";
+import { reorderedHarnessIds } from "./harnessReorder.ts";
 import type { FolderInfoDto } from "./NewRoomDialog.tsx";
 import {
 	defaultsFor,
@@ -47,7 +49,6 @@ export function useRoomStripNav(
 	activeRoomId: string,
 	activeRoomIdRef: MutableRefObject<string>,
 	activeRoomsRef: MutableRefObject<Room[]>,
-	setRooms: Dispatch<SetStateAction<Room[]>>,
 	switchRoom: (id: string) => void,
 	unarchiveRoomRef: MutableRefObject<(id: string) => Promise<void>>,
 	lastUsedByGroupRef: MutableRefObject<Map<string, string>>,
@@ -90,22 +91,14 @@ export function useRoomStripNav(
 		targetId: string,
 		side: "before" | "after",
 	) => {
-		setRooms((prev) =>
-			prev.map((r) => {
-				if (r.id !== roomId) return r;
-				const fromIdx = r.harnesses.findIndex((h) => h.id === fromId);
-				const targetIdx = r.harnesses.findIndex((h) => h.id === targetId);
-				if (fromIdx < 0 || targetIdx < 0 || fromId === targetId) return r;
-				const adjustedTarget = side === "after" ? targetIdx + 1 : targetIdx;
-				const insertIdx = fromIdx < adjustedTarget ? adjustedTarget - 1 : adjustedTarget;
-				if (fromIdx === insertIdx) return r;
-				const harnesses = [...r.harnesses];
-				const [item] = harnesses.splice(fromIdx, 1);
-				if (!item) return r;
-				harnesses.splice(insertIdx, 0, item);
-				return { ...r, harnesses };
-			}),
-		);
+		// #758 batch 3: the daemon owns the order; no local write.
+		const room = roomsRef.current.find((r) => r.id === roomId);
+		if (!room) return;
+		const ids = reorderedHarnessIds(room.harnesses, fromId, targetId, side);
+		if (!ids) return;
+		requestReorderHarnesses(roomId, ids).catch((err) => {
+			console.warn("[skein] reorder harnesses refused:", err);
+		});
 	};
 
 	// #76: the strip's top-level segments — plain tabs unchanged,

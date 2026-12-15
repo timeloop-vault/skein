@@ -16,7 +16,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { HARNESS_KINDS } from "./data.tsx";
 import { drainRoomsBounded } from "./roomsFlush.ts";
-import type { RepoIdentity, Room } from "./types.ts";
+import type { Harness, RepoIdentity, Room } from "./types.ts";
 
 /** The subset of `RoomCommand` the webview sends. */
 export type RoomCommand =
@@ -37,6 +37,18 @@ export type RoomCommand =
 	| {
 			type: "patchRoom";
 			roomId: string;
+			expectedRevision: number;
+			/** A JSON null value removes the key. */
+			fields: Record<string, unknown>;
+	  }
+	| { type: "addHarness"; roomId: string; harness: Harness; activate: boolean }
+	| { type: "closeHarness"; roomId: string; harnessId: string }
+	| { type: "renameHarness"; roomId: string; harnessId: string; name: string }
+	| { type: "reorderHarnesses"; roomId: string; harnessIds: string[] }
+	| {
+			type: "patchHarness";
+			roomId: string;
+			harnessId: string;
 			expectedRevision: number;
 			/** A JSON null value removes the key. */
 			fields: Record<string, unknown>;

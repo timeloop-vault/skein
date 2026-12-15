@@ -9,6 +9,9 @@
 // and `startShell` (Enter-for-shell, #752), `addHarness` (#189's + harness picker toggle), and the #241
 // inline-rename trio (`startRenameRoom`/`endRenameRoom`/
 // `commitRenameRoom`).
+// #758 batch 3: `closeHarness` and the two design-field setters are daemon
+// commands (closeHarness / patchHarness), with no local write; only
+// `switchHarnessInRoom` still writes locally (batch 4).
 //
 // Called from App.tsx right after `useRoomsStore`/`useRoomStripNav`,
 // before `useHarnessCreation` — `switchHarnessInRoom` feeds that hook's
@@ -23,6 +26,7 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useCallback } from "react";
 import { claudeVersionStore } from "./claudeVersionStore.ts";
+import { markClosing, unmarkClosing } from "./closingHarnesses.ts";
 import { confirmDialog } from "./confirmDialog.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import type { DesignDevice } from "./designDevice.ts";
@@ -30,6 +34,7 @@ import { filesRegistry } from "./filesRegistry.ts";
 import { harnessActivity, TRANSITION_SOURCE } from "./harnessActivity.ts";
 import { harnessInput } from "./harnessInput.ts";
 import type { GateResult } from "./harnessInputGate.ts";
+import { requestCloseHarness, requestRenameHarness } from "./harnessLifecycleCommands.ts";
 import { canRestart } from "./harnessRestart.ts";
 import { mailHold } from "./mailHold.ts";
 import { type RestartSource, sendPhaseInput } from "./phaseInput.ts";
@@ -37,6 +42,7 @@ import type { RenameTarget } from "./RoomStrip.tsx";
 import { forgetReported } from "./reportedSessions.ts";
 import { requestRestart, requestStartShell } from "./roomCommands.ts";
 import { requestRenameRoom } from "./roomLifecycleCommands.ts";
+import { patchHarness } from "./roomPatch.ts";
 import { stillExists } from "./roomsStoreProbe.ts";
 import { pickerAfterHarnessSelect } from "./tempView.ts";
 import type { Room } from "./types.ts";
@@ -145,19 +151,24 @@ export function useHarnessActions(
 	};
 
 	const closeHarness = (roomId: string, harnessId: string) => {
+		// The daemon's CloseHarness does not refuse a room's last harness, so
+		// the guard stays here, read from live state before sending.
+		const room = roomsRef.current.find((r) => r.id === roomId);
+		if (!room || room.harnesses.length <= 1) return;
 		const proceed = () => {
-			claudeVersionStore.forget(harnessId);
-			forgetReported(harnessId);
-			setRooms((prev) =>
-				prev.map((r) => {
-					if (r.id !== roomId) return r;
-					const remaining = r.harnesses.filter((h) => h.id !== harnessId);
-					if (remaining.length === 0) return r;
-					const first = remaining[0];
-					if (!first) return r;
-					return { ...r, harnesses: remaining, activeHarnessId: first.id };
-				}),
-			);
+			// #758 batch 3: the daemon closes it; the record leaves state on
+			// rooms-changed. Local forgets only once it succeeded.
+			// Until the echo removes it, the legacy sync must not write it back.
+			markClosing(harnessId);
+			requestCloseHarness(roomId, harnessId)
+				.then(() => {
+					claudeVersionStore.forget(harnessId);
+					forgetReported(harnessId);
+				})
+				.catch((err: unknown) => {
+					unmarkClosing(harnessId);
+					console.warn("[skein] close harness refused:", err);
+				});
 		};
 		// #185: a files harness may hold unsaved buffers (memory-only).
 		// #242: in-app confirm, not plugin-dialog's native one.
@@ -215,6 +226,8 @@ export function useHarnessActions(
 		}
 	};
 
+	const localRevision = (roomId: string) => roomsRef.current.find((r) => r.id === roomId)?.revision;
+
 	const findHarness = (roomId: string, harnessId: string) =>
 		roomsRef.current.find((r) => r.id === roomId)?.harnesses.find((x) => x.id === harnessId);
 
@@ -269,20 +282,21 @@ export function useHarnessActions(
 		return { ok: true };
 	};
 
+	// #758 batch 3: the daemon renames; the tab follows rooms-changed. An
+	// unchanged name is a daemon no-op.
+	const renameHarness = (roomId: string, harnessId: string, name: string) => {
+		requestRenameHarness(roomId, harnessId, name).catch((err: unknown) => {
+			console.warn("[skein] rename harness refused:", err);
+		});
+	};
+
 	// #433: a design harness's chosen preview entry. Persisted with the
 	// rooms blob; there is no process to respawn.
 	const setHarnessDesignEntry = (roomId: string, harnessId: string, entry: string) => {
-		setRooms((prev) =>
-			prev.map((r) =>
-				r.id === roomId
-					? {
-							...r,
-							harnesses: r.harnesses.map((h) =>
-								h.id === harnessId ? { ...h, designEntry: entry } : h,
-							),
-						}
-					: r,
-			),
+		patchHarness(roomId, harnessId, { designEntry: entry }, { localRevision }).catch(
+			(err: unknown) => {
+				console.warn("[skein] design entry patch failed:", err);
+			},
 		);
 	};
 
@@ -292,19 +306,10 @@ export function useHarnessActions(
 		harnessId: string,
 		device: DesignDevice | undefined,
 	) => {
-		setRooms((prev) =>
-			prev.map((r) =>
-				r.id === roomId
-					? {
-							...r,
-							harnesses: r.harnesses.map((h) => {
-								if (h.id !== harnessId) return h;
-								const { designDevice: _old, ...rest } = h;
-								return device === undefined ? rest : { ...rest, designDevice: device };
-							}),
-						}
-					: r,
-			),
+		patchHarness(roomId, harnessId, { designDevice: device ?? null }, { localRevision }).catch(
+			(err: unknown) => {
+				console.warn("[skein] design device patch failed:", err);
+			},
 		);
 	};
 
@@ -323,6 +328,7 @@ export function useHarnessActions(
 		closeHarness,
 		startShell,
 		restartHarness,
+		renameHarness,
 		setHarnessDesignEntry,
 		setHarnessDesignDevice,
 		addHarness,

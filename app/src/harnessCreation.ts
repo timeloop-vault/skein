@@ -118,38 +118,3 @@ export const claimedSessionIdsOf = (rooms: Room[]): Set<string> =>
 			.flatMap((s) => s.harnesses.map((h) => h.sessionId))
 			.filter((id): id is string => typeof id === "string"),
 	);
-
-// Map one harness; the original array and room objects come back untouched
-// when `fn` returns the same harness (no churn for autosave/renders).
-const mapHarness = (
-	rooms: Room[],
-	targetRoomId: string,
-	harnessId: string,
-	fn: (h: Harness) => Harness,
-): Room[] => {
-	let changed = false;
-	const next = rooms.map((r) => {
-		if (r.id !== targetRoomId) return r;
-		let roomChanged = false;
-		const harnesses = r.harnesses.map((h) => {
-			if (h.id !== harnessId) return h;
-			const n = fn(h);
-			if (n !== h) roomChanged = true;
-			return n;
-		});
-		if (!roomChanged) return r;
-		changed = true;
-		return { ...r, harnesses };
-	});
-	return changed ? next : rooms;
-};
-
-// The user renamed a harness from its tab. Display only: nothing keys on
-// `Harness.name`. Unchanged = same rooms reference.
-export const withHarnessName = (
-	rooms: Room[],
-	targetRoomId: string,
-	harnessId: string,
-	name: string,
-): Room[] =>
-	mapHarness(rooms, targetRoomId, harnessId, (h) => (h.name === name ? h : { ...h, name }));

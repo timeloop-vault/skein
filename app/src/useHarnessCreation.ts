@@ -4,6 +4,9 @@
 // claimedSessionIds bookkeeping both lean on, the opencode
 // sqlite-poll capture fallback, and the Mod+E Files-harness toggle
 // (with its own "where did I come from" / in-flight-creation refs).
+// #758 batch 3: the harness and room writes are daemon commands
+// (requestAddHarness / requestCreateRoom); records reach state on
+// rooms-changed, with no local write and no optimistic echo.
 // App.tsx calls this at the point `createHarnessInRoom` used to start
 // and destructures the return value the same way it does
 // `useRoomsStore`.
@@ -15,7 +18,13 @@
 
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useRef } from "react";
-import { ArgvPrepareError, prepareOrThrow, reportArgvFailure } from "./argvFailure.ts";
+import {
+	ArgvPrepareError,
+	prepareOrThrow,
+	reportActionFailure,
+	reportArgvFailure,
+	reportRoomCommandFailure,
+} from "./argvFailure.ts";
 import { type CreationOutcome, runUserCreation } from "./creationOutcome.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import { harnessFreshCmd } from "./harnessArgvApi.ts";
@@ -29,6 +38,7 @@ import {
 	newId,
 	resolveAgentName,
 } from "./harnessCreation.ts";
+import { requestAddHarness } from "./harnessLifecycleCommands.ts";
 import type { CreateRoomArgs } from "./NewRoomDialog.tsx";
 import { captureOpencodeSessionId } from "./opencodeCapture.ts";
 import { buildRemoteSpec, type RemoteInput } from "./remoteCmd.ts";
@@ -37,12 +47,12 @@ import { requestCreateRoom } from "./roomLifecycleCommands.ts";
 import { defaultRoomName } from "./roomName.ts";
 import type { HarnessKind, Room } from "./types.ts";
 import { useHarnessWriteBacks } from "./useHarnessWriteBacks.ts";
+import { waitForHarness } from "./waitForHarness.ts";
 
 export type { CreateHarnessResult, CreateRoomResult };
 
 export function useHarnessCreation(
 	roomsRef: MutableRefObject<Room[]>,
-	setRooms: Dispatch<SetStateAction<Room[]>>,
 	setActiveRoomId: Dispatch<SetStateAction<string>>,
 	activeRoomIdRef: MutableRefObject<string>,
 	defaultCwd: string,
@@ -64,8 +74,12 @@ export function useHarnessCreation(
 	// nothing was created (the throw comes before any state change). Agent
 	// callers use the throwing versions and answer their request with it.
 	const reportCreationFailure = (action: string, err: unknown, roomId?: string) => {
-		if (!(err instanceof ArgvPrepareError)) throw err;
 		const owner = roomsRef.current.find((r) => r.id === (roomId ?? activeRoomIdRef.current));
+		if (!(err instanceof ArgvPrepareError)) {
+			console.warn("[skein] add harness refused:", err);
+			reportRoomCommandFailure(action, err, owner);
+			return;
+		}
 		reportArgvFailure(action, err, owner);
 	};
 
@@ -127,27 +141,22 @@ export function useHarnessCreation(
 			sessionId = fresh.sessionId ?? undefined;
 			hermesProfile = fresh.hermesProfile ?? undefined;
 		}
-		setRooms((prev) =>
-			prev.map((r) => {
-				if (r.id !== targetRoomId) return r;
-				const newH = buildHarness({
-					id,
-					kind,
-					name,
-					cwd,
-					cmd,
-					sessionId,
-					agentName,
-					hermesProfile,
-					remote,
-				});
-				return {
-					...r,
-					harnesses: [...r.harnesses, newH],
-					activeHarnessId: id,
-				};
-			}),
-		);
+		const newH = buildHarness({
+			id,
+			kind,
+			name,
+			cwd,
+			cmd,
+			sessionId,
+			agentName,
+			hermesProfile,
+			remote,
+		});
+		// #758 batch 3: the daemon adds the harness (and activates it); it
+		// reaches state on rooms-changed, with no local write. A refusal
+		// rejects. rooms-changed is not ordered against the reply, so wait
+		// (bounded) for the record before callers use the id.
+		await requestAddHarness(targetRoomId, newH, true);
 		// Phase 2b: kick off async capture for opencode harnesses. The
 		// snapshot has to happen *before* opencode writes its session
 		// row, which it doesn't do until LiveTerminal mounts and spawns
@@ -164,6 +173,15 @@ export function useHarnessCreation(
 			void captureOpencodeSessionId(cwd, claimedSessionIds, (captured) => {
 				setHarnessSessionId(targetRoomId, id, captured);
 			});
+		}
+		if (!(await waitForHarness(() => roomsRef.current, targetRoomId, id))) {
+			console.warn("[skein] added harness never reached state:", id);
+			reportActionFailure(
+				"add the harness",
+				"the new harness did not appear in time",
+				roomsRef.current.find((r) => r.id === targetRoomId),
+			);
+			return undefined;
 		}
 		return { harnessId: id, kind, agent: agentName ?? null, name };
 	};
@@ -193,6 +211,10 @@ export function useHarnessCreation(
 		if (inFlight) return inFlight;
 		const p = createHarnessInRoom(rid, kind)
 			.then((res) => res?.harnessId)
+			.catch((err: unknown) => {
+				reportCreationFailure("add the harness", err, rid);
+				return undefined;
+			})
 			.finally(() => {
 				creatingByKindRef.current.delete(key);
 			});

@@ -4,6 +4,7 @@
 //
 // Pure: no React, no Tauri. Calls and timers are injected.
 
+import { dropClosingMutations, isClosing, pruneClosing } from "./closingHarnesses";
 import { applyRoomChanges } from "./roomChanges";
 import {
 	diffRooms,
@@ -61,6 +62,22 @@ export interface RoomsSyncOptions {
 	clearTimer?: (handle: unknown) => void;
 }
 
+/** `snap`, but each closing harness as `old` had it (or absent when `old` did
+ *  not have it). Same reference when nothing is closing. */
+function withoutClosing(snap: Room[], old: Room[]): Room[] {
+	if (!snap.some((r) => r.harnesses.some((h) => isClosing(h.id)))) return snap;
+	return snap.map((r) => {
+		if (!r.harnesses.some((h) => isClosing(h.id))) return r;
+		const before = old.find((o) => o.id === r.id)?.harnesses ?? [];
+		const harnesses = r.harnesses.flatMap((h) => {
+			if (!isClosing(h.id)) return [h];
+			const prev = before.find((b) => b.id === h.id);
+			return prev ? [prev] : [];
+		});
+		return { ...r, harnesses };
+	});
+}
+
 export function createRoomsSync(opts: RoomsSyncOptions): RoomsSync {
 	const retryMs = opts.retryMs ?? SYNC_RETRY_MS;
 	const setTimer = opts.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
@@ -101,7 +118,11 @@ export function createRoomsSync(opts: RoomsSyncOptions): RoomsSync {
 				if (disposed || baseline === null || latest === null) return;
 				if (opts.canSync && !opts.canSync()) return;
 				const snap = latest;
-				const mutations = diffRooms(baseline, snap);
+				// A closed harness has left state: its guard entry is done.
+				pruneClosing(new Set(snap.flatMap((r) => r.harnesses.map((h) => h.id))));
+				// The one point where a diff becomes the mutations we send: a harness
+				// the client asked the daemon to close must not be written back.
+				const mutations = dropClosingMutations(diffRooms(baseline, snap));
 				if (mutations.length === 0) return;
 				flightRemote = [];
 				let outcome: RoomsApplyOutcome;
@@ -124,7 +145,9 @@ export function createRoomsSync(opts: RoomsSyncOptions): RoomsSync {
 						`[skein] rooms_apply skipped mutation ${s.index} (${mutations[s.index]?.type ?? "?"}): ${s.reason}`,
 					);
 				}
-				baseline = applyRoomChanges(snap, flightRemote);
+				// A dropped closing-harness edit was not sent, so the baseline keeps
+				// the old version of it: if the close fails, the edit still syncs.
+				baseline = applyRoomChanges(withoutClosing(snap, baseline), flightRemote);
 			}
 		} finally {
 			running = false;

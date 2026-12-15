@@ -37,25 +37,53 @@ export const defaultPatchDeps: Omit<PatchDeps, "localRevision"> = {
 /** Patches `fields` of a room (a JSON null value removes the key). Empty
  *  `fields` send nothing. Throws on any refusal other than a recoverable
  *  `stale_revision`; resolves quietly when the room is gone. */
-export async function patchRoom(
+export const patchRoom = (
 	roomId: string,
 	fields: Record<string, unknown>,
 	given: Pick<PatchDeps, "localRevision"> & Partial<PatchDeps>,
+): Promise<void> =>
+	patchWithRetry("patchRoom", roomId, fields, given, (expectedRevision) => ({
+		type: "patchRoom",
+		roomId,
+		expectedRevision,
+		fields,
+	}));
+
+/** Same contract as `patchRoom`, for one harness's fields. The revision
+ *  guarded is the room's. */
+export const patchHarness = (
+	roomId: string,
+	harnessId: string,
+	fields: Record<string, unknown>,
+	given: Pick<PatchDeps, "localRevision"> & Partial<PatchDeps>,
+): Promise<void> =>
+	patchWithRetry("patchHarness", roomId, fields, given, (expectedRevision) => ({
+		type: "patchHarness",
+		roomId,
+		harnessId,
+		expectedRevision,
+		fields,
+	}));
+
+async function patchWithRetry(
+	label: string,
+	roomId: string,
+	fields: Record<string, unknown>,
+	given: Pick<PatchDeps, "localRevision"> & Partial<PatchDeps>,
+	build: (expectedRevision: number) => RoomCommand,
 ): Promise<void> {
 	if (Object.keys(fields).length === 0) return;
 	const deps: PatchDeps = { ...defaultPatchDeps, ...given };
 	let expectedRevision = deps.localRevision(roomId) ?? 0;
 	for (let attempt = 1; ; attempt++) {
-		const outcome = await deps.execute([{ type: "patchRoom", roomId, expectedRevision, fields }]);
+		const outcome = await deps.execute([build(expectedRevision)]);
 		const refusal = outcome.refused[0];
 		if (!refusal) return;
 		if (refusal.reason !== "stale_revision") {
-			throw new Error(`the daemon refused patchRoom: ${refusal.reason}`);
+			throw new Error(`the daemon refused ${label}: ${refusal.reason}`);
 		}
 		if (attempt >= MAX_PATCH_ATTEMPTS) {
-			throw new Error(
-				`the daemon refused patchRoom: ${refusal.reason} (after ${attempt} attempts)`,
-			);
+			throw new Error(`the daemon refused ${label}: ${refusal.reason} (after ${attempt} attempts)`);
 		}
 		const fresh = await deps.freshRevision(roomId);
 		if (fresh === undefined) return;
