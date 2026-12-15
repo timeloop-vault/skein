@@ -8,5 +8,6 @@ mod client_event;
 mod inferred_clear;
 mod open_and_release;
 mod races;
+mod stream;
 mod subagent_disk;
 mod support;

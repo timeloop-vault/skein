@@ -15,6 +15,8 @@ pub mod permission_seams;
 pub mod permissions;
 pub mod process;
 pub mod session;
+pub mod stream;
+pub mod translate;
 
 #[cfg(test)]
 mod permissions_tests;
@@ -22,5 +24,7 @@ mod permissions_tests;
 mod session_agent_tests;
 #[cfg(test)]
 mod session_tests;
+#[cfg(test)]
+mod stream_tests;
 #[cfg(test)]
 mod tests;

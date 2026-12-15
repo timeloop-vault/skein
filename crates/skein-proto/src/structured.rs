@@ -2,9 +2,56 @@
 //! structured harness is waiting on and how a client answers one.
 //!
 //! `title` may carry text from the user's files: it travels only in the reply
-//! to `structured.permissions`, never in an event or a log line.
+//! to `structured.permissions` and in the `permission_request` item of the
+//! `structured.attach` stream, never in the count event or a log line.
 
 use serde::{Deserialize, Serialize};
+
+use crate::harness_update::HarnessUpdate;
+
+/// One item of a structured harness's stream (#938), tagged `kind`. `seq` is
+/// per harness, strictly increasing for the daemon's lifetime and never reset
+/// by a restart of the harness.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+// A wire enum built once per item; boxing the update would only churn callers.
+#[allow(clippy::large_enum_variant)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum StructuredStreamItem {
+    /// Always the first item. `truncated`: the replay that follows lost its
+    /// oldest items to the log cap.
+    Attached {
+        session_id: Option<String>,
+        running: bool,
+        truncated: bool,
+    },
+    /// A session started; the log was cleared.
+    Started {
+        seq: u64,
+        session_id: String,
+    },
+    Update {
+        seq: u64,
+        update: HarnessUpdate,
+    },
+    /// The session ended; the stream stays open.
+    Ended {
+        seq: u64,
+        reason: String,
+    },
+    /// Replay finished, what follows is live.
+    Live,
+}
+
+/// The reply of `structured.attach`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StructuredAttached {
+    pub attach_id: u64,
+}
 
 /// One choice the agent offered in a permission dialog.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -6,6 +6,7 @@ use skein_daemon::dispatch::ClientStream;
 use skein_daemon::harness_events_claude::ClaudeEvent;
 use skein_daemon::harness_events_opencode::OpencodeEvent;
 use skein_daemon::stream_sink::StreamSink;
+use skein_proto::structured::StructuredStreamItem;
 use skein_proto::wire::{StreamItem, StreamKind, WireError, decode_json_item, decode_pty_event};
 
 /// The stream kind a sink variant can carry.
@@ -15,6 +16,7 @@ pub(super) fn kind_of(stream: &ClientStream) -> StreamKind {
         ClientStream::Pty(_) => StreamKind::Pty,
         ClientStream::Claude(_) => StreamKind::Claude,
         ClientStream::Opencode(_) => StreamKind::Opencode,
+        ClientStream::Structured(_) => StreamKind::Structured,
     }
 }
 
@@ -32,6 +34,14 @@ pub(super) async fn forward(mut receiver: StreamReceiver, stream: ClientStream) 
         }
         ClientStream::Opencode(sink) => {
             pump(&mut receiver, &*sink, decode_json_item::<OpencodeEvent>).await;
+        }
+        ClientStream::Structured(sink) => {
+            pump(
+                &mut receiver,
+                &*sink,
+                decode_json_item::<StructuredStreamItem>,
+            )
+            .await;
         }
     }
 }

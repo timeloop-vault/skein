@@ -27,6 +27,28 @@ fn the_permissions_request_pins_its_wire_form() {
 }
 
 #[test]
+fn the_attach_and_detach_requests_pin_their_wire_forms() {
+    let attach = Request::Structured(StructuredRequest::Attach {
+        harness_id: "h".into(),
+    });
+    assert_eq!(
+        round_trip(&attach),
+        json!({"group": "structured", "request": {"type": "attach", "harnessId": "h"}})
+    );
+    assert_eq!(attach.name(), "structured.attach");
+    let detach = Request::Structured(StructuredRequest::Detach {
+        harness_id: "h".into(),
+        attach_id: 5,
+    });
+    assert_eq!(
+        round_trip(&detach),
+        json!({"group": "structured", "request": {
+            "type": "detach", "harnessId": "h", "attachId": 5}})
+    );
+    assert_eq!(detach.name(), "structured.detach");
+}
+
+#[test]
 fn the_cancel_turn_request_pins_its_wire_form() {
     let req = Request::Structured(StructuredRequest::CancelTurn {
         harness_id: "h".into(),

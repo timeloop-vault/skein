@@ -4,7 +4,7 @@
 //! Design:
 //! `docs/skeind-terminal-design.md`, "The frame" and "T4".
 
-mod attach_id;
+pub(crate) mod attach_id;
 mod driver;
 mod hub;
 mod scheduler;

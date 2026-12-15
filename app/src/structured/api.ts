@@ -1,0 +1,128 @@
+// Thin API over the daemon's structured (ACP) harness commands (#938): the
+// stream, the permission dialogs, the turn cancel and the front-end switch.
+// No state lives here; Tauri access goes through `StructuredDeps` so tests
+// run without it.
+
+import { Channel, invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { pageGenArg } from "../pageBoot.ts";
+import { type CommandDeps, executeRoomCommands, type RoomCommand } from "../roomCommands.ts";
+import type {
+	PendingDialog,
+	PermissionAnswer,
+	StructuredAttached,
+	StructuredPermissionsChanged,
+	StructuredStreamItem,
+} from "./types.ts";
+
+export const STRUCTURED_PERMISSIONS_EVENT = "skein://structured-permissions";
+
+/** A channel as this module uses it: the handler Tauri fills in. */
+export interface ItemChannel {
+	onmessage: (item: StructuredStreamItem) => void;
+}
+
+export interface StructuredDeps {
+	invoke: <T>(command: string, args: Record<string, unknown>) => Promise<T>;
+	newChannel: () => ItemChannel;
+	pageGen: () => { pageGen?: number };
+	listen: (
+		event: string,
+		handler: (payload: StructuredPermissionsChanged) => void,
+	) => Promise<UnlistenFn>;
+}
+
+export const defaultStructuredDeps: StructuredDeps = {
+	invoke: <T>(command: string, args: Record<string, unknown>) => invoke<T>(command, args),
+	newChannel: () => new Channel<StructuredStreamItem>(),
+	pageGen: pageGenArg,
+	listen: (event, handler) =>
+		listen<StructuredPermissionsChanged>(event, (e) => handler(e.payload)),
+};
+
+/**
+ * Attach to a structured harness's stream. Resolves once the daemon has
+ * accepted the attach; the returned function unsubscribes.
+ *
+ * Contract of the items, in order:
+ * 1. `attached` is always first (`truncated`: the oldest history was lost to
+ *    the daemon's log cap).
+ * 2. The daemon's replay log, in `seq` order.
+ * 3. `live`; everything after it is new.
+ * `seq` is strictly increasing per harness for the daemon's lifetime. A
+ * `started` item means the log was cleared (a new session): a consumer
+ * resets its state on `attached` and on `started`.
+ *
+ * Unsubscribe stops delivery at once, then detaches; calling it twice
+ * detaches once. A detach failure rejects the first call only.
+ */
+export async function subscribeStructured(
+	harnessId: string,
+	onItem: (item: StructuredStreamItem) => void,
+	deps: StructuredDeps = defaultStructuredDeps,
+): Promise<() => Promise<void>> {
+	let closed = false;
+	const channel = deps.newChannel();
+	channel.onmessage = (item) => {
+		if (!closed) onItem(item);
+	};
+	const { attachId } = await deps.invoke<StructuredAttached>("structured_attach", {
+		harnessId,
+		onItem: channel,
+		...deps.pageGen(),
+	});
+	let detached: Promise<void> | undefined;
+	const unsubscribe = (): Promise<void> => {
+		closed = true;
+		detached ??= deps
+			.invoke<null>("structured_detach", { harnessId, attachId })
+			.then(() => undefined);
+		return detached;
+	};
+	return unsubscribe;
+}
+
+export const listStructuredPermissions = (
+	harnessId: string,
+	deps: StructuredDeps = defaultStructuredDeps,
+): Promise<PendingDialog[]> =>
+	deps.invoke<PendingDialog[]>("structured_permissions", { harnessId });
+
+export const answerStructuredPermission = async (
+	harnessId: string,
+	requestId: string | number,
+	outcome: PermissionAnswer,
+	deps: StructuredDeps = defaultStructuredDeps,
+): Promise<void> => {
+	await deps.invoke<null>("structured_permission_answer", { harnessId, requestId, outcome });
+};
+
+export const cancelStructuredTurn = async (
+	harnessId: string,
+	deps: StructuredDeps = defaultStructuredDeps,
+): Promise<void> => {
+	await deps.invoke<null>("structured_cancel_turn", { harnessId });
+};
+
+/** Listen for a harness's dialogs changing (open or answered). Re-read with
+ *  `listStructuredPermissions`: the event carries only the count. */
+export const onStructuredPermissionsChanged = (
+	cb: (payload: StructuredPermissionsChanged) => void,
+	deps: StructuredDeps = defaultStructuredDeps,
+): Promise<UnlistenFn> => deps.listen(STRUCTURED_PERMISSIONS_EVENT, cb);
+
+export const setHarnessFrontEndCommand = (
+	roomId: string,
+	harnessId: string,
+	frontEnd: "pty" | "structured",
+): RoomCommand => ({ type: "setHarnessFrontEnd", roomId, harnessId, frontEnd });
+
+/** Switch a harness between the PTY and the structured front-end. Throws when
+ *  the daemon refuses (e.g. `invalid_front_end` for a kind other than claude). */
+export const setHarnessFrontEnd = (
+	roomId: string,
+	harnessId: string,
+	frontEnd: "pty" | "structured",
+	deps?: CommandDeps,
+): Promise<void> =>
+	executeRoomCommands([setHarnessFrontEndCommand(roomId, harnessId, frontEnd)], deps);

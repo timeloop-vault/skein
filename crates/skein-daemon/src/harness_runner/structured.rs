@@ -9,7 +9,7 @@
 //! callback takes only `entries` (briefly), so it can run on the starting
 //! thread before `start` returns without deadlocking against the gate; an end
 //! that arrives before the entry exists is parked in [`Hooks::early`] and
-//! delivered right after the insert.
+//! delivered right after the insert. The callbacks are in `structured_hooks.rs`.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -18,11 +18,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use parking_lot::Mutex;
 use serde_json::Value;
+use skein_proto::harness_update::{ContentBlock, HarnessUpdate, MessageChunk};
 use skein_proto::rooms::{Harness, Room};
 
 use super::adapters::AttachSpec;
 use super::desired::RunSpec;
 use super::gates::{EnsureError, Refusal, lookup, spawn_probe};
+use super::structured_hooks::{Hooks, reap_in_background};
 use super::structured_seam::{
     NoPermissionSink, RealLauncher, StructuredHandle, StructuredLauncher, StructuredPermissionSink,
 };
@@ -31,20 +33,21 @@ use crate::acp::{AcpError, PermissionOutcome};
 use crate::git::{IdentityCheck, check_identity};
 use crate::harness_argv::ProbeAnswer;
 use crate::harness_kind::HarnessKind;
-use crate::harness_phase::{ClientPhaseInput, PhaseService};
+use crate::harness_phase::ClientPhaseInput;
 use crate::pty::command::harness_identity;
 use crate::pty::structured_claude_env;
 use crate::structured::adapter::ADAPTER_COMMAND;
-use crate::structured::events::{PendingPermission, SessionEnd, SessionEvents};
+use crate::structured::events::{SessionEnd, SessionEvents};
 use crate::structured::permission_seams::AnswerError;
 use crate::structured::session::SessionSpec;
+use crate::structured::stream::StructuredStream;
 
 /// One structured session the runner started.
-struct StructuredRunning {
+pub(super) struct StructuredRunning {
     /// Which start made it: an `ended` of an older session must not touch it.
-    seq: u64,
+    pub(super) seq: u64,
     room_id: String,
-    handle: Arc<dyn StructuredHandle>,
+    pub(super) handle: Arc<dyn StructuredHandle>,
     session_id: String,
     cwd: String,
     /// The review tools were wired up (the plugin dir was passed).
@@ -52,7 +55,7 @@ struct StructuredRunning {
     started_at_ms: i64,
     /// Set once the session ended by itself; the entry stays, like a PTY
     /// harness that exited.
-    ended: Option<SessionEnd>,
+    pub(super) ended: Option<SessionEnd>,
     /// The session's callbacks; the stop closes them (see [`Hooks::close`]).
     hooks: Arc<Hooks>,
 }
@@ -72,15 +75,17 @@ pub struct StructuredInfo {
 
 /// The runner's structured sessions and seams.
 pub(super) struct StructuredState {
-    entries: Mutex<HashMap<String, StructuredRunning>>,
+    pub(super) entries: Mutex<HashMap<String, StructuredRunning>>,
     launcher: Mutex<Arc<dyn StructuredLauncher>>,
     sink: Mutex<Arc<dyn StructuredPermissionSink>>,
+    /// Where the session's updates go for attached clients (#938).
+    stream: Mutex<Arc<StructuredStream>>,
     /// The last start failure's message per harness, for the harness's view.
     failures: Mutex<HashMap<String, String>>,
     next_seq: AtomicU64,
     /// Background `stop`s in flight per harness: a start joins them, so a new
     /// session never overlaps the old adapter (same Claude session id).
-    reapers: Mutex<HashMap<String, Vec<std::thread::JoinHandle<()>>>>,
+    pub(super) reapers: Mutex<HashMap<String, Vec<std::thread::JoinHandle<()>>>>,
 }
 
 impl StructuredState {
@@ -89,6 +94,7 @@ impl StructuredState {
             entries: Mutex::new(HashMap::new()),
             launcher: Mutex::new(launcher.unwrap_or_else(|| Arc::new(RealLauncher))),
             sink: Mutex::new(Arc::new(NoPermissionSink)),
+            stream: Mutex::new(Arc::new(StructuredStream::new())),
             failures: Mutex::new(HashMap::new()),
             next_seq: AtomicU64::new(1),
             reapers: Mutex::new(HashMap::new()),
@@ -132,8 +138,12 @@ impl StructuredState {
             .collect()
     }
 
-    fn sink(&self) -> Arc<dyn StructuredPermissionSink> {
+    pub(super) fn sink(&self) -> Arc<dyn StructuredPermissionSink> {
         Arc::clone(&self.sink.lock())
+    }
+
+    pub(super) fn stream(&self) -> Arc<StructuredStream> {
+        Arc::clone(&self.stream.lock())
     }
 
     fn handle_of(&self, harness_id: &str) -> Option<Arc<dyn StructuredHandle>> {
@@ -144,138 +154,16 @@ impl StructuredState {
     }
 }
 
-/// What one session reports to, bound to the start that made it.
-struct Hooks {
-    state: Arc<StructuredState>,
-    phase: Arc<PhaseService>,
-    harness_id: String,
-    seq: u64,
-    /// An end that came before the entry was inserted.
-    early: Mutex<Option<SessionEnd>>,
-    /// True once this session is over (it ended, or the runner stopped it).
-    /// Held across every call into the sink and across the end handling, so a
-    /// callback of THIS session (a request its reader thread still drains
-    /// after the stop, an `ended` that raced a restart) either completes
-    /// before [`Hooks::close`] returns or does nothing. This is what ties a
-    /// sink call to one session generation: after `close`, nothing of an old
-    /// session can reach the sink, the phase or a restarted session.
-    closed: Mutex<bool>,
-}
-
-impl Hooks {
-    fn close(&self) {
-        *self.closed.lock() = true;
-    }
-}
-
-impl SessionEvents for Hooks {
-    fn permission_requested(&self, permission: PendingPermission) {
-        let closed = self.closed.lock();
-        if !*closed {
-            self.state.sink().requested(&self.harness_id, permission);
-        }
-    }
-
-    fn permission_cancelled(&self, request_id: &Value) {
-        let closed = self.closed.lock();
-        if !*closed {
-            self.state.sink().cancelled(&self.harness_id, request_id);
-        }
-    }
-
-    fn prompt_finished(&self, prompt_id: u64, result: Result<String, AcpError>) {
-        tracing::debug!(
-            harness = %self.harness_id,
-            prompt_id,
-            ok = result.is_ok(),
-            "structured: prompt finished"
-        );
-    }
-
-    fn update(&self, tag: &str, _update: &Value) {
-        tracing::debug!(harness = %self.harness_id, tag, "structured: update");
-    }
-
-    fn ended(&self, end: SessionEnd) {
-        // Held to the end: a stop or restart of this harness closes the hooks
-        // first, so an `ended` of an old session never marks the exit of a
-        // newer one, and a close waits for one that is already reporting.
-        let mut closed = self.closed.lock();
-        if *closed {
-            return;
-        }
-        let handle = {
-            let mut entries = self.state.entries.lock();
-            match entries.get_mut(&self.harness_id) {
-                Some(run) if run.seq == self.seq => {
-                    if run.ended.is_some() {
-                        return;
-                    }
-                    run.ended = Some(end);
-                    Arc::clone(&run.handle)
-                }
-                // Not inserted yet (it ended during `start`), or already
-                // stopped or replaced by the runner: parked, and dropped
-                // with these hooks unless the insert picks it up.
-                _ => {
-                    *self.early.lock() = Some(end);
-                    return;
-                }
-            }
-        };
-        *closed = true;
-        tracing::info!(
-            harness = %self.harness_id,
-            code = ?end.exit_code,
-            reason = ?end.reason,
-            "structured: session ended"
-        );
-        self.phase.exited(&self.harness_id, end.exit_code);
-        self.state.sink().session_ended(&self.harness_id);
-        // The adapter is gone or going; `stop` reaps what is left and can
-        // wait on it, so not on this thread. Registered BEFORE `closed` is
-        // released (lock order `closed` then `reapers`; nothing takes them the
-        // other way round): a `stop_structured` that sees the close complete
-        // and a following start's `join_reapers` then always find the reaper.
-        reap_in_background(&self.state, &self.harness_id, handle);
-        drop(closed);
-    }
-}
-
-/// `handle.stop()` on its own thread. The thread is kept in `state.reapers`:
-/// a start of the same harness joins it, so it waits for the old adapter to be
-/// gone (the new session may resume the same Claude session id).
-fn reap_in_background(
-    state: &StructuredState,
-    harness_id: &str,
-    handle: Arc<dyn StructuredHandle>,
-) {
-    let spawned = std::thread::Builder::new()
-        .name("skein-structured-reap".to_owned())
-        .spawn(move || handle.stop());
-    match spawned {
-        Ok(reaper) => {
-            let mut reapers = state.reapers.lock();
-            reapers.retain(|_, list| {
-                list.retain(|r| !r.is_finished());
-                !list.is_empty()
-            });
-            reapers
-                .entry(harness_id.to_owned())
-                .or_default()
-                .push(reaper);
-        }
-        Err(e) => {
-            tracing::warn!(harness = %harness_id, error = %e, "structured: could not start the reaper thread");
-        }
-    }
-}
-
 fn blank(s: &str) -> bool {
     s.trim().is_empty()
 }
 
 impl HarnessRunner {
+    /// Bind the structured update stream (#938); replaces the runner's own.
+    pub fn set_structured_stream(&self, stream: Arc<StructuredStream>) {
+        *self.structured.stream.lock() = stream;
+    }
+
     /// Bind where permission dialogs go (the next step); replaces the no-op.
     pub fn set_structured_permission_sink(&self, sink: Arc<dyn StructuredPermissionSink>) {
         *self.structured.sink.lock() = sink;
@@ -478,10 +366,17 @@ impl HarnessRunner {
         self.structured.join_reapers(id);
         self.pause_point("before_structured_start");
         let started_at_ms = crate::review::now_ms();
+        // Before the adapter runs: what it sends before the session id is
+        // known is held, not lost.
+        self.structured.stream().session_starting(id);
         let handle: Arc<dyn StructuredHandle> =
             match launcher.start(&spec, Arc::clone(&hooks) as Arc<dyn SessionEvents>) {
                 Ok(handle) => Arc::from(handle),
-                Err(e) => return Err(self.structured_failed(id, room_id, &e.user_message())),
+                Err(e) => {
+                    // Discards the held updates; no `started` was logged.
+                    self.structured.stream().session_ended(id, "failed");
+                    return Err(self.structured_failed(id, room_id, &e.user_message()));
+                }
             };
         let session_id = handle.session_id();
         self.structured.failures.lock().remove(id);
@@ -492,6 +387,8 @@ impl HarnessRunner {
             self.write_back_session(room_id, id, harness.session_id.as_deref(), &session_id);
         }
         self.phase.spawned(id, room_id, injected);
+        // Before the insert, and so before a parked early end is delivered.
+        self.structured.stream().session_started(id, &session_id);
         self.structured.entries.lock().insert(
             id.to_owned(),
             StructuredRunning {
@@ -601,6 +498,12 @@ impl HarnessRunner {
         // it could wipe the NEW session's dialogs.
         run.hooks.close();
         self.structured.sink().session_ended(harness_id);
+        if run.ended.is_none() {
+            // A session that ended by itself reported its own end.
+            self.structured
+                .stream()
+                .session_ended(harness_id, "stopped");
+        }
         if background {
             reap_in_background(&self.structured, harness_id, run.handle);
         } else {
@@ -618,6 +521,24 @@ impl HarnessRunner {
         }
         self.structured.failures.lock().remove(harness_id);
         self.structured.join_reapers(harness_id);
+        // Switched back to the PTY front end: no structured session to show.
+        self.structured.stream().forget(harness_id);
+    }
+
+    /// Forget the update stream of every harness the records no longer have
+    /// (removed, or its room archived). The records are read here, after the
+    /// stream's ids are listed and with no stream lock held, so a harness added
+    /// or unarchived since a caller's snapshot keeps its stream.
+    pub(super) fn forget_unwanted_streams(&self) {
+        let stream = self.structured.stream();
+        let ids = stream.ids();
+        let rooms = self.store.rooms();
+        for id in ids
+            .into_iter()
+            .filter(|id| !super::gates::wanted(&rooms, id))
+        {
+            stream.forget(&id);
+        }
     }
 
     /// Sessions whose harness the records no longer want running.
@@ -642,7 +563,29 @@ impl crate::prompt_delivery::StructuredPort for HarnessRunner {
         let Some(handle) = self.structured.handle_of(harness_id) else {
             return false;
         };
-        handle.send_prompt(text).is_ok()
+        // The adapter does not echo a prompt back as an update; published
+        // first, so the agent's first update can never precede it.
+        let stream = self.structured.stream();
+        stream.publish(
+            harness_id,
+            HarnessUpdate::UserMessageChunk(MessageChunk {
+                content: ContentBlock::Text {
+                    text: text.to_owned(),
+                },
+                message_id: None,
+                parent_tool_call_id: None,
+            }),
+        );
+        if handle.send_prompt(text).is_err() {
+            stream.publish(
+                harness_id,
+                HarnessUpdate::TurnEnded {
+                    stop_reason: "error".to_owned(),
+                },
+            );
+            return false;
+        }
+        true
     }
 }
 

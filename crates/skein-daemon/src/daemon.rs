@@ -172,6 +172,9 @@ pub struct Daemon {
     /// The open permission dialogs of structured harnesses (#937); the same
     /// `Arc` the runner reports them to.
     pub structured: Arc<StructuredPermissions>,
+    /// The update stream of structured harnesses (#938); the same `Arc` the
+    /// runner and the permissions publish to.
+    pub structured_stream: Arc<crate::structured::stream::StructuredStream>,
     /// Prompt delivery (#733): mail reaches a waiting harness from the
     /// daemon's own worker thread, with no client attached. The client's
     /// calls (manual send, deliver now, draft reports) go through this.
@@ -518,12 +521,15 @@ impl Daemon {
         harness_runner.observe_store(runtime);
         // #937: a structured session's permission dialogs feed the phase
         // machine, and clients answer them through the dispatcher.
+        let structured_stream = Arc::new(crate::structured::stream::StructuredStream::new());
+        harness_runner.set_structured_stream(Arc::clone(&structured_stream));
         let structured = Arc::new(StructuredPermissions::new(PermissionsDeps {
             phase: Arc::clone(&phase),
             backend: Arc::new(WeakRunner(Arc::downgrade(&harness_runner))),
             subagents: DiskSubagents::new(None),
             events: state.events.clone(),
             clock: phase.clock(),
+            stream: Arc::clone(&structured_stream),
         }));
         harness_runner.set_structured_permission_sink(structured.clone());
         let delivery = start_delivery(
@@ -576,6 +582,7 @@ impl Daemon {
             rooms,
             harness_runner,
             structured,
+            structured_stream,
             delivery,
             boot_resume,
             db: state.db,

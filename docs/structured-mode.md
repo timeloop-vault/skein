@@ -6,8 +6,10 @@ terminal. This doc says what the mode is, how to turn it on, how it works,
 and what it cannot do yet.
 
 It is **experimental and opt-in**. A harness is a PTY harness unless its
-record says otherwise, and the PTY path is unchanged. There is no UI for
+record says otherwise, and the PTY path is unchanged. There is no view for
 the mode yet (#938), so today it is driven through the daemon's requests.
+What the session does is delivered as a stream of normalized updates
+(#938, #939; see "Session updates stream"), which the view will render.
 The background is the recon in
 [structured-harness-recon.md](structured-harness-recon.md).
 
@@ -218,11 +220,138 @@ refused: there is no terminal to insert into.
 - Switching back to `pty` stops the adapter and starts the PTY, which
   resumes the same session.
 
+## Session updates stream
+
+A structured harness has no terminal, so what the session does reaches a
+client as a stream of `HarnessUpdate`s (`skein-proto` `harness_update/`,
+#939), wrapped in `StructuredStreamItem`s. The update type is named after
+ACP's `session/update` variants and is kind-neutral: what
+`_meta.claudeCode` means is known only to the translator
+(`structured/translate.rs`). Phase is not part of it; the phase machine
+stays the one authority.
+
+```mermaid
+flowchart LR
+    AD["claude-agent-acp, stdio"] -->|"session/update"| RL["ACP read loop"]
+    RL --> TR["translate"]
+    TR -->|"update"| SS["StructuredStream: log and seq"]
+    PD["prompt delivery"] -->|"user_message_chunk"| SS
+    PR["session/prompt response"] -->|"turn_ended"| SS
+    PM["permissions store"] -->|"permission_request, permission_resolved"| SS
+    SS -->|"StreamKind Structured"| FW["app forwarder: structured_attach"]
+    FW -->|"Tauri Channel"| API["structured/api.ts subscribeStructured"]
+    API -.-> VW["structured view, #938"]
+    PM -.->|"event skein://structured-permissions"| API
+    API -.->|"pull: permissions, permissionAnswer, cancelTurn"| PM
+```
+
+Caption: how one session update reaches a client. Renders this section and
+the files in "Where the code is"; non-normative, the text is authoritative.
+Dotted edges are the paths that already existed (the count event and the
+pull requests) and the view that is not built yet.
+
+1. The adapter sends `session/update`; the ACP read loop hands each to the
+   translator. A tag it does not model becomes `unknown` with the raw JSON.
+2. `StructuredStream` gives each item a `seq` and appends it to the
+   harness's log, then sends it to every attached subscriber, under one lock.
+3. Three producers write beside the adapter: prompt delivery (the user's
+   own prompt, see below), the `session/prompt` response (`turn_ended`) and
+   the permission store (`permission_request`, `permission_resolved`).
+4. The app's `structured_attach` opens a socket stream (`StreamKind::
+   Structured`) and forwards each item over a Tauri `Channel`;
+   `subscribeStructured` in `app/src/structured/api.ts` is the TS side.
+
+### What a client sees
+
+`attach` replies `{"attachId":n}`. The stream then delivers, in order:
+
+1. `attached`: always first. Carries `sessionId` (null before any session
+   started in this skeind), `running`, and `truncated` (the replay lost its
+   oldest items to the log cap).
+2. The daemon's log of the current session, in `seq` order: `started`, then
+   `update` and `ended` items.
+3. `live`: the replay is finished, what follows is live.
+4. Every later item, live.
+
+Late attach is therefore the normal case, and a consumer needs one rule: it
+resets its state on `attached` and on `started` (a new session began and the
+log was cleared), then applies items in order. Items carry `seq`, per
+harness, strictly increasing from 1 for the daemon's lifetime and never
+reset, not even by a restart of the harness. An attach replays and registers
+under the same lock, so it misses and repeats nothing.
+
+- `started` (`seq`, `sessionId`): a session started; the log was cleared.
+  Updates that arrived while the session was still starting are held and
+  come right after it.
+- `update` (`seq`, `update`): one `HarnessUpdate`.
+- `ended` (`seq`, `reason`): the session ended. The reason is `exited` (the
+  adapter process ended by itself), `disconnected` (its connection dropped) or
+  `stopped` (the daemon stopped it). The stream stays open and the log stays,
+  so a view can still show a finished session; the next successful start
+  clears it. A start that fails emits neither `started` nor `ended` and leaves
+  the previous session's log in place.
+- The stream stays open across restarts of the harness. It ends on a
+  detach, a page reload, a lost connection, or when the harness is removed,
+  its room archived or the harness switched back to PTY (its log is then
+  forgotten).
+- The log is bounded to `LOG_CAP_BYTES` (4 MiB of serialized items); the
+  oldest go first and `truncated` says so on the next attach. The newest
+  item stays however large. An attach replays the whole log in one burst, so
+  up to 4 MiB of items are queued on the connection at once; the
+  per-connection outgoing backlog limit is `MAX_STREAM_BACKLOG` (64 MiB,
+  `transport/outgoing.rs`), past which the connection is closed.
+
+What the log does not hold: anything from before the session was started in
+this skeind. A resumed conversation starts with an empty log, because the
+daemon opens it with `session/resume`, which replays nothing (`session/load`
+would replay the history; it is not used and was not verified, #946). The user's
+own prompt is not echoed by the adapter, so the daemon synthesises it as a
+`user_message_chunk`, published before the prompt is sent.
+
+### The updates
+
+| `sessionUpdate` | Source | Meaning |
+| :-- | :-- | :-- |
+| `user_message_chunk` | ACP type, Skein produces it | the user's prompt, synthesised by the daemon |
+| `agent_message_chunk` | ACP | a chunk of the agent's reply |
+| `agent_thought_chunk` | ACP | a chunk of its reasoning |
+| `tool_call` | ACP | a tool call as first announced (`parentToolCallId` ties it to a subagent's `Agent` call) |
+| `tool_call_update` | ACP | a change to a tool call; an absent field is unchanged |
+| `plan` | ACP | the plan's entries |
+| `available_commands_update` | ACP | the slash commands now available |
+| `current_mode_update` | ACP | the permission mode changed |
+| `usage_update` | ACP | context used and size, with cost when reported |
+| `turn_ended` | Skein | the turn ended; `stopReason` from the `session/prompt` response, or `error` when it failed |
+| `permission_request` | Skein | a permission dialog opened (a `PendingDialog`) |
+| `permission_resolved` | Skein | the dialog with that `requestId` is gone |
+| `unknown` | either | `{tag, raw}`: an update not modelled, kept raw so nothing is dropped |
+
+Tags passed through raw as `unknown` today: `plan_update`, `plan_removed`,
+`config_option_update`, `session_info_update`, `notice`,
+`compaction_update`, `compaction_summary_chunk`, `subagent_update`,
+`session_message`, `session_message_chunk`, and every other tag. A modelled
+tag whose body does not parse also becomes `unknown`.
+
 ## The `structured` requests
 
-Three requests in the group `structured` (`PROTO_VERSION` 8). They are not
+Five requests in the group `structured` (`PROTO_VERSION` 9). They are not
 agent verbs: an agent cannot answer its own dialog, and the agent API has
 no route for it. Errors read `<code>: <sentence>`.
+
+`attach` opens the harness's update stream (a streaming request,
+`StreamKind::Structured`) and replies `{"attachId":n}`; the items are
+described in "Session updates stream":
+
+```json
+{"group":"structured","request":{"type":"attach","harnessId":"<id>"}}
+```
+
+`detach` closes the stream an attach opened and replies null, also for an
+attach id that no longer exists:
+
+```json
+{"group":"structured","request":{"type":"detach","harnessId":"<id>","attachId":1}}
+```
 
 `permissions` lists the open dialogs of a harness, oldest first:
 
@@ -251,7 +380,8 @@ The outcome is `{"outcome":"selected","optionId":"<id>"}` or
 
 Error codes:
 
-- All three requests: `unknown_harness`, `not_structured`.
+- `attach`, `permissions`, `permissionAnswer`, `cancelTurn`:
+  `unknown_harness`, `not_structured`. `detach` checks neither.
 - `permissionAnswer` only: `unknown_request` (no such pending dialog),
   `invalid_option` (not one the dialog offered).
 - `permissionAnswer` and `cancelTurn`: `not_running`, `send_failed`.
@@ -306,8 +436,16 @@ On Windows, 2026-12-11, adapter 0.117.0 and the installed Claude Code
 
 ## Limits
 
-- No UI (#938). A dialog can only be answered through the daemon request,
-  and the pane shows the refusal text instead of a terminal.
+- No view yet (#938). Updates are delivered and `app/src/structured/api.ts`
+  wraps the requests, but nothing renders them: a dialog can only be answered
+  through the request, and the pane shows the refusal text instead of a
+  terminal.
+- The update log holds only the session started in this skeind, up to 4 MiB
+  (`truncated` says the oldest were lost). A resumed conversation's earlier
+  turns are not in it (`session/resume` replays nothing; #946).
+- The mode and model pickers have no data: `config_option_update` arrives
+  only raw as `unknown`, and there is no set-mode or set-config request yet
+  (#947).
 - A mounted pane does not change by itself when a harness is switched to
   structured: it shows the refusal text when it next asks for the terminal
   (UI is #938).
@@ -338,18 +476,24 @@ On Windows, 2026-12-11, adapter 0.117.0 and the installed Claude Code
 
 - `crates/skein-proto/src/rooms.rs` (`FrontEnd`, `Harness.front_end`),
   `room_commands.rs` (`SetHarnessFrontEnd`), `structured.rs` and
-  `request/structured.rs` (the wire types and requests).
+  `request/structured.rs` (the wire types and requests),
+  `harness_update/` (`HarnessUpdate`, #939) and `StructuredStreamItem`.
 - `crates/skein-daemon/src/acp/` the ACP client: newline-delimited
   JSON-RPC over any `Read`/`Write`, no process, no harness knowledge.
 - `crates/skein-daemon/src/structured/` the adapter (`adapter.rs`), its
   process, the session and its events, and the dialog store
-  (`permissions.rs`).
+  (`permissions.rs`); `translate.rs` (ACP update to `HarnessUpdate`) and
+  `stream.rs` (`StructuredStream`: log, seq, subscribers).
+  `harness_runner/structured_hooks.rs` feeds it from the session.
 - `crates/skein-daemon/src/harness_runner/structured.rs` and
   `structured_seam.rs` start, stop and restart; `dispatch/structured.rs`
-  the three requests; `harness_phase/structured_permission.rs` the phase
+  the five requests; `harness_phase/structured_permission.rs` the phase
   side; `prompt_delivery/structured_port.rs` the prompt port;
   `room_store/commands.rs` the front-end command.
-- Issues: #937 (this), #938 (the structured view), #939 (a normalized
-  harness update type). Recon:
+- App side: `app/src-tauri/src/commands/structured.rs` (the five commands),
+  `socket_link/forward.rs` (the stream arm), `app/src/structured/`
+  (`types.ts`, `api.ts`: `subscribeStructured` and the request wrappers).
+- Issues: #937 (this), #938 (the structured view; the stream is its
+  plumbing), #939 (the normalized harness update type). Recon:
   [structured-harness-recon.md](structured-harness-recon.md). The agent API
   side: [agent-api.md](agent-api.md).

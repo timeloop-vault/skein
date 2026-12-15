@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use parking_lot::Mutex;
 use skein_proto::streams::PtyEvent;
+use skein_proto::structured::StructuredStreamItem;
 use skein_proto::wire::{
     FrameKind, MAX_FRAME_LEN, StreamItem, StreamKind, WireError, encode_json_item, encode_pty_event,
 };
@@ -238,6 +239,9 @@ pub(super) fn open(
         StreamKind::Claude => ClientStream::Claude(sink(state, encode_json_item::<ClaudeEvent>)),
         StreamKind::Opencode => {
             ClientStream::Opencode(sink(state, encode_json_item::<OpencodeEvent>))
+        }
+        StreamKind::Structured => {
+            ClientStream::Structured(sink(state, encode_json_item::<StructuredStreamItem>))
         }
     })
 }

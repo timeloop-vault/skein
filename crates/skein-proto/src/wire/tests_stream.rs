@@ -6,6 +6,7 @@ use super::*;
 use crate::events::LoggedEvent;
 use crate::request::{
     DesignRequest, GitRequest, HarnessEventsRequest, Request, RoomsRequest, RunnerRequest,
+    StructuredRequest,
 };
 use crate::streams::{ClaudeEvent, OpencodeEvent, PtyEvent};
 
@@ -185,6 +186,12 @@ fn stream_kind_table() {
             }),
             StreamKind::Unit,
         ),
+        (
+            Request::Structured(StructuredRequest::Attach {
+                harness_id: "h".into(),
+            }),
+            StreamKind::Structured,
+        ),
     ];
     for (r, kind) in &some {
         assert_eq!(r.stream_kind(), Some(*kind), "{}", r.name());
@@ -201,6 +208,13 @@ fn stream_kind_table() {
         }),
         Request::Design(DesignRequest::ListEntries {
             room_id: "r".into(),
+        }),
+        Request::Structured(StructuredRequest::Detach {
+            harness_id: "h".into(),
+            attach_id: 1,
+        }),
+        Request::Structured(StructuredRequest::CancelTurn {
+            harness_id: "h".into(),
         }),
     ];
     for r in &none {

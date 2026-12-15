@@ -7,7 +7,9 @@ use serde::{Deserialize, Serialize};
 
 use super::error::WireError;
 use super::frame::FrameKind;
-use crate::request::{DesignRequest, GitRequest, HarnessEventsRequest, Request, RunnerRequest};
+use crate::request::{
+    DesignRequest, GitRequest, HarnessEventsRequest, Request, RunnerRequest, StructuredRequest,
+};
 use crate::streams::PtyEvent;
 
 /// What a stream's items are. The sink behind a stream is typed, so both
@@ -22,6 +24,8 @@ pub enum StreamKind {
     Claude,
     /// Items are `OpencodeEvent`, as JSON.
     Opencode,
+    /// Items are `StructuredStreamItem`, as JSON.
+    Structured,
 }
 
 impl Request {
@@ -65,6 +69,13 @@ impl Request {
                 DesignRequest::WatchStart { .. } => Some(StreamKind::Unit),
                 DesignRequest::PreviewBase { .. } | DesignRequest::ListEntries { .. } => None,
             },
+            Self::Structured(r) => match r {
+                StructuredRequest::Attach { .. } => Some(StreamKind::Structured),
+                StructuredRequest::Permissions { .. }
+                | StructuredRequest::PermissionAnswer { .. }
+                | StructuredRequest::CancelTurn { .. }
+                | StructuredRequest::Detach { .. } => None,
+            },
             Self::Rooms(_)
             | Self::Fs(_)
             | Self::SpawnEnv(_)
@@ -81,7 +92,6 @@ impl Request {
             | Self::Todos(_)
             | Self::Daemon(_)
             | Self::PlanUsage(_)
-            | Self::Structured(_)
             | Self::AgentApi(_) => None,
         }
     }

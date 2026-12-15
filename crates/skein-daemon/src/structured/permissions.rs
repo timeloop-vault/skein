@@ -42,12 +42,14 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use serde::Serialize;
 use serde_json::Value;
+use skein_proto::harness_update::HarnessUpdate;
 use skein_proto::structured::{PendingDialog, PermissionOption};
 
 use super::events::PendingPermission;
 use super::permission_seams::{
     AnswerError, ResolvedSubagent, STRUCTURED_PERMISSIONS_EVENT, StructuredBackend, SubagentLookup,
 };
+use super::stream::StructuredStream;
 use crate::acp::PermissionOutcome;
 use crate::event_sink::{self, SharedEventSink};
 use crate::harness_phase::{PermissionOpen, PhaseService};
@@ -110,6 +112,8 @@ pub struct PermissionsDeps {
     pub subagents: Arc<dyn SubagentLookup>,
     pub events: SharedEventSink,
     pub clock: Clock,
+    /// Where a dialog opening and closing is published (#938).
+    pub stream: Arc<StructuredStream>,
 }
 
 struct Dialog {
@@ -133,6 +137,7 @@ pub struct StructuredPermissions {
     subagents: Arc<dyn SubagentLookup>,
     events: SharedEventSink,
     clock: Clock,
+    stream: Arc<StructuredStream>,
     state: Mutex<HashMap<String, Pending>>,
 }
 
@@ -149,6 +154,7 @@ impl StructuredPermissions {
             subagents: deps.subagents,
             events: deps.events,
             clock: deps.clock,
+            stream: deps.stream,
             state: Mutex::new(HashMap::new()),
         }
     }
@@ -230,7 +236,8 @@ impl StructuredPermissions {
         let Some(at) = entry.dialogs.iter().position(|d| d.key == key) else {
             return false;
         };
-        entry.dialogs.remove(at);
+        let gone = entry.dialogs.remove(at);
+        self.resolved(harness_id, gone.dialog.request_id);
         let pending = entry.dialogs.len();
         if pending == 0 {
             self.phase.structured_permission_closed(harness_id);
@@ -244,6 +251,13 @@ impl StructuredPermissions {
         }
         self.emit(harness_id, &entry.room_id, pending);
         true
+    }
+
+    /// Tell the stream's clients a dialog is gone (once per dialog: every
+    /// caller removed it from `dialogs` first, under the state lock).
+    fn resolved(&self, harness_id: &str, request_id: Value) {
+        self.stream
+            .publish(harness_id, HarnessUpdate::PermissionResolved { request_id });
     }
 
     /// Open the phase with the oldest pending dialog's fields. `entry` has one.
@@ -331,6 +345,12 @@ impl StructuredPermissionSink for StructuredPermissions {
             return;
         }
         let first = entry.dialogs.is_empty();
+        self.stream.publish(
+            harness_id,
+            HarnessUpdate::PermissionRequest {
+                dialog: dialog.dialog.clone(),
+            },
+        );
         entry.dialogs.push(dialog);
         let when = if first {
             PermissionOpen::Always
@@ -369,6 +389,9 @@ impl StructuredPermissionSink for StructuredPermissions {
         };
         if entry.dialogs.is_empty() {
             return;
+        }
+        for gone in &entry.dialogs {
+            self.resolved(harness_id, gone.dialog.request_id.clone());
         }
         tracing::info!(
             harness = %harness_id,
