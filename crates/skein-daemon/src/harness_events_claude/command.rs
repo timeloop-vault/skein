@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::{ClaudeEvent, ClaudeEventsManager};
+use super::{ClaudeEvent, ClaudeEventsManager, ProcessFreshness};
 use crate::stream_sink::StreamSink;
 
 /// Attach the Claude JSONL tail for `harness_id` and stream its events
@@ -21,7 +21,7 @@ pub fn claude_events_attach_impl(
     room_id: String,
     session_id: &str,
     cwd: &str,
-    fresh_process: bool,
+    freshness: ProcessFreshness,
     sink: impl StreamSink<ClaudeEvent>,
 ) -> Result<(), String> {
     // #362: the frontend only `console.warn`s an Err from this command
@@ -34,7 +34,8 @@ pub fn claude_events_attach_impl(
         harness_id,
         room_id,
         session_id,
-        fresh_process,
+        fresh_process = freshness.fresh_process,
+        spawned_at_ms = ?freshness.spawned_at_ms,
         "claude_events_attach: called"
     );
     let started = std::time::Instant::now();
@@ -59,7 +60,7 @@ pub fn claude_events_attach_impl(
                 );
             }
         },
-        fresh_process,
+        freshness,
     );
     match result {
         Ok(info) => {

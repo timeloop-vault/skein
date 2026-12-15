@@ -15,7 +15,7 @@ use std::time::Duration;
 use std::time::Instant;
 
 use super::adapter::{ActionPersistence, AttachInfo, ReattachRecipe, Registry};
-use super::attach::{ReattachInstall, attach_at_impl, reattach_at_impl};
+use super::attach::{ProcessFreshness, ReattachInstall, attach_at_impl, reattach_at_impl};
 use super::paths::session_jsonl_path;
 use super::supervise::spawn_supervisor_thread;
 use super::tick::tick;
@@ -185,7 +185,7 @@ impl ClaudeEventsManager {
         session_id: &str,
         cwd: &str,
         on_event: F,
-        fresh_process: bool,
+        freshness: ProcessFreshness,
     ) -> Result<AttachInfo, ClaudeEventsError>
     where
         F: Fn(ClaudeEvent) + Send + Sync + 'static,
@@ -202,7 +202,7 @@ impl ClaudeEventsManager {
             cwd: cwd.to_string(),
             events: self.events.clone(),
         });
-        self.attach_at_with(&harness_id, path, on_event, persistence, fresh_process)
+        self.attach_at_with(&harness_id, path, on_event, persistence, freshness)
     }
 
     /// Path-injected variant — used by tests to point the adapter at
@@ -226,30 +226,30 @@ impl ClaudeEventsManager {
     where
         F: Fn(ClaudeEvent) + Send + Sync + 'static,
     {
-        attach_at_impl(&self.inner, harness_id, path, on_event, actions, false)
-    }
-
-    /// `attach_at` plus `fresh_process` (#336): true only for the attach
-    /// right after `pty_spawn`. See `settle_initial_event_for_fresh_process`.
-    pub(super) fn attach_at_with<F>(
-        &self,
-        harness_id: &str,
-        path: PathBuf,
-        on_event: F,
-        actions: Option<ActionPersistence>,
-        fresh_process: bool,
-    ) -> Result<AttachInfo, ClaudeEventsError>
-    where
-        F: Fn(ClaudeEvent) + Send + Sync + 'static,
-    {
         attach_at_impl(
             &self.inner,
             harness_id,
             path,
             on_event,
             actions,
-            fresh_process,
+            ProcessFreshness::default(),
         )
+    }
+
+    /// `attach_at` plus what is known of the process (#336, #854). See
+    /// `settle_initial_event_for_fresh_process`.
+    pub(super) fn attach_at_with<F>(
+        &self,
+        harness_id: &str,
+        path: PathBuf,
+        on_event: F,
+        actions: Option<ActionPersistence>,
+        freshness: ProcessFreshness,
+    ) -> Result<AttachInfo, ClaudeEventsError>
+    where
+        F: Fn(ClaudeEvent) + Send + Sync + 'static,
+    {
+        attach_at_impl(&self.inner, harness_id, path, on_event, actions, freshness)
     }
 }
 

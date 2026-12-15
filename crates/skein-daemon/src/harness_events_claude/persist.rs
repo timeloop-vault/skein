@@ -37,17 +37,36 @@ use skein_harness::claude::local_command::LocalCommandTracker;
 /// primed, nothing is emitted.
 pub(super) fn scan_history(
     content: &str,
-    mut actions: Option<&mut ActionPersistence>,
+    actions: Option<&mut ActionPersistence>,
     background: &mut BackgroundState,
     local_command: &mut LocalCommandTracker,
 ) -> (
     Option<ClaudeEvent>,
     Vec<crate::harness_actions_claude::ExtractedAction>,
 ) {
+    let (event, _, fresh) = scan_history_dated(content, actions, background, local_command);
+    (event, fresh)
+}
+
+/// `scan_history`, also returning the `timestamp` (epoch ms) of the row
+/// that last set the initial event (#854): a trailing non-turn row (system,
+/// attachment, hook, cost) must not date it. `None` when that row has no
+/// parseable timestamp, or there is no initial event.
+pub(super) fn scan_history_dated(
+    content: &str,
+    mut actions: Option<&mut ActionPersistence>,
+    background: &mut BackgroundState,
+    local_command: &mut LocalCommandTracker,
+) -> (
+    Option<ClaudeEvent>,
+    Option<i64>,
+    Vec<crate::harness_actions_claude::ExtractedAction>,
+) {
     let max_ts = actions
         .as_ref()
         .map_or(0, |ap| max_persisted_ts_ms(&ap.db, &ap.harness_id));
     let mut last: Option<ClaudeEvent> = None;
+    let mut last_ts: Option<i64> = None;
     let mut fresh = Vec::new();
     for line in content.lines() {
         let trimmed = line.trim();
@@ -57,7 +76,9 @@ pub(super) fn scan_history(
         let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) else {
             continue;
         };
-        apply_initial_state_row(&value, &mut last, local_command);
+        if apply_initial_state_row(&value, &mut last, local_command) {
+            last_ts = skein_harness::claude::timestamp_ms(&value);
+        }
         background.feed(&value, None, None);
         if let Some(ap) = actions.as_mut() {
             let extracted = ap.extractor.ingest(&value);
@@ -68,7 +89,7 @@ pub(super) fn scan_history(
             );
         }
     }
-    (last, fresh)
+    (last, last_ts, fresh)
 }
 
 /// Insert every action in `extracted` into `harness_actions`. When

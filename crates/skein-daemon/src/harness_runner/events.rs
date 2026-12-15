@@ -7,6 +7,29 @@ use super::gates::lookup;
 use crate::harness_argv::runs_its_tool;
 use crate::harness_phase::sinks::{ClaudePhaseSink, OpencodePhaseSink};
 
+/// What identifies the opencode server a running process was spawned with:
+/// the v1 port, or the v2 sidecar generation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OpencodeTarget {
+    pub port: Option<u16>,
+    pub sidecar_generation: Option<u64>,
+}
+
+impl OpencodeTarget {
+    /// Does an attach to `port` / `sidecar_generation` rejoin the process this
+    /// target describes (#854)? v2 by sidecar generation; v1 by port. An
+    /// opencode TUI restarted from the post-exit shell (#517) listens on a
+    /// new port, so it is a new process and gets its connect baseline.
+    #[must_use]
+    pub fn is_rejoin(self, port: u16, sidecar_generation: Option<u64>) -> bool {
+        match (self.sidecar_generation, sidecar_generation) {
+            (Some(ours), Some(theirs)) => ours == theirs,
+            (None, None) => self.port == Some(port),
+            _ => false,
+        }
+    }
+}
+
 impl HarnessRunner {
     /// The sink to put beside the client's own in `Tee::new(client, this)`
     /// when the client attaches its event channel: the new attach replaces
@@ -17,6 +40,30 @@ impl HarnessRunner {
             service: std::sync::Arc::clone(&self.phase),
             harness_id: harness_id.to_owned(),
         }
+    }
+
+    /// When the harness's running process was spawned (epoch ms), `None`
+    /// without one. A view's Claude attach settles its replay by it (#854).
+    #[must_use]
+    pub fn spawned_at_ms(&self, harness_id: &str) -> Option<u64> {
+        self.entries
+            .lock()
+            .get(harness_id)
+            .and_then(|run| run.spawn.spawned_at_ms)
+    }
+
+    /// The opencode server the running process was spawned with, `None`
+    /// without a running entry. A view's opencode attach rejoins only an
+    /// attach to this server (#854); another one is a new process.
+    #[must_use]
+    pub fn opencode_target(&self, harness_id: &str) -> Option<OpencodeTarget> {
+        self.entries
+            .lock()
+            .get(harness_id)
+            .map(|run| OpencodeTarget {
+                port: run.spawn.opencode_port,
+                sidecar_generation: run.spawn.sidecar_generation,
+            })
     }
 
     /// [`claude_phase_sink`](Self::claude_phase_sink) for opencode.

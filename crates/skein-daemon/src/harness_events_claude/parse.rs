@@ -56,32 +56,33 @@ pub(super) fn determine_initial_state(content: &str) -> Option<ClaudeEvent> {
 /// action extractor already walked, instead of `determine_initial_state`
 /// and the action scan each re-parsing every line (#171e). Mutates
 /// `last` in place — same "last relevant row wins" rule the doc comment
-/// on `determine_initial_state` describes.
+/// on `determine_initial_state` describes. Returns whether the row set
+/// `last` (#854: its timestamp is the one that dates the initial event).
 pub(super) fn apply_initial_state_row(
     value: &serde_json::Value,
     last: &mut Option<ClaudeEvent>,
     local_command: &mut LocalCommandTracker,
-) {
+) -> bool {
     if skein_harness::claude::is_sidechain(value) {
-        return;
+        return false;
     }
     let Some(ty) = value.get("type").and_then(serde_json::Value::as_str) else {
-        return;
+        return false;
     };
     // #440: same skip as the live parser.
     if skein_harness::claude::is_queue_transcript_only(value) {
-        return;
+        return false;
     }
     // #463: a local slash command's own rows are not a turn start; see
     // the `local_command` module doc.
     if local_command.observe(value) {
-        return;
+        return false;
     }
     // #260: same rule as the live parser, or an interrupted session
     // resumes into running on every restart.
     if ends_turn_without_stop_reason(ty, value) {
         *last = Some(ClaudeEvent::AwaitingPrompt);
-        return;
+        return true;
     }
     match ty {
         "assistant" => {
@@ -108,8 +109,9 @@ pub(super) fn apply_initial_state_row(
             };
         }
         // Metadata rows don't shift phase; skip.
-        _ => {}
+        _ => return false,
     }
+    true
 }
 
 /// Is this `user` row a `<task-notification>` Claude Code wrote itself

@@ -55,6 +55,7 @@ mod subagents;
 mod supervise;
 mod tick;
 
+pub use attach::ProcessFreshness;
 pub use command::claude_events_attach_impl;
 pub use manager::{ClaudeEventsManager, ReattachOutcome};
 

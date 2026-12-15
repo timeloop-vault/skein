@@ -39,6 +39,7 @@ mod structured;
 mod structured_hooks;
 mod structured_seam;
 
+pub use self::events::OpencodeTarget;
 pub use self::record::{SESSION_REPORT_ORIGIN, SessionReport};
 pub use self::structured::StructuredInfo;
 pub use self::structured_seam::{
@@ -760,7 +761,7 @@ impl HarnessRunner {
         fresh_process: bool,
         runs_tool: bool,
     ) {
-        self.adapters.attach(&AttachSpec {
+        let spec = AttachSpec {
             harness_id,
             room_id: &run.room_id,
             kind: run.kind,
@@ -777,7 +778,8 @@ impl HarnessRunner {
             hermes_hooks: run.spawn.hermes_hooks,
             fresh_process,
             runs_tool,
-        });
+        };
+        self.adapters.attach_spawned(&spec, run.spawn.spawned_at_ms);
     }
 
     /// The process exists in the PTY manager, running or exited.

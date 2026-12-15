@@ -46,6 +46,7 @@ pub(in crate::harness_events_opencode) async fn run_adapter_v2(
     on_event: Arc<OnEvent>,
     session_id: Option<String>,
     mut recorder: ActionRecorder,
+    rejoin: bool,
 ) {
     run_with(
         &Target { port, password },
@@ -54,6 +55,7 @@ pub(in crate::harness_events_opencode) async fn run_adapter_v2(
         session_id.as_deref(),
         BACKOFF_SCHEDULE_SECS,
         Some(&mut recorder),
+        rejoin,
     )
     .await;
 }
@@ -65,6 +67,7 @@ pub(super) async fn run_with(
     session_id: Option<&str>,
     backoff: &[u64],
     mut recorder: Option<&mut ActionRecorder>,
+    rejoin: bool,
 ) {
     let port = target.port;
     let client = match reqwest::Client::builder()
@@ -94,6 +97,8 @@ pub(super) async fn run_with(
             cancel,
             on_event,
             &connected_once,
+            // Only the first connect rejoins; after it, a reconnect baselines.
+            rejoin && !connected_once.load(Ordering::Acquire),
             &mut translator,
             recorder.as_deref_mut(),
         );
@@ -138,6 +143,7 @@ async fn stream_events(
     cancel: &Notify,
     on_event: &OnEvent,
     connected_once: &AtomicBool,
+    rejoin: bool,
     translator: &mut V2Translator,
     mut recorder: Option<&mut ActionRecorder>,
 ) -> Result<(), StreamError> {
@@ -151,7 +157,9 @@ async fn stream_events(
     }
     connected_once.store(true, Ordering::Release);
     tracing::info!(port = target.port, "opencode_events_v2: connected");
-    emit_connect_events(on_event);
+    // On a rejoin, events lost between the old adapter's cancel and this
+    // subscribe are an accepted window; see `emit_connect_events`.
+    emit_connect_events(on_event, rejoin);
 
     let mut byte_stream = response.bytes_stream();
     let mut buf: Vec<u8> = Vec::new();

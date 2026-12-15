@@ -61,6 +61,7 @@ pub(super) async fn run_adapter(
     room_id: String,
     cwd: String,
     session_id: Option<String>,
+    rejoin: bool,
 ) {
     let url = format!("http://127.0.0.1:{port}/event");
     let client = match reqwest::Client::builder()
@@ -114,6 +115,8 @@ pub(super) async fn run_adapter(
             &cancel,
             on_event.as_ref(),
             &connected_for_call,
+            // Only the first connect rejoins; after it, a reconnect baselines.
+            rejoin && !connected_once.load(Ordering::Acquire),
             &db,
             events.as_deref(),
             &harness_id,
@@ -194,7 +197,25 @@ pub(super) async fn run_adapter(
 /// it as an observed "your turn". If opencode is actually mid-turn,
 /// the next `session.status busy` arrives within ~100 ms and
 /// overrides it.
-pub(super) fn emit_connect_events(on_event: &(dyn Fn(OpencodeEvent) + Send + Sync)) {
+///
+/// `rejoin` (#854): the process already had an adapter since its spawn and
+/// this connection only replaces it (a view attach, `release_events`). Its
+/// phase is known, and opencode re-sends nothing on a new subscription, so
+/// the baseline would overwrite a busy turn or an open dialog with `waiting`
+/// until the next status event. `Connected` is withheld too: the translator
+/// answers it by forgetting the pending permission/question ids, and the
+/// attach already armed authority. Applies to the first connect only; a
+/// reconnect after an outage always announces both.
+///
+/// Accepted window: on a rejoin, events emitted between the old adapter's
+/// cancel and the new subscribe are lost, and opencode replays nothing. That
+/// is accepted: the old baseline forced `waiting` on every re-attach, which
+/// was wrong whenever the session was busy or a dialog was open. The phase
+/// supervisor is the backstop for a missed transition.
+pub(super) fn emit_connect_events(on_event: &(dyn Fn(OpencodeEvent) + Send + Sync), rejoin: bool) {
+    if rejoin {
+        return;
+    }
     on_event(OpencodeEvent::Connected);
     on_event(OpencodeEvent::SessionBaselineIdle);
 }
@@ -238,6 +259,7 @@ pub(super) async fn stream_events(
     cancel: &Notify,
     on_event: &(dyn Fn(OpencodeEvent) + Send + Sync),
     connected_once: &AtomicBool,
+    rejoin: bool,
     db: &Database,
     events: Option<&dyn crate::event_sink::EventSink>,
     harness_id: &str,
@@ -260,7 +282,7 @@ pub(super) async fn stream_events(
     // disconnect, not a cold-connect race.
     connected_once.store(true, Ordering::Release);
     tracing::info!(port, harness_id, "opencode_events: connected");
-    emit_connect_events(on_event);
+    emit_connect_events(on_event, rejoin);
 
     let mut byte_stream = response.bytes_stream();
     // Carries incomplete bytes across chunk boundaries. SSE framing

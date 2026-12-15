@@ -11,7 +11,9 @@
 use std::sync::Arc;
 
 use crate::harness_actions_hermes::HermesActionsManager;
-use crate::harness_events_claude::{ClaudeEventsManager, claude_events_attach_impl};
+use crate::harness_events_claude::{
+    ClaudeEventsManager, ProcessFreshness, claude_events_attach_impl,
+};
 use crate::harness_events_opencode::{
     OpencodeAttachArgs, OpencodeEventsManager, opencode_events_attach_impl,
 };
@@ -74,8 +76,14 @@ impl Adapters {
     /// used. A failure is logged and never fails the caller. Blocking: the
     /// Claude attach reads the whole transcript.
     pub(super) fn attach(&self, spec: &AttachSpec<'_>) {
+        self.attach_spawned(spec, None);
+    }
+
+    /// [`attach`](Self::attach) for a process whose spawn time is known
+    /// (epoch ms): the Claude replay then settles by it (#854).
+    pub(super) fn attach_spawned(&self, spec: &AttachSpec<'_>, spawned_at_ms: Option<u64>) {
         match spec.kind {
-            HarnessKind::Claude => self.attach_claude(spec),
+            HarnessKind::Claude => self.attach_claude(spec, spawned_at_ms),
             HarnessKind::Opencode => self.attach_opencode(spec),
             HarnessKind::Hermes => self.attach_hermes(spec),
             _ => {}
@@ -101,7 +109,7 @@ impl Adapters {
     }
 
     /// `hasClaudeTranscriptTail`: a Claude harness that owns a session id.
-    fn attach_claude(&self, spec: &AttachSpec<'_>) {
+    fn attach_claude(&self, spec: &AttachSpec<'_>, spawned_at_ms: Option<u64>) {
         if !spec.runs_tool {
             return;
         }
@@ -115,7 +123,10 @@ impl Adapters {
             spec.room_id.to_owned(),
             session_id,
             spec.cwd,
-            spec.fresh_process,
+            ProcessFreshness {
+                fresh_process: spec.fresh_process,
+                spawned_at_ms,
+            },
             ClaudePhaseSink {
                 service: Arc::clone(&self.phase),
                 harness_id: spec.harness_id.to_owned(),
@@ -147,6 +158,7 @@ impl Adapters {
             port: spec.opencode_port.unwrap_or(0),
             session_id: spec.session_id.map(str::to_owned),
             sidecar_generation: spec.sidecar_generation,
+            rejoin: !spec.fresh_process,
         };
         self.phase.opencode_attached(spec.harness_id);
         let sink = OpencodePhaseSink {

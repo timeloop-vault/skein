@@ -79,8 +79,8 @@ fn every_connect_emits_connected_then_baseline_idle() {
         tx.lock().send(e).unwrap();
     };
     // A reconnect runs the same path as the first connect.
-    emit_connect_events(&cb);
-    emit_connect_events(&cb);
+    emit_connect_events(&cb, false);
+    emit_connect_events(&cb, false);
     let events: Vec<_> = rx.try_iter().collect();
     assert_eq!(events.len(), 4);
     for pair in events.chunks(2) {
@@ -91,6 +91,94 @@ fn every_connect_emits_connected_then_baseline_idle() {
         serde_json::to_string(&OpencodeEvent::SessionBaselineIdle).unwrap(),
         r#"{"kind":"session_baseline_idle"}"#
     );
+}
+
+#[test]
+fn a_rejoining_connect_emits_nothing_and_a_fresh_one_baselines() {
+    let (tx, rx) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    let cb = move |e: OpencodeEvent| {
+        tx.lock().send(e).unwrap();
+    };
+    emit_connect_events(&cb, true);
+    assert_eq!(rx.try_iter().count(), 0, "rejoin must not announce");
+    emit_connect_events(&cb, false);
+    let events: Vec<_> = rx.try_iter().collect();
+    assert_eq!(events.len(), 2);
+    assert!(matches!(events[0], OpencodeEvent::Connected));
+    assert!(matches!(events[1], OpencodeEvent::SessionBaselineIdle));
+}
+
+/// The first connect of a rejoining adapter is silent; the reconnect after
+/// the stream dies announces `Connected` and the baseline again (#854).
+/// Drives `run_adapter` against a loopback server (real 1 s first backoff).
+#[tokio::test]
+async fn rejoin_is_silent_only_until_the_first_connect_then_a_reconnect_baselines() {
+    use std::io::Write;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let head =
+        "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n";
+    let server = std::thread::spawn(move || {
+        for keep in [false, true] {
+            let (mut s, _) = listener.accept().unwrap();
+            // Drain the request head.
+            let mut req = Vec::new();
+            let mut byte = [0u8; 1];
+            while !req.ends_with(b"\r\n\r\n") {
+                if std::io::Read::read(&mut s, &mut byte).unwrap_or(0) == 0 {
+                    break;
+                }
+                req.push(byte[0]);
+            }
+            s.write_all(head.as_bytes()).unwrap();
+            s.flush().unwrap();
+            if keep {
+                std::thread::sleep(Duration::from_secs(2));
+            } else {
+                // Let the client see the 200, then die mid-body.
+                std::thread::sleep(Duration::from_millis(300));
+                drop(s);
+            }
+        }
+    });
+
+    crate::tls::install_rustls_provider();
+    let (_dir, db) = test_db();
+    let events: Arc<Mutex<Vec<String>>> = Arc::default();
+    let sink = Arc::clone(&events);
+    let cancel = Arc::new(Notify::new());
+    let cancel_task = Arc::clone(&cancel);
+    let on_event: Arc<dyn Fn(OpencodeEvent) + Send + Sync> = Arc::new(move |e| {
+        sink.lock().push(match e {
+            OpencodeEvent::Connected => "connected".to_owned(),
+            OpencodeEvent::SessionBaselineIdle => "baseline".to_owned(),
+            OpencodeEvent::SessionEnd => "end".to_owned(),
+            other => format!("{other:?}"),
+        });
+    });
+    let task = tokio::spawn(connection::run_adapter(
+        port,
+        cancel_task,
+        on_event,
+        Arc::new(db),
+        None,
+        "h1".to_owned(),
+        "r1".to_owned(),
+        "/tmp".to_owned(),
+        None,
+        true,
+    ));
+
+    let want = ["end", "connected", "baseline"];
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while events.lock().len() < want.len() && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    cancel.notify_one();
+    task.await.unwrap();
+    assert_eq!(*events.lock(), want);
+    drop(server);
 }
 
 #[test]
@@ -556,6 +644,7 @@ async fn unanswered_event_request_times_out() {
             &cancel,
             &on_event,
             &connected,
+            false,
             &db,
             None,
             "h1",
