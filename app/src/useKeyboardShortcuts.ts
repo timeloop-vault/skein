@@ -14,6 +14,7 @@
 
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useEffect } from "react";
+import { cycleTarget, requestedActive } from "./requestedActiveHarness.ts";
 import type { StripSegment } from "./roomGroups.ts";
 import { topLevelTarget } from "./roomGroups.ts";
 import { matchShortcut } from "./shortcuts.ts";
@@ -65,12 +66,11 @@ export function useKeyboardShortcuts(
 			const list = activeRoomsRef.current;
 			const active = activeRoomIdRef.current;
 			const room = list.find((r) => r.id === active);
-			if (!room || room.harnesses.length === 0) return;
-			const idx = room.harnesses.findIndex((h) => h.id === room.activeHarnessId);
-			const baseIdx = idx === -1 ? 0 : idx;
-			const nextIdx = (baseIdx + delta + room.harnesses.length) % room.harnesses.length;
-			const next = room.harnesses[nextIdx];
-			if (next) selectHarnessRef.current(room.id, next.id);
+			if (!room) return;
+			// From the harness last asked for, so two quick presses advance twice
+			// although the state follows the daemon's event a beat later.
+			const next = cycleTarget(requestedActive, room, delta, Date.now());
+			if (next) selectHarnessRef.current(room.id, next);
 		};
 
 		const onKey = (e: KeyboardEvent) => {

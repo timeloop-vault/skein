@@ -73,7 +73,6 @@ export default function App() {
 	// #19: room lifecycle + persistence state — see useRoomsStore.ts.
 	const store = useRoomsStore(setRenaming, lastUsedByGroupRef);
 	const {
-		setRooms,
 		roomsRef,
 		activeRoomId,
 		setActiveRoomId,
@@ -133,7 +132,6 @@ export default function App() {
 	// #19: harness/room action helpers — see useHarnessActions.ts. Called
 	// before useHarnessCreation, which needs `switchHarnessInRoom`.
 	const actions = useHarnessActions(
-		setRooms,
 		switchRoom,
 		activeRoomId,
 		activeRooms,
@@ -182,7 +180,6 @@ export default function App() {
 	const { toasts, dismissToast, jumpToToast, pushToast } = useHarnessNotifications(
 		roomsRef,
 		activeRoomIdRef,
-		setRooms,
 		activeRoomId,
 		displayedHarnessId,
 		settings.notifyBadge,

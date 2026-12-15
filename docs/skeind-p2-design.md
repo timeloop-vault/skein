@@ -2011,7 +2011,8 @@ It cannot be dropped from new records yet:
 - Several env-profile patches from one Settings rename are separate batches.
   One refusal is logged and does not stop the rest.
 - The legacy `rooms_apply` sync still carries `activeHarnessId`, attention,
-  `pendingNotifications` and todos (batch 4). The same narrow race as in
+  `pendingNotifications` and todos (batch 4 moved them to commands, see
+  "Thin client G, batch 4"). The same narrow race as in
   batch 2 applies to them. Removing `roomMutations`, `roomsSync`,
   `roomsRebase` and `roomChanges` is batch 5.
 - `cmd` is still part of the new record (see above). Decided: it stays
@@ -2031,10 +2032,11 @@ It cannot be dropped from new records yet:
   such a harness in its baseline (so an edit dropped before a failed close
   still syncs later) and forgets an id once the harness has left the rooms
   state. No daemon change. It goes away with the legacy sync in batch 5.
-- Left for batch 4: a local `activeHarnessId` switch to a harness that is
-  being or has been closed (for example a toast click) can leave the room's
-  active harness pointing at a missing harness and an empty pane.
-  `SetActiveHarness`, which refuses unknown ids, fixes it.
+- Left for batch 4 (done there, see "The empty pane"): a local
+  `activeHarnessId` switch to a harness that is being or has been closed (for
+  example a toast click) can leave the room's active harness pointing at a
+  missing harness and an empty pane. `SetActiveHarness`, which refuses unknown
+  ids, fixes it.
 - The Tauri command `rooms_resume_cmds` is removed from `app/src-tauri`; the
   daemon request variant stays. The failed-reopen toast no longer words its
   message in terms of argv.
@@ -2090,6 +2092,221 @@ flowchart TD
   gets the right argv.
 - Open a file in Files and a prototype in Design from elsewhere (open-in-Files,
   open-in-Design): the harness is created, becomes active and receives the file.
+
+## Thin client G, batch 4 (#758): view fields
+
+The webview's writes of four view fields no longer touch `rooms` locally.
+Each sends a room command through `rooms_execute`, and the state follows
+`skein://rooms-changed`, with no optimistic echo (as in batches 2 and 3).
+Batch 4 does not change `PROTO_VERSION` and adds no command or field to the
+wire, and the daemon did not change; one Rust test was added (`room_store/tests/intents.rs`,
+`set_active_harness_refuses_a_harness_that_was_closed`).
+
+| Action | Command | Client file |
+| --- | --- | --- |
+| Switch the active harness (tab click, shortcut, palette, status bar, toast click, Mod+E Files toggle) | `SetActiveHarness` | `useHarnessActions.ts` (`switchHarnessInRoom`), `harnessLifecycleCommands.ts` (`switchActiveHarness`, `requestSetActiveHarness`) |
+| Badge set on a turn end or an API error | `PatchHarness` of `pendingNotifications` = 1 | `useTransitionNotifications.ts`, `useApiErrorToasts.ts` |
+| Badge cleared when the harness is viewed, or on window focus | `PatchHarness` of `pendingNotifications` = 0 | `useHarnessNotifications.ts`, `useWindowFocusPermission.ts` |
+| Room attention mark cleared when the room is opened | `PatchRoom` of `attention` = null | `useHarnessNotifications.ts` |
+| Room todos (add, tick, note, remove) | `PatchRoom` of `todos`, the whole list | `todos/useTodos.ts`, `todos/todoWrites.ts` |
+
+### Active harness
+
+`switchHarnessInRoom` calls `switchActiveHarness`, which skips the send when
+the room's effective active harness already is the target and otherwise sends
+`SetActiveHarness` through `requestSetActiveHarness`. The Files toggle in
+`useHarnessCreation.ts` (Mod+E, and back) goes through the same function.
+The active harness changes when `rooms-changed` arrives.
+
+**Requested-harness memory** (`requestedActiveHarness.ts`). State still shows
+the old harness for a beat after a switch, so code that decides from "the
+active harness" would read the past: A to B and back to A before the event
+would skip the second send (state says A) and the daemon would end on B, and
+two quick Mod+Tab presses would both step from the same harness. The module
+remembers, per room, the harness id most recently requested and when, as
+send-side intent only. It is never rendered and never merged into `rooms`.
+`effectiveActive(room, now)` is the requested id while it is pending, else
+`room.activeHarnessId`. `switchActiveHarness`, `cycleHarness`
+(`useKeyboardShortcuts.ts`, via `cycleTarget`), `cycleAlertedHarness` and the
+Files toggle read it. An entry ends in three ways, checked lazily on read: the
+room's state shows the requested id; the command is refused or fails (cleared
+only if it still is the remembered one, so an old refusal does not end a newer
+request); or 3 s pass (another client may have moved the harness).
+
+### The empty pane
+
+In batch 3 a local switch to a harness being closed could leave the room
+pointing at a missing harness. The daemon now refuses `SetActiveHarness` for
+a harness that is closing or closed as `unknown_harness`. The client logs the
+refusal as a warning and state does not change, so a toast click for a harness
+that was just closed leaves the room on the tab it had.
+
+### Badge and attention
+
+`Harness.pendingNotifications` is 0 or 1. The pure decision is `pendingPatch`
+(`harnessNotifyLogic.ts`): it returns the patch, or null when the state
+already is at the target (set: already 1; clear: already 0 or absent) or the
+harness is gone. `attentionClearPatch` (`roomAttention.ts`) does the same for
+`Room.attention`. The senders are in `viewFieldWrites.ts` (`writePending`,
+`writeAttentionClear`): they send through `patchHarness` and `patchRoom`
+(`roomPatch.ts`, so the `stale_revision` retry applies) and only when the
+state differs. A refusal as `unknown_harness` or `unknown_room` is logged at
+debug level and is otherwise quiet: a mark on something that is gone is not
+needed. Other refusals are warnings. The client never sets `attention`; the
+daemon does, when an agent creates a room.
+
+**A jump does not clear the old harness's badge.** `jumpToHarness` switches
+the room at once, but the room's active harness changes only on the event, so
+for a moment the active room is the new one while the displayed harness is
+that room's old one, which the user never saw. The on-view effect
+(`useHarnessNotifications.ts`, and the window-focus clear) therefore asks
+`shouldClearDisplayedBadge` (`requestedActiveHarness.ts`) and does not clear
+while a different harness is pending as requested for that room. When the
+event arrives the displayed id changes, the effect runs again and clears the
+right harness. If the request is refused, the memory is cleared and
+`switchHarnessInRoom` clears the badge of the harness the room really shows
+(the effect's deps do not change by themselves). `Room.attention` is cleared
+as before: the user did open the room.
+
+**The re-check at expiry.** The skip above has one hole: if the pending entry
+just expires (another client moved the active harness, or the event was lost),
+nothing re-runs the effect and the displayed harness would keep its badge while
+the user looks at it. When the effect skips for that reason it schedules one
+`setTimeout` at the entry's expiry (`recheckDelay`, `scheduleRecheck`,
+cancelled on the effect's cleanup). The timer re-reads the state and clears the
+then-displayed harness if `shouldClearOnRecheck` allows it: its room is still
+the active one and no other harness is pending as requested. The window-focus
+clear has no timer of its own: a focus edge is momentary, and the on-view
+effect's timer covers the same room and harness.
+
+**Badge set in flight.** `viewFieldWrites.ts` keeps one entry per harness id,
+`{ promise, startedAt }`, from the send. The entry is live until the rooms
+state shows the harness's `pendingNotifications` >= 1, or 3 s have passed
+since `startedAt` (the same constant as the requested-harness memory), or the
+patch fails or is refused, whichever comes first; both state and age are
+checked lazily on read, so no entry outlives 3 s even if the patch never
+settles. Settling alone does not end it: the reply can come before the event,
+and the entry then still covers that window. A set for a harness with a live
+entry is skipped (a burst of turn ends sends one patch), and the coalesce check
+in `useTransitionNotifications.ts` counts a live entry as pending
+(`pendingSetInFlight`). A clear asked while an entry is live waits for its
+promise, but no longer than the entry's remaining life, then ends the entry and
+is sent even if the state still reads 0 (`pendingPatch`'s `force`); otherwise a
+refocus in that window would leave the badge on a viewed harness.
+
+### Todos
+
+`createTodoWriter` (`todos/todoWrites.ts`) sends the room's whole new list as
+`PatchRoom` of `todos`. Writes to one room run through a serial queue, for
+this reason: a patch carries the whole list and there is no echo, so a second
+quick write would start from the same stale state list and overwrite the
+first. The `stale_revision` retry does not help, because it resends the same
+fields.
+
+Each queued step computes its list from the latest known one, sends it, and
+then waits (25 ms poll, 3 s at most) until the rooms state shows the sent
+list. The comparison (the wait and the no-op check) ignores key order
+(`deepEqual` from `roomMutations.ts`), because the daemon stores todos as JSON
+values with sorted keys and the list comes back reordered; a plain
+`JSON.stringify` comparison never matched and every write waited the full 3 s.
+On timeout the step warns and the sent list is carried to the next
+queued step as its base. A refused patch drops only its own step and warns,
+naming the room. `peek` gives
+the list as it will be once the queue has run; `add` uses it for its
+synchronous duplicate check, so two identical adds in one tick yield one todo.
+When a step fails, `peek` is recomputed from the real base plus the steps still
+queued, so the failed step leaves no trace and a re-add is sent.
+Removing the last todo sends `[]`. Global todos are not touched
+(`useGlobalTodos`).
+
+### Known limits
+
+- There is no optimistic echo. A tab switch, a badge change or a todo shows
+  after the event. An overlay is added only if it feels laggy in live use.
+- The badge set is deduplicated only while its entry is live (until the state
+  shows the badge, 3 s, or a failure). A turn end after the entry ended but
+  before the event arrives (a set whose event takes over 3 s) reads the state
+  as 0 and can send one more set. It is idempotent.
+- The on-view re-check fires once, at the pending entry's expiry. If a new
+  request is noted meanwhile, the re-check skips again and the new request's
+  own event (or refusal) is what clears the badge.
+- The requested-harness memory is a guess about the daemon: if another client
+  moves the active harness within 3 s, the effective id is briefly wrong, and
+  a Mod+Tab pressed then steps from the requested harness, not the real one.
+- `add` returns true (and the caller toasts) before the write outcome is known;
+  a refused or failed room-todo write only shows as a console warning.
+- The carried todo list is dropped when a room's queue drains. If the state
+  never showed a sent list within 3 s and no later write follows, the next
+  write starts from the state list.
+- None of the four fields is in the structural key
+  (`room_store/structural.rs`), so their persist is debounced (500 ms, max
+  2 s) and flushed on close, as before.
+- Each patch bumps the room revision, so a burst of badge changes raises it
+  as well.
+- The legacy sync still exists: `rooms_apply` (`useRoomsSync.ts`,
+  `roomsSync.ts`), `roomMutations`, `roomsRebase`, `roomChanges` and
+  `closingHarnesses.ts` are removed in batch 5. The webview has no local write
+  left for these fields. The only `setRooms` callers in `app/src` outside
+  tests are `useRoomsHydrate.ts` (installing the loaded rooms, two places) and
+  `useRoomsSync.ts` (rebasing an event onto the state).
+
+Figure: the view-field write path after batch 4. Renders the text above; the
+text is authoritative.
+
+```mermaid
+flowchart TD
+    A["webview: tab switch, badge set or clear, attention clear, todo write"] --> B{"pure decision: state already there?"}
+    B -- yes --> Z[no send]
+    B -- no --> C["switchActiveHarness, viewFieldWrites.ts or todoWrites.ts"]
+    C -. "switch and cycle read" .-> M["requestedActiveHarness: last requested, 3 s"]
+    C --> Q["todos only: per-room serial queue"]
+    Q --> D[rooms_execute]
+    C --> D
+    D --> E["RoomStore under the lock"]
+    E -- "unknown_harness or unknown_room" --> R["logged, state unchanged"]
+    E --> F[rooms-changed]
+    F --> G["roomsSync rebase, foreign origin"]
+    G --> H[rooms state]
+    H -. "todos: poll 25 ms, 3 s" .-> Q
+    H -. "ends the requested id or the badge set entry" .-> M
+    E -. "stale_revision on a patch" .-> I[rooms_list]
+    I --> J["retry, three attempts in total"]
+    J --> D
+```
+
+1. The webview action asks a pure decision (`pendingPatch`,
+   `attentionClearPatch`, or the active-harness check, which reads the
+   requested-harness memory first) whether the state already is where it
+   should be. If so, nothing is sent.
+2. Otherwise the sender builds the command: `SetActiveHarness` (which notes
+   the request in `requestedActiveHarness`), or a patch of
+   `pendingNotifications` (which keeps a set entry, live until the state shows
+   it or 3 s), `attention` or `todos`.
+3. A todo write first goes through the room's serial queue, one step at a time.
+4. `rooms_execute` hands the command to the `RoomStore`, which applies it under
+   its lock. A refusal (`unknown_harness`, `unknown_room`) changes nothing and
+   is logged.
+5. The store broadcasts `rooms-changed`; `roomsSync` rebases it onto the
+   client's state, the only write to `rooms` for these fields. The state
+   showing the requested harness or the badge ends the send-side memory.
+6. A todo step polls the state until it shows the sent list, then lets the
+   next step run.
+7. A patch refused as `stale_revision` reads the revision through
+   `rooms_list` and goes round again, up to three attempts.
+
+### Live checks
+
+- Switch tabs by click, by shortcut, from the palette, from the status bar
+  and by clicking a toast.
+- Mod+E Files toggle, and back.
+- Click a toast for a harness that was just closed: the room keeps its tab,
+  no empty pane.
+- A background harness ends a turn, and separately hits an API error: its
+  badge appears. View it: the badge clears. Make it appear again, then focus
+  the window while it is the displayed harness: it clears.
+- Have an agent create a room: its attention mark clears when you open it.
+- Todos: add two quickly, add then tick, add a note, remove the last one, then
+  reload and see them persist. Repeat in two rooms and check they stay apart.
 
 ## Desired run state and two-way reconcile (#759)
 

@@ -1,6 +1,6 @@
-// Harness/room action helpers, extracted out of App.tsx (#19) — pure
-// move, no behaviour change. Owns `switchHarnessInRoom` (the shared
-// setActiveHarnessId writer), `jumpToHarness` (#65: activate a room AND
+// Harness/room action helpers, extracted out of App.tsx (#19). Owns
+// `switchHarnessInRoom` (the shared active-harness switch: a `setActiveHarness`
+// daemon command, no local write), `jumpToHarness` (#65: activate a room AND
 // focus a specific harness within it — click-to-jump surfaces), the
 // alerted-room/-harness cyclers (#67, `cycleAlertedRoom` /
 // `cycleAlertedHarness`, plus the private `topPendingHarness` helper
@@ -10,21 +10,21 @@
 // inline-rename trio (`startRenameRoom`/`endRenameRoom`/
 // `commitRenameRoom`).
 // #758 batch 3: `closeHarness` and the two design-field setters are daemon
-// commands (closeHarness / patchHarness), with no local write; only
-// `switchHarnessInRoom` still writes locally (batch 4).
+// commands (closeHarness / patchHarness), with no local write; batch 4:
+// `switchHarnessInRoom` sends `setActiveHarness` the same way.
 //
 // Called from App.tsx right after `useRoomsStore`/`useRoomStripNav`,
 // before `useHarnessCreation` — `switchHarnessInRoom` feeds that hook's
 // call, and `jumpToHarness` feeds `useHarnessNotifications` just after
 // it. None of the functions here actually depend on anything either of
-// those hooks returns (they only close over `setRooms`/`activeRooms`/
-// `activeRoomId`/`setActiveRoomId`/`setShowPicker`/`setRenaming`, all
+// those hooks returns (they only close over `roomsRef`/`activeRooms`/
+// `activeRoomId`/`switchRoom`/`setShowPicker`/`setRenaming`, all
 // already available at that point), so there is no real ordering cycle
 // — everything below moved into this single hook call rather than
 // splitting across two.
 
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import { claudeVersionStore } from "./claudeVersionStore.ts";
 import { markClosing, unmarkClosing } from "./closingHarnesses.ts";
 import { confirmDialog } from "./confirmDialog.ts";
@@ -34,24 +34,29 @@ import { filesRegistry } from "./filesRegistry.ts";
 import { harnessActivity, TRANSITION_SOURCE } from "./harnessActivity.ts";
 import { harnessInput } from "./harnessInput.ts";
 import type { GateResult } from "./harnessInputGate.ts";
-import { requestCloseHarness, requestRenameHarness } from "./harnessLifecycleCommands.ts";
+import {
+	requestCloseHarness,
+	requestRenameHarness,
+	switchActiveHarness,
+} from "./harnessLifecycleCommands.ts";
 import { canRestart } from "./harnessRestart.ts";
 import { mailHold } from "./mailHold.ts";
 import { type RestartSource, sendPhaseInput } from "./phaseInput.ts";
 import type { RenameTarget } from "./RoomStrip.tsx";
 import { forgetReported } from "./reportedSessions.ts";
+import { requestedActive } from "./requestedActiveHarness.ts";
 import { requestRestart, requestStartShell } from "./roomCommands.ts";
 import { requestRenameRoom } from "./roomLifecycleCommands.ts";
 import { patchHarness } from "./roomPatch.ts";
 import { stillExists } from "./roomsStoreProbe.ts";
 import { pickerAfterHarnessSelect } from "./tempView.ts";
 import type { Room } from "./types.ts";
+import { writePending } from "./viewFieldWrites.ts";
 
 /// #490: harness ids with a restart currently awaiting.
 const restartsInFlight = new Set<string>();
 
 export function useHarnessActions(
-	setRooms: Dispatch<SetStateAction<Room[]>>,
 	switchRoom: (id: string) => void,
 	activeRoomId: string,
 	activeRooms: Room[],
@@ -73,10 +78,22 @@ export function useHarnessActions(
 		});
 	}, []);
 
+	// #758 batch 4: a daemon command, no local write; the active harness
+	// follows rooms-changed. A closed harness is refused by the daemon.
+	// The requested harness is remembered until the event shows it (see
+	// requestedActiveHarness.ts); a refusal ends that, and the user is then
+	// really looking at the room's old harness, so its badge clears now: the
+	// on-view effect's deps do not change by themselves.
+	const activeRoomIdLive = useRef(activeRoomId);
+	activeRoomIdLive.current = activeRoomId;
 	const switchHarnessInRoom = (roomId: string, harnessId: string) => {
-		setRooms((prev) =>
-			prev.map((r) => (r.id === roomId ? { ...r, activeHarnessId: harnessId } : r)),
-		);
+		void switchActiveHarness(roomsRef.current, roomId, harnessId, undefined, {
+			onRefused: (rid) => {
+				if (rid !== activeRoomIdLive.current) return;
+				const shown = roomsRef.current.find((r) => r.id === rid)?.activeHarnessId;
+				if (shown) void writePending(roomsRef, shown, 0, rid);
+			},
+		});
 	};
 
 	// #561: a USER picking a harness tab; also dismisses that room's open
@@ -137,9 +154,8 @@ export function useHarnessActions(
 		}
 		if (tuples.length === 0) return;
 		const curRoom = activeRooms.find((r) => r.id === activeRoomId);
-		const idx = tuples.findIndex(
-			(t) => t.roomId === activeRoomId && t.harnessId === curRoom?.activeHarnessId,
-		);
+		const curActive = curRoom ? requestedActive.effectiveActive(curRoom, Date.now()) : undefined;
+		const idx = tuples.findIndex((t) => t.roomId === activeRoomId && t.harnessId === curActive);
 		const nextIdx =
 			idx === -1
 				? delta > 0

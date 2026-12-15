@@ -5,20 +5,18 @@
 
 import type { Room } from "./types";
 
-/// Clear `attention` on `activeId`, leaving every other room untouched.
-/// Returns the SAME array reference when there is nothing to clear —
-/// no active id, the active room not found, or the active room already
-/// unmarked — so a caller can feed this straight into a `setRooms`
-/// updater without forcing an extra re-render.
-export function clearAttention(rooms: Room[], activeId: string | null): Room[] {
-	if (!activeId) return rooms;
+export interface AttentionPatch {
+	roomId: string;
+	fields: { attention: null };
+}
+
+/// #758 batch 4: the patch that clears `attention` on `activeId`, or null
+/// when there is nothing to clear — no active id, the room not found, or
+/// already unmarked. The daemon writes it (a JSON null removes the key);
+/// the state follows `rooms-changed`, so nothing is echoed locally.
+export function attentionClearPatch(rooms: Room[], activeId: string | null): AttentionPatch | null {
+	if (!activeId) return null;
 	const target = rooms.find((r) => r.id === activeId);
-	if (!target?.attention) return rooms;
-	return rooms.map((r) => {
-		if (r.id !== activeId) return r;
-		// `exactOptionalPropertyTypes` forbids `attention: undefined` —
-		// drop the key entirely rather than set it to undefined.
-		const { attention: _droppedAttention, ...rest } = r;
-		return rest;
-	});
+	if (!target?.attention) return null;
+	return { roomId: activeId, fields: { attention: null } };
 }

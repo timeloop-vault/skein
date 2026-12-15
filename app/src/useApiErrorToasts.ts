@@ -14,7 +14,7 @@
 import { listen } from "@tauri-apps/api/event";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useEffect } from "react";
-import { newToastId, setHarnessPending } from "./harnessNotifyLogic.ts";
+import { newToastId } from "./harnessNotifyLogic.ts";
 import {
 	ACTION_EVENT,
 	apiErrorToastText,
@@ -24,18 +24,18 @@ import {
 import { API_ERROR_INCIDENT_MS } from "./notifications.tsx";
 import { appendToast, coalesceToast, type NewToast, type ToastEntry } from "./toastStack.ts";
 import type { Room } from "./types.ts";
+import { writePending } from "./viewFieldWrites.ts";
 
 export function useApiErrorToasts(
 	roomsRef: MutableRefObject<Room[]>,
 	activeRoomIdRef: MutableRefObject<string>,
-	setRooms: Dispatch<SetStateAction<Room[]>>,
 	setToasts: Dispatch<SetStateAction<ToastEntry[]>>,
 	notifyBadgeRef: MutableRefObject<boolean>,
 	notifyToastRef: MutableRefObject<boolean>,
 	windowFocusedRef: MutableRefObject<boolean>,
 	lastApiErrorAtRef: MutableRefObject<Map<string, number>>,
 ) {
-	// biome-ignore lint/correctness/useExhaustiveDependencies: roomsRef/activeRoomIdRef/setRooms come from useRoomsStore (#19) — refs/a setState setter, stable across renders, but biome can't prove that through a destructured custom-hook return.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: roomsRef/activeRoomIdRef come from useRoomsStore (#19) — refs, stable across renders, but biome can't prove that through a destructured custom-hook return.
 	useEffect(() => {
 		const unlistenPromise = listen<HarnessAction>(ACTION_EVENT, (event) => {
 			const a = event.payload;
@@ -51,7 +51,7 @@ export function useApiErrorToasts(
 			const newIncident = now - last > API_ERROR_INCIDENT_MS;
 			lastApiErrorAtRef.current.set(a.harnessId, now);
 			if (notifyBadgeRef.current && newIncident) {
-				setRooms((prev) => setHarnessPending(prev, a.harnessId));
+				void writePending(roomsRef, a.harnessId, 1);
 			}
 			if (!notifyToastRef.current || !windowFocusedRef.current) return;
 			const detail = apiErrorToastText(parsePayload(a.payload));

@@ -43,6 +43,7 @@ import type { CreateRoomArgs } from "./NewRoomDialog.tsx";
 import { captureOpencodeSessionId } from "./opencodeCapture.ts";
 import { buildRemoteSpec, type RemoteInput } from "./remoteCmd.ts";
 import { pendingSessionIds } from "./reportedSessions.ts";
+import { requestedActive } from "./requestedActiveHarness.ts";
 import { requestCreateRoom } from "./roomLifecycleCommands.ts";
 import { defaultRoomName } from "./roomName.ts";
 import type { HarnessKind, Room } from "./types.ts";
@@ -237,7 +238,9 @@ export function useHarnessCreation(
 		// The picker pane hides every body — a jump would succeed
 		// invisibly behind it. Dismiss it so the result is seen.
 		setShowPicker(null);
-		const activeH = r.harnesses.find((h) => h.id === r.activeHarnessId);
+		const activeH = r.harnesses.find(
+			(h) => h.id === requestedActive.effectiveActive(r, Date.now()),
+		);
 		if (activeH && !HARNESS_KINDS[activeH.kind].capabilities.pty) {
 			// On a Files harness: bounce back to where the user came
 			// from (falls back to the room's first PTY harness when the

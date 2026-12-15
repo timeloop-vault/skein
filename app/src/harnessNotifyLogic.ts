@@ -96,30 +96,35 @@ export function newToastId(): string {
 }
 
 // pendingNotifications is a capped boolean (#159): 0 or 1.
-export function setHarnessPending(rooms: Room[], harnessId: string): Room[] {
-	return rooms.map((r) => {
-		if (!r.harnesses.some((h) => h.id === harnessId)) return r;
-		return {
-			...r,
-			harnesses: r.harnesses.map((h) =>
-				h.id === harnessId ? { ...h, pendingNotifications: 1 } : h,
-			),
-		};
-	});
+// #758 batch 4: the decision only; the daemon writes it and the state
+// follows `rooms-changed`.
+export interface PendingPatch {
+	roomId: string;
+	harnessId: string;
+	fields: { pendingNotifications: 0 | 1 };
 }
 
-export function clearHarnessPending(rooms: Room[], roomId: string, harnessId: string): Room[] {
-	return rooms.map((r) => {
-		if (r.id !== roomId) return r;
-		const target = r.harnesses.find((h) => h.id === harnessId);
-		if (!target || (target.pendingNotifications ?? 0) === 0) return r;
-		return {
-			...r,
-			harnesses: r.harnesses.map((h) =>
-				h.id === harnessId ? { ...h, pendingNotifications: 0 } : h,
-			),
-		};
-	});
+/** The patch that moves `harnessId`'s badge to `target`, or null when the
+ *  current state already is there (set: already >= 1; clear: already 0/absent)
+ *  or the harness is not in `rooms`. `force` skips the state check, for a
+ *  clear that must follow a set the state does not show yet. */
+export function pendingPatch(
+	rooms: Room[],
+	harnessId: string,
+	target: 0 | 1,
+	roomId?: string,
+	force = false,
+): PendingPatch | null {
+	const owner = rooms.find((r) =>
+		roomId === undefined
+			? r.harnesses.some((h) => h.id === harnessId)
+			: r.id === roomId && r.harnesses.some((h) => h.id === harnessId),
+	);
+	const harness = owner?.harnesses.find((h) => h.id === harnessId);
+	if (!owner || !harness) return null;
+	const cur = harness.pendingNotifications ?? 0;
+	if (!force && (target === 1 ? cur >= 1 : cur === 0)) return null;
+	return { roomId: owner.id, harnessId, fields: { pendingNotifications: target } };
 }
 
 // Return the same array when nothing matches so we don't trigger a

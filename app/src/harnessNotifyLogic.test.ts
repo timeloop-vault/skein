@@ -2,11 +2,10 @@ import { describe, expect, it } from "vitest";
 import { TRANSITION_SOURCE } from "./harnessActivityTypes.ts";
 import {
 	classifyTransition,
-	clearHarnessPending,
 	dropToastsFor,
 	isNotifiable,
 	osNotificationLabel,
-	setHarnessPending,
+	pendingPatch,
 	toastState,
 } from "./harnessNotifyLogic.ts";
 import type { ToastEntry } from "./toastStack.ts";
@@ -71,16 +70,27 @@ describe("toastState / osNotificationLabel", () => {
 	});
 });
 
-describe("pending reducers", () => {
-	it("sets and clears one harness", () => {
-		const set = setHarnessPending([room(0)], "h1");
-		expect(set[0]?.harnesses[0]?.pendingNotifications).toBe(1);
-		const cleared = clearHarnessPending(set, "r1", "h1");
-		expect(cleared[0]?.harnesses[0]?.pendingNotifications).toBe(0);
+describe("pendingPatch", () => {
+	it("sets a badge that is 0", () => {
+		expect(pendingPatch([room(0)], "h1", 1)).toEqual({
+			roomId: "r1",
+			harnessId: "h1",
+			fields: { pendingNotifications: 1 },
+		});
 	});
-	it("keeps identity when nothing to clear", () => {
-		const rooms = [room(0)];
-		expect(clearHarnessPending(rooms, "r1", "h1")[0]).toBe(rooms[0]);
+	it("sends nothing when the badge is already set", () => {
+		expect(pendingPatch([room(1)], "h1", 1)).toBeNull();
+		expect(pendingPatch([room(3)], "h1", 1)).toBeNull();
+	});
+	it("clears a set badge with 0, not a removed key", () => {
+		expect(pendingPatch([room(1)], "h1", 0, "r1")?.fields).toEqual({ pendingNotifications: 0 });
+	});
+	it("sends nothing when there is nothing to clear", () => {
+		expect(pendingPatch([room(0)], "h1", 0, "r1")).toBeNull();
+	});
+	it("sends nothing for an unknown harness or a mismatched room", () => {
+		expect(pendingPatch([room(1)], "nope", 0)).toBeNull();
+		expect(pendingPatch([room(1)], "h1", 0, "other")).toBeNull();
 	});
 });
 
