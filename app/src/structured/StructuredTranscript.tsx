@@ -1,0 +1,100 @@
+// The structured harness's transcript: the entries in order, pinned to the
+// latest content while the user is at the bottom, with a "latest" pill when
+// they have scrolled up. Never blank: no session, a failed attach and the
+// ended session each say so.
+//
+// A fresh attach starts at the bottom (the prototype's "just reloaded starts
+// at the top" is not followed: the replay is usually the tail of a long
+// conversation, and the latest turn is what the user came for).
+
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { isAway, turnsBefore } from "./layout.ts";
+import { TranscriptContext } from "./TranscriptContext.ts";
+import { TranscriptEntryView } from "./TranscriptEntryView.tsx";
+import type { TranscriptState } from "./transcript.ts";
+import "./transcript.css";
+
+interface Props {
+	state: TranscriptState;
+	error: string | null;
+	cwd: string;
+	/** The pane is on screen; a hidden one has no layout, so it re-pins on reveal. */
+	visible: boolean;
+}
+
+function emptyText(state: TranscriptState): string {
+	if (state.sessionId === null && state.phase === "replaying") return "connecting to the session…";
+	if (state.sessionId === null) return "no session yet · the harness is starting";
+	return state.running ? "no messages yet" : "no messages in this session";
+}
+
+export const StructuredTranscript = ({ state, error, cwd, visible }: Props) => {
+	const scrollRef = useRef<HTMLDivElement | null>(null);
+	const pinned = useRef(true);
+	const [away, setAway] = useState(false);
+	const ctx = useMemo(() => ({ state, cwd }), [state, cwd]);
+	const turns = useMemo(() => turnsBefore(state.entries), [state.entries]);
+
+	// Follow new content while pinned. Runs on every state change, not only on
+	// new entries: streaming text grows the last entry in place.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: `state` is the trigger
+	useLayoutEffect(() => {
+		const el = scrollRef.current;
+		if (el && pinned.current) el.scrollTop = el.scrollHeight;
+	}, [state]);
+
+	// Content that streamed while the pane was display:none is laid out only
+	// now: follow it to the bottom again if the user had been at the bottom.
+	useLayoutEffect(() => {
+		const el = scrollRef.current;
+		if (visible && el && pinned.current) el.scrollTop = el.scrollHeight;
+	}, [visible]);
+
+	const onScroll = () => {
+		const el = scrollRef.current;
+		if (!el) return;
+		const gone = isAway(el.scrollHeight, el.scrollTop, el.clientHeight);
+		pinned.current = !gone;
+		setAway(gone);
+	};
+	const toLatest = () => {
+		const el = scrollRef.current;
+		if (!el) return;
+		pinned.current = true;
+		el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+	};
+
+	const hasContent = state.entries.length > 0 || state.restarted;
+	return (
+		<div className="sv-tr-wrap">
+			<div className="sv-transcript" ref={scrollRef} onScroll={onScroll}>
+				<TranscriptContext.Provider value={ctx}>
+					<div className="sv-transcript-inner">
+						{error ? (
+							<div className="sv-banner err">could not attach to the session: {error}</div>
+						) : null}
+						{state.restarted ? (
+							<div className="sv-replaydiv">
+								<span className="sv-ts-line" />
+								<span className="sv-ts-text">harness restarted · new session</span>
+								<span className="sv-ts-line" />
+							</div>
+						) : null}
+						{state.entries.map((e, i) => (
+							<TranscriptEntryView key={e.key} entry={e} replayedTurns={turns[i] ?? 0} />
+						))}
+						{!hasContent && !error ? <div className="sv-empty">{emptyText(state)}</div> : null}
+						{state.ended !== null ? (
+							<div className="sv-banner">session ended: {state.ended}</div>
+						) : null}
+					</div>
+				</TranscriptContext.Provider>
+			</div>
+			{away ? (
+				<button type="button" className="sv-latest" onClick={toLatest}>
+					↓ latest
+				</button>
+			) : null}
+		</div>
+	);
+};

@@ -518,7 +518,12 @@ will tell you:
     │   │   │                        #   Lifecycle, Permission, Supervisor, Io are gone
     │   │   ├── structured/          # Structured mode client side (#938): types.ts (mirrors the
     │   │   │                        #   wire types) + api.ts (`subscribeStructured`, the permission
-    │   │   │                        #   and cancel wrappers, `setHarnessFrontEnd`). No view yet
+    │   │   │                        #   and cancel wrappers, `setHarnessFrontEnd`). The view:
+    │   │   │                        #   StructuredView.tsx (mounted by HarnessPaneBody for
+    │   │   │                        #   frontEnd structured), transcript.ts reducer, header,
+    │   │   │                        #   permission dock, prompt box. useSetFrontEnd.ts (in
+    │   │   │                        #   src/) sends the switch for the palette items and the
+    │   │   │                        #   header button; see docs/structured-mode.md
     │   │   ├── reportedStatus/      # A room's latest `status: <state> — <task>` mail (#913), read via
     │   │   │                        #   `mail_last_status_by_room`, shown as "reported ..." on the status
     │   │   │                        #   bar chip and in the two status popovers. Display-only: never a
@@ -1575,8 +1580,8 @@ will tell you:
   is `attached`, then the daemon's per-harness log of the current session
   (4 MiB cap, `seq` strictly increasing), then `live`; a client resets on
   `attached` and `started`. The log holds nothing from before the session
-  started in this skeind (resume replays nothing); the view itself is still
-  to come (#938). A view's Claude-events
+  started in this skeind (resume replays nothing); the view is
+  app/src/structured/ (see docs/structured-mode.md). A view's Claude-events
   detach keeps the adapters of a running structured session, and the send
   gate treats a structured record as running its tool whatever `launch`
   says. The record's agent is passed at session start (new and resume,

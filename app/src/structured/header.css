@@ -1,0 +1,187 @@
+/* The structured view's header bar, context meter and switch warning. */
+.sv-hbar {
+	flex: 0 0 32px;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 0 12px;
+	background: var(--bg-0);
+	border-bottom: 1px solid var(--line);
+	font-family: var(--sk-mono);
+	font-size: 11px;
+	color: var(--fg-2);
+}
+.sv-tag {
+	font-size: 9px;
+	letter-spacing: 0.04em;
+	color: var(--fg-2);
+	border: 1px solid var(--line-strong);
+	border-radius: 3px;
+	padding: 0 4px;
+	line-height: 14px;
+}
+.sv-tag.dim {
+	color: var(--fg-3);
+	border-color: var(--line);
+}
+.sv-sid {
+	color: var(--fg-3);
+	font-size: 11px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	min-width: 0;
+}
+.sv-hsep {
+	width: 1px;
+	height: 14px;
+	background: var(--line-strong);
+	margin: 0 4px;
+}
+.sv-glyph {
+	font-weight: 600;
+	color: var(--fg-1);
+}
+.sv-hbtn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: 22px;
+	padding: 0 8px;
+	font: inherit;
+	color: var(--fg-1);
+	background: transparent;
+	border: 1px solid var(--line);
+	border-radius: 3px;
+	cursor: pointer;
+}
+.sv-hbtn:disabled {
+	cursor: default;
+	opacity: 0.5;
+}
+.sv-hbtn:hover:not(:disabled) {
+	background: var(--bg-2);
+	border-color: var(--line-strong);
+}
+.sv-hcaret {
+	color: var(--fg-3);
+	margin-left: 4px;
+}
+
+.sv-menu {
+	position: relative;
+	display: inline-flex;
+}
+.sv-pop {
+	position: absolute;
+	top: calc(100% + 4px);
+	z-index: 30;
+	min-width: 240px;
+	background: var(--bg-2);
+	border: 1px solid var(--line-strong);
+	border-radius: 4px;
+	box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
+	font-family: var(--sk-mono);
+	font-size: 11px;
+	color: var(--fg-1);
+}
+.sv-pop.left {
+	left: 0;
+}
+
+.sv-meter {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	height: 22px;
+	padding: 0 6px;
+	font: inherit;
+	color: var(--fg-2);
+	background: transparent;
+	border: 1px solid transparent;
+	border-radius: 3px;
+	cursor: pointer;
+}
+.sv-meter:hover,
+.sv-meter.open {
+	border-color: var(--line);
+	background: var(--bg-2);
+}
+.sv-meter-bar {
+	width: 72px;
+	height: 4px;
+	border-radius: 2px;
+	background: var(--bg-3);
+	overflow: hidden;
+}
+.sv-meter-fill {
+	display: block;
+	height: 100%;
+	background: var(--fg-2);
+}
+.sv-meter-fill.warn {
+	background: var(--warn);
+}
+.sv-meter-fill.err {
+	background: var(--err);
+}
+.sv-kv {
+	padding: 8px 10px;
+	min-width: 220px;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+.sv-kv-title {
+	color: var(--fg-0);
+	margin-bottom: 2px;
+}
+.sv-kv-row {
+	display: flex;
+	justify-content: space-between;
+	gap: 16px;
+	color: var(--fg-1);
+}
+.sv-kv-row span:first-child {
+	color: var(--fg-2);
+}
+
+.sv-hwarn {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 12px;
+	background: var(--bg-2);
+	border-bottom: 1px solid var(--line);
+	color: var(--warn);
+	font-family: var(--sk-sans);
+	font-size: 12px;
+}
+.sv-hwarn.err {
+	color: var(--err);
+	font-family: var(--sk-mono);
+	font-size: 11px;
+}
+.sv-btn {
+	height: 24px;
+	padding: 0 10px;
+	font: inherit;
+	color: var(--fg-1);
+	background: transparent;
+	border: 1px solid var(--line-strong);
+	border-radius: 3px;
+	cursor: pointer;
+}
+.sv-btn:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+.sv-btn:hover:not(:disabled) {
+	background: var(--bg-3);
+}
+.sv-btn.primary {
+	color: #fff;
+	background: var(--accent);
+	border-color: var(--accent);
+}

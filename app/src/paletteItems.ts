@@ -46,6 +46,8 @@ export interface BuildPaletteItemsParams {
 	onReattachTelemetry: (roomId: string, harnessId: string) => void;
 	// #490: fire-and-forget; the handler owns surfacing a refusal.
 	onRestartHarness: (roomId: string, harnessId: string) => void;
+	// #938: switch a claude harness between the terminal and the structured view.
+	onSetFrontEnd: (roomId: string, harnessId: string, frontEnd: "pty" | "structured") => void;
 	// #615: global env profile quick switch; no items when no profiles.
 	envProfiles: { names: string[]; active: string | null };
 	onSwitchEnvProfile: (name: string | null) => void;
@@ -75,6 +77,7 @@ export function buildPaletteItems(params: BuildPaletteItemsParams): PaletteItem[
 		cycleAlertedHarness,
 		onReattachTelemetry,
 		onRestartHarness,
+		onSetFrontEnd,
 		envProfiles,
 		onSwitchEnvProfile,
 	} = params;
@@ -189,6 +192,20 @@ export function buildPaletteItems(params: BuildPaletteItemsParams): PaletteItem[
 				if (!gate.ok) entry.hint = `unavailable — ${gate.reason}`;
 				paletteItems.push(entry);
 			}
+		}
+		if (activeHarness?.kind === "claude") {
+			const structured = activeHarness.frontEnd === "structured";
+			paletteItems.push({
+				id: structured ? "cmd:open-in-terminal" : "cmd:open-in-structured",
+				label:
+					(structured ? "Open in terminal" : "Open in structured view (experimental)") +
+					// No confirm UI here: say it in the label, as the header's warning does.
+					(["running", "permission"].includes(harnessActivity.get(activeHarness.id)?.phase ?? "")
+						? " — interrupts the running turn"
+						: ""),
+				invoke: () =>
+					onSetFrontEnd(activeRoomId, activeHarness.id, structured ? "pty" : "structured"),
+			});
 		}
 		// #808: no shortcut, palette-only.
 		if (activeHarness && canRedraw(activeHarness.id)) {

@@ -1,0 +1,38 @@
+// A structured (ACP) claude harness's pane: header bar, transcript, then the
+// permission dock and the prompt box (#938).
+
+import type { Harness, Room } from "../types.ts";
+import { PermissionDock } from "./PermissionDock.tsx";
+import { PromptBox } from "./PromptBox.tsx";
+import { StructuredHeader } from "./StructuredHeader.tsx";
+import { StructuredTranscript } from "./StructuredTranscript.tsx";
+import { useStructuredTranscript } from "./useStructuredTranscript.ts";
+import "./StructuredView.css";
+
+interface Props {
+	room: Room;
+	harness: Harness;
+	/** The pane is on screen (it stays mounted, hidden, otherwise). */
+	visible: boolean;
+}
+
+export const StructuredView = ({ room, harness, visible }: Props) => {
+	const { state, error } = useStructuredTranscript(harness.id);
+	return (
+		<div className="sv-view" data-visible={visible} data-room={room.id}>
+			<div className="sv-header-slot">
+				<StructuredHeader room={room} harness={harness} state={state} />
+			</div>
+			<StructuredTranscript
+				state={state}
+				error={error}
+				cwd={harness.cwd ?? room.cwd ?? ""}
+				visible={visible}
+			/>
+			<div className="sv-dock-slot">
+				<PermissionDock harnessId={harness.id} />
+				<PromptBox harnessId={harness.id} state={state} />
+			</div>
+		</div>
+	);
+};

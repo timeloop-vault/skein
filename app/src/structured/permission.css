@@ -1,0 +1,133 @@
+/* The permission dock, pinned between the transcript and the prompt box. */
+.sv-perm {
+	flex: 0 0 auto;
+	margin: 0 12px 4px;
+	padding: 10px 12px;
+	background: var(--bg-card);
+	border: 1px solid var(--line);
+	border-left: 2px solid var(--st-permission);
+	border-radius: 4px;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	font-family: var(--sk-mono);
+	font-size: 12px;
+	max-height: 55%;
+	overflow: auto;
+}
+.sv-perm-head {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+.sv-perm-glyph {
+	width: 14px;
+	height: 14px;
+	flex: 0 0 14px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 10px;
+	font-weight: 700;
+	color: var(--bg-0);
+	background: var(--st-permission);
+	border-radius: 50%;
+}
+.sv-perm-label {
+	color: var(--st-permission);
+}
+.sv-perm-queue {
+	color: var(--fg-2);
+	border: 1px solid var(--line-strong);
+	border-radius: 3px;
+	padding: 0 5px;
+	font-size: 10px;
+}
+.sv-perm-title {
+	color: var(--fg-0);
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.sv-perm-tool {
+	color: var(--fg-3);
+	font-size: 11px;
+	white-space: nowrap;
+}
+.sv-perm-who {
+	color: var(--fg-2);
+	font-size: 11px;
+	white-space: nowrap;
+}
+.sv-perm-opts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+.sv-opt {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	min-height: 26px;
+	padding: 3px 10px;
+	font: inherit;
+	font-size: 12px;
+	text-align: left;
+	color: var(--fg-1);
+	background: transparent;
+	border: 1px solid var(--line-strong);
+	border-radius: 3px;
+	cursor: pointer;
+}
+.sv-opt:disabled {
+	cursor: default;
+	opacity: 0.6;
+}
+.sv-opt:hover:not(:disabled) {
+	background: var(--bg-3);
+}
+.sv-opt-key {
+	font-size: 10px;
+	color: var(--fg-3);
+	border: 1px solid var(--line);
+	border-radius: 2px;
+	padding: 0 4px;
+	line-height: 14px;
+}
+.sv-opt.allow-once {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: #fff;
+}
+.sv-opt.allow-once:hover:not(:disabled) {
+	background: var(--accent);
+	filter: brightness(1.1);
+}
+.sv-opt.allow-once .sv-opt-key {
+	color: #fff;
+	border-color: rgba(255, 255, 255, 0.4);
+}
+.sv-opt.allow-always {
+	color: var(--ok);
+	border-color: var(--ok);
+}
+.sv-opt.reject {
+	color: var(--err);
+	border-color: var(--err);
+}
+.sv-opt.chosen {
+	outline: 2px solid var(--fg-2);
+	outline-offset: 1px;
+}
+.sv-perm-err {
+	margin: 0 12px 4px;
+	color: var(--err);
+	font-family: var(--sk-mono);
+	font-size: 11px;
+}
+.sv-perm .sv-perm-err {
+	margin: 0;
+}

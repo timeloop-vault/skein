@@ -1,0 +1,180 @@
+/* Tool calls in the structured transcript (#938): the expanded body, diff,
+   plan list and the sub-agent grouping rail. */
+
+/* expanded content and locations sit under the gist column */
+.sv-expanded {
+	padding: 2px 12px 6px var(--gist-x);
+}
+.sv-locs {
+	padding: 0 12px 2px var(--gist-x);
+	font-family: var(--sk-mono);
+	font-size: calc(var(--cfs) * 0.8);
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px 14px;
+}
+.sv-locs .sv-link {
+	color: var(--fg-2);
+}
+.sv-locs .sv-link:hover {
+	color: var(--accent);
+}
+
+/* ── diff (Review pane look) ── */
+.sv-diff {
+	background: var(--bg-0);
+	border: 1px solid var(--line);
+	border-radius: 4px;
+	overflow: hidden;
+}
+.sv-diffhead {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 8px;
+	border-bottom: 1px solid var(--line);
+	font-family: var(--sk-mono);
+	font-size: calc(var(--cfs) * 0.85);
+}
+.sv-diffpath {
+	flex: 1;
+	min-width: 0;
+	color: var(--fg-1);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.sv-diffbody {
+	max-height: 22em;
+	overflow: auto;
+	line-height: 1.55;
+	padding: 4px 0;
+	font-family: var(--sk-mono);
+	font-size: calc(var(--cfs) * 0.92);
+	scrollbar-width: thin;
+	scrollbar-color: var(--bg-3) transparent;
+}
+.sv-hunksep {
+	padding: 2px 8px;
+	color: var(--fg-3);
+	font-size: 0.8em;
+	background: color-mix(in srgb, var(--line) 50%, transparent);
+}
+.sv-dl {
+	display: flex;
+	align-items: flex-start;
+	padding: 0 8px 0 0;
+	min-height: 17px;
+}
+.sv-dl.add {
+	background: var(--diff-add);
+}
+.sv-dl.del {
+	background: var(--diff-del);
+}
+.sv-gutter {
+	flex: 0 0 74px;
+	display: flex;
+	align-items: center;
+	color: var(--fg-3);
+	font-size: 0.85em;
+	line-height: calc(1.55 / 0.85);
+	user-select: none;
+}
+.sv-ln {
+	flex: 1;
+	text-align: right;
+	padding: 0 4px;
+}
+.sv-marker {
+	flex: 0 0 14px;
+	text-align: center;
+	color: var(--fg-3);
+	user-select: none;
+}
+.sv-dl.add .sv-marker {
+	color: var(--ok);
+}
+.sv-dl.del .sv-marker {
+	color: var(--err);
+}
+.sv-src {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	flex: 1;
+	min-width: 0;
+	color: var(--fg-1);
+}
+
+/* plan preview */
+.sv-planlist {
+	list-style: none;
+	margin: 0;
+	padding: 6px 8px;
+	background: var(--bg-0);
+	border: 1px solid var(--line);
+	border-radius: 4px;
+	font-family: var(--sk-mono);
+	font-size: calc(var(--cfs) * 0.875);
+}
+.sv-planlist li {
+	display: flex;
+	gap: 8px;
+	padding: 1px 0;
+	color: var(--fg-1);
+}
+.sv-plmark {
+	flex: 0 0 12px;
+	text-align: center;
+}
+.sv-pl-completed .sv-plmark {
+	color: var(--ok);
+}
+.sv-pl-completed {
+	color: var(--fg-3);
+}
+.sv-pl-in_progress .sv-plmark {
+	color: var(--accent);
+}
+.sv-pl-pending .sv-plmark {
+	color: var(--fg-3);
+}
+
+/* ── sub-agent groups ── */
+.sv-children {
+	margin-left: 72px;
+	border-left: 1px solid var(--line-strong);
+	--gist-x: 86px;
+	padding-bottom: 2px;
+}
+.sv-gsum {
+	padding: 0 12px 3px var(--gist-x);
+	font-family: var(--sk-mono);
+	font-size: calc(var(--cfs) * 0.85);
+	color: var(--fg-3);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.sv-gsum-t {
+	color: var(--fg-2);
+}
+.sv-more {
+	display: block;
+	width: 100%;
+	text-align: left;
+	background: none;
+	border: 0;
+	cursor: pointer;
+	padding: 3px 12px 3px var(--gist-x);
+	font-family: var(--sk-mono);
+	font-size: calc(var(--cfs) * 0.85);
+	color: var(--accent);
+}
+.sv-more::before {
+	content: "⋯  ";
+	color: var(--fg-3);
+}
+.sv-more:hover {
+	text-decoration: underline;
+}
