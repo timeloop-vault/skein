@@ -9,7 +9,7 @@ use skein_proto::{RequestName, Response};
 use super::{
     ClientStream, Dispatcher, blocking, json, missing_stream, reject_stream, spawn_guarded,
 };
-use crate::harness_events_claude::{ClaudeEvent, claude_events_attach_impl};
+use crate::harness_events_claude::{ClaudeEvent, ProcessFreshness, claude_events_attach_impl};
 use crate::harness_events_opencode::{
     OpencodeAttachArgs, OpencodeEvent, opencode_events_attach_impl,
 };
@@ -60,6 +60,12 @@ pub(super) async fn dispatch(
             // phase translator is told first and fed beside the client's channel.
             let phase_sink = d.harness_runner.claude_phase_sink(&harness_id);
             d.harness_runner.phase().claude_attached(&harness_id);
+            // #854: the daemon knows when the process was spawned; the
+            // client's flag is only the fallback.
+            let freshness = ProcessFreshness {
+                fresh_process,
+                spawned_at_ms: d.harness_runner.spawned_at_ms(&harness_id),
+            };
             let manager = d.claude.clone();
             // Async: on first attach the manager reads the whole existing
             // JSONL file to derive the current phase and backfill actions
@@ -71,7 +77,7 @@ pub(super) async fn dispatch(
                     room_id,
                     &session_id,
                     &cwd,
-                    fresh_process,
+                    freshness,
                     Tee::new(sink, phase_sink),
                 )
             })?
@@ -144,6 +150,13 @@ pub(super) async fn dispatch(
         } => {
             let sink = opencode_sink(name, stream)?;
             let phase_sink = d.harness_runner.opencode_phase_sink(&harness_id);
+            // #854: an attach to the server the runner spawned had its own
+            // adapter since the spawn, so it rejoins and must not baseline to
+            // idle. A different port is a new process (#517).
+            let rejoin = d
+                .harness_runner
+                .opencode_target(&harness_id)
+                .is_some_and(|t| t.is_rejoin(port, sidecar_generation));
             d.harness_runner.phase().opencode_attached(&harness_id);
             // Not on the blocking pool: the manager calls `tokio::spawn`
             // internally for the SSE reader, which needs a runtime context.
@@ -157,6 +170,7 @@ pub(super) async fn dispatch(
                     port,
                     session_id,
                     sidecar_generation,
+                    rejoin,
                 },
                 Tee::new(sink, phase_sink),
             )?)

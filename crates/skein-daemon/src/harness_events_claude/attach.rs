@@ -6,7 +6,7 @@ use super::adapter::{
 use super::background_tasks::{BackgroundState, now_ms, reconcile_background};
 use super::cli_version::latest_cli_version_event;
 use super::paths::{DirId, desired_watches};
-use super::persist::{persist_extracted_batch, scan_history};
+use super::persist::{persist_extracted_batch, scan_history_dated};
 use super::resync::fingerprint_of;
 use super::subagents::subagent_lifecycle_from_content;
 use super::supervise::panic_message;
@@ -22,34 +22,45 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+/// What an attach knows about the process whose transcript it replays.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ProcessFreshness {
+    /// The caller's belief that this attach is the one right after a spawn.
+    /// Only the fallback since #854: it decides when `spawned_at_ms` is
+    /// unknown or the transcript's tail row carries no usable timestamp.
+    pub fresh_process: bool,
+    /// When the running process was spawned (epoch ms), from the runner.
+    pub spawned_at_ms: Option<u64>,
+}
+
 /// #336: a transcript that ends mid-turn (a `tool_use` assistant row, a
 /// tool result, a user prompt) replays on attach as a non-terminal event,
-/// which the frontend reads as `running`. When `fresh_process` is true the
-/// attach is the one right after `pty_spawn`: the new `claude --resume`
-/// process has done no work yet, so that tail describes a turn the
-/// PREVIOUS (dead) process never finished. Claude then sits waiting for
-/// the user ("Interrupted · What should Claude do instead?") and writes
-/// nothing until they act, so nothing would ever correct the phase. Such
-/// an event is replaced by `AwaitingPrompt`.
+/// which the frontend reads as `running`. If the tail row was written by a
+/// PREVIOUS (dead) process, the turn it shows was never finished: the new
+/// `claude --resume` process sits waiting for the user ("Interrupted ·
+/// What should Claude do instead?") and writes nothing until they act, so
+/// nothing would ever correct the phase. Such an event is replaced by
+/// `AwaitingPrompt`.
 ///
-/// A reattach (#410, manual or automatic) must NEVER apply this: the
-/// process has lived across it and may genuinely be mid long tool call, so
-/// `reattach_at_impl` always passes `false` and the flag is not kept in
-/// `ReattachRecipe`.
-///
-/// Known limit: the rewrite cannot tell a row the NEW process wrote
-/// before the initial scan from one the dead process left. Accepted
-/// because no Skein spawn passes a prompt in argv (an agent
-/// `create_room` prompt is delivered by the mailbox nudge, which itself
-/// waits for `waiting`), and the scan runs within one IPC round-trip of
-/// `pty_spawn`, before Claude has drawn a prompt a user could submit
-/// into. Any such misread is corrected by the next live row.
+/// #854: the daemon decides that from the process's spawn time, not from
+/// whoever attaches: the row that set the initial event (the last turn-signal row, not a
+/// trailing system/attachment row) is stale iff its `timestamp` is older
+/// than `spawned_at_ms`. A row at or after spawn was written by this
+/// process, so a mid-turn tail is live and keeps the transcript's verdict,
+/// whichever attach (the runner's, a view's, a re-attach) this is. When the
+/// spawn time is unknown, or the tail row has no parseable timestamp, the
+/// caller's `fresh_process` flag decides, as it did before.
 fn settle_initial_event_for_fresh_process(
     harness_id: &str,
     event: ClaudeEvent,
-    fresh_process: bool,
+    freshness: ProcessFreshness,
+    tail_ts_ms: Option<i64>,
 ) -> ClaudeEvent {
-    if !fresh_process || matches!(event, ClaudeEvent::AwaitingPrompt) {
+    let tail_is_stale = match (freshness.spawned_at_ms, tail_ts_ms) {
+        (Some(spawned), Some(tail)) => tail < i64::try_from(spawned).unwrap_or(i64::MAX),
+        _ => freshness.fresh_process,
+    };
+    if !tail_is_stale || matches!(event, ClaudeEvent::AwaitingPrompt) {
         return event;
     }
     tracing::info!(
@@ -77,7 +88,7 @@ pub(super) fn build_adapter<F>(
     path: PathBuf,
     on_event: F,
     actions: Option<ActionPersistence>,
-    fresh_process: bool,
+    freshness: ProcessFreshness,
 ) -> Result<(Adapter, AttachInfo), ClaudeEventsError>
 where
     F: Fn(ClaudeEvent) + Send + Sync + 'static,
@@ -123,15 +134,17 @@ where
         let mut background = BackgroundState::default();
         let mut local_command = LocalCommandTracker::default();
         let mut seed_cli_version = None;
+        let mut tail_ts_ms = None;
         let (last_pos, attached, initial_event, fingerprint) = match fs::read_to_string(&path) {
             Ok(content) => {
                 seed_cli_version = latest_cli_version_event(&content);
-                let (init, fresh) = scan_history(
+                let (init, init_ts, fresh) = scan_history_dated(
                     &content,
                     actions.as_mut(),
                     &mut background,
                     &mut local_command,
                 );
+                tail_ts_ms = init_ts;
                 if let Some(ap) = actions.as_ref() {
                     persist_extracted_batch(ap, fresh);
                 }
@@ -368,9 +381,7 @@ where
         // expectation.
         if let Some(event) = initial_event {
             on_event(settle_initial_event_for_fresh_process(
-                harness_id,
-                event,
-                fresh_process,
+                harness_id, event, freshness, tail_ts_ms,
             ));
         }
         // Same reasoning, for the subagents discovered above: emit
@@ -436,12 +447,12 @@ pub(super) fn attach_at_impl<F>(
     path: PathBuf,
     on_event: F,
     actions: Option<ActionPersistence>,
-    fresh_process: bool,
+    freshness: ProcessFreshness,
 ) -> Result<AttachInfo, ClaudeEventsError>
 where
     F: Fn(ClaudeEvent) + Send + Sync + 'static,
 {
-    let (mut adapter, info) = build_adapter(harness_id, path, on_event, actions, fresh_process)?;
+    let (mut adapter, info) = build_adapter(harness_id, path, on_event, actions, freshness)?;
     let mut reg = inner.lock();
     reg.next_generation += 1;
     adapter.generation = reg.next_generation;
@@ -501,7 +512,13 @@ where
     F: Fn(ClaudeEvent) + Send + Sync + 'static,
 {
     // Always `false`: a reattach never follows a fresh spawn (#336).
-    let (mut adapter, _info) = build_adapter(harness_id, path, on_event, actions, false)?;
+    let (mut adapter, _info) = build_adapter(
+        harness_id,
+        path,
+        on_event,
+        actions,
+        ProcessFreshness::default(),
+    )?;
     let mut reg = inner.lock();
     let current_generation = reg.adapters.get(harness_id).map(|a| a.generation);
     if current_generation != Some(expected_generation) {

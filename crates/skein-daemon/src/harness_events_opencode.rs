@@ -93,6 +93,7 @@ impl OpencodeEventsManager {
         cwd: String,
         port: u16,
         session_id: Option<String>,
+        rejoin: bool,
         on_event: F,
     ) where
         F: Fn(OpencodeEvent) + Send + Sync + 'static,
@@ -135,6 +136,7 @@ impl OpencodeEventsManager {
                 rid,
                 cwd,
                 session_id,
+                rejoin,
             )
             .await;
         });
@@ -162,6 +164,7 @@ impl OpencodeEventsManager {
         port: u16,
         password: String,
         session_id: Option<String>,
+        rejoin: bool,
         on_event: F,
     ) where
         F: Fn(OpencodeEvent) + Send + Sync + 'static,
@@ -185,6 +188,7 @@ impl OpencodeEventsManager {
             Arc::new(on_event),
             session_id,
             recorder,
+            rejoin,
         ));
         self.inner.lock().insert(
             harness_id,
@@ -215,6 +219,9 @@ pub struct OpencodeAttachArgs {
     pub port: u16,
     pub session_id: Option<String>,
     pub sidecar_generation: Option<u64>,
+    /// The process already had an adapter since its spawn and this attach
+    /// replaces it (#854): the first connect announces no idle baseline.
+    pub rejoin: bool,
 }
 
 /// Start the SSE subscription for a harness and stream its events into
@@ -233,6 +240,7 @@ pub fn opencode_events_attach_impl(
         port,
         session_id,
         sidecar_generation,
+        rejoin,
     } = args;
     // v2 (#677): the sidecar manager, not the caller's `port`, is the source
     // of truth for where to connect and the password.
@@ -247,15 +255,24 @@ pub fn opencode_events_attach_impl(
             port,
             password,
             session_id,
+            rejoin,
             move |event| {
                 let _ = sink.send(event);
             },
         );
         return Ok(());
     }
-    manager.attach(harness_id, room_id, cwd, port, session_id, move |event| {
-        let _ = sink.send(event);
-    });
+    manager.attach(
+        harness_id,
+        room_id,
+        cwd,
+        port,
+        session_id,
+        rejoin,
+        move |event| {
+            let _ = sink.send(event);
+        },
+    );
     Ok(())
 }
 

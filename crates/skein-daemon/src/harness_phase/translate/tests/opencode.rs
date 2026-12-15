@@ -252,6 +252,49 @@ fn session_baseline_idle_does_not_leave_exited() {
     assert_eq!(phase(&rig), P::Exited);
 }
 
+// #854: a rejoining attach emits no Connected/baseline, so a re-attach (the
+// translator's `attached` with no further events) must leave a busy turn and
+// an open dialog alone. The forcing to `waiting` is pinned by the two
+// baseline tests above.
+#[test]
+fn a_rejoin_attach_keeps_a_running_turn_running() {
+    let (mut rig, mut t) = rig();
+    send(&mut rig, &mut t, &E::SessionBusy);
+    rig.m.drain_transitions();
+    t.attached(&mut rig.m, ID, rig.now);
+    assert_eq!(phase(&rig), P::Running);
+    assert_eq!(seen(&mut rig), vec![]);
+}
+
+#[test]
+fn a_rejoin_attach_keeps_an_open_permission_and_its_pending_id() {
+    let (mut rig, mut t) = rig();
+    send(&mut rig, &mut t, &E::SessionBusy);
+    let (request_id, session_id) = req("p1");
+    send(
+        &mut rig,
+        &mut t,
+        &E::PermissionAsked {
+            request_id: request_id.clone(),
+            session_id: session_id.clone(),
+        },
+    );
+    rig.m.drain_transitions();
+    t.attached(&mut rig.m, ID, rig.now);
+    assert_eq!(phase(&rig), P::Permission);
+    assert_eq!(seen(&mut rig), vec![]);
+    // The id survived: answering it drains the dialog back to running.
+    send(
+        &mut rig,
+        &mut t,
+        &E::PermissionReplied {
+            request_id,
+            session_id,
+        },
+    );
+    assert_eq!(phase(&rig), P::Running);
+}
+
 #[test]
 fn a_real_session_idle_still_reports_its_own_source() {
     let (mut rig, mut t) = rig();
