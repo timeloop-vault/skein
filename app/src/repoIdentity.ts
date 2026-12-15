@@ -51,3 +51,21 @@ export function nextRepoRoot(
 	if (!current) return derived;
 	return check === "same" ? derived : current;
 }
+
+/** The `patchRoom` fields a repo-metadata sync writes (#76, #418, #758):
+ *  `repoRoot` only when the re-derive yields a different one, `repoIdentity`
+ *  only when the room had none and one was probed. Evaluated against the
+ *  CURRENT room; empty means nothing to send. Never clears anything. */
+export function repoMetaFields(
+	current: { repoRoot?: string | undefined; repoIdentity?: RepoIdentity | undefined },
+	derived: string | undefined,
+	fillIdentity: RepoIdentity | undefined,
+	check: IdentityCheck,
+): { repoRoot?: string; repoIdentity?: RepoIdentity } {
+	if (check === "mismatch") return {};
+	const root = nextRepoRoot(current.repoRoot, derived, check);
+	return {
+		...(root && root !== current.repoRoot ? { repoRoot: root } : {}),
+		...(!current.repoIdentity && fillIdentity ? { repoIdentity: fillIdentity } : {}),
+	};
+}

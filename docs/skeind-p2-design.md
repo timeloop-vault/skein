@@ -25,7 +25,7 @@ paragraph above is the state at #583.
 
 | Concern | Owner today | Where |
 | --- | --- | --- |
-| Argv per kind, resume argv | Daemon since slice 2 (#730); before it, the frontend | `harness_argv/`; the app calls `harness_fresh_cmd` and `rooms_resume_cmds` (`harness_resume_cmd` was removed by #759: a restart is the `restartHarness` room command, see "Desired run state and two-way reconcile (#759)"). `harnessCmd.ts` keeps only `isOpencodeV2` and the Hermes profile constant |
+| Argv per kind, resume argv | Daemon since slice 2 (#730); before it, the frontend | `harness_argv/`; the app calls `harness_fresh_cmd` (since #758 batch 2 it no longer calls `rooms_resume_cmds`; `harness_resume_cmd` was removed by #759: a restart is the `restartHarness` room command, see "Desired run state and two-way reconcile (#759)"). `harnessCmd.ts` keeps only `isOpencodeV2` and the Hermes profile constant |
 | Spawn defaults (shell, cwd, agent) | Daemon since slice 2 (#730); before it, the frontend held the agent | `default_agents` in the daemon's `settings.json`; `default_shell_impl`, `default_cwd_impl`. `prefs.ts` `defaultAgents` survives only as the legacy import source |
 | opencode port, sidecar | Daemon since slice 2 (#730); before it, the frontend | Until #754 the port was allocated inside the argv commands; since #754 the argv commands pick none and the spawn picks it (`SpawnPlan::from_record`) and reports `opencodePort`. The spawn (`ensure_running` since slice 3, `pty_spawn` before) probes the version and starts the sidecar. `opencodeV2Spawn.ts` is gone |
 | Spawn and kill of the PTY | Daemon since slice 3 (#731); before it, the frontend | `harness_runner/`: spawns from the stored record on first request, stops when the record goes. `useTerminalSpawn.ts` asks, attaches and detaches |
@@ -831,7 +831,8 @@ returned and it is not retried (since #753 the next load retries it). The
 frontend no longer probes at boot
 and no longer calls `rooms_resume_cmds` at boot. It takes the opencode
 ports from the stored `cmd` (`opencodePort.ts`; since #754 from the ensure
-result, and the file is gone). `rooms_resume_cmds` remains for unarchive.
+result, and the file is gone). `rooms_resume_cmds` remains for unarchive
+(since #758 batch 2 the webview does not call it; unarchive is `UnarchiveRoom`).
 
 ### The output sink
 
@@ -1674,7 +1675,9 @@ from its own clock; the verb no longer reads one.
 `RoomStore::execute` and returns the outcome. It is registered in
 `lib.rs`. The webview calls it for `RestartHarness` and, since #758 batch 1,
 for `StartShell`, `SetShellClaim` and `ReleaseShellClaim`; its other writes
-still go through `rooms_apply`.
+still go through `rooms_apply`. (Since #758 batch 2 it also sends the room
+lifecycle commands, see that section; harness lifecycle and view fields
+still go through `rooms_apply`.)
 
 ### Run shell as an ensure option
 
@@ -1770,6 +1773,9 @@ daemon. `PROTO_VERSION` is 10 (eight new room commands, the table above).
   and everything else in the room and harness records. `DeleteRoom`,
   `SetRoomRetired`, `RepointRoom`, `RenameHarness` and `SetActiveHarness`
   exist but have no client caller yet; they are for batches 2 to 5.
+  (Since batch 2: the room lifecycle is on commands, `DeleteRoom`,
+  `SetRoomRetired` and `RepointRoom` have callers, and unarchive no longer
+  writes `cmd`. `RenameHarness` and `SetActiveHarness` still have none.)
 
 Figure: the room-write path for this domain, before and after. Renders the
 text above; the text is authoritative.
@@ -1804,10 +1810,124 @@ Known limits after batch 1, both decided with the user on 2026-12-15:
   sends. When the identity check reads mismatch, or that restart fails,
   it stays in the shell until Restart harness. Batch 2 moves repoint
   onto `RepointRoom`, which returns moved harnesses to their tool itself.
+  (Closed by batch 2.)
 - The client half of #932 is unused: nothing calls `requestShellRespawn`
   or `needsShellRespawn`, so `runShell` is never sent on an ensure
   (`shellRespawn.ts`, `takeShellRespawn` in `useTerminalSpawn.ts`,
   `runShell` in `harnessEnsure.ts`). Batch 5 removes it.
+
+## Thin client G, batch 2 (#758): room lifecycle
+
+The webview's room-lifecycle actions no longer write `rooms` locally. Each
+sends a room command through `rooms_execute`, and the state follows
+`skein://rooms-changed`. The webview is a pure projection here, with no
+optimistic echo (decided with the user on 2026-12-15). `PROTO_VERSION` stays
+10; the only new surface is the read-only Tauri command `rooms_list`.
+
+| Action | Command | Client file |
+| --- | --- | --- |
+| Rename room | `RenameRoom` | `useHarnessActions.ts` |
+| Reorder rooms | `ReorderRooms`, the full id order from the pure `reorderedRooms` (`roomReorder.ts`) | `useRoomStripNav.ts` |
+| Create room | `CreateRoom`, awaited before the room becomes active | `useHarnessCreation.ts` |
+| Close room | `ArchiveRoom` | `useRoomsArchive.ts` |
+| Reopen room | `UnarchiveRoom` | `useRoomsArchive.ts` |
+| Delete forever | `DeleteRoom` (one batch for many rooms) | `useRoomsArchive.ts` |
+| Undo delete, restore | `CreateRoom` with the archived record | `useRoomsArchive.ts` |
+| Retire, unretire | `SetRoomRetired` | `useRoomsArchive.ts` |
+| Pick another folder | Session clear (`harness_session_report`) first, then one batch: `RepointRoom` plus a `RestartHarness` per PTY harness, unless the identity check reads mismatch | `useRoomsRepoIdentity.ts` |
+| "It's the same repo" | `PatchRoom` of `repoIdentity` | `useRoomsRepoIdentity.ts` |
+| Retire a mismatched room | `ArchiveRoom` and `SetRoomRetired` in one batch | `useRoomsRepoIdentity.ts` |
+| Repo metadata backfill (`syncRepoMeta`) | `PatchRoom` with `repoRoot` and/or `repoIdentity`, chosen by the pure `repoMetaFields` | `useRoomsHydrate.ts`, `repoIdentity.ts` |
+
+The builders and `request*` helpers are in `roomLifecycleCommands.ts`.
+
+### Patches and the revision
+
+`patchRoom` (`roomPatch.ts`) sends `expectedRevision` from the client's own
+copy of the room. That copy only updates from foreign events, so it lags
+after the client's own legacy `rooms_apply`. On `stale_revision` the client
+reads the current revision through `rooms_list` (the existing `rooms` `list`
+daemon request, no wire change) and retries. There are three attempts in
+total; any other refusal throws. A room that is gone ends the patch quietly.
+
+### Unarchive without the client rewrite
+
+The client no longer calls `rooms_resume_cmds`, `applyResumedRoom`
+(`harnessArgvApply.ts` is deleted) or `dropUnwrittenSessions`. They are not
+needed:
+
+- The spawn derives the argv from the record and probes the session then
+  (#752). A Claude id with no transcript spawns `--session-id`, not
+  `--resume`.
+- The stored `cmd` is not read for claude, opencode and hermes.
+- `sessionId` is daemon-owned (#755), so the client's drop never reached the
+  daemon.
+- `UnarchiveRoom` returns a shell-mode harness to its tool.
+
+The Rust `rooms_resume_cmds` command still exists. The webview does not call
+it.
+
+### Repoint gap closed
+
+Batch 1 left a gap: a repointed shell-mode harness stayed in the shell when
+the identity check read mismatch or the restart failed. `RepointRoom` now
+returns a moved harness to its tool itself (`return_to_tool`, for the
+harnesses whose `cwd` was the room's old `cwd`). The command also replaces
+`repoRoot` with what it carries, so an absent value clears it. The client
+sends `repoRoot` only when it has one, so in `pickMissingFolder` a picked
+folder that is not a repo yields no root, the key is absent and the daemon
+clears `repoRoot` (as the old local code did, which dropped the key). Only a
+FAILED `git_inspect_folder` keeps the old root.
+
+### Known limits
+
+- There is no optimistic echo. A rename, a reorder drag or a close shows
+  after the event. An overlay is added only if it feels laggy in live use.
+- A command's reply and its event reach the webview in no fixed order, so
+  callers do not read `rooms` state after the await.
+- After create, the active room id can name a room that is not in state for
+  a moment.
+- Restore through `CreateRoom` resets the daemon-owned run fields of each
+  harness: `desiredRun`, `restartGen`, `frontEnd` and `shellClaim`
+  (`clear_daemon_owned`), and the room `revision` is reset, as for any new room. The
+  `launch` field is kept.
+- A narrow race in the legacy sync remains until batch 5. If a legacy
+  `rooms_apply` is in flight when a command's event arrives, the next diff
+  can send the old value back once (`roomsSync.ts`). Commands drain the sync
+  first, which makes it rare.
+- Still on the legacy path: harness lifecycle and view-like fields (batches
+  3 and 4), the hydrate installs, and `cmd` at harness create.
+- Reopening treats a `not_archived` refusal as "already open" and just
+  focuses the room.
+
+Figure: the room-lifecycle write path after batch 2. Renders the text above;
+the text is authoritative.
+
+```mermaid
+flowchart TD
+    A["webview action: rename, reorder, create, archive, reopen, delete, retire, repoint"] --> B["roomLifecycleCommands.ts and roomPatch.ts"]
+    B --> C["executeRoomCommands: drain legacy sync, serialised"]
+    C --> D[rooms_execute]
+    D --> E["RoomStore under the lock"]
+    E --> F[rooms-changed]
+    F --> G["roomsSync rebase, foreign origin"]
+    G --> H[rooms state]
+    E -. "stale_revision on a patch" .-> I[rooms_list]
+    I --> J["retry, three attempts in total"]
+    J --> D
+    L["legacy rooms_apply, batches 3 to 5"] -.-> E
+```
+
+1. The webview action calls a builder or `request*` helper, or `patchRoom`.
+2. `executeRoomCommands` drains the legacy sync and sends one batch at a time.
+3. `rooms_execute` hands the batch to the `RoomStore`, which applies it under
+   its lock and broadcasts `rooms-changed`.
+4. `roomsSync` rebases the event onto the client's state; that is the only
+   write to `rooms` for these actions.
+5. A patch refused as `stale_revision` reads the revision through
+   `rooms_list` and goes round again, up to three attempts.
+6. The legacy `rooms_apply` path still reaches the store for the fields that
+   have not moved (dashed).
 
 ## Desired run state and two-way reconcile (#759)
 

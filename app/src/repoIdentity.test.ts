@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { compareIdentity, identityFromDto, isStorable, nextRepoRoot } from "./repoIdentity.ts";
+import {
+	compareIdentity,
+	identityFromDto,
+	isStorable,
+	nextRepoRoot,
+	repoMetaFields,
+} from "./repoIdentity.ts";
 
 const id = (...c: string[]) => ({ rootCommits: c });
 
@@ -50,4 +56,24 @@ describe("nextRepoRoot", () => {
 		expect(nextRepoRoot("/o", "/n", "unknown")).toBe("/o");
 		expect(nextRepoRoot("/o", "/n", "mismatch")).toBe("/o");
 	});
+});
+
+describe("repoMetaFields", () => {
+	const id = { rootCommits: ["a"] };
+	it("is empty when nothing changes", () =>
+		expect(repoMetaFields({ repoRoot: "/r", repoIdentity: id }, "/r", id, "same")).toEqual({}));
+	it("root only", () =>
+		expect(repoMetaFields({ repoRoot: "/o", repoIdentity: id }, "/n", undefined, "same")).toEqual({
+			repoRoot: "/n",
+		}));
+	it("identity only", () =>
+		expect(repoMetaFields({ repoRoot: "/r" }, "/r", id, "unknown")).toEqual({ repoIdentity: id }));
+	it("both", () =>
+		expect(repoMetaFields({}, "/r", id, "unknown")).toEqual({ repoRoot: "/r", repoIdentity: id }));
+	it("never replaces a stored identity", () =>
+		expect(repoMetaFields({ repoIdentity: id }, undefined, { rootCommits: ["b"] }, "same")).toEqual(
+			{},
+		));
+	it("sends nothing on mismatch", () =>
+		expect(repoMetaFields({}, "/r", id, "mismatch")).toEqual({}));
 });

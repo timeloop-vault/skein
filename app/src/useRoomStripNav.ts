@@ -31,14 +31,13 @@ import {
 } from "./prefs.ts";
 import {
 	buildStrip,
-	resolveRowDrop,
-	resolveTopDrop,
 	roomIsGroupMain,
 	type StripSegment,
-	segmentId,
 	segmentOfRoom,
 	topLevelTarget,
 } from "./roomGroups.ts";
+import { requestReorderRooms } from "./roomLifecycleCommands.ts";
+import { reorderedRooms } from "./roomReorder.ts";
 import type { Room } from "./types.ts";
 
 export function useRoomStripNav(
@@ -75,27 +74,13 @@ export function useRoomStripNav(
 	// the same array reference, so `prev` passes straight through
 	// unchanged.
 	const reorderRoom = (fromId: string, targetId: string, side: "before" | "after") => {
-		setRooms((prev) => {
-			if (fromId === targetId) return prev;
-			const segments = buildStrip(prev, ungroupedRef.current);
-			const dragSeg = segmentOfRoom(segments, fromId);
-			const dragIsMember =
-				dragSeg?.kind === "group" && dragSeg.lead?.id !== fromId
-					? dragSeg.members.some((m) => m.id === fromId)
-					: false;
-			if (dragIsMember) {
-				// `resolveRowDrop` itself refuses a target outside the
-				// drag's own group (or a lead on either end), so there's
-				// nothing more to check here.
-				return resolveRowDrop(prev, fromId, targetId, side);
-			}
-			// fromId is either a plain room, or (RoomStrip mints this as
-			// the drag id for a group tab, which has no single room of
-			// its own) already a segment id.
-			const dragSegId = dragSeg ? segmentId(dragSeg) : fromId;
-			const targetSeg = segmentOfRoom(segments, targetId);
-			const targetSegId = targetSeg ? segmentId(targetSeg) : targetId;
-			return resolveTopDrop(prev, dragSegId, targetSegId, side, ungroupedRef.current);
+		// #758 batch 2: the daemon owns the order; the strip follows the
+		// rooms-changed event, with no local write.
+		const current = roomsRef.current;
+		const next = reorderedRooms(current, fromId, targetId, side, ungroupedRef.current);
+		if (next === current) return;
+		requestReorderRooms(next.map((r) => r.id)).catch((err) => {
+			console.warn("[skein] reorder rooms refused:", err);
 		});
 	};
 

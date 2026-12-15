@@ -5,10 +5,8 @@ import {
 	extendTo,
 	matchesQuery,
 	pruneTo,
-	retireRooms,
 	selectAll,
 	toggle,
-	unretireRooms,
 	visibleArchived,
 } from "./reopenList.ts";
 import type { Room } from "./types.ts";
@@ -90,21 +88,5 @@ describe("selection", () => {
 	it("pruneTo returns the same object when nothing changes", () => {
 		const s = click(emptySelection, "a");
 		expect(pruneTo(s, ids)).toBe(s);
-	});
-});
-
-describe("retireRooms / unretireRooms", () => {
-	const rooms = [room("open"), room("a", { archived: 1 }), room("b", { archived: 1 })];
-	it("retires only archived rooms in ids", () => {
-		const out = retireRooms(rooms, ["open", "a"], 99);
-		expect(out[0]).not.toHaveProperty("retired");
-		expect(out[1]?.retired).toBe(99);
-		expect(out[2]).not.toHaveProperty("retired");
-	});
-	it("unretire removes the key entirely", () => {
-		const out = unretireRooms(retireRooms(rooms, ["a", "b"], 5), ["a"]);
-		expect(out[1]).not.toHaveProperty("retired");
-		expect(out[1]?.archived).toBe(1);
-		expect(out[2]?.retired).toBe(5);
 	});
 });

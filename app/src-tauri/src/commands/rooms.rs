@@ -48,6 +48,14 @@ pub(crate) async fn rooms_execute(
     call_json(&link, Request::Rooms(request)).await
 }
 
+/// Every stored room (archived and retired included), a JSON array of rooms,
+/// from the daemon's read-only `rooms list` (#758). The webview reads a room's
+/// authoritative `revision` from it.
+#[tauri::command]
+pub(crate) async fn rooms_list(link: tauri::State<'_, Link>) -> Result<serde_json::Value, String> {
+    call_json(&link, Request::Rooms(RoomsRequest::List)).await
+}
+
 /// Writes out any coalesced room changes the store still holds (window close,
 /// update install, page hide).
 #[tauri::command]

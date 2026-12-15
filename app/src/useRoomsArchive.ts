@@ -13,25 +13,25 @@ import { reportArgvFailure } from "./argvFailure.ts";
 import { claudeVersionStore } from "./claudeVersionStore.ts";
 import { confirmDialog } from "./confirmDialog.ts";
 import { filesRegistry } from "./filesRegistry.ts";
-import { roomsResumeCmds } from "./harnessArgvApi.ts";
-import { applyResumedRoom } from "./harnessArgvApply.ts";
 import type { RenameTarget } from "./RoomStrip.tsx";
-import {
-	retireRooms as retireRoomsPure,
-	unretireRooms as unretireRoomsPure,
-} from "./reopenList.ts";
 import { forgetReported } from "./reportedSessions.ts";
 import { nextActiveAfterClose } from "./roomGroups.ts";
-import { checkProbe, dropUnwrittenSessions, probeFolder, stillExists } from "./roomsStoreProbe.ts";
+import {
+	requestArchiveRoom,
+	requestCreateRooms,
+	requestDeleteRooms,
+	requestSetRoomsRetired,
+	requestUnarchiveRoom,
+} from "./roomLifecycleCommands.ts";
+import { checkProbe, probeFolder } from "./roomsStoreProbe.ts";
 import type { Room } from "./types.ts";
 
 export interface RoomsArchiveDeps {
-	activeRoomId: string;
+	activeRoomIdRef: MutableRefObject<string>;
 	activeRooms: Room[];
 	roomsRef: MutableRefObject<Room[]>;
 	mismatchedRef: MutableRefObject<Set<string>>;
 	lastUsedByGroupRef: MutableRefObject<Map<string, string>>;
-	setRooms: Dispatch<SetStateAction<Room[]>>;
 	setActiveRoomId: Dispatch<SetStateAction<string>>;
 	setRenaming: Dispatch<SetStateAction<RenameTarget | null>>;
 	setMismatch: (id: string, on: boolean) => void;
@@ -41,12 +41,11 @@ export interface RoomsArchiveDeps {
 
 export function useRoomsArchive(d: RoomsArchiveDeps) {
 	const {
-		activeRoomId,
+		activeRoomIdRef,
 		activeRooms,
 		roomsRef,
 		mismatchedRef,
 		lastUsedByGroupRef,
-		setRooms,
 		setActiveRoomId,
 		setRenaming,
 		setMismatch,
@@ -86,12 +85,17 @@ export function useRoomsArchive(d: RoomsArchiveDeps) {
 		if (!ok) return;
 		// Chapter 6 phase 2: archive instead of delete. Tab strip filters
 		// archived out; reopen modal lists them.
-		setRooms((prev) => prev.map((r) => (r.id === id ? { ...r, archived: Date.now() } : r)));
+		try {
+			await requestArchiveRoom(id);
+		} catch (err) {
+			console.warn("[skein] archive room refused:", err);
+			return;
+		}
 		for (const h of target?.harnesses ?? []) {
 			claudeVersionStore.forget(h.id);
 			forgetReported(h.id);
 		}
-		if (id === activeRoomId) {
+		if (id === activeRoomIdRef.current) {
 			const nextActive = nextActiveAfterClose(activeRooms, id, lastUsedByGroupRef.current);
 			setActiveRoomId(nextActive?.id ?? "");
 		}
@@ -104,84 +108,62 @@ export function useRoomsArchive(d: RoomsArchiveDeps) {
 		setRenaming((cur) => (cur?.roomId === id ? null : cur));
 	};
 
-	// #153 / #170: un-archiving a room re-mounts it, which re-spawns
-	// every harness, so their cmds must be in resume form *before* the
-	// state change lands. A harness created this session still carries
-	// its fresh-spawn cmd (`claude --session-id <uuid>`); re-running that
-	// against an existing session makes Claude reject it with "Session ID
-	// is already in use".
+	// The single un-archive path (reopen modal, OS-notification click, group
+	// placeholder). #758 batch 2: the daemon's `UnarchiveRoom` does the
+	// state change; the room reaches `rooms` on rooms-changed.
 	//
-	// This is the single un-archive path. #153 fixed the reopen modal,
-	// #170 was the OS-notification click doing the same job with the
-	// resume half missing — every future caller gets both halves by
-	// construction.
-	//
-	// #508: a Claude id whose transcript was never written (archived in the
-	// run that created it, so hydrate's probe never saw it) is dropped
-	// here, so the harness starts fresh instead of `--resume`-ing nothing.
+	// There is no client resume rewrite here any more (#153/#170/#508). Since
+	// #752 the daemon derives the argv from the record at spawn and probes the
+	// session then (a Claude id with no transcript spawns `--session-id <id>`,
+	// not `--resume`), so the stored `cmd` is not read for claude/opencode/
+	// hermes. `sessionId` is daemon-owned (#755), so a client-side drop never
+	// reached the daemon anyway, and `UnarchiveRoom` itself returns a harness
+	// left in a post-exit shell to its tool.
 	const unarchiveRoom = useCallback(
 		async (id: string) => {
 			const room = roomsRef.current.find((r) => r.id === id);
-			// Already active: it's mounted and running, so rewriting its
-			// cmds would change LiveTerminal's mountKey and kill a live
-			// harness. Just focus it.
+			// Already active: it's mounted and running. Just focus it.
 			if (!room?.archived) {
 				setActiveRoomId(id);
 				return;
 			}
-			const probed = await dropUnwrittenSessions(room, stillExists);
-			// #730: the daemon puts every harness's cmd in resume form, clears
-			// archived/retired/closedBy.
-			// The result merges into the CURRENT record by id below - never
-			// installed wholesale, since the Rust structs drop unknown fields.
-			// A rejection leaves the room archived and changes nothing.
-			let resumed: Awaited<ReturnType<typeof roomsResumeCmds>>;
-			try {
-				resumed = await roomsResumeCmds([probed], true);
-			} catch (err) {
-				reportArgvFailure("reopen the room", err, room);
-				return;
-			}
-			const returned = resumed.rooms.find((r) => r.id === id);
-			const transformed = applyResumedRoom(probed, returned, { unarchive: true });
 			// #418: decide identity BEFORE the remount so a room whose
 			// folder now holds another repo opens on the card, resuming
-			// nothing. React batches this with the setRooms below.
+			// nothing.
+			let flagged = false;
 			if (room.repoIdentity && room.cwd) {
 				const probe = await probeFolder(room.cwd);
 				if (probe && checkProbe(room.repoIdentity, probe) === "mismatch") {
+					flagged = !mismatchedRef.current.has(id);
 					mismatchedRef.current = new Set(mismatchedRef.current).add(id);
 					setMismatch(id, true);
 				}
 			}
-			// The awaits above leave a window: a second unarchive of the
-			// same room (double-click, notification click) that already
-			// landed would be replaced by this one's different fresh
-			// --session-id, changing the mountKey and orphaning its PTY.
-			if (!roomsRef.current.find((r) => r.id === id)?.archived) {
-				setActiveRoomId(id);
-				return;
+			try {
+				await requestUnarchiveRoom(id);
+			} catch (err) {
+				// A second unarchive (double-click, notification click) that
+				// already landed: the room is open, just focus it.
+				if (!(err instanceof Error && err.message.includes("not_archived"))) {
+					if (flagged) {
+						const next = new Set(mismatchedRef.current);
+						next.delete(id);
+						mismatchedRef.current = next;
+						setMismatch(id, false);
+					}
+					reportArgvFailure("reopen the room", err, room);
+					return;
+				}
 			}
-			setRooms((prev) =>
-				prev.map((r) => (r.id === id ? applyResumedRoom(r, returned, { unarchive: true }) : r)),
-			);
 			setActiveRoomId(id);
 			// #76 / #418: repoRoot + identity backfill, as hydrate does.
 			syncRepoMeta([room]);
 			// #164: an archived room's folder may have vanished while it
-			// was closed — check on the way back in, same as hydrate does
+			// was closed - check on the way back in, same as hydrate does
 			// for rooms that were already active.
-			void checkRoomFolder(transformed);
+			void checkRoomFolder(room);
 		},
-		[
-			syncRepoMeta,
-			setMismatch,
-			checkRoomFolder,
-			roomsRef,
-			mismatchedRef,
-			setRooms,
-			setActiveRoomId,
-		],
+		[syncRepoMeta, setMismatch, checkRoomFolder, roomsRef, mismatchedRef, setActiveRoomId],
 	);
 	// The OS-notification listener is []-keyed (re-registering it on
 	// every render would leak native listeners), so it reaches the
@@ -189,43 +171,38 @@ export function useRoomsArchive(d: RoomsArchiveDeps) {
 	const unarchiveRoomRef = useRef(unarchiveRoom);
 	unarchiveRoomRef.current = unarchiveRoom;
 
-	// #89: permanently drop an archived room. The rooms sync diffs the
-	// state against what the daemon holds, so removing it from state *is*
-	// the delete — it goes out as a `removeRoom` mutation.
-	// (Orphaned `harness_actions`/`harness_events` rows for the room are
-	// harmless activity-log leftovers; a later pass can vacuum them.)
+	// #758 batch 2: every write below is a daemon command; `rooms` follows
+	// the rooms-changed event, with no local write and no optimistic echo.
+	const warn = (what: string) => (err: unknown) => console.warn(`[skein] ${what} refused:`, err);
+
+	// #89: permanently drop an archived room.
 	const deleteRoomForever = (id: string) => {
-		setRooms((prev) => prev.filter((r) => r.id !== id));
+		void requestDeleteRooms([id]).catch(warn("delete room"));
 	};
 
-	// #89: undo a just-deleted room — re-insert it with its `archived`
+	// #89: undo a just-deleted room - re-create it with its `archived`
 	// flag intact, so it returns to the reopen list (not the tab strip).
-	// The archivedRooms memo re-sorts it back into place.
-	const restoreRoom = (room: Room) => {
-		setRooms((prev) => (prev.some((r) => r.id === room.id) ? prev : [...prev, room]));
-	};
+	const restoreRoom = (room: Room) => restoreRooms([room]);
 
 	// #417: batch forms for Reopen's multi-select.
 	const deleteRoomsForever = (ids: readonly string[]) => {
-		const gone = new Set(ids);
-		setRooms((prev) => prev.filter((r) => !gone.has(r.id)));
+		void requestDeleteRooms([...ids]).catch(warn("delete rooms"));
 	};
 
-	const restoreRooms = (restored: Room[]) => {
-		setRooms((prev) => {
-			const have = new Set(prev.map((r) => r.id));
-			const add = restored.filter((r) => !have.has(r.id));
-			return add.length === 0 ? prev : [...prev, ...add];
-		});
-	};
+	function restoreRooms(restored: Room[]) {
+		// No "already present" filter: Undo can land before the delete's rooms-changed
+		// event, and commands are serialised so the delete reaches the daemon first.
+		// An `exists` refusal rejects the whole helper though the other creates ran: warn only.
+		if (restored.length === 0) return;
+		void requestCreateRooms(restored).catch(warn("restore rooms"));
+	}
 
 	const retireRooms = (ids: readonly string[]) => {
-		const now = Date.now();
-		setRooms((prev) => retireRoomsPure(prev, ids, now));
+		void requestSetRoomsRetired([...ids], true).catch(warn("retire rooms"));
 	};
 
 	const unretireRooms = (ids: readonly string[]) => {
-		setRooms((prev) => unretireRoomsPure(prev, ids));
+		void requestSetRoomsRetired([...ids], false).catch(warn("unretire rooms"));
 	};
 
 	return {

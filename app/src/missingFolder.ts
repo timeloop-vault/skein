@@ -6,8 +6,7 @@
 // to persist) and MissingFolderCard.tsx owns the chrome.
 
 import { HARNESS_KINDS } from "./data.tsx";
-import type { FreshCmdFn } from "./harnessArgvApi.ts";
-import type { Harness, Room } from "./types.ts";
+import type { Room } from "./types.ts";
 
 /** The slice of `FolderInfoDto` (git.rs / App.tsx) that `recoveryOptions`
  *  needs about the room's `repoRoot` — never about the missing
@@ -67,62 +66,19 @@ export function recoveryOptions(room: Room, repoInfo: RepoRootInfo | undefined):
 	return { canRecreateWorktree: true };
 }
 
-/** Move a room to a newly picked folder. Every harness whose `cwd`
- *  equalled the room's old `cwd` moves with it - which today is every
- *  harness, since `createHarnessInRoom` always stamps the room's cwd,
- *  but the field is per-harness so this only touches the ones that
- *  actually pointed at the folder that went missing.
- *
- *  A resumed conversation is keyed to the OLD folder - Claude's own
- *  store is keyed by cwd - so a moved harness that can resume
- *  (`capabilities.resume`) can't resume into the new one: drop
- *  the session and ask the daemon for a fresh spawn argv (#730,
- *  `freshCmd`; crates/skein-daemon/src/harness_argv/), never by
- *  pattern-matching the old argv. Since #755 the session id is
- *  daemon-owned, so this stays pure and does not strip it: it returns
- *  `clearSession`, the ids of the harnesses whose session the caller must
- *  clear (`reportHarnessSession` mode "clear", awaited) BEFORE applying
- *  `room`. Claude gets no new session id (a bare `claude`).
- *  A harness that can't resume anyway (copilot, a shell that may carry a
- *  user-swapped command) just moves - there's no conversation to lose,
- *  and rebuilding its argv from scratch would discard that
- *  customization. Nothing here restarts anything: the caller sends a
- *  `restartHarness` intent per PTY harness once this change is synced (#759).
- */
-export async function repointRoom(
-	room: Room,
-	newCwd: string,
-	freshCmd: FreshCmdFn,
-): Promise<{ room: Room; clearSession: string[] }> {
-	const oldCwd = room.cwd;
-	const clearSession: string[] = [];
-	const harnesses = await Promise.all(
-		room.harnesses.map(async (h): Promise<Harness> => {
-			if (h.cwd !== oldCwd) return h;
-			if (!h.cmd) return { ...h, cwd: newCwd };
-			if (!HARNESS_KINDS[h.kind].capabilities.resume) {
-				return { ...h, cwd: newCwd };
-			}
-			// `launch` goes too: the fresh cmd brings the tool back (#752).
-			// `sessionId` is NOT touched here (#755: the daemon owns it); the
-			// caller clears it through `clearSession` before applying `room`.
-			const { launch: _launch, ...rest } = h;
-			clearSession.push(h.id);
-			// No `newHarness`: a moved Claude starts a bare `claude`, as it
-			// always did, and a Hermes record's own profile (if any) is
-			// passed through unchanged.
-			const fresh = await freshCmd({
-				kind: h.kind,
-				...(h.agent ? { agent: h.agent } : {}),
-				...(h.remote ? { remote: h.remote } : {}),
-				...(h.hermesProfile ? { hermesProfile: h.hermesProfile } : {}),
-			});
-			return {
-				...rest,
-				cwd: newCwd,
-				cmd: fresh.cmd,
-			};
-		}),
-	);
-	return { room: { ...room, cwd: newCwd, harnesses }, clearSession };
+/** The harnesses of `room` whose conversation must be dropped when the room
+ *  moves to another folder (#164, #758). Every harness whose `cwd` is set
+ *  and equals the room's old `cwd` moves with it (the daemon's `repointRoom`
+ *  rule). A resumed conversation is keyed to the OLD folder (Claude's own
+ *  store is keyed by cwd), so a moved harness that has a `cmd` and can resume
+ *  (`capabilities.resume`) must not resume into the new one. The caller
+ *  clears each id through `reportHarnessSession` (mode "clear", awaited)
+ *  BEFORE sending the repoint. A harness that can't resume anyway (copilot,
+ *  a shell) just moves. */
+export function sessionsToClearOnRepoint(room: Room): string[] {
+	return room.harnesses
+		.filter(
+			(h) => h.cwd && h.cwd === room.cwd && h.cmd && HARNESS_KINDS[h.kind].capabilities.resume,
+		)
+		.map((h) => h.id);
 }

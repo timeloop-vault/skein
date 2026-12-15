@@ -4,16 +4,15 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from "react";
-import { flushSync } from "react-dom";
-import { reportArgvFailure } from "./argvFailure.ts";
-import { harnessFreshCmd } from "./harnessArgvApi.ts";
 import { reportHarnessSession } from "./harnessSessionReport.ts";
-import { repointRoom } from "./missingFolder.ts";
+import { sessionsToClearOnRepoint } from "./missingFolder.ts";
 import type { FolderInfoDto } from "./NewRoomDialog.tsx";
 import type { RenameTarget } from "./RoomStrip.tsx";
 import { type IdentityCheck, isStorable } from "./repoIdentity.ts";
-import { executeRoomCommands, restartCommandsFor } from "./roomCommands.ts";
+import { executeRoomCommands } from "./roomCommands.ts";
 import { nextActiveAfterClose } from "./roomGroups.ts";
+import { repointCommands, requestArchiveAndRetireRoom } from "./roomLifecycleCommands.ts";
+import { patchRoom } from "./roomPatch.ts";
 import { checkProbe, probeFolder } from "./roomsStoreProbe.ts";
 import type { RepoIdentity, Room } from "./types.ts";
 
@@ -25,7 +24,6 @@ export interface RoomsRepoIdentityDeps {
 	identityTriedRef: MutableRefObject<Set<string>>;
 	folderCheckTokenRef: MutableRefObject<Map<string, number>>;
 	lastUsedByGroupRef: MutableRefObject<Map<string, string>>;
-	setRooms: Dispatch<SetStateAction<Room[]>>;
 	setActiveRoomId: Dispatch<SetStateAction<string>>;
 	setRenaming: Dispatch<SetStateAction<RenameTarget | null>>;
 	setMissingFolders: Dispatch<SetStateAction<Set<string>>>;
@@ -42,7 +40,6 @@ export function useRoomsRepoIdentity(d: RoomsRepoIdentityDeps) {
 		identityTriedRef,
 		folderCheckTokenRef,
 		lastUsedByGroupRef,
-		setRooms,
 		setActiveRoomId,
 		setRenaming,
 		setMissingFolders,
@@ -114,23 +111,12 @@ export function useRoomsRepoIdentity(d: RoomsRepoIdentityDeps) {
 				identityCheck = checkProbe(room.repoIdentity, probe);
 				if (!room.repoIdentity && isStorable(probe.identity)) adopted = probe.identity;
 			}
-			// #730: the daemon builds each moved harness's fresh argv
-			// before anything below changes state.
-			// A rejection leaves the room (and its missing-folder card) as it was.
-			let repointedRoom: Awaited<ReturnType<typeof repointRoom>>;
-			try {
-				repointedRoom = await repointRoom(room, newCwd, harnessFreshCmd);
-			} catch (err) {
-				reportArgvFailure("move the room to that folder", err, room);
-				return;
-			}
-			const { room: base, clearSession } = repointedRoom;
 			// #755: the old folder's conversation id is the daemon's to drop;
 			// the spawn cannot rediscover that for opencode/Hermes. Await each
-			// before the state change that respawns. A failed report is logged
-			// and skipped (the spawn's session probe is the fallback).
+			// BEFORE the repoint that respawns. A failed report is logged and
+			// skipped (the spawn's session probe is the fallback).
 			await Promise.all(
-				clearSession.map(async (harnessId) => {
+				sessionsToClearOnRepoint(room).map(async (harnessId) => {
 					try {
 						await reportHarnessSession(room.id, harnessId, { mode: "clear" });
 					} catch (err) {
@@ -141,30 +127,31 @@ export function useRoomsRepoIdentity(d: RoomsRepoIdentityDeps) {
 					}
 				}),
 			);
-			// `exactOptionalPropertyTypes` forbids `repoRoot: undefined` —
-			// a plain (non-repo) folder, or one with no known root, must
-			// drop the key entirely rather than set it to undefined.
-			const { repoRoot: _droppedRepoRoot, ...rest } = base;
-			const withRoot: Room = nextRepoRoot ? { ...rest, repoRoot: nextRepoRoot } : rest;
-			const repointed: Room = adopted ? { ...withRoot, repoIdentity: adopted } : withRoot;
+			// #758: one batch. The daemon moves the room and its harnesses (and
+			// returns shell-mode ones to their tool); a PTY harness restarts unless
+			// the folder is another repo (a gated room's views are not mounted).
+			try {
+				await executeRoomCommands(
+					repointCommands(
+						room,
+						{
+							cwd: newCwd,
+							...(nextRepoRoot ? { repoRoot: nextRepoRoot } : {}),
+							...(adopted ? { repoIdentity: adopted } : {}),
+						},
+						identityCheck !== "mismatch",
+					),
+				);
+			} catch (err) {
+				// Leaves the missing-folder card and mismatch state as they were.
+				console.warn(`[skein] repoint failed for room ${room.id}:`, err);
+				return;
+			}
 			identityTriedRef.current.add(room.id);
 			mismatchedRef.current = new Set(mismatchedRef.current);
 			if (identityCheck === "mismatch") mismatchedRef.current.add(room.id);
 			else mismatchedRef.current.delete(room.id);
 			setMismatch(room.id, identityCheck === "mismatch");
-			// flushSync: the sync effect must have seen the repoint before the
-			// restarts are sent, or the daemon would restart into the old cwd.
-			flushSync(() => setRooms((prev) => prev.map((r) => (r.id === room.id ? repointed : r))));
-			// #759: every PTY harness restarts once the repoint is at the daemon
-			// (drained inside executeRoomCommands). A gated room's views are not
-			// mounted, so a mismatch restarts nothing.
-			if (identityCheck !== "mismatch") {
-				try {
-					await executeRoomCommands(restartCommandsFor(repointed));
-				} catch (err) {
-					console.warn(`[skein] restart after repoint failed for room ${room.id}:`, err);
-				}
-			}
 			// #164: bump before clearing so an older in-flight
 			// checkRoomFolder for this room can't re-add it after.
 			folderCheckTokenRef.current.set(room.id, (folderCheckTokenRef.current.get(room.id) ?? 0) + 1);
@@ -175,14 +162,7 @@ export function useRoomsRepoIdentity(d: RoomsRepoIdentityDeps) {
 				return next;
 			});
 		},
-		[
-			setMismatch,
-			identityTriedRef,
-			mismatchedRef,
-			folderCheckTokenRef,
-			setRooms,
-			setMissingFolders,
-		],
+		[setMismatch, identityTriedRef, mismatchedRef, folderCheckTokenRef, setMissingFolders],
 	);
 
 	// #418: the user says the folder's repo IS the room's (a re-clone,
@@ -197,7 +177,17 @@ export function useRoomsRepoIdentity(d: RoomsRepoIdentityDeps) {
 		// flag the room again.
 		const identity = probe && isStorable(probe.identity) ? probe.identity : undefined;
 		const updated: Room = identity ? { ...target, repoIdentity: identity } : target;
-		if (identity) setRooms((prev) => prev.map((r) => (r.id === id ? updated : r)));
+		if (identity) {
+			try {
+				await patchRoom(
+					id,
+					{ repoIdentity: identity },
+					{ localRevision: (rid) => roomsRef.current.find((r) => r.id === rid)?.revision },
+				);
+			} catch (err) {
+				console.warn(`[skein] storing the repo identity failed for room ${id}:`, err);
+			}
+		}
 		mismatchedRef.current = new Set(mismatchedRef.current);
 		mismatchedRef.current.delete(id);
 		setMismatch(id, false);
@@ -207,9 +197,13 @@ export function useRoomsRepoIdentity(d: RoomsRepoIdentityDeps) {
 	// #418: the folder holds another repo and the room's history is
 	// what is left worth keeping: archive + retire (#417) without the
 	// close confirm, moving focus as closeRoom does.
-	const retireMismatchedRoom = (id: string) => {
-		const now = Date.now();
-		setRooms((prev) => prev.map((r) => (r.id === id ? { ...r, archived: now, retired: now } : r)));
+	const retireMismatchedRoom = async (id: string) => {
+		try {
+			await requestArchiveAndRetireRoom(id);
+		} catch (err) {
+			console.warn(`[skein] archive and retire failed for room ${id}:`, err);
+			return;
+		}
 		setMismatch(id, false);
 		if (id === activeRoomIdRef.current) {
 			const nextActive = nextActiveAfterClose(activeRooms, id, lastUsedByGroupRef.current);

@@ -540,7 +540,8 @@ will tell you:
     │   │   │                        #   since #730. Harness argv is the daemon's
     │   │   │                        #   `harness_argv/` (cmd_for_kind, resume_harness,
     │   │   │                        #   with_resume_cmds, unarchive_room_transform), reached
-    │   │   │                        #   through harnessArgvApi.ts / harnessArgvApply.ts.
+    │   │   │                        #   through harnessArgvApi.ts (harnessArgvApply.ts was
+    │   │   │                        #   deleted in #758 batch 2: unarchive is a daemon command).
     │   │   │                        #   Derived from the harness RECORD (at spawn, #752), never
     │   │   │                        #   by matching the previous argv — that pattern-matching was
     │   │   │                        #   #153/#170. Add a spawn flag there and resume keeps
@@ -590,6 +591,11 @@ will tell you:
     │   │   ├── roomCommands.ts      # Typed wrapper over `rooms_execute` for the intent
     │   │   │                        #   commands (restart, startShell, setShellClaim,
     │   │   │                        #   releaseShellClaim, ...), #759, #758
+    │   │   ├── roomLifecycleCommands.ts # Room lifecycle command builders + `request*` helpers
+    │   │   │                        #   (rename, reorder, create, archive, unarchive, delete,
+    │   │   │                        #   retire, repoint), #758 batch 2. roomPatch.ts =
+    │   │   │                        #   `patchRoom`, retries `stale_revision` via `rooms_list`;
+    │   │   │                        #   roomReorder.ts = the pure drag-reorder decision
     │   │   ├── roomGroups.ts        # Pure room-group model (#76), a two-level strip: group
     │   │   │                        #   key = normalized Room.repoRoot, the main checkout;
     │   │   │                        #   the main room leads. buildStrip → top-level
@@ -946,7 +952,7 @@ will tell you:
   and is refused `not_in_shell` outside shell mode), `RestartHarness`,
   `SetHarnessFrontEnd`, the ensure's `run_shell`, boot preparation and
   unarchive. Only `cmd` is still written by the webview through
-  `PutHarness` (#754: at create and unarchive). **Per-room revision and
+  `PutHarness` (#754: at harness create; since #758 batch 2 not at unarchive). **Per-room revision and
   intent commands (#756):** `Room.revision` is daemon-owned: every write
   path (`apply`, `execute`, `edit_harness(es)`) bumps it once per touched
   room, a client value is ignored (`DAEMON_OWNED_ROOM_KEYS` in the diff
@@ -956,8 +962,11 @@ will tell you:
   `PatchRoom`/`PatchHarness` are refused, never merged, on a stale
   `expectedRevision`; other intents carry none. The
   four agent verbs write through them; the webview's launch and shell-claim
-  writes do too (#758 batch 1), and the rest of it still syncs through
-  `rooms_apply` until the later batches. See docs/skeind-p2-design.md.
+  writes do too (#758 batch 1), and so do the room lifecycle actions (#758
+  batch 2: rename, reorder, create, archive/unarchive, delete, restore,
+  retire, repoint and the `repoIdentity`/`repoRoot` patches, with no
+  optimistic echo: the state follows `rooms-changed`); harness lifecycle and
+  view fields still sync through `rooms_apply` until the later batches. See docs/skeind-p2-design.md.
   **Event seq (#757):** `rooms-changed` carries the per-daemon event seq,
   and `db_load_rooms` returns the seq its rooms are valid at; the client
   drops events at or below it (`roomsSync.ts`). See
@@ -968,7 +977,8 @@ will tell you:
   hydrate/unarchive/repoint via `git_inspect_folder` — but only when the
   identity check below says the folder is the same repo (or can't tell),
   so a mismatched room keeps its old value — and it is never cleared: a
-  room whose folder later vanishes keeps its group (#164).
+  room whose folder later vanishes keeps its group (#164). It is written
+  through `PatchRoom` (hydrate backfill) or `RepointRoom`.
   **Retired rooms (#417):** `retired` (epoch ms, only ever on an archived
   room) means history — hidden from Reopen unless "Show retired", never
   matched by open-from-outside (`open_request.rs`), and reported by
@@ -1062,9 +1072,9 @@ will tell you:
   (Restart harness is the `RestartHarness` intent). See
   docs/skeind-p2-design.md, "Desired run state and two-way reconcile
   (#759)". The frontend takes the port from the ensure result
-  (`EnsureResult.opencodePort`). Reopening an archived room runs the resume
-  rewrite (#153) through `rooms_resume_cmds` (#730), merged back by id
-  (`harnessArgvApply.ts`). See docs/skeind-p2-design.md, "Slice 3" and "Opencode port at spawn (#754)".
+  (`EnsureResult.opencodePort`). Reopening an archived room sends `UnarchiveRoom`
+  (#758 batch 2); the spawn derives the argv, so there is no client resume
+  rewrite (`rooms_resume_cmds` is unused by the webview). See docs/skeind-p2-design.md, "Slice 3" and "Opencode port at spawn (#754)".
 - **Watchers** (`WatcherManager`, notify-debouncer-mini, 200 ms,
   `.git/` deliberately unfiltered) push `()` over a Channel; the
   active room's Live Context re-fetches `git_diff` and the status-bar
