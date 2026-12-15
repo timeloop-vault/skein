@@ -7,6 +7,7 @@ import { useHarnessEnvProfile } from "./useHarnessEnvProfile.ts";
 import type { useHarnessNotifications } from "./useHarnessNotifications.ts";
 import { useReattachTelemetry } from "./useReattachTelemetry.ts";
 import { useRestartHarness } from "./useRestartHarness.ts";
+import { useSetFrontEnd } from "./useSetFrontEnd.ts";
 
 type PushToast = ReturnType<typeof useHarnessNotifications>["pushToast"];
 
@@ -28,12 +29,14 @@ export function useAppHarnessMenu(
 	}, [pushToast]);
 	const onReattachTelemetry = useReattachTelemetry(roomsRef, pushToast);
 	const onRestartHarness = useRestartHarness(roomsRef, restartHarness, pushToast);
+	const onSetFrontEnd = useSetFrontEnd(roomsRef, pushToast);
 	const envProfiles = useEnvProfiles();
 	const onSwitchEnvProfile = useEnvProfileSwitch(roomsRef, activeRoomId, pushToast);
 	const onEnvProfileChange = useHarnessEnvProfile(roomsRef, setRooms, pushToast);
 	return {
 		onReattachTelemetry,
 		onRestartHarness,
+		onSetFrontEnd,
 		envProfiles,
 		onSwitchEnvProfile,
 		onEnvProfileChange,

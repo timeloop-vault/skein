@@ -6,10 +6,11 @@ terminal. This doc says what the mode is, how to turn it on, how it works,
 and what it cannot do yet.
 
 It is **experimental and opt-in**. A harness is a PTY harness unless its
-record says otherwise, and the PTY path is unchanged. There is no view for
-the mode yet (#938), so today it is driven through the daemon's requests.
-What the session does is delivered as a stream of normalized updates
-(#938, #939; see "Session updates stream"), which the view will render.
+record says otherwise, and the PTY path is unchanged. A structured harness
+has its own view (#938; see "The structured view"), and the mode can also be
+driven through the daemon's requests. What the session does is delivered as
+a stream of normalized updates (#938, #939; see "Session updates stream"),
+which the view renders.
 The background is the recon in
 [structured-harness-recon.md](structured-harness-recon.md).
 
@@ -39,7 +40,7 @@ Skein never installs the adapter; you do. It speaks to one version only
 - The command `claude-agent-acp` on the harness `PATH`, or its path in the
   daemon's `settings.json` as `structuredAdapterPath`. It must be an
   absolute path; a relative one is treated as not found. Edit it by hand:
-  there is no UI, and saving the settings from the app never changes it. A
+  there is no settings UI for it, and saving the settings from the app never changes it. A
   configured path that does not exist is an error, not a fallback to `PATH`.
 
 Before each start skeind runs `claude-agent-acp --version` (10 s limit) and
@@ -50,7 +51,10 @@ the pin is exact on purpose.
 
 The switch is the room command `setHarnessFrontEnd`, sent through
 `rooms_execute` (a `rooms` request, `execute`, with the commands listed).
-As sent on the socket:
+In the app the command palette items "Open in structured view
+(experimental)" and "Open in terminal", and the view's header button, send it
+(`app/src/useSetFrontEnd.ts`); see "The structured view". As sent on the
+socket:
 
 ```json
 {"group":"rooms","request":{"type":"execute","clientId":"<client id>","commands":[{"type":"setHarnessFrontEnd","roomId":"<room id>","harnessId":"<harness id>","frontEnd":"structured"}]}}
@@ -240,15 +244,15 @@ flowchart LR
     PM["permissions store"] -->|"permission_request, permission_resolved"| SS
     SS -->|"StreamKind Structured"| FW["app forwarder: structured_attach"]
     FW -->|"Tauri Channel"| API["structured/api.ts subscribeStructured"]
-    API -.-> VW["structured view, #938"]
+    API --> VW["structured view, #938"]
     PM -.->|"event skein://structured-permissions"| API
     API -.->|"pull: permissions, permissionAnswer, cancelTurn"| PM
 ```
 
 Caption: how one session update reaches a client. Renders this section and
 the files in "Where the code is"; non-normative, the text is authoritative.
-Dotted edges are the paths that already existed (the count event and the
-pull requests) and the view that is not built yet.
+Dotted edges are the side paths beside the stream (the count event and the
+pull requests); the view is described in "The structured view".
 
 1. The adapter sends `session/update`; the ACP read loop hands each to the
    translator. A tag it does not model becomes `unknown` with the raw JSON.
@@ -331,6 +335,125 @@ Tags passed through raw as `unknown` today: `plan_update`, `plan_removed`,
 `compaction_update`, `compaction_summary_chunk`, `subagent_update`,
 `session_message`, `session_message_chunk`, and every other tag. A modelled
 tag whose body does not parse also becomes `unknown`.
+
+## The structured view (#938)
+
+A harness whose record says `frontEnd: structured` shows
+`app/src/structured/StructuredView.tsx` instead of a terminal;
+`HarnessPaneBody.tsx` mounts it. The pane has four parts:
+
+- **Header** (`StructuredHeader.tsx`): a context meter from the latest
+  `usage_update`, mode and model placeholders (the pickers are #947), and
+  "Open in terminal". Pressed mid-turn, the button first shows a warning
+  strip, because the switch restarts the harness and ends the turn.
+- **Transcript** (`StructuredTranscript.tsx`): the conversation. Agent
+  replies render as Markdown (`ProseView.tsx`, through the Files preview's
+  sanitised `paintMarkdown`); tool calls reuse the Live Context tool rows
+  (`ToolCallView.tsx`, `ToolBody.tsx`, `toolPayload.ts`), with diffs from
+  `diffText.ts`. A subagent's calls nest under its `Agent` call by
+  `parentToolCallId`; turns are separated; a permission request leaves a
+  marker where it was asked.
+- **Permission dock** (`PermissionDock.tsx`): the open dialogs, with one
+  button per option the dialog offers.
+- **Prompt box** (`PromptBox.tsx`): type and hold. Enter during a turn does
+  not interrupt it: the message is held and sent when the turn ends. Cancel
+  or Esc (while a turn runs and no completion list is open) asks the session
+  to stop the turn (`cancelTurn`). A held message goes back to the draft,
+  with a notice, when its turn was cancelled or the session ended
+  ("session ended"). A send the view cannot make yet (no session) keeps the
+  text as a draft with a notice.
+
+```mermaid
+flowchart LR
+    SS["daemon stream: structured attach"] --> SUB["subscribeStructured"]
+    SUB --> HK["useStructuredTranscript: applyItem once per frame"]
+    HK --> RD["transcript.ts reducer state"]
+    RD --> TV["transcript"]
+    RD --> HD["header: context meter"]
+    PEV["event skein://structured-permissions"] -.-> DK["permission dock"]
+    DK -.->|"permissions, permissionAnswer"| DM["daemon"]
+    PB["prompt box"] -->|"Enter, no turn active"| SP["sendPrompt: harness_send_prompt"]
+    PB -->|"Enter mid-turn"| HOLD["held message: usePromptHold"]
+    RD -->|"turn_ended"| HOLD
+    HOLD --> SP
+    SP --> GATE["daemon send gate"]
+    GATE -.->|"refused: retry at waiting or idle"| HOLD
+    PB -.->|"Cancel, Esc: cancelTurn"| DM
+```
+
+Caption: how the view consumes the stream and where its inputs go. Renders
+this section and the files named in it; non-normative, the text is
+authoritative. Dotted edges are the side channels: the dock's pull of
+dialogs and its answers, the gate's refusal and retry, and the Cancel push;
+solid edges are the stream and the prompt path.
+
+1. `useStructuredTranscript` subscribes with `subscribeStructured` and
+   applies the items to the reducer in `transcript.ts`, batched to one
+   render per animation frame. The reducer resets on `attached` and on
+   `started` (the rule in "What a client sees"), and tells replayed items
+   from live ones by the `live` marker.
+2. The transcript and the header both read that reducer state; the header's
+   context meter is the last `usage_update`.
+3. The dock does not read dialogs from the stream. On mount, and on each
+   `skein://structured-permissions` event for its harness, it asks
+   `permissions` for the list; a button press sends `permissionAnswer`. The
+   stream's `permission_request`/`permission_resolved` only place the marker
+   in the transcript.
+4. The prompt box sends through `sendPrompt` (`harness_send_prompt`), the
+   daemon's one deliverer, so the send gate applies. When the turn is over
+   (`turn_ended`) a held message is sent; if the gate refuses, it stays
+   queued with the reason and is retried when the phase becomes `waiting`
+   or `idle`.
+
+### Switching in the app
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant V as App view
+    participant D as skeind
+    U->>V: palette item or header button
+    V->>D: rooms execute: setHarnessFrontEnd
+    D->>D: record saved, reconcile sees the change
+    D->>D: stop the old front end
+    D->>D: start the other on the same Claude session
+    D-->>V: rooms-changed with the new frontEnd
+    V->>V: pane unmounts one view, mounts the other
+```
+
+Caption: the mode switch from the app. Renders "Switching a harness" and
+"Stop, restart, switch"; non-normative, the text is authoritative.
+
+The palette items (`paletteItems.ts`) and the header button call
+`setHarnessFrontEnd` (`useSetFrontEnd.ts`), which sends the room command. The
+palette has no confirm step, so while a turn is active (phase `running` or
+`permission`) its
+labels end in "— interrupts the running turn"; the header button shows its
+inline warning strip first. The
+daemon stops the running front end and starts the other on the same Claude
+session. The pane follows the record's `frontEnd` from `rooms-changed`, so
+it swaps views by itself: `HarnessPaneBody.tsx` renders `StructuredView` for
+`structured` and the terminal otherwise, and the unmounting view detaches.
+
+Limits of the view itself:
+
+- Replayed items carry no timestamps, so the time column is blank for them;
+  a turn's duration is shown only for turns seen live.
+- The adapter sends no `terminal` content for Bash. Output arrives as a text
+  content block (a `console` fence) on completion, in `rawOutput`, and in
+  `_meta.claudeCode.toolResponse` (`stdout`, `stderr`); the view shows it on
+  expand (`toolPayload.ts` prefers `toolResponse`, then `rawOutput`;
+  `layout.ts`). A `terminal` content item (none seen from this adapter)
+  would show only its id.
+- `config_option_update` and `session_info_update` are sent every session and
+  are not rendered (`QUIET_UNKNOWN_TAGS` in `transcript.ts`); any other
+  unknown tag renders a row with its raw JSON on expand.
+- A permission marker cannot say which option was chosen:
+  `permission_resolved` carries only the `requestId`.
+- Nothing from before this skeind session is shown (#946).
+- The mode and model pickers are disabled placeholders. The adapter's mode and
+  model info arrives as `config_option_update`, which the stream does not
+  model yet; #947 needs it.
 
 ## The `structured` requests
 
@@ -436,19 +559,17 @@ On Windows, 2026-12-11, adapter 0.117.0 and the installed Claude Code
 
 ## Limits
 
-- No view yet (#938). Updates are delivered and `app/src/structured/api.ts`
-  wraps the requests, but nothing renders them: a dialog can only be answered
-  through the request, and the pane shows the refusal text instead of a
-  terminal.
+- The view's own limits are listed under "The structured view".
 - The update log holds only the session started in this skeind, up to 4 MiB
   (`truncated` says the oldest were lost). A resumed conversation's earlier
   turns are not in it (`session/resume` replays nothing; #946).
 - The mode and model pickers have no data: `config_option_update` arrives
   only raw as `unknown`, and there is no set-mode or set-config request yet
   (#947).
-- A mounted pane does not change by itself when a harness is switched to
-  structured: it shows the refusal text when it next asks for the terminal
-  (UI is #938).
+- Known issue (#956): in the live check (claude-agent-acp
+  0.117.0, Windows) the first structured start after a switch took about 70 s
+  (a later restart, under 1 s), and a prompt sent during that start was lost.
+  The cause is not diagnosed; it is on the daemon side.
 - After a failed start the phase reads `exited`. The reason is in the
   daemon log, and is returned to a view that asks for the harness (how a
   pane shows it was not checked).
@@ -492,8 +613,10 @@ On Windows, 2026-12-11, adapter 0.117.0 and the installed Claude Code
   `room_store/commands.rs` the front-end command.
 - App side: `app/src-tauri/src/commands/structured.rs` (the five commands),
   `socket_link/forward.rs` (the stream arm), `app/src/structured/`
-  (`types.ts`, `api.ts`: `subscribeStructured` and the request wrappers).
-- Issues: #937 (this), #938 (the structured view; the stream is its
-  plumbing), #939 (the normalized harness update type). Recon:
+  (`types.ts`, `api.ts`: `subscribeStructured` and the request wrappers;
+  `StructuredView.tsx` and the files named in "The structured view";
+  `transcript.ts` the reducer); `app/src/useSetFrontEnd.ts` and
+  `paletteItems.ts` the switch.
+- Issues: #937 (this), #938 (the structured view and its stream), #939 (the normalized harness update type). Recon:
   [structured-harness-recon.md](structured-harness-recon.md). The agent API
   side: [agent-api.md](agent-api.md).

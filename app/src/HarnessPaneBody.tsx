@@ -10,6 +10,7 @@ import { mountKeyFor } from "./harnessMounts.ts";
 import { LiveTerminal } from "./LiveTerminal.tsx";
 import type { ShellClaimSink } from "./opencodeShellClaim.ts";
 import { mountKeyWithGen, useShellRespawnGen } from "./shellRespawn.ts";
+import { StructuredView } from "./structured/StructuredView.tsx";
 import type { Harness, Room } from "./types.ts";
 
 interface HarnessBodyProps {
@@ -108,6 +109,8 @@ export const HarnessPaneBody = ({
 	...body
 }: HarnessPaneBodyProps) => {
 	const h = body.harness;
+	if (h.frontEnd === "structured")
+		return <StructuredView room={room} harness={h} visible={body.visible} />;
 	if (HARNESS_KINDS[h.kind].capabilities.pty) return <HarnessBody {...body} roomId={room.id} />;
 	if (h.kind === "design") {
 		// Docked: the right pane owns the one pane for this id.
