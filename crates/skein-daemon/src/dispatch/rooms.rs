@@ -12,11 +12,11 @@ use super::{Dispatcher, blocking, json};
 
 pub(super) async fn dispatch(d: &Dispatcher, request: RoomsRequest) -> Response {
     match request {
-        // #731/#753: the first load that returns rooms also runs the boot
-        // preparation; see `BootResume`.
+        // #731/#785: the process's first load also normalises the stored
+        // rooms (`RoomStore::load_with`); see `RoomsLoader`.
         RoomsRequest::Load => {
-            let (db, store, boot) = (d.db.clone(), d.rooms.clone(), d.boot_resume.clone());
-            json(&blocking(move || boot.load_rooms(&db, &store)).await?)
+            let (db, store, loader) = (d.db.clone(), d.rooms.clone(), d.rooms_loader.clone());
+            json(&blocking(move || loader.load_rooms(&db, &store)).await?)
         }
         RoomsRequest::Apply {
             client_id,

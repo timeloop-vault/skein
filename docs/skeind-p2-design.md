@@ -31,7 +31,7 @@ paragraph above is the state at #583.
 | Spawn and kill of the PTY | Daemon since slice 3 (#731); before it, the frontend | `harness_runner/`: spawns from the stored record on first request, stops when the record goes. `useTerminalSpawn.ts` asks, attaches and detaches |
 | PTY output | Replaceable sink per PTY | `pty/sink_slot.rs`. No ring buffer in the daemon (#584); with no sink attached output is dropped |
 | Room and harness records | Daemon since slice 1 (#729); before it, the frontend saved wholesale | `RoomStore` (`room_store/`); clients sent mutations through `rooms_apply` (since #758 batch 5 the app sends room commands only). `db_save_rooms` and `roomsSaveScheduler.ts` are gone |
-| Boot resume | Daemon since slice 3 (#731); before it, the frontend | `boot_resume.rs`: launch migration, shell claims, a legacy opencode cmd cleanup (a fresh opencode port until #754); retried until it succeeds (#753), saved under origin `daemon-boot`. `useRoomsHydrate.ts` keeps the folder and identity gates |
+| Boot resume | Daemon since slice 3 (#731); before it, the frontend. Removed by #785 | Superseded by #785: no boot pass remains. `room_store/normalize.rs` normalises the stored records at the first fill, and `rooms_load.rs` (`RoomsLoader`) pokes the reconcile worker; see "Boot preparation removed (#785)". Until #785 it was `boot_resume.rs`: launch migration, shell claims, a legacy opencode cmd cleanup, saved under origin `daemon-boot`. `useRoomsHydrate.ts` keeps the folder and identity gates |
 | Adapters (Claude JSONL, opencode SSE, Hermes) | Daemon attaches them after a spawn (slice 3); the client still attaches its own Claude and opencode event channels, teed into the daemon's phase sink, for non-phase consumers (slice 4) | `harness_runner/adapters.rs`, `terminalSpawnAdapters.ts` |
 | Transition log (`harness_events`), action rows (`harness_actions`) | Daemon: action rows since slice 3, the transition log since slice 4 | `harness_phase/stream.rs`, `useHarnessActions.ts` |
 | Phase machine | Daemon since slice 4 (#732); before it, the frontend. The webview mirrors it | `harness_phase/`; `phaseMirror.ts`, `harnessActivity.ts`, `subagents.ts`, `backgroundTasks.ts` |
@@ -770,7 +770,7 @@ crates/skein-daemon/src/harness_runner/; the text is authoritative
 (non-normative).
 
 1. At the first successful rooms load of the daemon process, boot
-   preparation runs the launch migration per room, the shell-claim step and
+   preparation (removed by #785, see "Boot preparation removed (#785)") runs the launch migration per room, the shell-claim step and
    a legacy opencode `cmd` cleanup (a fresh opencode port until #754), and
    is retried until it succeeds (#753). It spawns nothing itself; since #759
    a finished load pokes the reconcile worker, which starts the open rooms'
@@ -803,8 +803,9 @@ crates/skein-daemon/src/harness_runner/; the text is authoritative
 
 ### Boot resume
 
-(#753 reduced this step; see "Boot preparation after #753". The rest of
-this section is the record of #731 as built.)
+(Superseded by #785: see "Boot preparation removed (#785)". #753 reduced
+this step; see "Boot preparation after #753". The rest of this section is
+the record of #731 as built.)
 
 `BootResume::load_rooms` (`boot_resume.rs`) wraps the rooms load. At the
 first successful load with at least one room in this daemon process it:
@@ -1011,6 +1012,10 @@ after a restart while `harness_actions` held rows (#740).
 
 ## Spawn-time argv (#752)
 
+(The launch table below names boot preparation and `migrate_launch`, both
+removed by #785: the first fill now normalises records, see "Boot
+preparation removed (#785)".)
+
 Since #752 the argv is derived when the harness spawns, not read from the
 stored `cmd`. `spawn_argv` (`harness_argv/spawn.rs`, pure) takes the
 record's `launch`, `kind`, `session_id` and `agent`, plus a session-exists
@@ -1112,6 +1117,9 @@ field-level write path and made `sessionId` daemon-owned, but `cmd` is
 still stored and client-written; see "Daemon-owned fields (#755)".
 
 ## Boot preparation after #753
+
+(Superseded by #785: the whole pass described here is gone, see "Boot
+preparation removed (#785)". This section is the record of #753 as built.)
 
 #753 reduced the once-per-process preparation that "Boot resume" above
 recorded as built in #731. `BootResume::load_rooms` still wraps every
@@ -1232,7 +1240,10 @@ on the exited pane, and the webview wrote `Harness.launch =
   Claude gets `--resume <sid>` when the session probe finds the
   transcript, and `--session-id <sid>` (a fresh conversation) otherwise.
   opencode needs a session, and the restart is refused without one.
-- A harness left in post-exit-shell mode comes back as its tool at daemon
+- (Since #785 the daemon-start half is the first-fill normalisation in
+  `room_store/normalize.rs`, not boot preparation; see "Boot preparation
+  removed (#785)". The rule and its result are the same.)
+  A harness left in post-exit-shell mode comes back as its tool at daemon
   start and at room unarchive (#745, user decision 2026-12-10, replacing
   the 2026-11-13 rule that boot and unarchive keep the shell). Boot
   preparation (`crates/skein-daemon/src/boot_resume.rs`) clears `launch` and
@@ -1269,6 +1280,10 @@ Renders this subsection, `app/src/harnessRestart.ts` and
 authoritative (non-normative).
 
 ## Daemon-owned fields (#755)
+
+(Boot preparation, its plan and the `daemon-boot` origin below were removed
+by #785; see "Boot preparation removed (#785)". The field-level edit path
+and the ownership table still stand.)
 
 Before #755 the daemon wrote a harness record by sending a whole-harness
 `PutHarness` through `apply`, and so did the client. Two writers that each
@@ -1327,6 +1342,11 @@ is authoritative (non-normative).
 
 ### Who writes what
 
+(Since #785 the "boot" entries in this table are the first-fill
+normalisation in `room_store/normalize.rs`: it writes `launch`, `shellClaim`
+and `cmd` on the first fill only, with no edit and no `daemon-boot` origin.
+See "Boot preparation removed (#785)".)
+
 | Field | Written by | How |
 | --- | --- | --- |
 | `sessionId` | The runner, after a spawn | `edit_harness`, origin `daemon-runner`; only if the stored id still equals what the spawn read, else the newer id is kept (logged) |
@@ -1357,6 +1377,8 @@ records them.
 
 ### Boot preparation as edits
 
+(Removed by #785; see "Boot preparation removed (#785)".)
+
 The plan is still computed outside the lock, from the snapshot the load
 returned (`boot_resume/plan.rs`, `BootPlan`). It is applied under the
 store lock, per harness, by `edit_harnesses` under origin `daemon-boot`.
@@ -1380,6 +1402,9 @@ logs how many harnesses went each way. The earlier non-atomic running
 check is gone, because the check now runs under the lock.
 
 ### Lock order
+
+(The boot barrier was removed by #785; see "Boot preparation removed
+(#785)".)
 
 The boot barrier comes first, then the store lock. Inside an edit the
 runner's `entries` and gate map are taken briefly, through `is_busy`,
@@ -1435,6 +1460,9 @@ the store and must not block.
   says what it saw, the daemon decides what the record becomes.
 
 ## Opencode port at spawn (#754)
+
+(Boot preparation's legacy cleanup named below is, since #785, part of the
+first-fill normalisation; see "Boot preparation removed (#785)".)
 
 An opencode v1 harness in tool mode needs a `--port`, because the daemon's
 SSE adapter and the post-exit shell follow find its event stream by that
@@ -1567,7 +1595,7 @@ the text is authoritative (non-normative).
 1. The webview still sends whole-record mutations through `rooms_apply`.
 2. `rooms_execute` takes a batch of commands. No webview code calls it yet.
 3. The four agent verbs send commands through `execute_all`.
-4. The runner write-back, boot preparation and the session report write
+4. The runner write-back, boot preparation (until #785) and the session report write
    field-level edits (`edit_harness`, `edit_harnesses`). Ensure with
    `run_shell` is one such edit, made by the runner.
 5. All of them meet at the store lock.
@@ -1746,7 +1774,8 @@ the webview.
   process restart one intent.
 - Boot preparation still writes `launch`, `shellClaim` and `cmd` by edit.
   The follow-up that removes that can rely on `RestartHarness` and
-  `run_shell` for the launch writes.
+  `run_shell` for the launch writes. (Done in #785: see "Boot preparation
+  removed (#785)".)
 
 ## Thin client G, batch 1 (#758, #775): launch and shell claim
 
@@ -1760,7 +1789,7 @@ daemon. `PROTO_VERSION` is 10 (eight new room commands, the table above; 11 sinc
 - The writers: `StartShell` (Enter on an exited pane; the webview no longer
   writes `launch`), `SetShellClaim` and `ReleaseShellClaim` (the #517
   follow), `RestartHarness`, `SetHarnessFrontEnd`, the ensure `run_shell`,
-  boot preparation and unarchive.
+  boot preparation (since #785: the first-fill normalisation) and unarchive.
 - `shellClaim` is in the structural key, so a claim change is written at
   once. #775 gap 2 (`release_events` reading a stale claim after a debounced
   save) is closed by that.
@@ -2423,7 +2452,7 @@ flowchart TD
 1. The webview action builds a room command and sends it with
    `rooms_execute`. The state does not change yet.
 2. The `RoomStore` applies it under its lock. Daemon-side edits (session
-   capture, boot preparation, agent verbs) reach the store the same way.
+   capture, agent verbs; boot preparation until #785) reach the store the same way.
 3. The store broadcasts `rooms-changed`, stamped with the per-daemon seq.
 4. The listener in `useRoomsProjection.ts` gives the event to
    `roomsProjection.apply`. While the page is hydrating the event is
@@ -2551,7 +2580,10 @@ Notes on the rules:
   what the spawn made, refuses (`room_archived`, `absent`, `stopped`) and
   removes the harness's `applied` entry, so the next wanted state starts it
   again.
-- The worker starts nothing until boot preparation has armed it:
+- (Since #785 `RoomsLoader` replaces `BootResume` and arms the worker
+  after every successful load, including one with no rooms; there is no
+  preparation to be done. See "Boot preparation removed (#785)".)
+  The worker starts nothing until boot preparation has armed it:
   `request_reconcile` (which `BootResume` calls once a load has left the
   preparation done) sets `starts_armed`, and a poke before that is dropped
   by the worker. So "nothing starts before a successful load and
@@ -2569,6 +2601,10 @@ Notes on the rules:
   start use, because a load must not wait for spawns.
 
 ### Daemon start
+
+(Since #785 the text below names `BootResume`, the boot barrier and the
+preparation; they are now `RoomsLoader` with no barrier and no preparation.
+See "Boot preparation removed (#785)".)
 
 D5 of docs/skeind-p2b-design.md: launching Skein continues where it left
 off. Every PTY harness of every open room starts with resume, with no client
@@ -2679,6 +2715,139 @@ restart and attach all record the spec under the spawn gate.
 - The #794 command group for the pty and the harness runner is now `ensure`
   (no restart flag), `stop` and `detach`. Restart and run state are
   `RoomCommand`s, not pty commands.
+
+## Boot preparation removed (#785)
+
+As built on 2026-12-15, part of the thin client epic (#751). Boot preparation
+(`boot_resume.rs`, #731, reduced by #753) is gone. Its job was to keep stored
+harness records honest after a restart. Nothing needs a separate pass for
+that: the records are normalised once, while the store fills.
+
+### What was removed
+
+- `boot_resume.rs`: `BootResume`, the #744 barrier mutex, `prepare_with`,
+  the #517 claim settle with its session probe and the origin `daemon-boot`.
+- `boot_resume/plan.rs`: the #755 per-harness `BootPlan` with its stale and
+  busy rules.
+- `migrate_launch` (`harness_argv/launch.rs`).
+
+No `rooms-changed` event with origin `daemon-boot` is emitted any more.
+Nothing rewrites stored harness records by edits at boot.
+
+### What exists now
+
+- `rooms_load.rs`: `RoomsLoader` (the old `BootResume`, renamed).
+  `load_rooms` runs `rooms::load_rooms`, then pokes the runner's reconcile
+  worker after EVERY successful load, including one with zero rooms (#956),
+  and never after a failed one. `Daemon::start_rooms` still runs it at
+  skeind start. `probe_session` moved to `resume.rs`; the spawn-time probe
+  uses it.
+- `room_store/normalize.rs`: `normalize_loaded`, pure and idempotent.
+  `RoomStore::load_with` runs it on the process's FIRST successful fill
+  only, under the store lock, before the rooms are installed. It covers all
+  rooms, archived ones too.
+
+The rules, per harness that has a `cmd`:
+
+| Record shape | What the first fill does | What spawns |
+| --- | --- | --- |
+| Claude, opencode or Hermes in shell mode: explicit `launch` shell, or the pre-#752 shape (a shell argv in `cmd`, no `launch`) | `return_to_tool`: `cmd` = `[program]`, `launch` and `shellClaim` cleared, `sessionId` kept | The tool, resumed if the spawn probe finds the session |
+| A `shellClaim` on a Claude, opencode or Hermes record not in shell mode | Clears the claim | The tool, as stored |
+| opencode in tool mode with `--port`, `--hostname` or `--continue` in `cmd` | Strips those arguments (`strip_legacy_opencode_args`, moved here) | The tool, on a port picked at spawn (#754) |
+| Anything else (other kinds, and a structured Claude harness, which has no shell launch to infer) | Nothing | As stored |
+
+The old pass only settled Claude and opencode claims. A Hermes claim on a
+tool-mode record is now cleared too. That is harmless, since claims are only
+written in shell mode.
+
+Changed rooms are written at once through the store's normal persistence. A
+failed write is logged and retried by the debounced write; it does not fail
+the load. There is no event and no revision bump, because no client has a
+baseline before the first fill. A later load in the same process never
+normalises, so a shell started with `StartShell` in this skeind survives a
+reload.
+
+```mermaid
+flowchart TD
+    A["sqlite rows"] --> B["RoomStore::load_with"]
+    B --> C{"first successful fill in this process?"}
+    C -->|yes| D["normalize_loaded under the store lock"]
+    C -->|no| E["install the rows as they are"]
+    D --> F["install the rooms"]
+    E --> G
+    F --> H["write changed rooms through normal persistence"]
+    H --> G["RoomsLoader pokes the reconcile worker"]
+    G --> I["worker starts the wanted harnesses"]
+    I --> J["spawn_argv derives the argv from the record"]
+```
+
+Figure 17: a rooms load after #785. Renders this section and
+crates/skein-daemon/src/{rooms_load.rs,room_store/normalize.rs}; the text is
+authoritative (non-normative).
+
+1. A rooms load reads the stored rows.
+2. On the first successful fill of the process, `normalize_loaded` fixes the
+   records under the store lock. Later fills skip this.
+3. The rooms are installed. Changed ones are written at once.
+4. `RoomsLoader` pokes the reconcile worker, with or without rooms.
+5. The worker starts each open room's wanted harnesses.
+6. `spawn_argv` derives the argv from the record (see "Spawn-time argv
+   (#752)").
+
+### Why at first read
+
+The user chose between three options on 2026-12-15: normalise at first read,
+normalise at spawn, or a one-time db migration plus spawn. First read won
+because it runs under the store lock before any client or harness exists.
+That removes the barrier, the plan and the race handling. Normalising at
+spawn would need the runner to remember which shells it started, and the
+send gate, the permission hook gate and the webview would read a stale shell
+mode until a spawn.
+
+It is safe because `spawn_argv` does not read a tool kind's stored `cmd` tail
+and decides shell or tool only from the explicit `launch`. A record with no
+`launch` or with legacy opencode arguments already spawned correctly. (The
+restart, resume and return-to-tool paths still go through
+`effective_shell_argv`, which infers a shell from `cmd[0]`; see "Known
+limits".) The normalisation keeps the
+stored record honest for the other readers: the send gate, the permission
+hook gate and the webview's mount key.
+
+### No longer guaranteed, no longer needed
+
+- A load that waits for another load's preparation (the barrier). There is no
+  preparation to wait for.
+- The origin `daemon-boot` and the `rooms-changed` event it produced.
+- The stale and busy rules of the plan. The normalisation runs before any
+  harness exists in this process, so no harness can be running or edited
+  meanwhile.
+- A session probe at load. Whether a shell claim is live no longer matters:
+  the session id is kept and the spawn probes it (`harness_argv/spawn.rs`).
+
+### Known limits
+
+- Records still change at skeind start, in the read path. The change is
+  written before any client can see a baseline, but it is a write inside a
+  load.
+- A failed write is only logged. The debounced write retries it, so a crash
+  before that leaves the old record, and the next first fill normalises it
+  again (the rules are idempotent).
+- `effective_shell_argv`'s legacy inference (a shell argv in `cmd`, no
+  `launch`) stays as a fallback for records the first fill did not see, such
+  as one that arrives through a client put.
+
+### Live checks
+
+Use an isolated dev or e2e profile (docs/e2e-dev-driving.md) over a COPY of
+an old `skein.db`, never the daily one.
+
+- A harness left in its post-exit shell comes back as its tool after a
+  skeind restart.
+- A harness with a shell claim resumes the claimed session.
+- An opencode harness with an old stored `cmd` starts and reports a port.
+- Enter on an exited pane, then reload the webview: the shell stays.
+- A profile with zero rooms still starts a harness added afterwards.
+- The log shows no "boot resume" lines.
 
 ## Slice 4 as built (#732)
 

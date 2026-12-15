@@ -133,7 +133,7 @@ with a higher seq. Each snapshot holds this in its own way:
 - Rooms. `RoomStore` emits `rooms-changed` under the store lock, and
   `RoomStore::snapshot()` reads the rooms and `current_seq()` under one
   acquisition of the same lock. `LoadOutcome.seq` is taken the same way
-  when a load installs its rooms, and `boot_resume.rs` returns it with
+  when a load installs its rooms, and `rooms_load.rs` returns it with
   the rooms. `db_load_rooms` passes it to the webview;
   `roomsProjection.ts` keeps it as a watermark and drops queued or late
   events at or below it (`useRoomsHydrate.ts` and `useRoomsProjection.ts`

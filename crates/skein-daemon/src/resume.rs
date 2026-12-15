@@ -279,6 +279,42 @@ pub fn claude_transcript_stat(
     stat_transcript(&claude::session_jsonl_path(&home, cwd, session_id))
 }
 
+/// The real "does this harness's session still exist" probe, used by the
+/// runner's spawn-time derivation (#752). Runs on a blocking thread, so the
+/// async probes are driven with the ambient runtime handle; with none, the
+/// probe errors (the spawn treats it as unknown and never resumes, #846).
+/// Hermes without a `spawn_env` reads as "can't tell" (`Ok(true)`).
+///
+/// # Errors
+/// No ambient runtime, or the underlying probe failed.
+pub fn probe_session(
+    spawn_env: Option<&crate::spawn_env::state::SpawnEnvState>,
+    h: &skein_proto::rooms::Harness,
+) -> Result<bool, String> {
+    use skein_proto::harness_kind::HarnessKind;
+
+    let sid = h.session_id.clone().unwrap_or_default();
+    let handle = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
+    match HarnessKind::from_name(&h.kind) {
+        Some(HarnessKind::Claude) => handle.block_on(claude_session_exists(sid)),
+        // Either table: the stored `opencode_version` is only the last spawn's
+        // result, so the version-exact check is the spawn's (#679).
+        Some(HarnessKind::Opencode) => handle
+            .block_on(opencode_session_presence(sid))
+            .map(SessionPresence::any),
+        Some(HarnessKind::Hermes) => {
+            let Some(env) = spawn_env else {
+                return Ok(true);
+            };
+            let settings = env.snapshot();
+            let profile = h.hermes_profile.clone();
+            let resolve = move || -> Option<PathBuf> { profile_db(&settings, profile.as_deref()) };
+            handle.block_on(hermes_session_exists(resolve, sid))
+        }
+        _ => Ok(true),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

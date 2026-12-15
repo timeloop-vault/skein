@@ -21,9 +21,6 @@
 //! on it, and the observer must not wait for a seconds-long spawn either.
 //! What it may miss (an `ensure_running` that has not recorded its entry yet)
 //! `ensure_running` repairs itself by re-checking the records afterwards.
-//! `is_busy` may be called under the store lock: it takes `entries` and the
-//! gate map only briefly and only try-locks a gate; no runner code holds
-//! `entries` or the gate map while calling the store.
 
 mod adapters;
 mod client_input;
@@ -64,7 +61,6 @@ use self::phase_tap::RunnerObserver;
 use self::structured::StructuredState;
 use crate::agent_endpoint::AgentApiEndpoint;
 use crate::agents::AgentListDto;
-use crate::boot_resume::probe_session;
 use crate::db::Database;
 use crate::harness_actions_hermes::HermesActionsManager;
 use crate::harness_argv::runs_its_tool;
@@ -78,6 +74,7 @@ use crate::opencode_sidecar::{OnExit, OpencodeSidecarManager};
 use crate::pty::command::{PtySpawnArgs, PtySpawnDeps, PtySpawnResult, pty_spawn_with_sink};
 use crate::pty::opencode::pick_free_port;
 use crate::pty::{AttachOutcome, ExitRecord, PtyEvent, PtyManager, PtyObserver};
+use crate::resume::probe_session;
 use crate::room_store::RoomStore;
 use crate::spawn_env::state::SpawnEnvState;
 use crate::stream_sink::StreamSink;
@@ -210,7 +207,7 @@ pub struct HarnessRunner {
     applied: Mutex<HashMap<String, RunSpec>>,
     /// Wakes the reconcile worker.
     poke: Arc<Poke>,
-    /// Set by `request_reconcile` (boot preparation done); until then the
+    /// Set by `request_reconcile` (the rooms load is done); until then the
     /// worker starts nothing. Stops and `reconcile_now` are unaffected.
     starts_armed: std::sync::atomic::AtomicBool,
     /// Set once by `begin_shutdown` (#798), never cleared: nothing starts.
@@ -338,19 +335,6 @@ impl HarnessRunner {
             .lock()
             .get(harness_id)
             .map(|r| r.pty_id.clone())
-    }
-
-    /// Is the harness up or being started right now? True when the runner
-    /// holds an entry for it, or when its spawn gate is held (a spawn or stop
-    /// in flight: the record it read must not be rewritten under it). Never
-    /// blocks and creates no gate.
-    #[must_use]
-    pub fn is_busy(&self, harness_id: &str) -> bool {
-        if self.entries.lock().contains_key(harness_id) || self.structured.contains(harness_id) {
-            return true;
-        }
-        let gate = self.spawns.lock().get(harness_id).cloned();
-        gate.is_some_and(|g| g.try_lock().is_none())
     }
 
     /// Record a client's session observation field-level (#755); see
@@ -807,7 +791,7 @@ impl HarnessRunner {
     }
 
     /// Test-only: stop (or resume) the worker's own starts. Resuming also
-    /// arms it, as a finished boot preparation would.
+    /// arms it, as a finished rooms load would.
     #[cfg(test)]
     pub(crate) fn pause_worker(&self, paused: bool) {
         if !paused {

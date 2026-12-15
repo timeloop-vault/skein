@@ -118,7 +118,7 @@ fn a_second_start_and_a_client_load_start_nothing_new() {
 
     fx.daemon.start_rooms().unwrap();
     fx.daemon
-        .boot_resume
+        .rooms_loader
         .load_rooms(&fx.daemon.db, &fx.daemon.rooms)
         .unwrap();
     // A pass of the worker after the pokes; `reconcile_now` is the same pass

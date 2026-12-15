@@ -1,12 +1,11 @@
-//! The derived argv (#752) against what boot preparation leaves in the
-//! store: no spawn path may depend on the boot rewrite having run, and the
-//! probe, launch-mode and port rules hold at the runner's seams.
+//! The derived argv (#752) against what the load-time normalisation leaves
+//! in the store: no spawn path may depend on the load-time normalisation
+//! having run, and the probe, launch-mode and port rules hold at the runner's
+//! seams. Records from older versions through the real load: `old_records`.
 
 use skein_proto::rooms::{LaunchMode, OpencodeVersion};
 
 use super::*;
-use crate::boot_resume::plan::BootPlan;
-use crate::boot_resume::{BOOT_ORIGIN, prepare_with};
 use crate::harness_kind::HarnessKind;
 use crate::harness_runner::gates::SpawnPlan;
 
@@ -30,71 +29,40 @@ fn as_json(h: &Harness) -> Value {
     serde_json::to_value(h).unwrap()
 }
 
-/// What the daemon does at the first rooms load: prepare the stored rooms and
-/// write the plan through the store's field-level edit, as boot does (#755).
-fn boot_prepare(fx: &Fx, probe: impl Fn(&Harness) -> Result<bool, String>) {
-    let before = fx.daemon.rooms.rooms();
-    let out = prepare_with(before.clone(), probe, |_| false);
-    let plan = BootPlan::new(&before, &out);
-    if !plan.is_empty() {
-        fx.daemon
-            .rooms
-            .edit_harnesses(BOOT_ORIGIN, |_room, h| {
-                if let Some(p) = plan.get(&h.id) {
-                    p.apply(h, false);
-                }
-            })
-            .unwrap();
-    }
-}
-
 #[test]
-fn a_legacy_shell_record_goes_through_boot_and_spawns_the_tool() {
-    // Claude kind, no `launch`, a stored cmd that is a shell: pre-#752 shape.
-    // #745: boot migrates it and returns it to its tool, keeping the id.
-    let fx = fx_with(harness("h1", "claude", Some(shell_cmd()), Some(SID)));
-    assert_eq!(stored(&fx).launch, None);
-    boot_prepare(&fx, |_| Ok(true));
-    let h = stored(&fx);
-    assert_eq!(h.launch, None);
-    assert_eq!(h.cmd, Some(sv(&["claude"])));
-    assert_eq!(h.session_id.as_deref(), Some(SID), "boot keeps the id");
-
-    fx.runner().set_stand_in(shell_cmd());
-    fx.runner().set_session_probe(Arc::new(|_| Ok(true)));
-    assert!(fx.ensure(false, None).unwrap().started);
-    assert_eq!(
-        fx.runner().spawned_argv(),
-        vec![sv(&["claude", "--resume", SID])]
-    );
-    assert_eq!(stored(&fx).session_id.as_deref(), Some(SID));
-}
-
-#[test]
-fn a_claude_record_resumes_with_or_without_boot_preparation() {
-    for boot in [true, false] {
-        let fx = fx_with(harness(
+fn a_claude_record_resumes_whether_or_not_the_load_normalised_it() {
+    // A record created in this process was never through the first-fill
+    // normalisation; a stored one was (see `old_records`). Same argv.
+    let record = || {
+        harness(
             "h1",
             "claude",
             Some(sv(&["claude", "--session-id", SID])),
             Some(SID),
-        ));
+        )
+    };
+    let created = fx_with(record());
+    let cold = Fx::new();
+    cold.daemon
+        .db
+        .write_room_rows(&[room("r1", &cold.work, vec![record()])], &[], None)
+        .unwrap();
+    let cold = cold.restarted();
+    crate::rooms::load_rooms(&cold.daemon.db, &cold.daemon.rooms).unwrap();
+
+    for (fx, how) in [(&created, "created"), (&cold, "loaded")] {
         fx.runner().set_stand_in(shell_cmd());
         fx.runner().set_session_probe(Arc::new(|_| Ok(true)));
-        if boot {
-            boot_prepare(&fx, |_| Ok(true));
-            assert_eq!(
-                stored(&fx).cmd,
-                Some(sv(&["claude", "--session-id", SID])),
-                "boot leaves a Claude cmd and its session id as stored"
-            );
-            assert_eq!(stored(&fx).session_id.as_deref(), Some(SID));
-        }
+        assert_eq!(
+            stored(fx).cmd,
+            Some(sv(&["claude", "--session-id", SID])),
+            "{how}: a Claude cmd and its session id stay as stored"
+        );
         fx.ensure(false, None).unwrap();
         assert_eq!(
             fx.runner().spawned_argv(),
             vec![sv(&["claude", "--resume", SID])],
-            "boot preparation ran: {boot}"
+            "{how}"
         );
     }
 }

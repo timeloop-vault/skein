@@ -215,18 +215,20 @@ will tell you:
     │                                #   reconcile on RoomStore::observe; #759 desired.rs: RunSpec,
     │                                #   the applied map, a two-way reconcile whose starts run on
     │                                #   the `skein-runner-reconcile` worker, and
-    │                                #   `Daemon::start_rooms` (load + boot preparation, then
-    │                                #   the worker starts open rooms' wanted harnesses at
-    │                                #   daemon start), boot_resume (the
-    │                                #   retryable boot preparation, #753: launch, shell claim,
-    │                                #   legacy opencode cmd cleanup, #754; spawns nothing itself — the reconcile
-    │                                #   `start_rooms` runs at skeind start (#800) does; plan.rs,
-    │                                #   #755, applies it as per-harness edits)
+    │                                #   `Daemon::start_rooms` (a rooms load at skeind start (#800),
+    │                                #   then the worker starts open rooms' wanted harnesses),
+    │                                #   rooms_load.rs (`RoomsLoader`: the load, then a poke of
+    │                                #   the worker after every successful one, zero rooms too;
+    │                                #   #785 replaced boot_resume, the boot preparation pass,
+    │                                #   with room_store/normalize.rs: `normalize_loaded` runs
+    │                                #   on the first fill only, under the store lock, and
+    │                                #   returns shell-mode harnesses to their tool, clears stray
+    │                                #   shell claims, strips legacy opencode args)
     │                                #   and pty/sink_slot (the replaceable raw output sink;
     │                                #   #850: on Windows it answered ConPTY's first cursor query;
     │                                #   deleted in #810)
     │                                #   #752 added harness_argv/spawn.rs (`spawn_argv`) and
-    │                                #   launch.rs (`migrate_launch`): `ensure_running` derives
+    │                                #   launch.rs (`migrate_launch`, removed by #785): `ensure_running` derives
     │                                #   the argv at spawn from kind, session id, a spawn-time
     │                                #   session-exists probe, agent and `Harness.launch`
     │                                #   #732 added harness_phase/ (the pure PhaseMachine,
@@ -975,7 +977,7 @@ will tell you:
   cleared, `restartGen` bumped, running), `SetShellClaim` /
   `ReleaseShellClaim` (the #517 follow; the former also writes `sessionId`
   and is refused `not_in_shell` outside shell mode), `RestartHarness`,
-  `SetHarnessFrontEnd`, the ensure's `run_shell`, boot preparation and
+  `SetHarnessFrontEnd`, the ensure's `run_shell`, the first-fill normalisation (#785) and
   unarchive. The webview sends `cmd` only inside the new record of
   `AddHarness` / `CreateRoom` (#754; since #758 batch 2 not at unarchive, since
   batch 3 not through `PutHarness`); the spawn still needs it for PTY records. **Per-room revision and
@@ -1080,29 +1082,31 @@ will tell you:
   in the spawn result, #679), never `--continue`, and the shell argv when
   `Harness.launch` is a shell (Enter on an exited pane sends `StartShell`, which
   sets it and leaves `cmd` alone; Restart harness clears it, and since #768
-  is allowed on an exited harness; boot clears it for a tool harness that
-  is not running, #745, and the daemon's unarchive returns a harness left
-  in a shell to its tool, #758).
-  Boot preparation is the daemon's too (`boot_resume.rs`, reduced by
-  #753): every rooms load takes a mutex, and the first load that returns
-  a room prepares it, once it succeeds (a failure is logged, that load
-  returns the unprepared rooms and the next one retries, skipping
-  running harnesses). It runs `migrate_launch` (fills `launch` for old
-  records), settles each #517 shell claim (a live claim goes back to its
-  tool with the claimed session; a dead or absent one is removed and a
-  non-running harness in shell mode returns to its tool too, #745) and strips `--port`, `--hostname` and
-  `--continue` from a legacy stored opencode cmd (#754; boot picks no
-  port). The opencode port is picked at spawn (`SpawnPlan::from_record`,
+  is allowed on an exited harness; the daemon's first fill returns a tool
+  harness left in a shell to its tool, #745, #785, and so does unarchive,
+  #758).
+  There is no boot preparation pass (#785 removed `boot_resume.rs`, its
+  barrier, plan and the `daemon-boot` origin). `RoomStore::load_with` runs
+  `normalize_loaded` (`room_store/normalize.rs`) on the process's first
+  successful fill only, under the store lock, before the rooms are
+  installed: a Claude/opencode/Hermes harness in shell mode (explicit
+  `launch`, or the pre-#752 shell argv in `cmd`) goes back to its tool
+  (`cmd` = the program, `launch` and `shellClaim` cleared, `sessionId`
+  kept), a shell claim on a record not in shell mode is cleared, and
+  `--port`, `--hostname` and `--continue` are stripped from a legacy
+  opencode cmd (#754). All rooms, archived too; changed rooms are written
+  at once, a failed write is logged and retried by the debounced write.
+  No event, no revision bump, no session probe: the spawn probes the kept
+  session id. Later loads never normalise, so a shell from `StartShell`
+  survives a reload. `RoomsLoader` (`rooms_load.rs`) wraps the load and
+  pokes the reconcile worker after every successful one, with zero rooms
+  too. The opencode port is picked at spawn (`SpawnPlan::from_record`,
   `PortPicker`) and reported in the spawn result
   (`PtySpawnResult.opencodePort`, kept in the runner's running entry);
   a failed pick spawns without `--port`. A stored opencode cmd is
   `opencode` plus `--session`/`--agent`. Stale session ids are the
   spawn's business (it probes and writes the id back, a field-level edit
-  since #755), so boot no longer
-  drops them, mints Claude ids or writes resume forms. It saves under
-  origin `daemon-boot`, per harness under the store lock and skipping a
-  record that changed since its snapshot (#755). Boot preparation itself
-  spawns nothing; since #759 the reconcile is two-way
+  since #755). Since #759 the reconcile is two-way
   (`harness_runner/desired.rs`): at daemon start (no client needed,
   `Daemon::start_rooms`) and after later loads the daemon starts each open
   room's harnesses whose record wants them running, at 24x80 until a view

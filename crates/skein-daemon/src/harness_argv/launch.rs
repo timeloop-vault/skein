@@ -1,11 +1,13 @@
 //! The launch mode of a stored harness (#752): its tool, or the post-exit
 //! shell the user chose with Enter. `shell_argv` reads the explicit field;
-//! `infer_launch`/`migrate_launch` are the one-time migration that fills it
-//! in for records written before it existed, using the old test (is
-//! `cmd[0]` the kind's own program?) exactly as `resume_harness` does.
+//! `infer_launch` is the legacy reading for records written before it
+//! existed, using the old test (is `cmd[0]` the kind's own program?) exactly
+//! as `resume_harness` does. Nothing writes the inferred mode back any more
+//! (#785): `effective_shell_argv` falls back to it, and the load-time
+//! normalisation (`room_store::normalize`) returns such a record to its tool.
 
 use skein_proto::harness_kind::HarnessKind;
-use skein_proto::rooms::{Harness, LaunchMode, Room};
+use skein_proto::rooms::{Harness, LaunchMode};
 
 /// The shell argv the harness runs, only when its launch mode is `Shell`
 /// (whatever `cmd` holds).
@@ -49,8 +51,7 @@ pub fn infer_launch(h: &Harness) -> Option<LaunchMode> {
 }
 
 /// The shell argv the harness is in, owned: the explicit `Shell` launch mode,
-/// or (the legacy, un-migrated arm, kept as the migration fallback for a
-/// record `migrate_launch` has not reached yet) the argv `infer_launch`
+/// or (the legacy arm, for a record with no `launch`) the argv `infer_launch`
 /// derives from `cmd[0]` not being the kind's own program.
 #[must_use]
 pub fn effective_shell_argv(h: &Harness) -> Option<Vec<String>> {
@@ -89,17 +90,4 @@ pub fn return_to_tool(h: &mut Harness) -> bool {
     h.launch = None;
     h.shell_claim = None;
     true
-}
-
-/// Fill in `launch` on every harness that needs it. Touches nothing else;
-/// returns whether anything changed. Idempotent.
-pub fn migrate_launch(room: &mut Room) -> bool {
-    let mut changed = false;
-    for h in &mut room.harnesses {
-        if let Some(mode) = infer_launch(h) {
-            h.launch = Some(mode);
-            changed = true;
-        }
-    }
-    changed
 }

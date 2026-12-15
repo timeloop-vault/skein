@@ -128,7 +128,7 @@ impl HarnessRunner {
     /// applied, without waiting for it (the daemon's start-up, and a client's
     /// rooms load, which must not wait for spawns). Stops nothing.
     pub fn request_reconcile(&self) {
-        // Boot preparation is done: from now on the worker may start things.
+        // The rooms load is done: from now on the worker may start things.
         self.starts_armed
             .store(true, std::sync::atomic::Ordering::SeqCst);
         self.poke.poke();

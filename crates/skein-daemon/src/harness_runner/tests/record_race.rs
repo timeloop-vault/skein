@@ -253,63 +253,6 @@ fn a_report_for_an_unknown_harness_changes_nothing() {
 }
 
 #[test]
-fn is_busy_tracks_the_gate_and_the_entry() {
-    let fx = claude_fx(None);
-    assert!(!fx.runner().is_busy("h1"));
-
-    let seen = Arc::new(Mutex::new(None));
-    let (runner, slot) = (Arc::clone(fx.runner()), Arc::clone(&seen));
-    mid_spawn(&fx, move || {
-        *slot.lock() = Some((runner.is_busy("h1"), runner.pty_id("h1").is_some()));
-    });
-    fx.ensure(false, None).unwrap();
-    assert_eq!(*seen.lock(), Some((true, false)), "gate held, no entry yet");
-    assert!(fx.runner().is_busy("h1"), "the entry exists");
-
-    assert!(fx.runner().stop_harness("h1"));
-    assert!(!fx.runner().is_busy("h1"));
-}
-
-// The lock-order claim in harness_runner/mod.rs's module doc: boot's busy
-// check runs under the store lock and the spawn's write-back takes the store
-// lock after the gate, so `is_busy` must never wait on the gate. This is the
-// real wiring: `edit_harnesses` + `is_busy` while a spawn holds the gate.
-#[test]
-fn boot_busy_check_under_the_store_lock_does_not_block_a_spawn() {
-    let fx = claude_fx(None);
-    fx.create(room(
-        "r2",
-        &fx.work,
-        vec![harness(
-            "h2",
-            "claude",
-            Some(vec!["claude".to_owned()]),
-            None,
-        )],
-    ));
-    let (store, runner) = (Arc::clone(&fx.daemon.rooms), Arc::clone(fx.runner()));
-    let seen = Arc::new(Mutex::new(Vec::new()));
-    let slot = Arc::clone(&seen);
-    mid_spawn(&fx, move || {
-        let mut out = Vec::new();
-        store
-            .edit_harnesses("test", |_, h| {
-                out.push((h.id.clone(), runner.is_busy(&h.id)));
-            })
-            .unwrap();
-        *slot.lock() = out;
-    });
-    fx.ensure(false, None).unwrap();
-    let seen = seen.lock().clone();
-    assert!(seen.contains(&("h1".to_owned(), true)), "{seen:?}");
-    assert!(seen.contains(&("h2".to_owned(), false)), "{seen:?}");
-    assert!(
-        stored(&fx).session_id.is_some(),
-        "the minted id was written"
-    );
-}
-
-#[test]
 fn write_back_keeps_a_newer_id_over_a_non_blank_stored_one() {
     let fx = claude_fx(Some("old"));
     assert_eq!(

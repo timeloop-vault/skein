@@ -197,9 +197,9 @@ pub async fn create_room(client: &Client, room: serde_json::Value) {
             .expect("room mutation");
     let applied = apply(client, mutation).await;
     assert_eq!(applied["skipped"], serde_json::json!([]));
-    // The daemon arms its harness starts at the first load that returns a
-    // room (boot preparation does not count an empty load), so a client that
-    // created the first room reloads, as the app does.
+    // The daemon starts a room's harnesses on a rooms load after the room
+    // exists, so a client that created the first room reloads, as the app
+    // does.
     assert_eq!(load_rooms(client).await["rooms"][0]["id"], room_id);
 }
 
