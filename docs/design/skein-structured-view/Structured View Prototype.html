@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Skein: structured view prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+<style>
+  html, body { margin: 0; padding: 0; height: 100%; }
+  body { font-family: "Inter", system-ui, sans-serif; background: #0d0e10; color: #e8e6df; overflow: hidden; }
+  #root { height: 100vh; width: 100vw; min-width: 1280px; }
+
+  :root {
+    --sk-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --sk-sans: "Inter", system-ui, sans-serif;
+    --cfs: 12px;
+  }
+
+  /* Tokens copied from app/src/tokens.css so values match the shipped app. */
+  .sk-dark {
+    --bg-0: #0d0e10; --bg-1: #131418; --bg-2: #181a1f; --bg-3: #20232a;
+    --line: rgba(255,255,255,0.06); --line-strong: rgba(255,255,255,0.12);
+    --fg-0: #e8e6df; --fg-1: #b6b3aa; --fg-2: #7a786f; --fg-3: #4a4944;
+    --accent: #c96442;
+    --ok: #7aa37f; --warn: #d4a657; --err: #c97163; --waiting: #8a96c9;
+    --st-running: #6cb585; --st-waiting: #e0ad48; --st-permission: #e0863a;
+    --st-idle: #82807a; --st-error: #dd685a;
+    --diff-add: rgba(122,163,127,0.18); --diff-del: rgba(201,113,99,0.16);
+    --bg-card: #14161b;
+    --syn-keyword: #c97163; --syn-fn: #d4a657; --syn-string: #7aa37f;
+    --syn-number: #b08bd4; --syn-comment: #4a4944;
+  }
+  .sk-light {
+    --bg-0: #f5f3ee; --bg-1: #faf8f3; --bg-2: #ffffff; --bg-3: #ece9e1;
+    --line: rgba(20,18,14,0.07); --line-strong: rgba(20,18,14,0.14);
+    --fg-0: #1a1814; --fg-1: #4a4740; --fg-2: #7a766c; --fg-3: #b0aca0;
+    --accent: #b8513a;
+    --ok: #547f5b; --warn: #a87a2c; --err: #a64f3f; --waiting: #5a6aa0;
+    --st-running: #3f8a5a; --st-waiting: #b07d1f; --st-permission: #b0611f;
+    --st-idle: #8a877e; --st-error: #c0503f;
+    --diff-add: rgba(84,127,91,0.14); --diff-del: rgba(166,79,63,0.12);
+    --bg-card: #ffffff;
+    --syn-keyword: #a64f3f; --syn-fn: #8a6420; --syn-string: #4a7050;
+    --syn-number: #7a4fa0; --syn-comment: #9b9789;
+  }
+</style>
+<link rel="stylesheet" href="sv.css" />
+<link rel="stylesheet" href="sv-transcript.css" />
+<link rel="stylesheet" href="sv-controls.css" />
+</head>
+<body>
+<div id="root"></div>
+
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+
+<!-- Sample data. Order matters: util first, then pieces, then the assembly. -->
+<script type="text/babel" src="sv-data-util.jsx"></script>
+<script type="text/babel" src="sv-data-history.jsx"></script>
+<script type="text/babel" src="sv-data-tree.jsx"></script>
+<script type="text/babel" src="sv-data-misc.jsx"></script>
+<script type="text/babel" src="sv-data.jsx"></script>
+<!-- Transcript. -->
+<script type="text/babel" src="sv-markdown.jsx"></script>
+<script type="text/babel" src="sv-diff.jsx"></script>
+<script type="text/babel" src="sv-toolrows.jsx"></script>
+<script type="text/babel" src="sv-transcript.jsx"></script>
+<!-- Step 2 seams: header, permission dock, prompt box. -->
+<script type="text/babel" src="sv-controls.jsx"></script>
+<script type="text/babel" src="sv-header.jsx"></script>
+<script type="text/babel" src="sv-permission.jsx"></script>
+<script type="text/babel" src="sv-prompt.jsx"></script>
+<script type="text/babel" src="sv-terminal.jsx"></script>
+<script type="text/babel" src="sv-plan.jsx"></script>
+<script type="text/babel" src="sv-app.jsx"></script>
+</body>
+</html>
