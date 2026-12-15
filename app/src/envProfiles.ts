@@ -149,24 +149,19 @@ export const finalRenames = (renames: Renames, savedNames: readonly string[]): R
 	return out;
 };
 
-/** Point every per-harness override at a renamed profile's new name. */
-export const renameHarnessProfiles = <
-	R extends { harnesses: { envProfile?: string | undefined }[] },
->(
-	rooms: R[],
+/** Every harness whose `envProfile` is a renamed profile, with its new name
+ *  (#758 batch 3: sent as `patchHarness`, not written locally). */
+export const harnessProfileRenames = (
+	rooms: { id: string; harnesses: { id: string; envProfile?: string | undefined }[] }[],
 	renames: Renames,
-): R[] => {
-	if (Object.keys(renames).length === 0) return rooms;
-	return rooms.map((r) =>
-		r.harnesses.some((h) => h.envProfile !== undefined && hasKey(renames, h.envProfile))
-			? {
-					...r,
-					harnesses: r.harnesses.map((h) =>
-						h.envProfile !== undefined && hasKey(renames, h.envProfile)
-							? { ...h, envProfile: renames[h.envProfile] }
-							: h,
-					),
-				}
-			: r,
-	);
+): { roomId: string; harnessId: string; envProfile: string }[] => {
+	const out: { roomId: string; harnessId: string; envProfile: string }[] = [];
+	for (const r of rooms) {
+		for (const h of r.harnesses) {
+			if (h.envProfile === undefined || !hasKey(renames, h.envProfile)) continue;
+			const envProfile = renames[h.envProfile];
+			if (envProfile !== undefined) out.push({ roomId: r.id, harnessId: h.id, envProfile });
+		}
+	}
+	return out;
 };

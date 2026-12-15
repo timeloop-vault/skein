@@ -1676,8 +1676,10 @@ from its own clock; the verb no longer reads one.
 `lib.rs`. The webview calls it for `RestartHarness` and, since #758 batch 1,
 for `StartShell`, `SetShellClaim` and `ReleaseShellClaim`; its other writes
 still go through `rooms_apply`. (Since #758 batch 2 it also sends the room
-lifecycle commands, see that section; harness lifecycle and view fields
-still go through `rooms_apply`.)
+lifecycle commands, see that section. Since batch 3 it sends `AddHarness`,
+`CloseHarness`, `RenameHarness`, `ReorderHarnesses` and `PatchHarness` too;
+`activeHarnessId`, attention, pending notifications and todos still go
+through `rooms_apply`.)
 
 ### Run shell as an ensure option
 
@@ -1775,7 +1777,7 @@ daemon. `PROTO_VERSION` is 10 (eight new room commands, the table above).
   exist but have no client caller yet; they are for batches 2 to 5.
   (Since batch 2: the room lifecycle is on commands, `DeleteRoom`,
   `SetRoomRetired` and `RepointRoom` have callers, and unarchive no longer
-  writes `cmd`. `RenameHarness` and `SetActiveHarness` still have none.)
+  writes `cmd`. `RenameHarness` and `SetActiveHarness` still have none. Batch 3 gave `RenameHarness` a caller.)
 
 Figure: the room-write path for this domain, before and after. Renders the
 text above; the text is authoritative.
@@ -1896,7 +1898,8 @@ FAILED `git_inspect_folder` keeps the old root.
   can send the old value back once (`roomsSync.ts`). Commands drain the sync
   first, which makes it rare.
 - Still on the legacy path: harness lifecycle and view-like fields (batches
-  3 and 4), the hydrate installs, and `cmd` at harness create.
+  3 and 4), the hydrate installs, and `cmd` at harness create. (Batch 3
+  moved the harness lifecycle and `cmd`; see the next section.)
 - Reopening treats a `not_archived` refusal as "already open" and just
   focuses the room.
 
@@ -1928,6 +1931,165 @@ flowchart TD
    `rooms_list` and goes round again, up to three attempts.
 6. The legacy `rooms_apply` path still reaches the store for the fields that
    have not moved (dashed).
+
+## Thin client G, batch 3 (#758): harness lifecycle
+
+The webview's harness-lifecycle writes no longer touch `rooms` locally. Each
+sends a room command through `rooms_execute`, and the state follows
+`skein://rooms-changed`, with no optimistic echo (as in batch 2).
+`PROTO_VERSION` stays 10 and the daemon did not change.
+
+| Action | Command | Client file |
+| --- | --- | --- |
+| Add harness (picker, Mod+E Files toggle, open in Files or Design) | `AddHarness` with `activate: true` | `useHarnessCreation.ts` (`createHarnessInRoom`) |
+| Close harness | `CloseHarness` | `useHarnessActions.ts` |
+| Reorder tabs by drag | `ReorderHarnesses`, the full id order from the pure `reorderedHarnessIds` (`harnessReorder.ts`) | `useRoomStripNav.ts` |
+| Rename harness | `RenameHarness` | `useHarnessActions.ts` |
+| Env profile of a harness | `PatchHarness` of `envProfile` | `useHarnessEnvProfile.ts` |
+| Env profile renamed in Settings (#619) | One `PatchHarness` of `envProfile` per affected harness, one after another; the list comes from `harnessProfileRenames` (`envProfiles.ts`) | `useRenameHarnessProfiles.ts` |
+| Design entry, design device | `PatchHarness` of `designEntry` or `designDevice` | `useHarnessActions.ts` |
+
+The builders and `request*` helpers are in `harnessLifecycleCommands.ts`,
+sent through `executeRoomCommands` (`roomCommands.ts`). `patchHarness`
+(`roomPatch.ts`) has the contract of `patchRoom`: `expectedRevision` is the
+room's, taken from the client's copy; on `stale_revision` it reads the
+current revision through `rooms_list` and retries, three attempts in total.
+A JSON `null` removes a key, which is how "follow the global profile" and
+"no design device" are sent.
+
+### Close and the active harness
+
+The store-level `CloseHarness` does not refuse a room's last harness (the
+agent verb checks that itself), so the webview keeps its guard and sends
+nothing for a room with one harness. The #185 confirm for unsaved Files
+buffers is unchanged and runs before the command. The client forgets the
+harness's Claude version and reported session only after the command
+succeeded. The daemon moves `activeHarnessId` only when the closed harness
+was the active one (to the first remaining). The old local code always jumped
+to the first harness, so closing a background tab no longer changes the
+active one.
+
+### Waiting for the record after add
+
+`rooms_execute` answers with revisions only, and the event that carries the
+new record is not ordered against that reply. Callers of `createHarnessInRoom`
+use the new id at once (switch to it, open a file in it, start the opencode
+capture), so after the command succeeds the function waits until the record
+is in the rooms state (`waitForHarness`, polling every 25 ms, 3 s at most).
+On timeout it warns and returns `undefined`, as for a failed creation. A
+refused command is reported through `reportCreationFailure`: an argv failure
+as before, anything else as a console warning.
+
+### The `cmd` field
+
+The webview no longer writes `Harness.cmd` through `PutHarness`. It sends
+`cmd` once, inside the new record of `AddHarness` or `CreateRoom`, with the
+value the daemon's `harness_fresh_cmd` returned, and never afterwards.
+Reopen (batch 2) and every later change leave it alone.
+
+It cannot be dropped from new records yet:
+
+- `SpawnPlan::from_record` (`harness_runner/gates.rs`) refuses a PTY record
+  without a non-empty `cmd` as `no_cmd`.
+- Shell and copilot kinds use the stored value as their argv
+  (`harness_argv/spawn.rs`).
+- `in_shell_mode` (`agent_api/phase_tap.rs`) reads a claude record without
+  `cmd` as shell mode.
+
+### Known limits
+
+- There is no optimistic echo. A new tab, a close, a reorder or a rename
+  shows after the event. An overlay is added only if it feels laggy in live
+  use.
+- A command's reply and its event reach the webview in no fixed order. The
+  bounded wait covers add; other callers do not read `rooms` state after the
+  await.
+- If the added record does not appear within 3 s, `createHarnessInRoom`
+  returns `undefined` although the daemon may have added the harness. The
+  harness then shows up on the event, but the caller's follow-up (a file
+  open, the opencode capture) did not run.
+- Several env-profile patches from one Settings rename are separate batches.
+  One refusal is logged and does not stop the rest.
+- The legacy `rooms_apply` sync still carries `activeHarnessId`, attention,
+  `pendingNotifications` and todos (batch 4). The same narrow race as in
+  batch 2 applies to them. Removing `roomMutations`, `roomsSync`,
+  `roomsRebase` and `roomChanges` is batch 5.
+- `cmd` is still part of the new record (see above). Decided: it stays
+  client-supplied on the new record only for now; full daemon ownership is a
+  later step.
+- Decided: closing a tab that is not the active one leaves the active tab
+  alone, because the daemon moves the active harness only when the closed one
+  was active.
+- Close race, guarded on the client. After the user closes a harness and the
+  command is in flight, a local change to it (usually a `pendingNotifications`
+  bump) makes the legacy sync send a `putHarness`. If that reaches the daemon
+  after the close, `PutHarness` on an unknown id adds the harness back and the
+  client never learns. `closingHarnesses.ts` holds the ids the client asked to
+  close; `closeHarness` marks one before sending the command and unmarks it if
+  the command fails. `roomsSync.ts` drops the harness mutations for marked ids
+  where it turns a diff into the mutations it sends, keeps the old version of
+  such a harness in its baseline (so an edit dropped before a failed close
+  still syncs later) and forgets an id once the harness has left the rooms
+  state. No daemon change. It goes away with the legacy sync in batch 5.
+- Left for batch 4: a local `activeHarnessId` switch to a harness that is
+  being or has been closed (for example a toast click) can leave the room's
+  active harness pointing at a missing harness and an empty pane.
+  `SetActiveHarness`, which refuses unknown ids, fixes it.
+- The Tauri command `rooms_resume_cmds` is removed from `app/src-tauri`; the
+  daemon request variant stays. The failed-reopen toast no longer words its
+  message in terms of argv.
+
+Figure: the harness-lifecycle write path after batch 3. Renders the text
+above; the text is authoritative.
+
+```mermaid
+flowchart TD
+    A["webview action: add, close, reorder, rename, env profile, design entry or device"] --> B["harnessLifecycleCommands.ts, or patchHarness in roomPatch.ts"]
+    B --> C["executeRoomCommands: drain legacy sync, serialised"]
+    C --> D[rooms_execute]
+    D --> E["RoomStore under the lock"]
+    E --> F[rooms-changed]
+    F --> G["roomsSync rebase, foreign origin"]
+    G --> H[rooms state]
+    H --> W["waitForHarness, after add only"]
+    E -. "stale_revision on a patch" .-> I[rooms_list]
+    I --> J["retry, three attempts in total"]
+    J --> D
+    L["legacy rooms_apply: activeHarnessId, attention, notifications, todos"] -.-> E
+```
+
+1. The webview action calls a builder or `request*` helper, or `patchHarness`.
+   Close checks the last-harness guard and the unsaved-buffer confirm first.
+2. `executeRoomCommands` drains the legacy sync and sends one batch at a time.
+3. `rooms_execute` hands the batch to the `RoomStore`, which applies it under
+   its lock and broadcasts `rooms-changed`.
+4. `roomsSync` rebases the event onto the client's state; that is the only
+   write to `rooms` for these actions.
+5. After an add, `createHarnessInRoom` waits (bounded) until step 4 has put
+   the record in state, then goes on.
+6. A patch refused as `stale_revision` reads the revision through
+   `rooms_list` and goes round again, up to three attempts.
+7. The legacy `rooms_apply` path still reaches the store for the fields that
+   have not moved (dashed).
+
+### Live checks
+
+- Add a harness of each kind (claude, opencode, hermes, shell, files, design,
+  remote): the tab appears, becomes active, and the PTY spawns.
+- Close a harness, a Files harness with unsaved buffers (the confirm still
+  shows; cancel keeps it) and the last harness of a room (nothing happens).
+  Close a background tab: the active one stays.
+- Reorder tabs by drag, before and after a neighbour, and reload to see the
+  order persist.
+- Rename a harness.
+- Switch a harness's env profile, then rename a profile in Settings: every
+  harness that overrode it follows, archived rooms too.
+- Change a design harness's entry and device (including clearing the device),
+  then reload.
+- Restart a harness (and one reopened from an archived room) and check it
+  gets the right argv.
+- Open a file in Files and a prototype in Design from elsewhere (open-in-Files,
+  open-in-Design): the harness is created, becomes active and receives the file.
 
 ## Desired run state and two-way reconcile (#759)
 

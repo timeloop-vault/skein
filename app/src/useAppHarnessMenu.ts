@@ -1,4 +1,4 @@
-import { type Dispatch, type MutableRefObject, type SetStateAction, useEffect } from "react";
+import { type MutableRefObject, useEffect } from "react";
 import { setArgvFailureSink } from "./argvFailure.ts";
 import { useEnvProfiles } from "./envProfileStore.ts";
 import type { Room } from "./types.ts";
@@ -16,7 +16,6 @@ type PushToast = ReturnType<typeof useHarnessNotifications>["pushToast"];
 // global profile; the Actions menu sets a per-harness override).
 export function useAppHarnessMenu(
 	roomsRef: MutableRefObject<Room[]>,
-	setRooms: Dispatch<SetStateAction<Room[]>>,
 	activeRoomId: string,
 	restartHarness: Parameters<typeof useRestartHarness>[1],
 	pushToast: PushToast,
@@ -32,7 +31,7 @@ export function useAppHarnessMenu(
 	const onSetFrontEnd = useSetFrontEnd(roomsRef, pushToast);
 	const envProfiles = useEnvProfiles();
 	const onSwitchEnvProfile = useEnvProfileSwitch(roomsRef, activeRoomId, pushToast);
-	const onEnvProfileChange = useHarnessEnvProfile(roomsRef, setRooms, pushToast);
+	const onEnvProfileChange = useHarnessEnvProfile(roomsRef, pushToast);
 	return {
 		onReattachTelemetry,
 		onRestartHarness,

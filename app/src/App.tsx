@@ -93,7 +93,7 @@ export default function App() {
 		closeRoom,
 		switchRoom,
 	} = store;
-	useRenameHarnessProfiles(setRooms);
+	useRenameHarnessProfiles(roomsRef);
 
 	// Keyboard nav (Mod+Tab, Mod+1..9) keys off active rooms only —
 	// archived ones aren't rendered as tabs.
@@ -113,7 +113,6 @@ export default function App() {
 		activeRoomId,
 		activeRoomIdRef,
 		activeRoomsRef,
-		setRooms,
 		switchRoom,
 		unarchiveRoomRef,
 		lastUsedByGroupRef,
@@ -163,7 +162,6 @@ export default function App() {
 	// #19: harness/room creation — see useHarnessCreation.ts.
 	const creation = useHarnessCreation(
 		roomsRef,
-		setRooms,
 		setActiveRoomId,
 		activeRoomIdRef,
 		defaultCwd,
@@ -197,7 +195,7 @@ export default function App() {
 	);
 
 	// #410 reattach, #490 restart, #615 env profiles — see useAppHarnessMenu.ts.
-	const menu = useAppHarnessMenu(roomsRef, setRooms, activeRoomId, restartHarness, pushToast);
+	const menu = useAppHarnessMenu(roomsRef, activeRoomId, restartHarness, pushToast);
 
 	// Pointer-based drag-to-reorder (#271) — see tabDrag.ts's header.
 	const { drag, dropTarget, startDrag, dragHandlers, suppressClick } = useTabDrag(

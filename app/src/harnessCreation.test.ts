@@ -5,7 +5,6 @@ import {
 	claimedSessionIdsOf,
 	harnessDisplayName,
 	resolveAgentName,
-	withHarnessName,
 } from "./harnessCreation.ts";
 import type { Room } from "./types.ts";
 
@@ -70,17 +69,5 @@ describe("harnessCreation", () => {
 
 	it("collects claimed session ids", () => {
 		expect([...claimedSessionIdsOf([room("a"), room()])]).toEqual(["a"]);
-	});
-});
-
-describe("withHarnessName", () => {
-	it("renames only the target harness, and no-ops on the same name", () => {
-		const rooms = [room("sid")];
-		const renamed = withHarnessName(rooms, "s1", "h1", "planner");
-		expect(renamed[0]?.harnesses[0]?.name).toBe("planner");
-		expect(renamed[0]?.harnesses[0]?.sessionId).toBe("sid");
-		expect(rooms[0]?.harnesses[0]?.name).toBe("main");
-		expect(withHarnessName(renamed, "s1", "h1", "planner")).toBe(renamed);
-		expect(withHarnessName(rooms, "s1", "other", "planner")).toBe(rooms);
 	});
 });

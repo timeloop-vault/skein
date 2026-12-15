@@ -5,10 +5,10 @@ import {
 	deleteProfile,
 	dropRename,
 	finalRenames,
+	harnessProfileRenames,
 	normalizeProfiles,
 	profileNames,
 	recordRename,
-	renameHarnessProfiles,
 	renameProfile,
 	resolveRenamed,
 	validateProfiles,
@@ -125,17 +125,18 @@ describe("profile renames (#619)", () => {
 		expect(activeOnSave("A2", "A", "B", { A: "A2" })).toBe("B");
 	});
 
-	it("updates only harness overrides naming a renamed profile", () => {
+	it("lists the harnesses to patch for a rename", () => {
 		const rooms = [
 			{
 				id: "r1",
 				harnesses: [{ id: "h1", envProfile: "A" }, { id: "h2", envProfile: "B" }, { id: "h3" }],
 			},
-			{ id: "r2", harnesses: [{ id: "h4" }] },
+			{ id: "r2", harnesses: [{ id: "h4", envProfile: "A" }] },
 		];
-		const out = renameHarnessProfiles(rooms, { A: "A2" });
-		expect(out[0]?.harnesses.map((h) => h.envProfile)).toEqual(["A2", "B", undefined]);
-		expect(out[1]).toBe(rooms[1]);
-		expect(renameHarnessProfiles(rooms, {})).toBe(rooms);
+		expect(harnessProfileRenames(rooms, { A: "A2" })).toEqual([
+			{ roomId: "r1", harnessId: "h1", envProfile: "A2" },
+			{ roomId: "r2", harnessId: "h4", envProfile: "A2" },
+		]);
+		expect(harnessProfileRenames(rooms, {})).toEqual([]);
 	});
 });

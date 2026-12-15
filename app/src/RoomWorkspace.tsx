@@ -1,6 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
 import { publishDesignFocus } from "./designFocus.ts";
-import { withHarnessName } from "./harnessCreation.ts";
 import { LeftSlot, RightSlot, type RoomHandlers } from "./RoomWorkspaceSlots.tsx";
 import { Splitter } from "./Splitter.tsx";
 import type { Room } from "./types.ts";
@@ -51,7 +50,7 @@ const useRoomHandlers = (p: RoomWorkspaceProps): RoomHandlers => {
 			switchHarness: (roomId, harnessId) => latest.current.actions.selectHarness(roomId, harnessId),
 			closeHarness: (roomId, harnessId) => latest.current.actions.closeHarness(roomId, harnessId),
 			renameHarness: (roomId, harnessId, name) =>
-				latest.current.store.setRooms((prev) => withHarnessName(prev, roomId, harnessId, name)),
+				latest.current.actions.renameHarness(roomId, harnessId, name),
 			shellRequest: (roomId, harnessId, argv) =>
 				latest.current.actions.startShell(roomId, harnessId, argv),
 			designEntry: (roomId, harnessId, entry) =>

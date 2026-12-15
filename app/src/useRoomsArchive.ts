@@ -9,7 +9,7 @@ import {
 	useCallback,
 	useRef,
 } from "react";
-import { reportArgvFailure } from "./argvFailure.ts";
+import { reportRoomCommandFailure } from "./argvFailure.ts";
 import { claudeVersionStore } from "./claudeVersionStore.ts";
 import { confirmDialog } from "./confirmDialog.ts";
 import { filesRegistry } from "./filesRegistry.ts";
@@ -151,7 +151,7 @@ export function useRoomsArchive(d: RoomsArchiveDeps) {
 						mismatchedRef.current = next;
 						setMismatch(id, false);
 					}
-					reportArgvFailure("reopen the room", err, room);
+					reportRoomCommandFailure("reopen the room", err, room);
 					return;
 				}
 			}

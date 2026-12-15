@@ -22,12 +22,3 @@ pub(crate) async fn harness_fresh_cmd(
 ) -> Result<serde_json::Value, String> {
     call_json(&link, argv(HarnessArgvRequest::FreshCmd { input })).await
 }
-
-/// Rooms rebuilt into resume form (boot, or unarchive).
-#[tauri::command]
-pub(crate) async fn rooms_resume_cmds(
-    input: serde_json::Value,
-    link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
-    call_json(&link, argv(HarnessArgvRequest::RoomsResumeCmds { input })).await
-}
