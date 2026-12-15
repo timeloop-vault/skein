@@ -4,13 +4,15 @@
 //! dialog the fake session raises is the one the requests list and answer.
 
 use serde_json::{Value, json};
+use skein_proto::harness_update::{ConfigOption, HarnessUpdate};
 use skein_proto::request::StructuredRequest;
-use skein_proto::structured::PermissionAnswer;
+use skein_proto::structured::{PermissionAnswer, StructuredStreamItem};
 use skein_proto::{Reply, Request};
 
 use super::*;
 use crate::dispatch::Dispatcher;
 use crate::harness_phase::ActivityPhase;
+use crate::harness_runner::SetConfigError;
 
 fn dispatcher(fx: &Fx) -> Arc<Dispatcher> {
     Arc::new(Dispatcher::from_daemon(&fx.daemon))
@@ -181,6 +183,161 @@ async fn cancel_turn_reaches_the_handle() {
     let gone = error_of(&d, cancel_turn("h1")).await;
     assert!(gone.starts_with("not_running: "), "{gone}");
     assert_eq!(state.handle(0).cancels.load(Ordering::SeqCst), 1);
+}
+
+fn set_option(harness_id: &str, config_id: &str, value: &str) -> Request {
+    Request::Structured(StructuredRequest::SetConfigOption {
+        harness_id: harness_id.to_owned(),
+        config_id: config_id.to_owned(),
+        value: value.to_owned(),
+    })
+}
+
+fn model_option(current: &str) -> ConfigOption {
+    ConfigOption {
+        id: "model".into(),
+        name: "Model".into(),
+        description: None,
+        category: None,
+        current_value: current.into(),
+        options: Vec::new(),
+    }
+}
+
+/// Every update the stream carried, with its seq.
+fn updates(seen: &super::stream::Seen) -> Vec<(u64, HarnessUpdate)> {
+    seen.lock()
+        .iter()
+        .filter_map(|i| match i {
+            StructuredStreamItem::Update { seq, update } => Some((*seq, update.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn set_config_option_publishes_the_adapters_list_to_the_stream() {
+    let (fx, state) = structured_fixture();
+    let seen = super::stream::watch(&fx);
+    fx.runner().reconcile_now();
+    let d = dispatcher(&fx);
+    let before = super::stream::seqs(&seen);
+    *state.handle(0).config_reply.lock() = Some(Ok(Some(vec![model_option("haiku")])));
+
+    assert_eq!(
+        json_of(&d, set_option("h1", "model", "haiku")).await,
+        Value::Null
+    );
+    assert_eq!(
+        *state.handle(0).config_sets.lock(),
+        [("model".to_owned(), "haiku".to_owned())]
+    );
+    let all = updates(&seen);
+    let (seq, update) = all.last().unwrap();
+    assert_eq!(*seq, before.last().unwrap() + 1);
+    assert_eq!(
+        *update,
+        HarnessUpdate::ConfigOptionUpdate {
+            config_options: vec![model_option("haiku")]
+        }
+    );
+}
+
+#[test]
+fn a_reply_that_lands_after_a_restart_is_not_logged_and_is_not_running() {
+    let (fx, state) = structured_fixture();
+    let seen = super::stream::watch(&fx);
+    fx.runner().reconcile_now();
+    let (started_tx, started_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let old = state.handle(0);
+    *old.config_gate.lock() = Some((started_tx, release_rx));
+    *old.config_reply.lock() = Some(Ok(Some(vec![model_option("haiku")])));
+
+    let runner = Arc::clone(fx.runner());
+    let call =
+        std::thread::spawn(move || runner.structured_set_config_option("h1", "model", "haiku"));
+    started_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+    restart(&fx);
+    fx.runner().reconcile_now();
+    assert_eq!(state.starts(), 2);
+    let before = seen.lock().len();
+    release_tx.send(()).unwrap();
+
+    assert_eq!(call.join().unwrap(), Err(SetConfigError::NoSession));
+    assert!(
+        updates(&seen)
+            .iter()
+            .all(|(_, u)| !matches!(u, HarnessUpdate::ConfigOptionUpdate { .. }))
+    );
+    assert_eq!(seen.lock().len(), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_empty_option_list_reply_publishes_nothing_and_succeeds() {
+    let (fx, state) = structured_fixture();
+    let seen = super::stream::watch(&fx);
+    fx.runner().reconcile_now();
+    let d = dispatcher(&fx);
+    let before = seen.lock().len();
+    *state.handle(0).config_reply.lock() = Some(Ok(Some(Vec::new())));
+
+    assert_eq!(
+        json_of(&d, set_option("h1", "model", "haiku")).await,
+        Value::Null
+    );
+    assert_eq!(seen.lock().len(), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn set_config_option_refuses_the_agent_and_sends_nothing() {
+    let (fx, state) = structured_fixture();
+    let seen = super::stream::watch(&fx);
+    fx.runner().reconcile_now();
+    let d = dispatcher(&fx);
+    let before = seen.lock().len();
+
+    let err = error_of(&d, set_option("h1", "agent", "x")).await;
+    assert_eq!(err, "owned_option: the agent is set on the harness record");
+    assert!(state.handle(0).config_sets.lock().is_empty());
+    assert_eq!(seen.lock().len(), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn set_config_option_rejection_carries_the_message_and_publishes_nothing() {
+    let (fx, state) = structured_fixture();
+    let seen = super::stream::watch(&fx);
+    fx.runner().reconcile_now();
+    let d = dispatcher(&fx);
+    let before = seen.lock().len();
+    *state.handle(0).config_reply.lock() = Some(Err(AcpError::Rpc {
+        code: -32602,
+        message: "Invalid params: Model 'x' not found".to_owned(),
+    }));
+
+    let err = error_of(&d, set_option("h1", "model", "x")).await;
+    assert_eq!(err, "rejected: Invalid params: Model 'x' not found");
+    assert_eq!(seen.lock().len(), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn set_config_option_on_a_dead_session_is_not_running() {
+    let (_fx, state, d) = live();
+    state.handle(0).dead.store(true, Ordering::SeqCst);
+    let gone = error_of(&d, set_option("h1", "model", "haiku")).await;
+    assert!(gone.starts_with("not_running: "), "{gone}");
+    assert!(state.handle(0).config_sets.lock().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn set_config_option_on_a_pty_or_unknown_harness_answers_like_cancel() {
+    let (fx, _state) = fixture();
+    fx.runner().reconcile_now();
+    let d = dispatcher(&fx);
+    let err = error_of(&d, set_option("h1", "model", "x")).await;
+    assert!(err.starts_with("not_structured: "), "{err}");
+    let err = error_of(&d, set_option("ghost", "model", "x")).await;
+    assert!(err.starts_with("unknown_harness: "), "{err}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -20,7 +20,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use skein_proto::harness_update::HarnessUpdate;
+use skein_proto::harness_update::{ConfigOption, HarnessUpdate};
 use skein_proto::structured::StructuredStreamItem;
 
 use crate::pty::frames::attach_id::next_attach_id;
@@ -159,6 +159,19 @@ impl StructuredStream {
     /// `started` item, then the updates held since `session_starting`, in
     /// arrival order.
     pub fn session_started(&self, harness_id: &str, session_id: &str) {
+        self.session_started_with(harness_id, session_id, Vec::new());
+    }
+
+    /// [`session_started`](Self::session_started), with the session's config
+    /// options as one `config_option_update` right after `started`, before
+    /// the held updates (a later one from the adapter supersedes it). Nothing
+    /// is logged for an empty list.
+    pub fn session_started_with(
+        &self,
+        harness_id: &str,
+        session_id: &str,
+        config_options: Vec<ConfigOption>,
+    ) {
         let mut dead = Vec::new();
         {
             let mut state = self.state.lock();
@@ -179,7 +192,9 @@ impl StructuredStream {
                 },
                 self.cap_bytes,
             ));
-            for (update, _) in held {
+            let snapshot = (!config_options.is_empty())
+                .then_some(HarnessUpdate::ConfigOptionUpdate { config_options });
+            for update in snapshot.into_iter().chain(held.into_iter().map(|(u, _)| u)) {
                 let seq = entry.seq();
                 dead.extend(
                     entry.push(StructuredStreamItem::Update { seq, update }, self.cap_bytes),

@@ -48,6 +48,24 @@ const usage = {
 	cost: { amount: 0.5, currency: "USD" },
 } satisfies HarnessUpdate;
 
+const configOptions = {
+	sessionUpdate: "config_option_update",
+	configOptions: [
+		{
+			id: "mode",
+			name: "Mode",
+			description: "Permission mode",
+			category: "mode",
+			currentValue: "default",
+			options: [
+				{ value: "default", name: "Default", description: "Ask" },
+				{ value: "plan", name: "Plan" },
+			],
+		},
+		{ id: "model", name: "Model", currentValue: "opus", options: [] },
+	],
+} satisfies HarnessUpdate;
+
 const dialog = {
 	requestId: 3,
 	toolCallId: "tc",
@@ -81,7 +99,7 @@ const items = [
 
 describe("structured wire types", () => {
 	it("compile against the Rust golden literals", () => {
-		expect([chunk, toolUpdate, plan, usage].length).toBe(4);
+		expect([chunk, toolUpdate, plan, usage, configOptions].length).toBe(5);
 		expect([dialog, minimalDialog].length).toBe(2);
 		expect(answers.length).toBe(2);
 		expect(items.map((i) => i.kind)).toEqual(["attached", "started", "update", "ended", "live"]);

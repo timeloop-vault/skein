@@ -117,6 +117,55 @@ fn start(s: &StructuredStream, session: &str) {
     s.session_started(H, session);
 }
 
+fn option(id: &str) -> skein_proto::harness_update::ConfigOption {
+    skein_proto::harness_update::ConfigOption {
+        id: id.to_owned(),
+        name: id.to_owned(),
+        description: None,
+        category: None,
+        current_value: "v".to_owned(),
+        options: Vec::new(),
+    }
+}
+
+#[test]
+fn the_config_snapshot_comes_after_started_and_before_the_held_updates() {
+    let s = stream();
+    let (a, _) = attach(&s);
+    s.session_starting(H);
+    s.publish(H, text("held"));
+    s.session_started_with(H, "s1", vec![option("model")]);
+    s.publish(H, text("live"));
+
+    let kinds: Vec<String> = a
+        .items()
+        .iter()
+        .filter_map(|i| match i {
+            StructuredStreamItem::Update {
+                update: HarnessUpdate::ConfigOptionUpdate { .. },
+                ..
+            } => Some("config".to_owned()),
+            StructuredStreamItem::Attached { .. } | StructuredStreamItem::Live => None,
+            other => Some(label(other)),
+        })
+        .collect();
+    assert_eq!(kinds, ["started s1", "config", "u held", "u live"]);
+    assert_eq!(a.seqs(), [1, 2, 3, 4]);
+
+    // A late attach replays the snapshot too.
+    let (late, _) = attach(&s);
+    assert_eq!(late.seqs(), [1, 2, 3, 4]);
+}
+
+#[test]
+fn no_options_log_no_snapshot() {
+    let s = stream();
+    let (a, _) = attach(&s);
+    s.session_starting(H);
+    s.session_started_with(H, "s1", Vec::new());
+    assert_eq!(a.seqs(), [1]);
+}
+
 #[test]
 fn two_subscribers_see_the_same_items_with_increasing_seq() {
     let s = stream();

@@ -239,6 +239,8 @@ flowchart LR
     AD["claude-agent-acp, stdio"] -->|"session/update"| RL["ACP read loop"]
     RL --> TR["translate"]
     TR -->|"update"| SS["StructuredStream: log and seq"]
+    ST["session start reply"] -->|"config_option_update snapshot"| SS
+    SC["setConfigOption reply"] -->|"config_option_update"| SS
     PD["prompt delivery"] -->|"user_message_chunk"| SS
     PR["session/prompt response"] -->|"turn_ended"| SS
     PM["permissions store"] -->|"permission_request, permission_resolved"| SS
@@ -258,9 +260,11 @@ pull requests); the view is described in "The structured view".
    translator. A tag it does not model becomes `unknown` with the raw JSON.
 2. `StructuredStream` gives each item a `seq` and appends it to the
    harness's log, then sends it to every attached subscriber, under one lock.
-3. Three producers write beside the adapter: prompt delivery (the user's
-   own prompt, see below), the `session/prompt` response (`turn_ended`) and
-   the permission store (`permission_request`, `permission_resolved`).
+3. Five producers write beside the adapter: prompt delivery (the user's
+   own prompt, see below), the `session/prompt` response (`turn_ended`), the
+   permission store (`permission_request`, `permission_resolved`), the session
+   start (one `config_option_update` snapshot right after `started`) and the
+   reply to `setConfigOption` (the new `config_option_update`).
 4. The app's `structured_attach` opens a socket stream (`StreamKind::
    Structured`) and forwards each item over a Tauri `Channel`;
    `subscribeStructured` in `app/src/structured/api.ts` is the TS side.
@@ -324,6 +328,7 @@ own prompt is not echoed by the adapter, so the daemon synthesises it as a
 | `plan` | ACP | the plan's entries |
 | `available_commands_update` | ACP | the slash commands now available |
 | `current_mode_update` | ACP | the permission mode changed |
+| `config_option_update` | ACP, and Skein at each session start | the session's options, always the full list: select options as `{id, name, description?, category?, currentValue, options: [{value, name, description?}]}`; `agent` is dropped, the record owns it (#947) |
 | `usage_update` | ACP | context used and size, with cost when reported |
 | `turn_ended` | Skein | the turn ended; `stopReason` from the `session/prompt` response, or `error` when it failed |
 | `permission_request` | Skein | a permission dialog opened (a `PendingDialog`) |
@@ -331,7 +336,7 @@ own prompt is not echoed by the adapter, so the daemon synthesises it as a
 | `unknown` | either | `{tag, raw}`: an update not modelled, kept raw so nothing is dropped |
 
 Tags passed through raw as `unknown` today: `plan_update`, `plan_removed`,
-`config_option_update`, `session_info_update`, `notice`,
+`session_info_update`, `notice`,
 `compaction_update`, `compaction_summary_chunk`, `subagent_update`,
 `session_message`, `session_message_chunk`, and every other tag. A modelled
 tag whose body does not parse also becomes `unknown`.
@@ -342,9 +347,9 @@ A harness whose record says `frontEnd: structured` shows
 `app/src/structured/StructuredView.tsx` instead of a terminal;
 `HarnessPaneBody.tsx` mounts it. The pane has four parts:
 
-- **Header** (`StructuredHeader.tsx`): a context meter from the latest
-  `usage_update`, mode and model placeholders (the pickers are #947), and
-  "Open in terminal". Pressed mid-turn, the button first shows a warning
+- **Header** (`StructuredHeader.tsx`): the mode and model pickers (#947, see
+  "Mode and model pickers"), a context meter from the latest `usage_update`,
+  and "Open in terminal". Pressed mid-turn, the button first shows a warning
   strip, because the switch restarts the harness and ends the turn.
 - **Transcript** (`StructuredTranscript.tsx`): the conversation. Agent
   replies render as Markdown (`ProseView.tsx`, through the Files preview's
@@ -370,6 +375,8 @@ flowchart LR
     HK --> RD["transcript.ts reducer state"]
     RD --> TV["transcript"]
     RD --> HD["header: context meter"]
+    RD -->|"config_option_update"| PK["mode and model pickers"]
+    PK -.->|"setConfigOption"| DM
     PEV["event skein://structured-permissions"] -.-> DK["permission dock"]
     DK -.->|"permissions, permissionAnswer"| DM["daemon"]
     PB["prompt box"] -->|"Enter, no turn active"| SP["sendPrompt: harness_send_prompt"]
@@ -384,7 +391,8 @@ flowchart LR
 Caption: how the view consumes the stream and where its inputs go. Renders
 this section and the files named in it; non-normative, the text is
 authoritative. Dotted edges are the side channels: the dock's pull of
-dialogs and its answers, the gate's refusal and retry, and the Cancel push;
+dialogs and its answers, the gate's refusal and retry, the Cancel push and a
+picker's `setConfigOption` (its confirmation returns on the stream);
 solid edges are the stream and the prompt path.
 
 1. `useStructuredTranscript` subscribes with `subscribeStructured` and
@@ -445,19 +453,43 @@ Limits of the view itself:
   expand (`toolPayload.ts` prefers `toolResponse`, then `rawOutput`;
   `layout.ts`). A `terminal` content item (none seen from this adapter)
   would show only its id.
-- `config_option_update` and `session_info_update` are sent every session and
-  are not rendered (`QUIET_UNKNOWN_TAGS` in `transcript.ts`); any other
-  unknown tag renders a row with its raw JSON on expand.
+- `session_info_update` is sent every session and is not rendered
+  (`QUIET_UNKNOWN_TAGS` in `transcript.ts`); any other unknown tag renders a
+  row with its raw JSON on expand. `config_option_update` is modelled and
+  feeds the pickers; it has no transcript row.
 - A permission marker cannot say which option was chosen:
   `permission_resolved` carries only the `requestId`.
 - Nothing from before this skeind session is shown (#946).
-- The mode and model pickers are disabled placeholders. The adapter's mode and
-  model info arrives as `config_option_update`, which the stream does not
-  model yet; #947 needs it.
+- Picks are session-only; see "Limits".
+
+### Mode and model pickers (#947)
+
+The header has two pickers, mode then model (`OptionPicker.tsx`, data from
+`sessionOptions.ts`). A session's options are ACP `configOptions`. The
+adapter lists model, effort, fast, ultracode, mode and agent. The permission
+mode is the entry with id `mode`.
+
+1. The pickers show the adapter's list and the current value from the
+   stream. The reducer replaces the whole list on each `config_option_update`
+   and patches the mode value on `current_mode_update`.
+2. A pick sends `setStructuredConfigOption` (`api.ts`, the Tauri command
+   `structured_set_config_option`). The label does not change on the pick. It
+   changes when the stream confirms it.
+3. A refusal shows inline next to the picker.
+4. All five modes are offered. "Bypass permissions" is drawn in the warning
+   style. Auto and Bypass permissions skip the permission dialogs Skein
+   shows; that is the user's explicit pick.
+5. Effort, fast and ultracode are in the list but have no control yet.
+
+At each session start, new or resumed, the daemon logs one
+`config_option_update` right after `started`, built from the start reply and
+before any other update, so a late attach gets it from the replay log. The
+start then forces mode `default` ("Manual"), which arrives as a further
+update.
 
 ## The `structured` requests
 
-Five requests in the group `structured` (`PROTO_VERSION` 9). They are not
+Six requests in the group `structured` (`PROTO_VERSION` 11). They are not
 agent verbs: an agent cannot answer its own dialog, and the agent API has
 no route for it. Errors read `<code>: <sentence>`.
 
@@ -512,6 +544,48 @@ Error codes:
 An answer that loses a race with another answer, or with the agent
 withdrawing the dialog, gets `unknown_request`.
 
+`setConfigOption` sets one session option, such as the model or the
+permission mode (#947). `configId` is an option id from the
+`config_option_update` list, `value` one of its values. The reply is null:
+
+```json
+{"group":"structured","request":{"type":"setConfigOption","harnessId":"<id>","configId":"model","value":"<value>"}}
+```
+
+The daemon refuses `agent` (the harness record owns it), sends
+`session/set_config_option` and publishes the reply's option list into the
+stream as a `config_option_update`. That item is the confirmation every view
+follows. The adapter sends no notification for a model change, so the reply
+is the only source. A mode change set this way also sends
+`current_mode_update`. Skein does not validate values; the adapter is the
+authority.
+
+Error codes of `setConfigOption`: `unknown_harness`, `not_structured`,
+`owned_option` (the id is `agent`), `rejected: <adapter message>` (for
+example an unknown value), `not_running`, `send_failed`.
+
+```mermaid
+sequenceDiagram
+    participant V as View picker
+    participant F as App forwarder
+    participant D as skeind
+    participant A as claude-agent-acp
+    participant O as Every attached view
+    V->>F: pick a value, setStructuredConfigOption
+    F->>D: structured setConfigOption
+    D->>A: session/set_config_option
+    A-->>D: reply with the full option list
+    D->>D: publish config_option_update, seq assigned
+    D-->>F: reply null
+    D-->>O: config_option_update on the stream
+    O->>O: picker label changes
+```
+
+Caption: how one option change is confirmed. Renders "The `structured`
+requests" and "Session updates stream"; non-normative, the text is
+authoritative. The picker label changes only on the last step, from the
+stream, not on the reply to the request.
+
 The event `skein://structured-permissions` says that a harness's dialogs
 changed: `{"harnessId":"..","roomId":"..","pending":N}`, plus the usual
 event seq. It never carries titles or content: those travel only in the
@@ -563,9 +637,15 @@ On Windows, 2026-12-11, adapter 0.117.0 and the installed Claude Code
 - The update log holds only the session started in this skeind, up to 4 MiB
   (`truncated` says the oldest were lost). A resumed conversation's earlier
   turns are not in it (`session/resume` replays nothing; #946).
-- The mode and model pickers have no data: `config_option_update` arrives
-  only raw as `unknown`, and there is no set-mode or set-config request yet
-  (#947).
+- Picks of mode, model and the other options are session-only (#947).
+  Nothing is stored on the harness record. Every session start (Restart
+  harness, a skeind restart, reopening a room) returns to mode Manual and to
+  the adapter's own default for the other options. Keeping a picked model
+  across restarts is #963.
+- What a resumed session restores of its options was not verified live (#963).
+  Skein forces mode `default` at each start and shows what the adapter reports.
+- Effort, fast and ultracode reach the view and can be set through
+  `setConfigOption`, but the view has no control for them yet.
 - Known issue (#956): in the live check (claude-agent-acp
   0.117.0, Windows) the first structured start after a switch took about 70 s
   (a later restart, under 1 s), and a prompt sent during that start was lost.
@@ -608,10 +688,10 @@ On Windows, 2026-12-11, adapter 0.117.0 and the installed Claude Code
   `harness_runner/structured_hooks.rs` feeds it from the session.
 - `crates/skein-daemon/src/harness_runner/structured.rs` and
   `structured_seam.rs` start, stop and restart; `dispatch/structured.rs`
-  the five requests; `harness_phase/structured_permission.rs` the phase
+  the six requests; `harness_runner/structured_config.rs` `setConfigOption`; `harness_phase/structured_permission.rs` the phase
   side; `prompt_delivery/structured_port.rs` the prompt port;
   `room_store/commands.rs` the front-end command.
-- App side: `app/src-tauri/src/commands/structured.rs` (the five commands),
+- App side: `app/src-tauri/src/commands/structured.rs` (the six commands),
   `socket_link/forward.rs` (the stream arm), `app/src/structured/`
   (`types.ts`, `api.ts`: `subscribeStructured` and the request wrappers;
   `StructuredView.tsx` and the files named in "The structured view";

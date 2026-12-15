@@ -11,6 +11,7 @@ use skein_proto::{RequestName, Response};
 
 use super::{ClientStream, Dispatcher, blocking, json, missing_stream, reject_stream};
 use crate::acp::PermissionOutcome;
+use crate::harness_runner::SetConfigError;
 
 /// The harness exists and its record is structured.
 fn structured_harness(d: &Dispatcher, harness_id: &str) -> Result<(), String> {
@@ -96,6 +97,33 @@ pub(super) async fn dispatch(
             .await?;
             json(&())
         }
+        StructuredRequest::SetConfigOption {
+            harness_id,
+            config_id,
+            value,
+        } => {
+            reject_stream(name, stream.as_ref())?;
+            structured_harness(d, &harness_id)?;
+            let runner = std::sync::Arc::clone(&d.harness_runner);
+            blocking(move || {
+                runner
+                    .structured_set_config_option(&harness_id, &config_id, &value)
+                    .map_err(|e| match e {
+                        SetConfigError::Owned => {
+                            "owned_option: the agent is set on the harness record".to_owned()
+                        }
+                        SetConfigError::Rejected(message) => format!("rejected: {message}"),
+                        SetConfigError::Failed(e) if runner.structured_live(&harness_id) => {
+                            format!("send_failed: {e}")
+                        }
+                        SetConfigError::NoSession | SetConfigError::Failed(_) => {
+                            "not_running: the structured session is not running".to_owned()
+                        }
+                    })
+            })
+            .await?;
+            json(&())
+        }
     }
 }
 
@@ -104,7 +132,9 @@ pub(super) async fn dispatch(
 /// has to decide.
 pub(super) fn yields(request: &StructuredRequest) -> bool {
     match request {
-        StructuredRequest::PermissionAnswer { .. } | StructuredRequest::CancelTurn { .. } => true,
+        StructuredRequest::PermissionAnswer { .. }
+        | StructuredRequest::CancelTurn { .. }
+        | StructuredRequest::SetConfigOption { .. } => true,
         // Attach and detach only take the stream's own mutex; nothing awaits.
         StructuredRequest::Permissions { .. }
         | StructuredRequest::Attach { .. }

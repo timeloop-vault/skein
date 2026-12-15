@@ -12,9 +12,11 @@
 //!
 //! Modelled: `user_message_chunk`, `agent_message_chunk`,
 //! `agent_thought_chunk`, `tool_call`, `tool_call_update`, `plan`,
-//! `available_commands_update`, `current_mode_update`, `usage_update`.
+//! `available_commands_update`, `current_mode_update`, `config_option_update`
+//! (entries that do not fit are left out, see `config_options`; no
+//! `configOptions` array at all is `Unknown`), `usage_update`.
 //! Passed through raw, not modelled yet: `plan_update`, `plan_removed`,
-//! `config_option_update`, `session_info_update`, `notice`,
+//! `session_info_update`, `notice`,
 //! `compaction_update`, `compaction_summary_chunk`, `subagent_update`,
 //! `session_message`, `session_message_chunk`, and every other tag.
 
@@ -27,6 +29,7 @@ use skein_proto::harness_update::{
 };
 
 use crate::acp::update_parent_tool_use_id;
+use crate::structured::config_options::parse_config_options;
 
 #[cfg(test)]
 #[path = "translate_tests.rs"]
@@ -65,6 +68,10 @@ fn modelled(tag: &str, update: &Value) -> Option<HarnessUpdate> {
         },
         "current_mode_update" => HarnessUpdate::CurrentModeUpdate {
             current_mode_id: parse::<WireMode>(update)?.current_mode_id,
+        },
+        "config_option_update" => HarnessUpdate::ConfigOptionUpdate {
+            // An empty list would blank the pickers: left as `Unknown`.
+            config_options: parse_config_options(update).filter(|l| !l.is_empty())?,
         },
         "usage_update" => {
             let u = parse::<WireUsage>(update)?;

@@ -302,10 +302,69 @@ describe("other updates", () => {
 	it("renders no row for the adapter's quiet unknown tags", () => {
 		const s = run([
 			attached(),
-			upd({ sessionUpdate: "unknown", tag: "config_option_update", raw: {} }),
 			upd({ sessionUpdate: "unknown", tag: "session_info_update", raw: {} }),
 		]);
 		expect(s.entries).toHaveLength(0);
+	});
+});
+
+describe("config options", () => {
+	const opts = (mode: string): HarnessUpdate => ({
+		sessionUpdate: "config_option_update",
+		configOptions: [
+			{
+				id: "mode",
+				name: "Mode",
+				currentValue: mode,
+				options: [
+					{ value: "default", name: "Default" },
+					{ value: "plan", name: "Plan" },
+				],
+			},
+			{ id: "model", name: "Model", currentValue: "opus", options: [] },
+		],
+	});
+
+	it("replaces the list, adds no entry and follows the mode entry", () => {
+		const s = run([attached(), upd(opts("default")), upd(opts("plan"))]);
+		expect(s.configOptions).toHaveLength(2);
+		expect(s.configOptions[0]?.currentValue).toBe("plan");
+		expect(s.currentModeId).toBe("plan");
+		expect(s.entries).toHaveLength(0);
+	});
+
+	it("current_mode_update patches the mode entry and still pushes a row", () => {
+		const s = run([
+			attached(),
+			upd(opts("default")),
+			upd({ sessionUpdate: "current_mode_update", currentModeId: "plan" }),
+		]);
+		expect(s.configOptions[0]?.currentValue).toBe("plan");
+		expect(types(s)).toEqual(["mode"]);
+	});
+
+	it("current_mode_update leaves an empty list empty", () => {
+		const s = run([
+			attached(),
+			upd({ sessionUpdate: "current_mode_update", currentModeId: "plan" }),
+		]);
+		expect(s.configOptions).toEqual([]);
+	});
+
+	it("ignores a config_option_update at or below the last applied seq", () => {
+		const s0 = run([attached(), upd(opts("default"))]);
+		const stale: StructuredStreamItem = {
+			kind: "update",
+			seq: s0.lastSeq ?? 0,
+			update: opts("plan"),
+		};
+		expect(run([stale], s0).configOptions[0]?.currentValue).toBe("default");
+	});
+
+	it("attached and started clear the list", () => {
+		const s0 = run([attached(), upd(opts("default"))]);
+		expect(run([attached()], s0).configOptions).toEqual([]);
+		expect(run([{ kind: "started", seq: 500, sessionId: "b" }], s0).configOptions).toEqual([]);
 	});
 });
 

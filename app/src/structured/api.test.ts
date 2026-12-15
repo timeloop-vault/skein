@@ -9,6 +9,7 @@ import {
 	type StructuredDeps,
 	setHarnessFrontEnd,
 	setHarnessFrontEndCommand,
+	setStructuredConfigOption,
 	subscribeStructured,
 } from "./api.ts";
 import type { StructuredStreamItem } from "./types.ts";
@@ -134,6 +135,17 @@ describe("permissions and cancel", () => {
 		const f = fakeDeps();
 		await cancelStructuredTurn("h1", f.deps);
 		expect(f.calls).toEqual([{ command: "structured_cancel_turn", args: { harnessId: "h1" } }]);
+	});
+
+	it("sets a config option", async () => {
+		const f = fakeDeps();
+		await setStructuredConfigOption("h1", "model", "opus", f.deps);
+		expect(f.calls).toEqual([
+			{
+				command: "structured_set_config_option",
+				args: { harnessId: "h1", configId: "model", value: "opus" },
+			},
+		]);
 	});
 
 	it("listens on the structured-permissions event", async () => {

@@ -146,7 +146,7 @@ impl StructuredState {
         Arc::clone(&self.stream.lock())
     }
 
-    fn handle_of(&self, harness_id: &str) -> Option<Arc<dyn StructuredHandle>> {
+    pub(super) fn handle_of(&self, harness_id: &str) -> Option<Arc<dyn StructuredHandle>> {
         self.entries
             .lock()
             .get(harness_id)
@@ -388,7 +388,11 @@ impl HarnessRunner {
         }
         self.phase.spawned(id, room_id, injected);
         // Before the insert, and so before a parked early end is delivered.
-        self.structured.stream().session_started(id, &session_id);
+        self.structured.stream().session_started_with(
+            id,
+            &session_id,
+            handle.initial_config_options(),
+        );
         self.structured.entries.lock().insert(
             id.to_owned(),
             StructuredRunning {

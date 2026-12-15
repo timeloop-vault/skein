@@ -8,15 +8,16 @@
 //   instead of the old one vanishing without a word. `restarted` stays set
 //   until the next `attached`.
 // - Items carry no timestamps. Live items (after `live`) get `atMs` from the
-//   caller's clock; replayed ones have none, and so a turn's `durationMs` is
-//   only present when both its start and its end were seen live.
-// - Chunks merge into the previous entry only when it is the same kind, in the
-//   same container, with the same `messageId`; anything in between starts a new
-//   entry. Chunks and tool calls carrying `parentToolCallId` live in that
+//   caller's clock; replayed ones have none, so a turn's `durationMs` needs
+//   its start and end both live.
+// - Chunks merge into the previous entry only when same kind, container and
+//   `messageId`. Chunks and tool calls with `parentToolCallId` live in that
 //   parent's child list (`childrenOf`), never at the top level.
 
+import { applyCurrentMode, modeValue } from "./sessionOptions.ts";
 import type {
 	AvailableCommand,
+	ConfigOption,
 	ContentBlock,
 	Cost,
 	HarnessUpdate,
@@ -60,10 +61,7 @@ export type TranscriptEntry =
 
 /** Unmodelled ACP tags the claude adapter sends every session that carry
  *  nothing for the transcript; any other unknown tag still renders a row. */
-export const QUIET_UNKNOWN_TAGS: ReadonlySet<string> = new Set([
-	"config_option_update",
-	"session_info_update",
-]);
+export const QUIET_UNKNOWN_TAGS: ReadonlySet<string> = new Set(["session_info_update"]);
 
 export interface Usage {
 	used: number;
@@ -93,6 +91,7 @@ export interface TranscriptState {
 	lastStopReason: string | null;
 	availableCommands: AvailableCommand[];
 	currentModeId: string | null;
+	configOptions: ConfigOption[];
 	usage: Usage | null;
 	plan: PlanEntry[] | null;
 	/** Highest `seq` applied since the last reset. */
@@ -117,6 +116,7 @@ export function initialTranscript(): TranscriptState {
 		lastStopReason: null,
 		availableCommands: [],
 		currentModeId: null,
+		configOptions: [],
 		usage: null,
 		plan: null,
 		lastSeq: null,
@@ -271,10 +271,15 @@ function applyUpdate(s: TranscriptState, update: HarnessUpdate, nowMs: number): 
 			return;
 		case "current_mode_update": {
 			s.currentModeId = update.currentModeId;
+			s.configOptions = applyCurrentMode(s.configOptions, update.currentModeId);
 			const at = stamp(s, nowMs);
 			push(s, undefined, (key) => ({ key, ...at, type: "mode", modeId: update.currentModeId }));
 			return;
 		}
+		case "config_option_update":
+			s.configOptions = update.configOptions;
+			s.currentModeId = modeValue(s.configOptions) ?? s.currentModeId;
+			return;
 		case "usage_update":
 			s.usage = {
 				used: update.used,

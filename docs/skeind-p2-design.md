@@ -1750,7 +1750,7 @@ the webview.
 ## Thin client G, batch 1 (#758, #775): launch and shell claim
 
 `Harness.launch` and `Harness.shellClaim` moved from the webview to the
-daemon. `PROTO_VERSION` is 10 (eight new room commands, the table above).
+daemon. `PROTO_VERSION` is 10 (eight new room commands, the table above; 11 since #947).
 
 - `PatchHarness` refuses both (`owned_field`). A client `PutHarness` for an
   existing harness keeps the stored values; a new harness starts with no

@@ -232,6 +232,47 @@ fn skeins_own_updates_and_unknown_pin_their_forms() {
 }
 
 #[test]
+fn config_option_update_pins_its_wire_form() {
+    pin(
+        &HarnessUpdate::ConfigOptionUpdate {
+            config_options: vec![
+                ConfigOption {
+                    id: "model".into(),
+                    name: "Model".into(),
+                    description: Some("AI model to use".into()),
+                    category: Some("model".into()),
+                    current_value: "opus".into(),
+                    options: vec![ConfigOptionValue {
+                        value: "sonnet".into(),
+                        name: "Sonnet 5.5".into(),
+                        description: Some("Most efficient for simpler tasks".into()),
+                    }],
+                },
+                ConfigOption {
+                    id: "mode".into(),
+                    name: "Mode".into(),
+                    description: None,
+                    category: None,
+                    current_value: "default".into(),
+                    options: vec![ConfigOptionValue {
+                        value: "default".into(),
+                        name: "Default".into(),
+                        description: None,
+                    }],
+                },
+            ],
+        },
+        &json!({"sessionUpdate": "config_option_update", "configOptions": [
+            {"id": "model", "name": "Model", "description": "AI model to use",
+             "category": "model", "currentValue": "opus",
+             "options": [{"value": "sonnet", "name": "Sonnet 5.5",
+                          "description": "Most efficient for simpler tasks"}]},
+            {"id": "mode", "name": "Mode", "currentValue": "default",
+             "options": [{"value": "default", "name": "Default"}]}]}),
+    );
+}
+
+#[test]
 fn content_blocks_pin_their_forms() {
     pin(
         &ContentBlock::Image {

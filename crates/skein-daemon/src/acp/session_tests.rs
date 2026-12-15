@@ -7,8 +7,23 @@ use serde_json::json;
 use super::support::Fake;
 use super::{
     AcpError, ExistingSession, NewSession, initialize, load_session, new_session, resume_session,
-    set_mode,
+    set_config_option, set_mode,
 };
+
+#[test]
+fn set_config_option_sends_its_method_and_returns_the_reply() {
+    let mut fake = Fake::new();
+    let conn = fake.conn.clone();
+    let t = thread::spawn(move || set_config_option(&conn, "sess-1", "model", "opus"));
+    let req = fake.read();
+    assert_eq!(req["method"], "session/set_config_option");
+    assert_eq!(
+        req["params"],
+        json!({"sessionId": "sess-1", "configId": "model", "value": "opus"})
+    );
+    fake.send(&json!({"jsonrpc": "2.0", "id": req["id"], "result": {"configOptions": []}}));
+    assert_eq!(t.join().unwrap().unwrap(), json!({"configOptions": []}));
+}
 
 #[test]
 fn initialize_then_new_session_sends_the_exact_json() {

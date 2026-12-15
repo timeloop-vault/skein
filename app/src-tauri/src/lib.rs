@@ -173,6 +173,7 @@ pub fn run() {
             commands::structured::structured_permissions,
             commands::structured::structured_permission_answer,
             commands::structured::structured_cancel_turn,
+            commands::structured::structured_set_config_option,
             harness_actions_hermes::hermes_actions_attach,
             harness_actions_hermes::hermes_actions_detach,
             harness_actions_hermes::hermes_actions_turn_end,

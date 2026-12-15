@@ -54,6 +54,8 @@
 	border: 1px solid var(--line);
 	border-radius: 3px;
 	cursor: pointer;
+	white-space: nowrap;
+	flex: 0 0 auto;
 }
 .sv-hbtn:disabled {
 	cursor: default;
@@ -87,6 +89,9 @@
 }
 .sv-pop.left {
 	left: 0;
+}
+.sv-pop.right {
+	right: 0;
 }
 
 .sv-meter {

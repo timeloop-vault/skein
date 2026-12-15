@@ -35,5 +35,7 @@ pub use wire::{Endpoint, FrameHeader, FrameKind, WireError};
 /// the `structured` attach/detach requests, the Structured stream kind,
 /// `HarnessUpdate`. 10 since #758: eight more room commands (`StartShell`,
 /// `SetShellClaim`, `ReleaseShellClaim`, `DeleteRoom`, `SetRoomRetired`,
-/// `RepointRoom`, `RenameHarness`, `SetActiveHarness`).
-pub const PROTO_VERSION: u32 = 10;
+/// `RepointRoom`, `RenameHarness`, `SetActiveHarness`). 11 since #947: the
+/// `structured` request `SetConfigOption` and the `ConfigOptionUpdate`
+/// harness update.
+pub const PROTO_VERSION: u32 = 11;

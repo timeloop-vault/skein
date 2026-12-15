@@ -84,6 +84,26 @@ pub(crate) async fn structured_permission_answer(
     .await
 }
 
+/// Set one session option (model, mode, ...); replies null once the adapter
+/// confirmed it, and the new list arrives on the update stream.
+#[tauri::command]
+pub(crate) async fn structured_set_config_option(
+    harness_id: String,
+    config_id: String,
+    value: String,
+    link: tauri::State<'_, Link>,
+) -> Result<serde_json::Value, String> {
+    call_json(
+        &link,
+        structured(StructuredRequest::SetConfigOption {
+            harness_id,
+            config_id,
+            value,
+        }),
+    )
+    .await
+}
+
 /// Ask the session to stop the current turn.
 #[tauri::command]
 pub(crate) async fn structured_cancel_turn(

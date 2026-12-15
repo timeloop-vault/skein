@@ -33,7 +33,7 @@ mod tests;
 pub use connection::{AcpError, AcpHandler, CloseReason, Connection};
 pub use session::{
     ExistingSession, InitializeReply, NewSession, SessionStarted, initialize, load_session,
-    new_session, resume_session, set_mode,
+    new_session, resume_session, set_config_option, set_mode,
 };
 pub use wire::{
     PROTOCOL_VERSION, PermissionOption, PermissionOutcome, PermissionRequest, ToolCall,
