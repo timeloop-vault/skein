@@ -74,6 +74,7 @@ pub(super) fn build_room(
         closed_by: None,
         retired: None,
         repo_identity: None,
+        gate: None,
         todos: None,
         revision: 0,
     }

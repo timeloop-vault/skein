@@ -9,6 +9,7 @@ use skein_proto::Response;
 use skein_proto::request::RoomsRequest;
 
 use super::{Dispatcher, blocking, json};
+use crate::room_gate;
 
 pub(super) async fn dispatch(d: &Dispatcher, request: RoomsRequest) -> Response {
     match request {
@@ -45,6 +46,16 @@ pub(super) async fn dispatch(d: &Dispatcher, request: RoomsRequest) -> Response 
             let store = d.rooms.clone();
             json(&blocking(move || store.flush()).await?)
         }
+        // #842: disk and git work, so on the blocking pool, outside the
+        // store lock.
+        RoomsRequest::RecheckGate { room_id } => {
+            let store = d.rooms.clone();
+            json(&blocking(move || room_gate::recheck_gate(&store, &room_id)).await?)
+        }
+        RoomsRequest::ConfirmSameRepo { room_id } => {
+            let store = d.rooms.clone();
+            json(&blocking(move || room_gate::confirm_same_repo(&store, &room_id)).await?)
+        }
     }
 }
 
@@ -57,6 +68,8 @@ pub(super) fn yields(request: &RoomsRequest) -> bool {
         | RoomsRequest::Apply { .. }
         | RoomsRequest::Execute { .. }
         | RoomsRequest::List
-        | RoomsRequest::Flush => true,
+        | RoomsRequest::Flush
+        | RoomsRequest::RecheckGate { .. }
+        | RoomsRequest::ConfirmSameRepo { .. } => true,
     }
 }

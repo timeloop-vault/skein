@@ -2703,10 +2703,12 @@ restart and attach all record the spec under the spawn gate.
 ### Not in #759
 
 - The hydrate-time repo identity backfill and the gate flags in the daemon.
-  Slice 3 of docs/skeind-p2b-design.md, still open.
+  Built in #842, see "Slice 3 remainder as built (#842)" in
+  docs/skeind-p2b-design.md.
 - The last known terminal size on the harness record, so a start with no
-  view could use it instead of 24x80. Same slice, still open.
-- Resume marker events in the event stream. Same slice, still open.
+  view could use it instead of 24x80. Built in #842, same section.
+- Resume marker events in the event stream. Built in #842 as the
+  `skein://harness-started` event, same section.
 - A UI that sets `desiredRun` to stopped. Nothing in the webview sends
   `SetHarnessRun` yet; only the daemon side exists.
 - The agent listing in `start_wanted` runs synchronously on the worker with

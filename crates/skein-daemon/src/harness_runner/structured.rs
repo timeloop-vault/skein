@@ -355,13 +355,17 @@ impl HarnessRunner {
             // The old session (if any) is already stopped, and its phase
             // record was kept for a start that is not coming.
             self.phase.forget(id);
+            self.note_gate_refusal(room, harness, refusal);
             EnsureError::Refused(refusal)
         };
         let cwd = harness
             .cwd
             .clone()
             .or_else(|| room.cwd.clone())
-            .filter(|c| Path::new(c).is_dir())
+            .filter(|c| {
+                crate::room_gate::folder_state(Path::new(c))
+                    != crate::room_gate::FolderState::Missing
+            })
             .ok_or_else(|| refused(Refusal::FolderMissing))?;
         let repo_dir = room.cwd.as_deref().unwrap_or(&cwd);
         if check_identity(room.repo_identity.as_ref(), Path::new(repo_dir))

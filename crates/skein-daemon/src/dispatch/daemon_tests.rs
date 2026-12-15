@@ -79,6 +79,7 @@ fn with_running_harness(dir: &TempDir) -> Arc<Dispatcher> {
                 expect_cmd: None,
                 expect_launch: None,
                 run_shell: None,
+                initiator: skein_proto::harness_started::StartInitiator::View,
             },
             None,
         )

@@ -26,11 +26,16 @@ pub(super) async fn dispatch(d: &Dispatcher, request: PtyRequest) -> Response {
             rows,
             cols,
             attach_id,
-        } => json(
-            &d.pty
+        } => {
+            d.pty
                 .resize_from(&id, attach_id, rows, cols)
-                .map_err(|e| e.to_string())?,
-        ),
+                .map_err(|e| e.to_string())?;
+            // The size a view has set on the PTY (#842): only its owner's.
+            if let Some(grid) = attach_id.and_then(|v| d.pty.owner_size(&id, v)) {
+                d.harness_runner.note_view_size(&id, grid);
+            }
+            json(&())
+        }
         PtyRequest::RequestRedraw { id, attach_id } => json(&d.pty.request_redraw(&id, attach_id)),
         PtyRequest::ScanOpencode { id } => {
             let pty = d.pty.clone();

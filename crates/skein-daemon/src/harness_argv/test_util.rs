@@ -40,6 +40,7 @@ pub fn harness(kind: &str) -> Harness {
         desired_run: None,
         restart_gen: None,
         front_end: None,
+        last_size: None,
     }
 }
 
@@ -71,6 +72,7 @@ pub fn room(harnesses: Vec<Harness>) -> Room {
         closed_by: None,
         retired: None,
         repo_identity: None,
+        gate: None,
         todos: None,
         revision: 0,
     }

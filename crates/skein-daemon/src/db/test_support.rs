@@ -46,6 +46,7 @@ pub(super) fn room(id: &str) -> Room {
         revision: 0,
         retired: None,
         repo_identity: None,
+        gate: None,
     }
 }
 
@@ -76,5 +77,6 @@ pub(super) fn harness(id: &str) -> Harness {
         desired_run: None,
         restart_gen: None,
         front_end: None,
+        last_size: None,
     }
 }

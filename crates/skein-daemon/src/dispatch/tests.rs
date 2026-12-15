@@ -117,3 +117,69 @@ fn request_now_names_a_request_that_would_yield() {
         );
     });
 }
+
+fn gate_requests(room_id: &str) -> [RoomsRequest; 2] {
+    [
+        RoomsRequest::RecheckGate {
+            room_id: room_id.into(),
+        },
+        RoomsRequest::ConfirmSameRepo {
+            room_id: room_id.into(),
+        },
+    ]
+}
+
+#[test]
+fn the_gate_requests_are_refused_by_request_now_and_run_nothing() {
+    let rt = one_blocking_slot_runtime();
+    rt.block_on(async {
+        let (dir, d) = dispatcher();
+        let mut r = room("r1");
+        r.cwd = Some(dir.path().join("gone").to_string_lossy().into_owned());
+        d.rooms.fill(vec![r]).unwrap();
+        let link = InProcessLink::new(Arc::clone(&d));
+        let mut held = BlockingPoolHeld::new();
+        for (req, name) in gate_requests("r1")
+            .into_iter()
+            .zip(["rooms.recheckGate", "rooms.confirmSameRepo"])
+        {
+            assert!(Dispatcher::yields(&rooms_req(req.clone())));
+            let err = link.request_now(rooms_req(req), None).unwrap_err();
+            assert_eq!(err, format!("{name} would yield; use request"));
+        }
+        held.release();
+        // Nothing ran: no gate was stored.
+        assert_eq!(d.rooms.rooms()[0].gate, None);
+    });
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_gate_requests_work_through_the_normal_request_path() {
+    let (dir, d) = dispatcher();
+    let mut r = room("r1");
+    r.cwd = Some(dir.path().join("gone").to_string_lossy().into_owned());
+    d.rooms.fill(vec![r]).unwrap();
+    let link = InProcessLink::new(Arc::clone(&d));
+    let [recheck, confirm] = gate_requests("r1");
+
+    let reply = link.request(rooms_req(recheck), None).await.unwrap();
+    assert_eq!(reply, Reply::Json(json!("missingFolder")));
+    assert_eq!(
+        d.rooms.rooms()[0].gate,
+        Some(skein_proto::rooms::RoomGate::MissingFolder)
+    );
+
+    let err = link.request(rooms_req(confirm), None).await.unwrap_err();
+    assert_eq!(err, "folder_missing");
+
+    for req in gate_requests("ghost") {
+        let err = link.request(rooms_req(req), None).await.unwrap_err();
+        assert_eq!(err, "unknown_room");
+    }
+
+    // A folder that exists clears the gate and replies null.
+    std::fs::create_dir(dir.path().join("gone")).unwrap();
+    let [recheck, _] = gate_requests("r1");
+    let reply = link.request(rooms_req(recheck), None).await.unwrap();
+    assert_eq!(reply, Reply::Json(Value::Null));
+}

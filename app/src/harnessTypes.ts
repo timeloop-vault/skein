@@ -96,6 +96,9 @@ export interface Harness {
 	// #937, daemon-owned: how the harness is fronted (absent = pty). Only the
 	// setHarnessFrontEnd intent writes it; only meaningful for kind claude.
 	frontEnd?: "pty" | "structured";
+	// #842, daemon-owned and read-only here (the app never sends it): the last
+	// terminal size a view set. A daemon start with no view spawns at it.
+	lastSize?: { rows: number; cols: number };
 	// Whether this harness has attention-worthy updates (working →
 	// idle/exited/waiting, or an API error) that happened while it was
 	// *not* the harness the user was viewing. Capped at 1 — a boolean

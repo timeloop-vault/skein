@@ -139,6 +139,7 @@ fn a_legacy_claude_exe_record_infers_shell_and_spawns_verbatim() {
 fn a_structured_record_infers_no_launch() {
     let structured = Harness {
         front_end: Some(FrontEnd::Structured),
+        last_size: None,
         ..with("claude", &["pwsh.exe"], None)
     };
     assert_eq!(infer_launch(&structured), None);

@@ -191,6 +191,7 @@ fn expect_launch_is_compared_to_the_record() {
                 expect_cmd: None,
                 expect_launch,
                 run_shell: None,
+                initiator: skein_proto::harness_started::StartInitiator::View,
             },
             None,
         )
@@ -226,6 +227,7 @@ fn a_tool_record_with_no_launch_accepts_an_expected_tool_and_refuses_a_shell() {
                 expect_cmd: None,
                 expect_launch,
                 run_shell: None,
+                initiator: skein_proto::harness_started::StartInitiator::View,
             },
             None,
         )

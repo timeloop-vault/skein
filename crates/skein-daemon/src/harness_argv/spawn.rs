@@ -5,6 +5,7 @@
 //! calls it at every spawn.
 
 use skein_proto::harness_kind::HarnessKind;
+use skein_proto::harness_started::StartKind;
 use skein_proto::rooms::Harness;
 
 use super::{hermes_base, opencode_port_args, remote_argv, shell_argv, with_agent};
@@ -17,6 +18,11 @@ pub struct SpawnArgv {
     /// the stored one when an id was minted (Claude with none) or a stale one
     /// was dropped (opencode, Hermes).
     pub session_id: Option<String>,
+    /// What this argv does with the conversation (#842): `Resumed` exactly
+    /// when it carries a resume flag for a stored session, `Shell` for the
+    /// shell launch, else `Fresh` (a `Missing` or `Unknown` probe answer, no
+    /// id, Claude's `--session-id`, a kind with no sessions).
+    pub start: StartKind,
 }
 
 fn non_empty(cmd: &[String]) -> Option<Vec<String>> {
@@ -55,6 +61,14 @@ fn resume_and_kept(
     }
 }
 
+fn start_of(resumes: bool) -> StartKind {
+    if resumes {
+        StartKind::Resumed
+    } else {
+        StartKind::Fresh
+    }
+}
+
 /// Derive the spawn argv for `h`, or `None` when there is nothing to spawn
 /// (the caller refuses with "no cmd").
 ///
@@ -82,6 +96,7 @@ pub fn spawn_argv(
         return Some(SpawnArgv {
             cmd: non_empty(argv)?,
             session_id: stored,
+            start: StartKind::Shell,
         });
     }
     let live_sid = h.session_id.as_deref().filter(|s| !s.trim().is_empty());
@@ -103,6 +118,7 @@ pub fn spawn_argv(
             Some(SpawnArgv {
                 cmd,
                 session_id: Some(sid),
+                start: start_of(flag == "--resume"),
             })
         }
         HarnessKind::Opencode => {
@@ -111,6 +127,7 @@ pub fn spawn_argv(
                 cmd.extend(opencode_port_args(port));
             }
             let (resume, kept) = resume_and_kept(live_sid, session_exists);
+            let start = start_of(resume.is_some());
             if let Some(sid) = resume {
                 cmd.push("--session".to_owned());
                 cmd.push(sid);
@@ -118,11 +135,13 @@ pub fn spawn_argv(
             Some(SpawnArgv {
                 cmd: with_agent(cmd, h.agent.as_deref()),
                 session_id: kept,
+                start,
             })
         }
         HarnessKind::Hermes => {
             let mut cmd = hermes_base(h.hermes_profile.as_deref());
             let (resume, kept) = resume_and_kept(live_sid, session_exists);
+            let start = start_of(resume.is_some());
             if let Some(sid) = resume {
                 cmd.push("--resume".to_owned());
                 cmd.push(sid);
@@ -130,6 +149,7 @@ pub fn spawn_argv(
             Some(SpawnArgv {
                 cmd,
                 session_id: kept,
+                start,
             })
         }
         HarnessKind::Remote => {
@@ -141,11 +161,13 @@ pub fn spawn_argv(
             Some(SpawnArgv {
                 cmd: non_empty(&cmd)?,
                 session_id: stored,
+                start: StartKind::Fresh,
             })
         }
         _ => Some(SpawnArgv {
             cmd: non_empty(h.cmd.as_deref()?)?,
             session_id: stored,
+            start: StartKind::Fresh,
         }),
     }
 }

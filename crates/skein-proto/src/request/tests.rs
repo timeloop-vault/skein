@@ -600,3 +600,26 @@ fn harness_argv_requests_round_trip() {
         input: json!({"kind": "claude"}),
     }));
 }
+
+#[test]
+fn gate_requests_pin_the_wire_form() {
+    let recheck = Request::Rooms(RoomsRequest::RecheckGate {
+        room_id: "r1".into(),
+    });
+    assert_eq!(
+        round_trip(&recheck),
+        json!({"group": "rooms", "request": {"type": "recheckGate", "roomId": "r1"}})
+    );
+    assert_eq!(recheck.name(), "rooms.recheckGate");
+    let confirm = Request::Rooms(RoomsRequest::ConfirmSameRepo {
+        room_id: "r2".into(),
+    });
+    assert_eq!(
+        round_trip(&confirm),
+        json!({"group": "rooms", "request": {"type": "confirmSameRepo", "roomId": "r2"}})
+    );
+    assert_eq!(confirm.name(), "rooms.confirmSameRepo");
+    // Neither takes a stream.
+    assert_eq!(recheck.stream_kind(), None);
+    assert_eq!(confirm.stream_kind(), None);
+}

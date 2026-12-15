@@ -165,6 +165,7 @@ fn a_spawn_in_flight_when_the_shutdown_begins_is_waited_for_and_leaves_nothing()
                     expect_cmd: None,
                     expect_launch: None,
                     run_shell: None,
+                    initiator: skein_proto::harness_started::StartInitiator::View,
                 },
                 None,
             )

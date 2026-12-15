@@ -81,6 +81,7 @@ fn an_unexpected_launch_mode_is_refused_as_stale() {
                 expect_cmd: None,
                 expect_launch,
                 run_shell: None,
+                initiator: skein_proto::harness_started::StartInitiator::View,
             },
             None,
         )

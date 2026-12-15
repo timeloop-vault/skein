@@ -95,6 +95,19 @@ pub struct Harness {
     /// or patch. Only meaningful for kind `claude`.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub front_end: Option<FrontEnd>,
+    /// The last terminal size a view set on this harness's PTY (#842).
+    /// Absent until a view has set one. Daemon-owned: written only by the
+    /// runner, never by a client put or patch. A daemon start with no view
+    /// attached spawns at this size instead of 24x80.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub last_size: Option<TermSize>,
+}
+
+/// A terminal size in character cells. JSON: `{"rows":30,"cols":100}`.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TermSize {
+    pub rows: u16,
+    pub cols: u16,
 }
 
 impl Harness {
@@ -253,6 +266,12 @@ pub struct Room {
     /// repo" from "a different repo now sits at this path".
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub repo_identity: Option<RepoIdentity>,
+    /// Why this open room's harnesses are not started (#842): the daemon's
+    /// verdict on the folder, set after a rooms load and when a spawn is
+    /// refused for it. Daemon-owned: a client cannot write it. `None` = not
+    /// gated.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub gate: Option<RoomGate>,
     /// #335: the room's manual todo list. Opaque JSON, like
     /// `design_device`: the model lives in `app/src/todos/model.ts`, so
     /// unknown keys survive a round trip and Rust never needs a schema.
@@ -263,6 +282,16 @@ pub struct Room {
     /// and a create starts from 0. Old blobs parse as 0.
     #[serde(default)]
     pub revision: u64,
+}
+
+/// The daemon's verdict on an open room's folder (#842).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum RoomGate {
+    /// The room's folder does not exist (#164).
+    MissingFolder,
+    /// The folder holds a different repository than the room recorded (#418).
+    RepoMismatch,
 }
 
 /// What stays the same about a repository across clones and worktrees

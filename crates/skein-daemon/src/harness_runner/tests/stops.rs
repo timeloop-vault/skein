@@ -86,6 +86,7 @@ fn a_stop_during_a_spawn_waits_for_it_and_stops_what_it_made() {
                         expect_cmd: None,
                         expect_launch: None,
                         run_shell: None,
+                        initiator: skein_proto::harness_started::StartInitiator::View,
                     },
                     None,
                 )
@@ -209,6 +210,7 @@ fn ensure_with_change_mid_spawn(fx: &Fx, change: impl FnOnce()) -> Result<bool, 
                         expect_cmd: None,
                         expect_launch: None,
                         run_shell: None,
+                        initiator: skein_proto::harness_started::StartInitiator::View,
                     },
                     None,
                 )

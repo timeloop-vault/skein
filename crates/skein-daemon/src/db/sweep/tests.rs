@@ -31,6 +31,7 @@ fn room(id: &str) -> Room {
         revision: 0,
         retired: None,
         repo_identity: None,
+        gate: None,
     }
 }
 

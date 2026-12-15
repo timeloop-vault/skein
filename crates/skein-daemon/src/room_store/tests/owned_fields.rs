@@ -324,3 +324,211 @@ fn client_put_keeps_the_stored_front_end_and_a_new_harness_has_it_cleared() {
     f.apply("client", put("r1", fresh));
     assert_eq!(stored(&f, "r1", "h2").front_end, None);
 }
+
+#[test]
+fn client_put_keeps_the_stored_last_size_and_a_new_harness_starts_without_one() {
+    use skein_proto::rooms::TermSize;
+    let f = Fixture::with_rooms(&[room_with("r1", &["h1"])]);
+    let size = TermSize {
+        rows: 40,
+        cols: 120,
+    };
+    f.store
+        .edit_harness("daemon", "r1", "h1", |h| h.last_size = Some(size))
+        .unwrap();
+
+    let mut put_back = stored(&f, "r1", "h1");
+    put_back.last_size = Some(TermSize { rows: 5, cols: 5 });
+    put_back.name = "renamed".into();
+    f.apply("client", put("r1", put_back));
+    let h = stored(&f, "r1", "h1");
+    assert_eq!((h.name.as_str(), h.last_size), ("renamed", Some(size)));
+
+    let mut cleared = stored(&f, "r1", "h1");
+    cleared.last_size = None;
+    f.apply("client", put("r1", cleared));
+    assert_eq!(stored(&f, "r1", "h1").last_size, Some(size));
+
+    let mut born = stored(&f, "r1", "h1");
+    born.id = "h2".into();
+    born.last_size = Some(TermSize { rows: 9, cols: 9 });
+    f.apply("client", put("r1", born));
+    assert_eq!(stored(&f, "r1", "h2").last_size, None);
+}
+
+// The room gate (#842) is the daemon's verdict: no client write moves it.
+
+fn gated_fixture() -> Fixture {
+    let f = Fixture::with_rooms(&[room_with("r1", &["h1"])]);
+    f.store
+        .edit_room("daemon-gate", "r1", |r| {
+            r.gate = Some(skein_proto::rooms::RoomGate::RepoMismatch);
+        })
+        .unwrap();
+    f
+}
+
+#[test]
+fn patch_room_naming_the_gate_is_refused_owned_field() {
+    use skein_proto::room_commands::RoomCommand as C;
+    let f = gated_fixture();
+    let rev = f.stored_room("r1").revision;
+    let out = f.execute(
+        "client",
+        vec![C::PatchRoom {
+            room_id: "r1".into(),
+            expected_revision: rev,
+            fields: serde_json::json!({"task": "x", "gate": null})
+                .as_object()
+                .unwrap()
+                .clone(),
+        }],
+    );
+    assert_eq!(super::refusals(&out), [(0, "owned_field")]);
+    let r = f.stored_room("r1");
+    assert_eq!(r.gate, Some(skein_proto::rooms::RoomGate::RepoMismatch));
+    assert_eq!(r.task, "", "nothing of the patch was merged");
+    assert_eq!(r.revision, rev);
+}
+
+#[test]
+fn a_client_whole_record_update_keeps_the_stored_gate() {
+    let f = gated_fixture();
+    let mut stale = f.stored_room("r1");
+    stale.gate = None;
+    stale.name = "renamed".into();
+    f.apply("client", vec![M::UpdateRoom { room: stale }]);
+    let r = f.stored_room("r1");
+    assert_eq!(r.name, "renamed");
+    assert_eq!(r.gate, Some(skein_proto::rooms::RoomGate::RepoMismatch));
+
+    // And a client cannot set one either.
+    let mut other = room_with("r2", &[]);
+    other.gate = Some(skein_proto::rooms::RoomGate::MissingFolder);
+    let f2 = Fixture::with_rooms(&[room_with("r2", &[])]);
+    f2.apply(
+        "client",
+        vec![M::UpdateRoom {
+            room: other.clone(),
+        }],
+    );
+    assert_eq!(f2.stored_room("r2").gate, None);
+    let f3 = Fixture::unfilled();
+    f3.store.fill(Vec::new()).unwrap();
+    f3.apply("client", vec![M::CreateRoom { room: other }]);
+    assert_eq!(f3.stored_room("r2").gate, None, "a create starts ungated");
+}
+
+#[test]
+fn archiving_a_room_clears_its_gate() {
+    use skein_proto::room_commands::RoomCommand as C;
+    let f = gated_fixture();
+    let out = f.execute(
+        "client",
+        vec![C::ArchiveRoom {
+            room_id: "r1".into(),
+            closed_by: None,
+        }],
+    );
+    assert!(out.refused.is_empty(), "{:?}", out.refused);
+    let r = f.stored_room("r1");
+    assert!(r.archived.is_some());
+    assert_eq!(r.gate, None);
+}
+
+// The repo facts (#842): the daemon's verdict writes `repoRoot` and
+// `repoIdentity`; a client reaches them only through create and repoint.
+
+fn identity(root: &str) -> skein_proto::rooms::RepoIdentity {
+    skein_proto::rooms::RepoIdentity {
+        root_commits: vec![root.repeat(40)],
+        origin_url: None,
+    }
+}
+
+fn repo_fixture() -> Fixture {
+    let mut r = room_with("r1", &["h1"]);
+    r.repo_root = Some("/stored/root".into());
+    r.repo_identity = Some(identity("a"));
+    Fixture::with_rooms(&[r])
+}
+
+#[test]
+fn patch_room_naming_repo_root_or_repo_identity_is_refused_owned_field() {
+    use skein_proto::room_commands::RoomCommand as C;
+    for field in ["repoRoot", "repoIdentity"] {
+        let f = repo_fixture();
+        let rev = f.stored_room("r1").revision;
+        let mut fields = serde_json::Map::new();
+        fields.insert("task".into(), serde_json::json!("x"));
+        fields.insert(field.into(), serde_json::Value::Null);
+        let out = f.execute(
+            "client",
+            vec![C::PatchRoom {
+                room_id: "r1".into(),
+                expected_revision: rev,
+                fields,
+            }],
+        );
+        assert_eq!(super::refusals(&out), [(0, "owned_field")], "{field}");
+        let r = f.stored_room("r1");
+        assert_eq!(r.repo_root.as_deref(), Some("/stored/root"), "{field}");
+        assert_eq!(r.repo_identity, Some(identity("a")), "{field}");
+        assert_eq!(r.task, "", "nothing of the patch was merged");
+        assert_eq!(r.revision, rev);
+    }
+}
+
+#[test]
+fn a_whole_record_update_keeps_the_stored_repo_root_and_identity() {
+    let f = repo_fixture();
+    let mut incoming = f.stored_room("r1");
+    incoming.repo_root = None;
+    incoming.repo_identity = None;
+    incoming.name = "renamed".into();
+    f.apply("client", vec![M::UpdateRoom { room: incoming }]);
+    let r = f.stored_room("r1");
+    assert_eq!(r.name, "renamed");
+    assert_eq!(r.repo_root.as_deref(), Some("/stored/root"));
+    assert_eq!(r.repo_identity, Some(identity("a")));
+
+    let mut other = f.stored_room("r1");
+    other.repo_root = Some("/elsewhere".into());
+    other.repo_identity = Some(identity("b"));
+    f.apply("client", vec![M::UpdateRoom { room: other }]);
+    let r = f.stored_room("r1");
+    assert_eq!(r.repo_root.as_deref(), Some("/stored/root"));
+    assert_eq!(r.repo_identity, Some(identity("a")));
+}
+
+#[test]
+fn create_room_keeps_the_repo_root_and_identity_its_record_carries() {
+    let f = Fixture::with_rooms(&[room_with("r1", &["h1"])]);
+    let mut r2 = room_with("r2", &["h2"]);
+    r2.repo_root = Some("/new/root".into());
+    r2.repo_identity = Some(identity("c"));
+    f.apply("client", vec![M::CreateRoom { room: r2 }]);
+    let r = f.stored_room("r2");
+    assert_eq!(r.repo_root.as_deref(), Some("/new/root"));
+    assert_eq!(r.repo_identity, Some(identity("c")));
+}
+
+#[test]
+fn repoint_room_parameters_land() {
+    use skein_proto::room_commands::RoomCommand as C;
+    let f = repo_fixture();
+    let out = f.execute(
+        "client",
+        vec![C::RepointRoom {
+            room_id: "r1".into(),
+            cwd: "/new/cwd".into(),
+            repo_root: Some("/new/root".into()),
+            repo_identity: Some(identity("d")),
+        }],
+    );
+    assert!(out.refused.is_empty(), "{:?}", out.refused);
+    let r = f.stored_room("r1");
+    assert_eq!(r.cwd.as_deref(), Some("/new/cwd"));
+    assert_eq!(r.repo_root.as_deref(), Some("/new/root"));
+    assert_eq!(r.repo_identity, Some(identity("d")));
+}

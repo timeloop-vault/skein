@@ -36,12 +36,15 @@ mod opencode_port;
 mod phase;
 mod record_race;
 mod refusals;
+mod room_gate;
 mod run_shell;
 mod shell_tail;
 mod shutdown;
 mod spawned_at;
+mod started;
 mod stops;
 mod structured;
+mod view_size;
 
 /// Keeps every event emitted, oldest first, as (name, JSON payload).
 #[derive(Default)]
@@ -304,6 +307,7 @@ impl Fx {
                 expect_cmd: None,
                 expect_launch: None,
                 run_shell: None,
+                initiator: skein_proto::harness_started::StartInitiator::View,
             },
             sink.map(|s| Box::new(s.clone()) as Box<dyn StreamSink<PtyEvent>>),
         )

@@ -1,8 +1,7 @@
 // Hydrate half of useRoomsStore (#459 split of #19): the
-// boot load from sqlite, the #167 hardening (rooms state not installed
-// until a successful load, quarantine/backup surfacing), and the #76 / #418
-// repo-metadata sync. State and refs are owned by useRoomsStore and
-// passed in, so hook order there is unchanged.
+// boot load from sqlite and the #167 hardening (rooms state not installed
+// until a successful load, quarantine/backup surfacing). State and refs are
+// owned by useRoomsStore and passed in, so hook order there is unchanged.
 
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -11,109 +10,45 @@ import {
 	type SetStateAction,
 	useCallback,
 	useEffect,
-	useRef,
 } from "react";
 import { hydrateFailure } from "./hydrateFailure.ts";
 import { pickBootRoom } from "./lastActiveRoom.ts";
 import { loadLastActiveRoom } from "./prefs.ts";
-import { isStorable, repoMetaFields } from "./repoIdentity.ts";
-import { patchRoom } from "./roomPatch.ts";
-import {
-	checkProbe,
-	type DbLoadOutcome,
-	inspectFolderMissing,
-	probeFolder,
-} from "./roomsStoreProbe.ts";
+import { gatedRooms } from "./roomGate.ts";
+import type { DbLoadOutcome } from "./roomsStoreProbe.ts";
 import type { Room } from "./types.ts";
 import { useRoomsProjection } from "./useRoomsProjection.ts";
 
 export interface RoomsHydrateDeps {
-	rooms: Room[];
-	loaded: boolean;
 	setRooms: Dispatch<SetStateAction<Room[]>>;
 	setActiveRoomId: Dispatch<SetStateAction<string>>;
 	setLoaded: Dispatch<SetStateAction<boolean>>;
 	setLoadFailed: Dispatch<SetStateAction<string | null>>;
 	setQuarantinedCount: Dispatch<SetStateAction<number>>;
 	setBackupRoomCount: Dispatch<SetStateAction<number | null>>;
-	setMissingFolders: Dispatch<SetStateAction<Set<string>>>;
-	setMismatchedRooms: Dispatch<SetStateAction<Set<string>>>;
-	mismatchedRef: MutableRefObject<Set<string>>;
-	identityTriedRef: MutableRefObject<Set<string>>;
 	hydratedOnceRef: MutableRefObject<boolean>;
 	loadedRef: MutableRefObject<boolean>;
 }
 
 export function useRoomsHydrate(d: RoomsHydrateDeps) {
 	const {
-		rooms,
-		loaded,
 		setRooms,
 		setActiveRoomId,
 		setLoaded,
 		setLoadFailed,
 		setQuarantinedCount,
 		setBackupRoomCount,
-		setMissingFolders,
-		setMismatchedRooms,
-		mismatchedRef,
-		identityTriedRef,
 		hydratedOnceRef,
 		loadedRef,
 	} = d;
 	// #758 batch 5: rooms state = the load + the daemon's change events.
 	const { beginHydrate, finishHydrate, flushRoomsSave } = useRoomsProjection({ setRooms });
-	// #76 + #418: background repo metadata for rooms; never awaited by a
-	// caller, so a slow or failing repo cannot delay or break hydrate/
-	// reopen. Per room, in parallel: (1) a room without `repoRoot` gets
-	// it filled (#76); (2) a room without `repoIdentity` gets it stored
-	// unless it is currently mismatched (the folder's repo is not the
-	// room's, so it must not be recorded as the room's); (3) a stored
-	// `repoRoot` is re-derived when it differs, but ONLY when the
-	// identity check says "same": unknown or mismatch keep the old
-	// group. Never clears anything.
-	const roomsRef = useRef(rooms);
-	roomsRef.current = rooms;
-	const localRevisionOf = useCallback(
-		(roomId: string) => roomsRef.current.find((q) => q.id === roomId)?.revision,
-		[],
-	);
-	const syncRepoMeta = useCallback(
-		(targets: Room[]) => {
-			const pending = targets.filter((r) => r.cwd);
-			if (pending.length === 0) return;
-			void Promise.all(
-				pending.map(async (r) => {
-					identityTriedRef.current.add(r.id);
-					if (!r.cwd) return;
-					const probe = await probeFolder(r.cwd);
-					if (!probe) return;
-					const check = checkProbe(r.repoIdentity, probe);
-					if (check === "mismatch" || mismatchedRef.current.has(r.id)) return;
-					const derived = probe.info.exists && probe.info.isRepo ? probe.info.root : undefined;
-					const fillIdentity =
-						!r.repoIdentity && isStorable(probe.identity) ? probe.identity : undefined;
-					// #758: judged against the CURRENT room and sent as a daemon
-					// patch; the result arrives through rooms-changed.
-					const x = roomsRef.current.find((q) => q.id === r.id) ?? r;
-					if (x.cwd !== r.cwd) return;
-					const fields = repoMetaFields(x, derived, fillIdentity, check);
-					try {
-						await patchRoom(x.id, fields, { localRevision: localRevisionOf });
-					} catch (err) {
-						console.warn(`[skein] repo metadata patch failed for room ${x.id}:`, err);
-					}
-				}),
-			);
-		},
-		[identityTriedRef, mismatchedRef, localRevisionOf],
-	);
 	const hydrateRooms = useCallback(() => {
 		// Buffer room events until the rooms are installed; finishHydrate
 		// replays the ones the load does not already cover.
 		beginHydrate();
 		invoke<DbLoadOutcome>("db_load_rooms")
-			.then(async ({ rooms: rows, skipped, backupRooms, seq }) => {
+			.then(({ rooms: rows, skipped, backupRooms, seq }) => {
 				hydratedOnceRef.current = true;
 				// Clear any failure from a concurrent sibling call —
 				// success wins, and a stale loadFailed would keep
@@ -130,60 +65,25 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 					console.warn(`[skein] rooms table is empty but skein.db.bak holds ${backupRooms}`);
 					setBackupRoomCount(backupRooms);
 				}
-				if (rows.length > 0) {
-					// #731, #753: the daemon already prepared the rows in this load
-					// (launch filled, shell claims settled, legacy opencode
-					// ports stripped, none picked), so they are mounted as they are. The spawn
-					// derives resume from the record and the mount gets the SSE
-					// port from the ensure result.
-					const withResume = rows;
-					// #164: check every active room's folder in parallel and
-					// have the full missing-set ready BEFORE rooms mount, so
-					// a vanished folder never gets even one spawn attempt.
-					// Archived rooms aren't mounted, so they're not checked
-					// here — unarchive checks on the way back in.
-					const initialMissing = new Set<string>();
-					await Promise.all(
-						withResume.map(async (r) => {
-							if (r.archived || !r.cwd) return;
-							if (await inspectFolderMissing(r.cwd, r.id)) initialMissing.add(r.id);
-						}),
-					);
-					setMissingFolders(initialMissing);
-					// #418: same gate for a folder that now holds a different
-					// repo, decided before mount so nothing resumes there.
-					const initialMismatch = new Set<string>();
-					await Promise.all(
-						withResume.map(async (r) => {
-							if (r.archived || !r.cwd || !r.repoIdentity || initialMissing.has(r.id)) return;
-							const probe = await probeFolder(r.cwd);
-							if (probe && checkProbe(r.repoIdentity, probe) === "mismatch") {
-								initialMismatch.add(r.id);
-							}
-						}),
-					);
-					mismatchedRef.current = initialMismatch;
-					setMismatchedRooms(initialMismatch);
-					const installed = finishHydrate(withResume, seq);
+				// #731, #753: the daemon already prepared the rows in this load
+				// (launch filled, shell claims settled, legacy opencode ports
+				// stripped), so they are mounted as they are. #842: they also
+				// carry the daemon's gate verdicts (`Room.gate`), so a missing
+				// folder or another repo never mounts a harness and the webview
+				// probes nothing. Rooms may also have been created while we
+				// loaded; finishHydrate folds those in.
+				const installed = finishHydrate(rows, seq);
+				if (installed.length > 0) {
 					setRooms(installed);
-					syncRepoMeta(installed);
 					// #767: the room last used, else the first *active* one;
 					// archived and gated rooms aren't the boot-time selection.
+					const { missing, mismatched } = gatedRooms(installed);
 					const boot = pickBootRoom(
 						installed,
 						loadLastActiveRoom(),
-						new Set([...initialMismatch, ...initialMissing]),
+						new Set([...missing, ...mismatched]),
 					);
 					if (boot) setActiveRoomId(boot);
-				} else {
-					// Nothing stored, but rooms may have been created while we loaded.
-					const installed = finishHydrate(rows, seq);
-					if (installed.length > 0) {
-						setRooms(installed);
-						syncRepoMeta(installed);
-						const boot = pickBootRoom(installed, loadLastActiveRoom(), new Set());
-						if (boot) setActiveRoomId(boot);
-					}
 				}
 				loadedRef.current = true;
 				setLoaded(true);
@@ -202,18 +102,14 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 				setLoadFailed(failure.message);
 			});
 	}, [
-		syncRepoMeta,
 		beginHydrate,
 		finishHydrate,
 		hydratedOnceRef,
 		loadedRef,
-		mismatchedRef,
 		setActiveRoomId,
 		setBackupRoomCount,
 		setLoaded,
 		setLoadFailed,
-		setMismatchedRooms,
-		setMissingFolders,
 		setQuarantinedCount,
 		setRooms,
 	]);
@@ -225,18 +121,5 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 	// Rooms are not sent to the daemon from here any more: every write is a
 	// room command (#758) and the state follows rooms-changed, see
 	// roomsProjection.ts.
-	// #418: a room created this session (New room, worktree room,
-	// agent create_room) reaches `rooms` through setRooms with no
-	// identity; one effect keyed on that fact covers every creation path
-	// instead of patching each. Rooms already handled by hydrate or
-	// unarchive are in `identityTriedRef`.
-	useEffect(() => {
-		if (!loaded) return;
-		const fresh = rooms.filter(
-			(r) => !r.repoIdentity && r.cwd && !identityTriedRef.current.has(r.id),
-		);
-		if (fresh.length > 0) syncRepoMeta(fresh);
-	}, [rooms, loaded, syncRepoMeta, identityTriedRef]);
-
-	return { syncRepoMeta, hydrateRooms, flushRoomsSave };
+	return { hydrateRooms, flushRoomsSave };
 }

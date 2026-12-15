@@ -54,6 +54,7 @@ fn request(fx: &Fx, restart: bool, run_shell: Option<Vec<String>>) -> EnsureRequ
         expect_cmd: None,
         expect_launch: None,
         run_shell,
+        initiator: skein_proto::harness_started::StartInitiator::View,
     }
 }
 

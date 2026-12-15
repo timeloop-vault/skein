@@ -160,6 +160,7 @@ fn patch_harness_refuses_each_owned_key_and_changes_nothing() {
         "frontEnd",
         "launch",
         "shellClaim",
+        "lastSize",
     ] {
         let f = fixture();
         let before = json_of(&f.stored_room("r1"));
@@ -235,7 +236,7 @@ fn setting_an_unset_optional_lands_and_clearing_an_absent_one_is_a_no_op() {
         "a",
         vec![patch_room(
             0,
-            &json!({"attention":true,"todos":[{"id":"t"}],"repoRoot":"/x"}),
+            &json!({"attention":true,"todos":[{"id":"t"}],"branch":"b"}),
         )],
     );
     assert!(out.refused.is_empty());

@@ -11,6 +11,7 @@
 mod apply;
 mod commands;
 mod edit;
+mod edit_room;
 pub mod normalize;
 mod persist;
 mod structural;

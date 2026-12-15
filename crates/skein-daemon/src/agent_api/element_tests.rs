@@ -78,6 +78,7 @@ fn fixture() -> Fx {
         desired_run: None,
         restart_gen: None,
         front_end: None,
+        last_size: None,
     };
     let r1 = Room {
         id: "r1".into(),
@@ -99,6 +100,7 @@ fn fixture() -> Fx {
         revision: 0,
         retired: None,
         repo_identity: None,
+        gate: None,
     };
     db.load_all().unwrap();
     db.save_all(&[r1]).unwrap();

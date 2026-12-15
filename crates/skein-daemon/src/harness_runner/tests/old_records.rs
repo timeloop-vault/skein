@@ -59,6 +59,7 @@ fn spawn(fx: &Fx, room_id: &str, id: &str) -> Vec<String> {
                 expect_cmd: None,
                 expect_launch: None,
                 run_shell: None,
+                initiator: skein_proto::harness_started::StartInitiator::View,
             },
             None,
         )

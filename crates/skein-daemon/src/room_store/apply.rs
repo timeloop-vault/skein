@@ -33,6 +33,7 @@ pub(super) fn apply_one(
                 return Err("exists");
             }
             room.revision = 0; // the store owns it (#756)
+            room.gate = None; // the daemon decides it (#842)
             room.harnesses.iter_mut().for_each(clear_daemon_owned);
             let id = room.id.clone();
             rooms.push(room);
@@ -48,6 +49,9 @@ pub(super) fn apply_one(
             let mut next = room;
             next.harnesses = std::mem::take(&mut slot.harnesses);
             next.revision = slot.revision; // the store owns it (#756)
+            next.gate = slot.gate; // so does the daemon (#842)
+            next.repo_root.clone_from(&slot.repo_root); // and the repo facts
+            next.repo_identity.clone_from(&slot.repo_identity);
             let structural = !room_key_eq(slot, &next);
             if slot.archived.is_some() && next.archived.is_none() {
                 return_harnesses_to_tool(&mut next);
@@ -127,6 +131,7 @@ fn keep_daemon_owned(slot: &Harness, incoming: &mut Harness) {
     incoming.front_end = slot.front_end;
     incoming.launch.clone_from(&slot.launch);
     incoming.shell_claim.clone_from(&slot.shell_claim);
+    incoming.last_size = slot.last_size;
 }
 
 /// #759: a harness arriving as new cannot be created stopped or carry a
@@ -139,6 +144,7 @@ pub(super) fn clear_daemon_owned(harness: &mut Harness) {
     harness.restart_gen = None;
     harness.front_end = None;
     harness.shell_claim = None;
+    harness.last_size = None;
 }
 
 /// #745/#758: reopening a room returns every harness left in the post-exit

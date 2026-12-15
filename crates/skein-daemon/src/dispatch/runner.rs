@@ -146,6 +146,7 @@ pub(super) async fn dispatch(
                         expect_cmd,
                         expect_launch,
                         run_shell,
+                        initiator: skein_proto::harness_started::StartInitiator::View,
                     },
                     Some(sink),
                 )

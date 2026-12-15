@@ -275,6 +275,7 @@ mod tests {
             revision: 0,
             retired: None,
             repo_identity: None,
+            gate: None,
         };
         db.save_all(&[room]).unwrap();
         (db_dir, db)

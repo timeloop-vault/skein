@@ -82,12 +82,13 @@ fn patched(base: &impl serde::Serialize, key: &str, value: Value) -> Value {
 
 #[test]
 fn room_fields_flip_the_structural_classification() {
+    // `repoRoot` and `repoIdentity` are daemon-owned (#842): an update keeps
+    // the stored values, so neither is classified here.
     let structural = [
         ("name", json!("renamed")),
         ("archived", json!(5)),
         ("retired", json!(6)),
         ("cwd", json!("/x")),
-        ("repoRoot", json!("/y")),
         ("branch", json!("b")),
         ("createdBy", json!({"roomId": "c", "harnessId": "h"})),
         ("closedBy", json!({"roomId": "c", "at": 1})),
@@ -100,7 +101,6 @@ fn room_fields_flip_the_structural_classification() {
         ("attention", json!(true)),
         ("repo", json!("o/r")),
         ("todos", json!([{"a": 1}])),
-        ("repoIdentity", json!({"rootCommits": ["x"]})),
     ];
     for (expect_structural, table) in [(true, &structural[..]), (false, &debounced[..])] {
         for (key, value) in table {

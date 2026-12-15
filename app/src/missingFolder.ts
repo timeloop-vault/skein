@@ -1,9 +1,8 @@
 // Issue #164: a room whose folder (`Room.cwd`) no longer exists must
 // never silently run its harnesses somewhere else. Pure logic lives
-// here — App.tsx owns the runtime `missingFolders` set (detection is
-// async, via `git_inspect_folder`, and deliberately not a `Room`
-// field: it is a fact about the filesystem right now, not something
-// to persist) and MissingFolderCard.tsx owns the chrome.
+// here — the daemon decides the gate (`Room.gate`, #842; roomGate.ts
+// derives the `missingFolders` set from it) and MissingFolderCard.tsx
+// owns the chrome.
 
 import { HARNESS_KINDS } from "./data.tsx";
 import type { Room } from "./types.ts";

@@ -97,6 +97,7 @@ pub(super) fn harness(id: &str, kind: &str, name: &str) -> Harness {
         desired_run: None,
         restart_gen: None,
         front_end: None,
+        last_size: None,
     }
 }
 
@@ -124,6 +125,7 @@ pub(super) fn room(id: &str, harnesses: Vec<Harness>) -> Room {
         revision: 0,
         retired: None,
         repo_identity: None,
+        gate: None,
     }
 }
 

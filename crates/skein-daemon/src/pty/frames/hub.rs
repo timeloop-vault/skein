@@ -373,6 +373,13 @@ impl FrameHub {
         self.core.lock().grid
     }
 
+    /// The grid, when `viewer` is the size owner: the size a view has set on
+    /// the PTY (#842). `None` for a non-owner or an unknown viewer.
+    pub fn owner_grid(&self, viewer: u64) -> Option<(u16, u16)> {
+        let core = self.core.lock();
+        (core.owner == Some(viewer)).then_some(core.grid)
+    }
+
     /// The viewer whose size the PTY follows.
     pub fn size_owner(&self) -> Option<u64> {
         self.core.lock().owner

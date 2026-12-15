@@ -83,6 +83,7 @@ fn harness(id: &str, launch: Option<LaunchMode>) -> Harness {
         desired_run: None,
         restart_gen: None,
         front_end: None,
+        last_size: None,
     }
 }
 
@@ -107,6 +108,7 @@ fn room(id: &str, harnesses: Vec<Harness>) -> Room {
         revision: 0,
         retired: None,
         repo_identity: None,
+        gate: None,
     }
 }
 

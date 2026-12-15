@@ -24,7 +24,7 @@ import {
 } from "react";
 import { saveLastActiveRoom } from "./prefs.ts";
 import type { RenameTarget } from "./RoomStrip.tsx";
-import { inspectFolderMissing } from "./roomsStoreProbe.ts";
+import { gatedRooms, recheckGate } from "./roomGate.ts";
 import type { Room } from "./types.ts";
 import { useRemoteRoomRepair } from "./useRemoteRoomRepair.ts";
 import { useRoomsArchive } from "./useRoomsArchive.ts";
@@ -79,44 +79,15 @@ export function useRoomsStore(
 	// #167: the live table was empty but skein.db.bak holds N rooms —
 	// a vanished/recreated db must not masquerade as a fresh install.
 	const [backupRoomCount, setBackupRoomCount] = useState<number | null>(null);
-	// #164: room ids whose `cwd` does not currently exist on disk.
-	// Runtime-only — never persisted, never a `Room` field (a folder
-	// coming back doesn't change anything stored about the room) — so a
-	// missing room renders MissingFolderCard instead of HarnessColumn
-	// and nothing spawns into the wrong place. Filled during hydrate
-	// before rooms mount, on unarchive, and whenever a room becomes
-	// active.
-	const [missingFolders, setMissingFolders] = useState<Set<string>>(new Set());
-	// #164: guards `checkRoomFolder` against a stale in-flight result.
-	// It runs both on unarchive and from the active-room effect
-	// with no ordering guarantee between them, and a slow check can
-	// resolve after a recovery action (recreateMissingWorktree /
-	// pickMissingFolder) already cleared the flag — re-adding the room
-	// to `missingFolders` and unmounting its freshly spawned
-	// LiveTerminals. Every check and every recovery action bumps this
-	// room's token first; a check applies its result only if its token
-	// is still the latest when the await returns.
-	// #418: room ids whose folder holds a DIFFERENT repo than the one the
-	// room was made for (see repoIdentity.ts). Runtime-only like
-	// `missingFolders`; filled before first mount in hydrate and on
-	// unarchive, so a mismatched room never resumes a harness. The
-	// ref mirrors it for callbacks that must not depend on it.
-	const [mismatchedRooms, setMismatchedRooms] = useState<Set<string>>(new Set());
-	const mismatchedRef = useRef(mismatchedRooms);
-	mismatchedRef.current = mismatchedRooms;
-	const setMismatch = useCallback((id: string, on: boolean) => {
-		setMismatchedRooms((prev) => {
-			if (prev.has(id) === on) return prev;
-			const next = new Set(prev);
-			if (on) next.add(id);
-			else next.delete(id);
-			return next;
-		});
-	}, []);
-	// #418: rooms whose identity backfill already ran this session, so a
-	// non-repo folder is not re-probed on every `rooms` change.
-	const identityTriedRef = useRef(new Set<string>());
-	const folderCheckTokenRef = useRef(new Map<string, number>());
+	// #842: the missing-folder (#164) and repo-mismatch (#418) gates are the
+	// daemon's verdict on the room record (`Room.gate`); these sets are
+	// derived from the projected rooms, never written locally. A gated room
+	// renders its card instead of HarnessColumn, and the daemon refuses to
+	// spawn into it whatever the webview shows.
+	const { missing: missingFolders, mismatched: mismatchedRooms } = useMemo(
+		() => gatedRooms(rooms),
+		[rooms],
+	);
 	// #167: once any hydrate has succeeded, a late rejection from a
 	// concurrent sibling call (dev StrictMode double-mount) must not
 	// set loadFailed — that would show the failure for the whole
@@ -129,47 +100,23 @@ export function useRoomsStore(
 	// click-listener poke (the open-request drain) that lands in that
 	// gap must not run against the still-empty `roomsRef`.
 	const loadedRef = useRef(false);
-	// #164: re-check a single room and flip its membership in
-	// `missingFolders` if the answer changed. Used on unarchive and
-	// whenever a room becomes active — hydrate's own initial pass
-	// fills the whole set at once, before any room mounts.
+	// #164: ask the daemon to re-judge a room's folder whenever the room
+	// becomes active. The verdict arrives on the room record; the answer is
+	// not used here and a failure is only logged.
 	const checkRoomFolder = useCallback(async (room: Room) => {
-		const token = (folderCheckTokenRef.current.get(room.id) ?? 0) + 1;
-		folderCheckTokenRef.current.set(room.id, token);
-		if (!room.cwd) {
-			setMissingFolders((prev) => {
-				if (!prev.has(room.id)) return prev;
-				const next = new Set(prev);
-				next.delete(room.id);
-				return next;
-			});
-			return;
+		try {
+			await recheckGate(room.id);
+		} catch (err) {
+			console.warn(`[skein] gate recheck failed for room ${room.id}:`, err);
 		}
-		const missing = await inspectFolderMissing(room.cwd, room.id);
-		// A newer check or a recovery action already ran for this room
-		// while this one was in flight — its answer is stale, drop it.
-		if (folderCheckTokenRef.current.get(room.id) !== token) return;
-		setMissingFolders((prev) => {
-			if (prev.has(room.id) === missing) return prev;
-			const next = new Set(prev);
-			if (missing) next.add(room.id);
-			else next.delete(room.id);
-			return next;
-		});
 	}, []);
-	const { syncRepoMeta, hydrateRooms, flushRoomsSave } = useRoomsHydrate({
-		rooms,
-		loaded,
+	const { hydrateRooms, flushRoomsSave } = useRoomsHydrate({
 		setRooms,
 		setActiveRoomId,
 		setLoaded,
 		setLoadFailed,
 		setQuarantinedCount,
 		setBackupRoomCount,
-		setMissingFolders,
-		setMismatchedRooms,
-		mismatchedRef,
-		identityTriedRef,
 		hydratedOnceRef,
 		loadedRef,
 	});
@@ -204,13 +151,9 @@ export function useRoomsStore(
 		activeRoomIdRef,
 		activeRooms,
 		roomsRef,
-		mismatchedRef,
 		lastUsedByGroupRef,
 		setActiveRoomId,
 		setRenaming,
-		setMismatch,
-		syncRepoMeta,
-		checkRoomFolder,
 	});
 
 	useRemoteRoomRepair(
@@ -227,15 +170,9 @@ export function useRoomsStore(
 			activeRooms,
 			roomsRef,
 			activeRoomIdRef,
-			mismatchedRef,
-			identityTriedRef,
-			folderCheckTokenRef,
 			lastUsedByGroupRef,
 			setActiveRoomId,
 			setRenaming,
-			setMissingFolders,
-			setMismatch,
-			syncRepoMeta,
 		});
 
 	return {

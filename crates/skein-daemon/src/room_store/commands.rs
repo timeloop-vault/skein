@@ -30,14 +30,23 @@ pub(super) fn now_ms() -> i64 {
         .unwrap_or(0)
 }
 
-/// Room-level keys a patch may not set.
-const OWNED_ROOM_KEYS: [&str; 3] = ["id", "harnesses", "revision"];
+/// Room-level keys a patch may not set: `gate` is the daemon's verdict on
+/// the folder, and `repoRoot` / `repoIdentity` are what it learned from the
+/// repository (#842).
+const OWNED_ROOM_KEYS: [&str; 6] = [
+    "id",
+    "harnesses",
+    "revision",
+    "gate",
+    "repoRoot",
+    "repoIdentity",
+];
 /// Harness keys a patch may not set: the daemon owns `sessionId` and
 /// `opencodeVersion` (#755), `launch` and `shellClaim` (#758: set through
 /// `StartShell`, `SetShellClaim`, `ReleaseShellClaim`, `RestartHarness` and
-/// unarchive), and a running process must not disagree with its record
-/// about `kind`.
-const OWNED_HARNESS_KEYS: [&str; 9] = [
+/// unarchive), `lastSize` (#842: the runner records it), and a running
+/// process must not disagree with its record about `kind`.
+const OWNED_HARNESS_KEYS: [&str; 10] = [
     "id",
     "kind",
     "sessionId",
@@ -47,6 +56,7 @@ const OWNED_HARNESS_KEYS: [&str; 9] = [
     "frontEnd",
     "launch",
     "shellClaim",
+    "lastSize",
 ];
 
 // Every wire name of the record, the one list a patch key is checked against.
@@ -73,6 +83,7 @@ pub(super) const ROOM_KEYS: &[&str] = &[
     "closedBy",
     "retired",
     "repoIdentity",
+    "gate",
     "todos",
     "revision",
 ];
@@ -101,6 +112,7 @@ pub(super) const HARNESS_KEYS: &[&str] = &[
     "desiredRun",
     "restartGen",
     "frontEnd",
+    "lastSize",
 ];
 
 /// Apply `cmd` to `rooms`. `Err` carries the refusal reason.
@@ -119,6 +131,7 @@ pub(super) fn execute_one(
                 return Err("exists");
             }
             room.revision = 0; // the store owns it
+            room.gate = None; // the daemon decides it (#842)
             room.harnesses.iter_mut().for_each(clear_daemon_owned);
             let id = room.id.clone();
             rooms.push(room);
@@ -220,6 +233,7 @@ fn edit_room(room: &mut Room, cmd: RoomCommand, ctx: &Ctx) -> Result<(), &'stati
                 return Err("already_archived");
             }
             room.archived = Some(ctx.now_ms);
+            room.gate = None; // an archived room is not gated (#842)
             room.closed_by = closed_by.map(|c| ClosedBy {
                 room_id: c.room_id,
                 harness_id: c.harness_id,
