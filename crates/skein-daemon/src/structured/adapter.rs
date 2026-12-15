@@ -101,14 +101,31 @@ pub fn locate_for_settings(settings: &SpawnSettings) -> Result<PathBuf, AdapterE
     locate(settings.structured_adapter_path.as_deref(), &path)
 }
 
-/// The `claude` program for `CLAUDE_CODE_EXECUTABLE`: exactly what a Claude
-/// harness PTY spawn resolves (same merged `PATH`, same PATHEXT rule), or
-/// `None` when it is not installed.
+/// The `claude` program for `CLAUDE_CODE_EXECUTABLE`: what a Claude harness
+/// PTY spawn resolves (same merged `PATH`, same PATHEXT rule), except that a
+/// Windows npm `.cmd` shim is replaced by the exe it starts, because the
+/// adapter spawns the program without a shell and Node refuses shims. `None`
+/// when it is not installed.
 #[must_use]
 pub fn resolve_claude(settings: &SpawnSettings) -> Option<PathBuf> {
     let program = crate::harness_kind::HarnessKind::Claude.program()?;
     let (resolved, _) = crate::pty::harness_program_lookup(program, settings);
-    resolved.map(PathBuf::from)
+    let resolved = PathBuf::from(resolved?);
+    let is_shim = resolved
+        .extension()
+        .and_then(OsStr::to_str)
+        .is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
+    if !is_shim {
+        return Some(resolved);
+    }
+    if let Some(target) = super::shim::resolve_shim(&resolved) {
+        return Some(target);
+    }
+    tracing::warn!(
+        extension = %resolved.extension().and_then(OsStr::to_str).unwrap_or(""),
+        "the claude shim could not be resolved to an executable; the adapter may fail to start it"
+    );
+    Some(resolved)
 }
 
 /// The first semver-looking token (`N.N.N` plus an optional suffix) in

@@ -36,7 +36,9 @@ Skein never installs the adapter; you do. It speaks to one version only
 - Node 22 or newer.
 - Claude Code installed and logged in. The adapter is pointed at the
   `claude` that a PTY harness would run (`CLAUDE_CODE_EXECUTABLE`), found
-  on the same merged `PATH`.
+  on the same merged `PATH`. On Windows an npm-installed `claude` is a
+  `claude.cmd` shim, which the adapter (Node) cannot start; skeind finds the
+  native `claude.exe` the shim runs and passes that (#959).
 - The command `claude-agent-acp` on the harness `PATH`, or its path in the
   daemon's `settings.json` as `structuredAdapterPath`. It must be an
   absolute path; a relative one is treated as not found. Edit it by hand:
@@ -131,7 +133,8 @@ stored record, under the same spawn gate as a PTY spawn. In order:
    variables and the inherited `CLAUDE_CODE_CHILD_SESSION`.
 4. Find the adapter, check its version, find `claude`, spawn the adapter.
    At the spawn its environment also gets `CLAUDE_CODE_EXECUTABLE` (the
-   `claude` found) and `CLAUDE_AGENT_ACP_PROTOCOL=v1`, and has the `GIT_*`
+   `claude` found, or on Windows the `claude.exe` behind an npm `.cmd`
+   shim, #959) and `CLAUDE_AGENT_ACP_PROTOCOL=v1`, and has the `GIT_*`
    variables removed. "claude was not found" is a start failure like a
    missing adapter.
 5. ACP handshake, then `session/new` or `session/resume`. Skein's plugin
@@ -214,6 +217,12 @@ refused: there is no terminal to insert into.
 
 - Stopping a harness closes the adapter's stdin, waits 2 s and then ends
   the process tree.
+- When the adapter exits by itself, the waiter reaps it and on macOS and
+  Linux asks whether its process group still has members. If so, the group
+  is signalled (SIGHUP, then SIGKILL after the grace period), so a Claude
+  Code child does not outlive its adapter (#959). This is the only moment
+  that is safe: a later stop starts no new signal to a reaped leader's
+  group, since its id may have been reused.
 - Restart harness starts a new session that resumes the same Claude
   session. The adapter ending by itself reads as an exit, like a PTY that
   exited.
@@ -629,7 +638,10 @@ On Windows, 2026-12-11, adapter 0.117.0 and the installed Claude Code
   is silent on the adapter side, which is why skeind checks the reported
   agent.
 - `CLAUDE_CODE_EXECUTABLE` pointing at the installed `claude.exe` works.
-  The adapter itself was run through its npm `.cmd` shim.
+  The adapter itself was run through its npm `.cmd` shim. An npm-installed
+  `claude.cmd` as the Claude executable fails (`spawn EINVAL` at
+  `session/new`), which is why skeind resolves the shim to its `claude.exe`
+  (#959).
 
 ## Limits
 
@@ -663,13 +675,18 @@ On Windows, 2026-12-11, adapter 0.117.0 and the installed Claude Code
 - After a failed start the phase reads `exited`. The reason is in the
   daemon log, and is returned to a view that asks for the harness (how a
   pane shows it was not checked).
-- On macOS and Linux, a Claude Code child that outlives an adapter which
-  already exited is not signalled on stop; the same limit applies to PTY
-  children. On Windows the job object ends the whole tree.
-- The adapter was run through its npm `.cmd` shim on Windows. Whether it
-  accepts an npm-installed `claude.cmd` shim as the Claude executable is
-  untested: the test machine has a native `claude.exe`.
-- macOS and Linux were not run.
+- On macOS and Linux, leftovers of an adapter that exited are ended at the
+  reap, by process group (#959). A descendant that left the group or session
+  is not reached. The PTY path is unchanged and still does not chase the
+  leftovers of a harness that exited by itself. On Windows the job object
+  ends the whole tree at the stop.
+- The leftover cleanup was written and tested on Linux. It was not run on
+  macOS.
+- On Windows only a shim that starts a native `claude.exe` is resolved. A
+  shim whose target is not one (an old npm release that runs a `.js` through
+  node) is left as it is, a warning is logged and the session start is
+  expected to fail. PTY harnesses resolve `claude` as before.
+- The structured start was run live on Windows only.
 - The "delegating" display for a background subagent was not exercised live;
   the deferral itself was, with a background task.
 - The plan-usage status line is not applied in structured mode.

@@ -244,6 +244,52 @@ fn closing_stdin_ends_the_child_and_on_exit_runs_once() {
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }
 
+/// A Claude Code child that outlives its adapter is ended when the waiter
+/// reaps the adapter (#959): the stand-in backgrounds a `sleep` in the
+/// adapter's group, then exits when its stdin closes.
+#[cfg(unix)]
+#[test]
+fn a_child_that_outlives_the_adapter_is_ended_at_the_reap() {
+    use std::io::{Read, Write};
+    let (mut process, calls, rx) = spawn_shell(ChildPriority::Normal);
+    let (mut stdout, mut stdin) = process.take_stdio().expect("stdio");
+    stdin
+        .write_all(b"sleep 60 &\necho started\n")
+        .expect("script");
+    let (tx, eof) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut seen = Vec::new();
+        let mut buf = [0_u8; 64];
+        loop {
+            match stdout.read(&mut buf) {
+                Ok(0) | Err(_) => {
+                    let _ = tx.send(None);
+                    return;
+                }
+                Ok(n) => {
+                    seen.extend_from_slice(&buf[..n]);
+                    if seen.windows(7).any(|w| w == b"started") {
+                        let _ = tx.send(Some(()));
+                    }
+                }
+            }
+        }
+    });
+    assert_eq!(eof.recv_timeout(WAIT).expect("started"), Some(()));
+    drop(stdin);
+    assert!(process.close_stdin_and_wait(WAIT));
+    assert!(rx.recv_timeout(WAIT).is_ok());
+    // The survivor holds the stdout write end: EOF means it is gone.
+    let margin = skein_procprio::tree::UNIX_KILL_GRACE + Duration::from_secs(5);
+    while eof
+        .recv_timeout(margin)
+        .expect("survivor still running")
+        .is_some()
+    {}
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
 #[test]
 fn kill_ends_the_child_and_is_idempotent() {
     let (mut process, calls, rx) = spawn_shell(ChildPriority::Normal);

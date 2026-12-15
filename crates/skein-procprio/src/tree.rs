@@ -22,9 +22,11 @@
 //!   follow its last liveness poll by up to 100 ms; a group that emptied and
 //!   whose id was reused as a new group in that gap would be hit, which is
 //!   accepted as not happening in practice (pid allocation does not hand a
-//!   just-freed pid straight back). The caller must still not call
-//!   [`ProcessTree::kill`] once the leader has been reaped, because then
-//!   nothing says the group has members.
+//!   just-freed pid straight back). Once the leader has been reaped nothing
+//!   keeps the group id from being recycled after the group empties, so the
+//!   one safe moment to signal it is right after the reap: a caller that has
+//!   just reaped the leader may call `ProcessTree::has_members` and
+//!   [`ProcessTree::kill`] at once, and never later.
 
 use std::io;
 
@@ -66,6 +68,19 @@ impl ProcessTree {
     /// The OS error when the signal or termination fails.
     pub fn kill(&self) -> io::Result<()> {
         imp::kill(&self.inner)
+    }
+
+    /// Whether the process group still has a member (a zombie counts until
+    /// it is reaped). `EPERM` counts as a member: it exists but is not ours
+    /// to signal.
+    ///
+    /// Only meaningful while the id cannot have been recycled: a caller that
+    /// has just reaped the leader may call this and [`ProcessTree::kill`] at
+    /// once, and never later (see the module's Limits).
+    #[cfg(unix)]
+    #[must_use]
+    pub fn has_members(&self) -> bool {
+        imp::has_members(&self.inner)
     }
 }
 
@@ -188,6 +203,13 @@ mod imp {
             pgid: pid,
             escalating: Arc::new(AtomicBool::new(false)),
         })
+    }
+
+    pub fn has_members(inner: &Inner) -> bool {
+        match test_kill_process_group(inner.pgid) {
+            Ok(()) => true,
+            Err(e) => e == Errno::PERM,
+        }
     }
 
     pub fn kill(inner: &Inner) -> io::Result<()> {
