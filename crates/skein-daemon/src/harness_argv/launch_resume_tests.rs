@@ -9,6 +9,7 @@ use super::test_util::{SID, no_mint, room, sv, with};
 use super::{
     ResumeOneInput, resume_harness, resume_one_with, unarchive_room_transform, with_resume_cmds,
 };
+use skein_proto::harness_started::StartKind;
 
 fn shell_mode(argv: &[&str]) -> LaunchMode {
     LaunchMode::Shell { argv: sv(argv) }
@@ -226,16 +227,25 @@ fn unarchive_leaves_the_plain_shell_kind_alone() {
 #[test]
 fn a_returned_claude_record_spawns_resume_or_fresh_by_the_probe() {
     let h = unarchived(new_shape("claude", Some(SID)));
-    for (probe, argv) in [
-        (ProbeAnswer::Exists, sv(&["claude", "--resume", SID])),
-        (ProbeAnswer::Missing, sv(&["claude", "--session-id", SID])),
+    for (probe, argv, start) in [
+        (
+            ProbeAnswer::Exists,
+            sv(&["claude", "--resume", SID]),
+            StartKind::Resumed,
+        ),
+        (
+            ProbeAnswer::Missing,
+            sv(&["claude", "--session-id", SID]),
+            StartKind::Fresh,
+        ),
     ] {
         let got = spawn_argv(&h, HarnessKind::Claude, || probe, None, || "new".to_owned());
         assert_eq!(
             got,
             Some(SpawnArgv {
                 cmd: argv,
-                session_id: Some(SID.to_owned())
+                session_id: Some(SID.to_owned()),
+                start,
             })
         );
     }

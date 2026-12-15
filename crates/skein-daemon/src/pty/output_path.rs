@@ -146,6 +146,11 @@ impl PtyOutput {
         self.0.active(viewer);
     }
 
+    /// The grid, when `viewer` owns the size (#842).
+    pub fn owner_grid(&self, viewer: u64) -> Option<(u16, u16)> {
+        self.0.owner_grid(viewer)
+    }
+
     /// A viewer's size report; whether the PTY itself was resized.
     pub fn resize(&self, viewer: Option<u64>, rows: u16, cols: u16) -> bool {
         self.0.resize(viewer, rows, cols)

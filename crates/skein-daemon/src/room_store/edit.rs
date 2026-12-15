@@ -1,9 +1,9 @@
 //! Field-level edits of harness records under the store lock (#755).
 //!
 //! The daemon owns some harness fields (`session_id`, `opencode_version`);
-//! it writes them here, in place, so a client's whole-record put can never
-//! race them. Bookkeeping is the one `apply` uses for a changed
-//! `PutHarness`.
+//! it writes them here, in place, so a client's write can never
+//! race them. Bookkeeping is the one `execute` uses for a changed
+//! harness.
 
 use std::time::Instant;
 
@@ -60,7 +60,7 @@ impl RoomStore {
         Ok(count > 0)
     }
 
-    /// The body of both, returning the observer snapshot (see `apply_locked`).
+    /// The body of both, returning the observer snapshot (as `execute` does).
     fn edit_locked(
         &self,
         origin: &str,

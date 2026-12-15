@@ -102,10 +102,11 @@ fn a_restart_that_fails_at_the_plan_forgets_the_record() {
     fx.ensure(false, None).unwrap();
     assert!(phase_of(&fx, "h1").is_some());
 
-    fx.apply(RoomMutation::PutHarness {
-        room_id: "r1".to_owned(),
-        harness: harness("h1", "byoh", None, None),
-    });
+    // No cmd: the stored record cannot be spawned from.
+    fx.daemon
+        .rooms
+        .edit_harness("test", "r1", "h1", |h| h.cmd = None)
+        .unwrap();
     assert!(matches!(
         fx.ensure(true, None),
         Err(EnsureError::Refused(Refusal::NoCmd))

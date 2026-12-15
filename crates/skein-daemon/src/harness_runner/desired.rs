@@ -16,15 +16,18 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Weak};
+use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
-use skein_proto::rooms::{Harness, LaunchMode, Room};
+use skein_proto::harness_started::StartInitiator;
+use skein_proto::rooms::{Harness, LaunchMode, RepoIdentity, Room};
 
 use super::gates::wanted;
 use super::{EnsureError, EnsureRequest, HarnessRunner, Refusal};
 use crate::agents::AgentListDto;
 use crate::harness_argv::{AgentVerdict, validate_agent};
 use crate::harness_kind::HarnessKind;
+use crate::room_gate::{apply_verdicts, evaluate_room};
 
 /// What a start of a harness is derived from besides the record's identity:
 /// a change here is a restart.
@@ -75,6 +78,8 @@ pub(super) struct Poke {
 #[derive(Default)]
 struct PokeState {
     pending: bool,
+    /// A size note only (#842): the worker flushes sizes, nothing else.
+    size: bool,
     closed: bool,
 }
 
@@ -84,23 +89,55 @@ impl Poke {
         self.cv.notify_one();
     }
 
+    /// Wake the worker for a size flush only: no room look, no start pass.
+    pub(super) fn poke_size(&self) {
+        self.state.lock().size = true;
+        self.cv.notify_one();
+    }
+
     pub(super) fn close(&self) {
         self.state.lock().closed = true;
         self.cv.notify_all();
     }
 
-    /// Wait for a poke; false once closed.
-    fn wait(&self) -> bool {
+    /// Wait for a poke, or until `timeout` passes (`None`: no limit).
+    fn wait(&self, timeout: Option<Duration>) -> Wake {
+        let deadline = timeout.map(|t| Instant::now() + t);
         let mut s = self.state.lock();
-        while !s.pending && !s.closed {
-            self.cv.wait(&mut s);
+        while !s.pending && !s.size && !s.closed {
+            match deadline {
+                Some(d) => {
+                    if self.cv.wait_until(&mut s, d).timed_out() {
+                        break;
+                    }
+                }
+                None => self.cv.wait(&mut s),
+            }
         }
         if s.closed {
-            return false;
+            return Wake::Closed;
         }
-        s.pending = false;
-        true
+        if s.pending {
+            s.pending = false;
+            s.size = false;
+            return Wake::Poked;
+        }
+        if s.size {
+            s.size = false;
+            return Wake::Size;
+        }
+        Wake::Timeout
     }
+}
+
+/// Why [`Poke::wait`] returned.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Wake {
+    Poked,
+    /// A view size was noted: flush sizes only.
+    Size,
+    Timeout,
+    Closed,
 }
 
 impl HarnessRunner {
@@ -127,9 +164,14 @@ impl HarnessRunner {
     /// Ask the worker to start what the records want and the runner has not
     /// applied, without waiting for it (the daemon's start-up, and a client's
     /// rooms load, which must not wait for spawns). Stops nothing.
+    ///
+    /// Also asks the worker to look at every room's folder again (#842): the
+    /// load itself does no gate work, so it never waits for the disk.
     pub fn request_reconcile(&self) {
         // The rooms load is done: from now on the worker may start things.
         self.starts_armed
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        self.reevaluate_all
             .store(true, std::sync::atomic::Ordering::SeqCst);
         self.poke.poke();
     }
@@ -184,7 +226,9 @@ impl HarnessRunner {
             let applied = self.applied.lock();
             rooms
                 .iter()
-                .filter(|r| r.archived.is_none())
+                // A gated room is not attempted (#842); the edit that lifts
+                // its gate pokes the worker, and the harnesses start then.
+                .filter(|r| r.archived.is_none() && r.gate.is_none())
                 .flat_map(|r| r.harnesses.iter().map(move |h| (r, h)))
                 .filter(|(_, h)| {
                     HarnessKind::from_name(&h.kind).is_some_and(HarnessKind::has_pty)
@@ -253,7 +297,7 @@ impl HarnessRunner {
                 restart: false,
                 expect_cmd: None,
                 expect_launch: None,
-                run_shell: None,
+                initiator: StartInitiator::Reconcile,
             };
             match self.ensure_running(&req, None) {
                 Ok(out) => {
@@ -271,6 +315,84 @@ impl HarnessRunner {
         }
     }
 
+    /// One start pass of the worker (`start_wanted`), unless the worker is not
+    /// yet armed: nothing starts before a successful rooms load has called
+    /// `request_reconcile`.
+    fn start_pass(&self) {
+        if !self.starts_armed.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        self.start_wanted();
+    }
+
+    /// Look at the folder of the open (`archived == false`) or the archived
+    /// rooms whose `(cwd, archived, identity)` differs from what `seen` holds for their
+    /// id, and store the verdicts (#842). This is how a load, a create, an
+    /// unarchive or a repoint is judged, whoever asked for it. Runs on the
+    /// worker thread with no lock held while the disk is read. A failed write
+    /// is logged and the rooms stay unseen, so the next pass tries again.
+    fn reevaluate_changed_rooms(&self, seen: &mut HashMap<String, RoomLook>, archived: bool) {
+        let Some(rooms) = self.store.rooms_if_loaded() else {
+            return;
+        };
+        seen.retain(|id, _| rooms.iter().any(|r| &r.id == id));
+        let changed: Vec<&Room> = rooms
+            .iter()
+            .filter(|r| r.archived.is_some() == archived)
+            .filter(|r| seen.get(&r.id) != Some(&room_look(r)))
+            .collect();
+        if changed.is_empty() {
+            return;
+        }
+        let verdicts: Vec<_> = changed.iter().map(|r| evaluate_room(r)).collect();
+        match apply_verdicts(&self.store, &verdicts) {
+            Ok(n) => {
+                if n > 0 {
+                    tracing::info!(rooms = n, "room gate: updated after a folder change");
+                }
+                // Record the look the room holds once the verdict is applied
+                // (a first identity backfill included), so the poke the write
+                // causes finds nothing changed.
+                for (r, v) in changed.into_iter().zip(&verdicts) {
+                    let mut look = room_look(r);
+                    if look.2.is_none() {
+                        look.2.clone_from(&v.repo_identity);
+                    }
+                    seen.insert(r.id.clone(), look);
+                }
+            }
+            Err(e) => tracing::warn!(error = %e, "room gate: storing the verdicts failed"),
+        }
+    }
+
+    /// One full worker pass for a poke: the open rooms are judged before the
+    /// starts (a start sees the verdict), the archived rooms (identity
+    /// backfill only) after them. A load asked for a full look at every room.
+    fn poked_pass(&self, seen: &mut HashMap<String, RoomLook>) {
+        let armed =
+            self.starts_armed.load(std::sync::atomic::Ordering::SeqCst) && !self.is_shutting_down();
+        if armed {
+            if self
+                .reevaluate_all
+                .swap(false, std::sync::atomic::Ordering::SeqCst)
+            {
+                seen.clear();
+            }
+            self.reevaluate_changed_rooms(seen, false);
+        }
+        self.start_pass();
+        if armed {
+            self.reevaluate_changed_rooms(seen, true);
+        }
+    }
+
+    /// Test-only: one poked pass of the worker, on the calling thread, with
+    /// the caller's `seen` map standing in for the worker's.
+    #[cfg(test)]
+    pub(crate) fn worker_pass_now(&self, seen: &mut HashMap<String, RoomLook>) {
+        self.poked_pass(seen);
+    }
+
     /// The `skein-runner-reconcile` worker: one pass per (coalesced) poke.
     /// Holds the runner weakly and ends when it is dropped. Runs with
     /// `runtime` entered (#846).
@@ -283,24 +405,35 @@ impl HarnessRunner {
                 // #846: a plain thread has no runtime, and the probes and
                 // adapter attaches the start path calls need one.
                 let _entered = runtime.enter();
-                while poke.wait() {
+                // When the next view size is due to be written (#842): the one
+                // thing besides a poke that wakes the worker.
+                let mut size_due: Option<Instant> = None;
+                // What the gate evaluation last looked at, per room (#842).
+                let mut seen: HashMap<String, RoomLook> = HashMap::new();
+                loop {
+                    let wake =
+                        poke.wait(size_due.map(|t| t.saturating_duration_since(Instant::now())));
+                    if wake == Wake::Closed {
+                        break;
+                    }
                     let Some(runner) = weak.upgrade() else { break };
+                    // Test-only: a paused worker does nothing at all.
                     #[cfg(test)]
                     if runner
                         .worker_paused
                         .load(std::sync::atomic::Ordering::SeqCst)
                     {
+                        // Push the due time out so a pending size does not
+                        // make the next wait return at once.
+                        if size_due.is_some() {
+                            size_due = Some(Instant::now() + std::time::Duration::from_millis(50));
+                        }
                         continue;
                     }
-                    // Nothing starts before a successful load and boot
-                    // preparation has armed the worker (`request_reconcile`).
-                    if !runner
-                        .starts_armed
-                        .load(std::sync::atomic::Ordering::SeqCst)
-                    {
-                        continue;
+                    size_due = runner.flush_sizes(Instant::now());
+                    if wake == Wake::Poked {
+                        runner.poked_pass(&mut seen);
                     }
-                    runner.start_wanted();
                     // Don't keep the runner alive while idle.
                     drop(runner);
                 }
@@ -315,6 +448,14 @@ impl Drop for HarnessRunner {
     fn drop(&mut self) {
         self.poke.close();
     }
+}
+
+/// What a room's verdict depends on besides the disk: its folder, whether
+/// it is archived and its stored identity.
+pub(super) type RoomLook = (Option<String>, bool, Option<RepoIdentity>);
+
+fn room_look(r: &Room) -> RoomLook {
+    (r.cwd.clone(), r.archived.is_some(), r.repo_identity.clone())
 }
 
 fn wants_run(rooms: &[Room], harness_id: &str) -> bool {

@@ -209,14 +209,15 @@ the client.
   `crates/skein-daemon/src/git.rs` (an unknown identity passes). What
   is not in the daemon is the hydrate-time work: backfilling a stored
   identity for rooms that lack one, and the flags the UI shows. The
-  slice moves that, with the app's vitest tables as the spec.
+  slice moves that, with the app's vitest tables as the spec. The
+  remainder was built in #842, see "Slice 3 remainder as built (#842)".
 - A harness started with no view needs a terminal size. Proposed: the
   last known size, stored on the harness record as a daemon-owned field
   (`#[serde(default)]`), with a fixed default when none is stored. The
-  first attaching client becomes the size owner and resizes. The exact
-  default is open.
+  first attaching client becomes the size owner and resizes. Built in
+  #842 with 24x80 as the default.
 - Each start-time resume is marked in the event stream, as #584's
-  acceptance asks.
+  acceptance asks. Built in #842 as `skein://harness-started`.
 - If the daemon itself dies while no app is running, nothing restarts
   the daemon. The next app launch starts it and everything comes back.
   That is the limit of durability here.
@@ -272,8 +273,9 @@ the socket mode are tested per OS.
   that harness focused; Hermes screen reading moves to the daemon's
   engine, so no client reports it.
 - Whether #583 closes before the dispatcher slice starts.
-- The default terminal size of a harness the daemon starts with no
-  stored size.
+- (Closed in #842: 24x80 when nothing is stored, see "Slice 3 remainder
+  as built (#842)".) The default terminal size of a harness the daemon
+  starts with no stored size.
 - Whether a harness the user had exited (post-exit state) is started
   again at daemon start. Proposed: yes, as an app launch does today.
 
@@ -2069,6 +2071,190 @@ itself (`crates/skeind/src/run.rs`): that link is how its socket server
 reaches the dispatcher. The app no longer uses either. `Paths` is a plain
 struct built by `skeind` from its arguments. `skeind` calls `start_rooms`
 at its own start, so open rooms' harnesses start with no client (D5).
+
+## Slice 3 remainder as built (#842)
+
+Slice 3 (#759) made the daemon start open rooms' harnesses at its own
+start. This part moves what the app still decided before a harness
+mounted: the missing-folder and repo-mismatch verdicts, the last terminal
+size and the resume marker. `PROTO_VERSION` is 12. The same bump carries
+#970's removals: the `rooms` request `apply` (with `RoomMutation`) and the
+ensure request's `run_shell` field (see "Legacy apply request and run_shell
+removed (#970)" in skeind-p2-design.md).
+
+### The last terminal size
+
+`Harness.lastSize` (`TermSize {rows, cols}`, `crates/skein-proto/src/rooms.rs`)
+is daemon-owned: `PatchHarness` refuses it (`owned_field`, in
+`OWNED_HARNESS_KEYS`) and it is not in the structural key. Only the size
+owner's applied size is recorded, never a non-owner's proposal and never the
+no-view default (`harness_runner/view_size.rs`). It is noted after a view's
+ensure (a spawn or an attach) and after an owner `pty` resize
+(`dispatch/pty.rs`). A note only marks the size pending and wakes the worker
+for a size flush alone (`Poke::poke_size`, `Wake::Size`), with no room
+re-evaluation and no start pass; the
+`skein-runner-reconcile` worker writes it with `edit_harness` (origin
+`daemon-runner`), at most one record write per harness per 2 s, and the last
+size always lands. A start with rows or cols 0 (no view) uses the stored size,
+raised to the engine minimum, else 24x80.
+
+### The harness-started event
+
+`skein://harness-started` (`crates/skein-proto/src/harness_started.rs`) is
+emitted by `harness_runner/started.rs` at the end of the new-spawn path of
+`ensure_running`, through the seq-stamping event sink, so it carries `seq`
+and is in the replay log. The payload is `{roomId, harnessId, start,
+initiator, sessionId, sessionDropped, seq}`. `start` is `fresh`, `resumed` or
+`shell`; `initiator` is `view`, `reconcile` or `agent`. `resumed` means
+exactly that the argv resumes: Claude `--resume`, opencode `--session`, Hermes
+resume, and only when the session probe answered Exists. Missing, Unknown, no
+stored id and Claude `--session-id` are `fresh`. A spawn that dropped the
+stored id (#679) reports `fresh` and `sessionDropped: true`. Nothing is
+emitted for an attach, a refused or failed spawn, or a structured start.
+There is no `harness_events` row, because that table logs phase
+transitions. No client consumes the event yet.
+
+### The repo gate in the daemon
+
+`Room.gate` (`missingFolder` or `repoMismatch`, absent = not gated) is
+daemon-owned. `repoIdentity` and `repoRoot` are too: `PatchRoom` refuses all
+three (`owned_field`), and a client sets `repoIdentity` and `repoRoot` only in
+a new room's record at `CreateRoom` and in `RepointRoom`'s parameters. The
+daemon writes the rest through `RoomStore::edit_room`
+(`room_store/edit_room.rs`, origin `daemon-gate`), which writes and
+broadcasts nothing when the room did not change.
+
+`room_gate::evaluate_room` looks at the disk and git only and keeps the rules
+of the old `compareIdentity`:
+
+- A missing folder gates an open room as `missingFolder`. The folder is
+  looked at with `room_gate::folder_state` (`Present`, `Missing`, `Unknown`,
+  on `std::fs::metadata`): only a folder that is gone or is not a directory is
+  `Missing`. Any other filesystem error is `Unknown`, and the stored gate stays
+  as it is (`RoomVerdict.keep_gate`). `SpawnPlan::from_record` uses the same
+  helper, so an `Unknown` folder is attempted and fails as an ordinary spawn
+  error.
+- A different repository gates it as `repoMismatch`. In both cases the stored
+  identity and `repoRoot` stay as they are; `repoRoot` is never cleared.
+- Otherwise the room is not gated and `repoRoot` is re-derived. A room with no
+  stored identity gets one only when the folder is a non-shallow repo with a
+  root commit. A shallow clone is unknown: never stored, never flagged.
+- An archived room is never gated (a stored gate is cleared), but the
+  backfill still runs.
+
+Figure 13: how a verdict is made, stored and used. Renders this section; the
+text is authoritative (non-normative).
+
+```mermaid
+flowchart TD
+    LOAD["Rooms load: request_reconcile"]
+    OPEN["Worker: open rooms re-evaluated"]
+    REQ["recheckGate, confirmSameRepo"]
+    EVAL["evaluate_room: disk and git"]
+    EDIT["edit_room, origin daemon-gate"]
+    EVT["rooms-changed with Room.gate"]
+    CARD["App: gatedRooms, cards"]
+    SW["Worker: start pass, start_wanted"]
+    ARCH["Worker: archived rooms re-evaluated"]
+    SKIP["Gated room skipped"]
+    PLAN["SpawnPlan::from_record disk check"]
+    SPAWN["Spawn, harness-started"]
+    REF["Spawn refused for the folder"]
+    NOTE["note_gate_refusal"]
+
+    LOAD -- "1" --> OPEN
+    OPEN -- "2" --> EVAL
+    REQ -- "2" --> EVAL
+    EVAL -- "3" --> EDIT
+    EDIT -- "4" --> EVT
+    EVT --> CARD
+    OPEN --> SW
+    SW -- "gated" --> SKIP
+    SW -- "not gated, 5" --> PLAN
+    SW --> ARCH
+    ARCH -- "2" --> EVAL
+    PLAN -- "folder fine" --> SPAWN
+    PLAN -- "missing or other repo" --> REF
+    REF -- "6" --> NOTE
+    NOTE --> EDIT
+```
+
+1. A rooms load does no gate work. Its ready callback calls
+   `HarnessRunner::request_reconcile` (`harness_runner/desired.rs`), which sets
+   a `reevaluate_all` flag and pokes the worker, so the load reply waits for no
+   folder check; the first starts do, since the worker judges every open room
+   (folder and git) before the start pass. One worker pass (`poked_pass`) then
+   re-evaluates the open rooms that need it (all of them after a load,
+   otherwise those whose `(cwd, archived, repoIdentity)` changed, which covers a create, an
+   unarchive and a repoint from any origin), runs the start pass, and
+   re-evaluates the archived rooms (identity backfill). A gated room is thus
+   judged before the worker tries to start it. The two new `rooms`
+   requests `recheckGate {roomId}` and `confirmSameRepo {roomId}` evaluate one
+   room on demand. `recheckGate` replies with the resulting gate;
+   `confirmSameRepo` ("It's the same repo") stores the folder's identity,
+   clears the gate and re-derives `repoRoot` in one edit. Its errors are
+   `unknown_room`, `folder_missing` and `not_storable` (not a repo, no
+   commits, or shallow); nothing changes on a refusal.
+2. `evaluate_room` looks at the disk and git for the room.
+3. `apply_verdict` and `apply_verdicts` write the result through `edit_room`.
+   A verdict that raced a repoint, an archive or a change of the stored
+   identity (a confirm) is dropped; a refusal judged against an older identity
+   sets no gate either.
+4. The change goes out as `rooms-changed`. The app derives its two card sets
+   from `Room.gate` (`app/src/roomGate.ts` `gatedRooms`). Every store edit
+   also reaches the runner's observer, which pokes the worker.
+5. `start_wanted` skips a room whose stored gate is set. For the others,
+   `SpawnPlan::from_record` (`harness_runner/gates.rs`) still checks the
+   folder and the identity at spawn. That check is the enforcement; the gate
+   is a record of the last look.
+6. A spawn refused for `FolderMissing` or `RepoMismatch`, for a PTY and a
+   structured harness alike, goes through one helper,
+   `harness_runner/refusal.rs` `note_gate_refusal`: it forgets the harness's
+   applied entry and sets the room gate, so the verdict is right even when the
+   folder changed after the load (an archived room is not gated) and a lifted
+   gate starts the harness on the next pass with no client. A `FolderMissing`
+   that comes from a harness's own `cwd`, when that differs from the room's,
+   does not gate the room.
+
+### The app
+
+`app/src/roomGate.ts` derives the missing and mismatched id sets from
+`room.gate`. The webview no longer probes folders or identity at hydrate,
+unarchive or repoint, and sends no `repoIdentity` or `repoRoot` patches.
+`app/src/repoIdentity.ts` is deleted. It calls `rooms_recheck_gate` when the
+active room changes and after "recreate worktree", and
+`rooms_confirm_same_repo` for "It's the same repo"; a `not_storable` or
+`folder_missing` refusal is a toast and the room stays blocked. At unarchive
+the cards now follow the daemon's verdict, so a harness pane may show briefly
+before the card appears. The daemon refuses the spawn either way.
+
+### Limits
+
+- With no client and no rooms load, a folder that comes back is not noticed:
+  there is no watcher on it. A recheck or an app attach finds it.
+- The folder and git checks run on the single reconcile worker thread, so a
+  hung network path delays all starts and size flushes.
+- `find_rooms_for_path` and open-request resolution still compute from the
+  disk and do not read `Room.gate`.
+- An ownership change of a terminal by keystroke is not recorded until the
+  next owner resize.
+- A size still pending when skeind shuts down or the harness stops is lost.
+- A structured harness has no terminal, so it has no size. It emits no
+  start event yet; that is #974.
+
+### Live checks
+
+1. Use an isolated profile as in `docs/e2e-dev-driving.md`.
+2. With a standalone skeind and no app: move an open room's folder away and
+   start skeind. From `skeind.log`, confirm that its harnesses are not
+   started and that the room carries the gate. Move the folder back and
+   confirm that a recheck (or an app attach) starts them.
+3. Point a room at a different repository. Confirm `RepoMismatchCard` shows
+   from the daemon's verdict, and that "It's the same repo" lifts it.
+4. Resize a terminal, stop skeind and the app, start skeind alone, attach, and
+   confirm the first `grid` event is the stored size, not 24x80.
+5. Watch `skein://harness-started` after a skeind restart: `resumed` for a
+   harness with a stored session the tool still has, `fresh` otherwise.
 
 ## The event stream
 

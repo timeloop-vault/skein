@@ -21,7 +21,6 @@ pub enum RunnerRequest {
         env_profile: Option<String>,
         expect_cmd: Option<Vec<String>>,
         expect_launch: Option<LaunchMode>,
-        run_shell: Option<Vec<String>>,
     },
     /// `harness_stop`.
     Stop { harness_id: String },

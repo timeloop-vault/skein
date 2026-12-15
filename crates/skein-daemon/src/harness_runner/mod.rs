@@ -30,12 +30,14 @@ mod gates;
 mod notices;
 mod phase_tap;
 mod record;
-mod run_shell;
+mod refusal;
 mod shutdown;
+mod started;
 mod structured;
 mod structured_config;
 mod structured_hooks;
 mod structured_seam;
+mod view_size;
 
 pub use self::events::OpencodeTarget;
 pub use self::record::{SESSION_REPORT_ORIGIN, SessionReport};
@@ -50,6 +52,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
+use skein_proto::harness_started::StartInitiator;
 use skein_proto::rooms::{Harness, LaunchMode};
 
 use self::adapters::{Adapters, AttachSpec};
@@ -62,6 +65,7 @@ use self::structured::StructuredState;
 use crate::agent_endpoint::AgentApiEndpoint;
 use crate::agents::AgentListDto;
 use crate::db::Database;
+use crate::event_sink::SharedEventSink;
 use crate::harness_actions_hermes::HermesActionsManager;
 use crate::harness_argv::runs_its_tool;
 use crate::harness_config::HarnessConfig;
@@ -85,10 +89,6 @@ type PauseHook = Arc<dyn Fn() + Send + Sync>;
 /// The `origin` of the record writes the runner makes.
 pub const RUNNER_ORIGIN: &str = "daemon-runner";
 
-/// Rows and columns used when a request has none (zero).
-const DEFAULT_ROWS: u16 = 24;
-const DEFAULT_COLS: u16 = 80;
-
 /// What the runner is built from. Managers are clones that share the managed
 /// state's registries.
 pub struct RunnerDeps {
@@ -105,6 +105,9 @@ pub struct RunnerDeps {
     pub harness_config: HarnessConfig,
     /// The phase machine (#732); the runner feeds it.
     pub phase: Arc<PhaseService>,
+    /// Where the runner's own events go (`harness-started`, #842): the
+    /// daemon's seq-stamping sink.
+    pub events: SharedEventSink,
     /// The session-existence probe; `None` = the real one over the tools'
     /// own stores ([`probe_session`]). Tests inject.
     pub session_probe: Option<SessionProbe>,
@@ -133,19 +136,9 @@ pub struct EnsureRequest {
     /// record reads as `Tool`). When set and different, the request is
     /// refused as `stale_record`, like `expect_cmd`.
     pub expect_launch: Option<LaunchMode>,
-    /// "Press Enter for shell" (#756; wire name `runShell`). When `Some(argv)`
-    /// the daemon switches the harness to the post-exit shell: one field-level
-    /// edit (origin `daemon-runner`) sets `launch = Shell { argv }` and clears
-    /// `shell_claim`, under the spawn gate, and the request then proceeds as a
-    /// restart whatever `restart` says (a running process is stopped and the
-    /// shell spawned). `cmd` and `session_id` are not written. An empty argv is
-    /// refused (`empty_shell_argv`). `expect_launch` is not checked: the launch
-    /// the caller expects is the one it asks for. `expect_cmd` still is.
-    /// A request refused for any reason (the lookup, `expect_cmd`, `no_cmd`,
-    /// `folder_missing`, `repo_mismatch`, `empty_shell_argv`) writes nothing.
-    /// A spawn that fails after the edit (`spawn_failed`) is not a refusal and
-    /// leaves the record in shell mode.
-    pub run_shell: Option<Vec<String>>,
+    /// Who asked for this start (#842); reported on the `harness-started`
+    /// event, never on the wire request.
+    pub initiator: StartInitiator,
 }
 
 /// "Does this harness's stored session still exist?" The runner asks it at
@@ -195,6 +188,7 @@ pub struct HarnessRunner {
     sidecar_exit: OnExit,
     adapters: Adapters,
     phase: Arc<PhaseService>,
+    events: SharedEventSink,
     /// Bound late by [`Self::set_output_tap`] (#733).
     output_tap: Arc<OnceLock<OutputTap>>,
     session_probe: Mutex<SessionProbe>,
@@ -207,6 +201,11 @@ pub struct HarnessRunner {
     applied: Mutex<HashMap<String, RunSpec>>,
     /// Wakes the reconcile worker.
     poke: Arc<Poke>,
+    /// Set by `request_reconcile`: the worker's next pass judges every room's
+    /// folder again (#842). Cleared by that pass.
+    reevaluate_all: std::sync::atomic::AtomicBool,
+    /// The sizes views set, waiting to be written to the records (#842).
+    view_sizes: view_size::ViewSizes,
     /// Set by `request_reconcile` (the rooms load is done); until then the
     /// worker starts nothing. Stops and `reconcile_now` are unaffected.
     starts_armed: std::sync::atomic::AtomicBool,
@@ -271,6 +270,7 @@ impl HarnessRunner {
             endpoint,
             harness_config,
             phase,
+            events,
             session_probe,
             port_picker,
             structured_launcher,
@@ -306,6 +306,7 @@ impl HarnessRunner {
                 phase: Arc::clone(&phase),
             },
             phase,
+            events,
             output_tap: Arc::new(OnceLock::new()),
             spawn_env,
             endpoint,
@@ -314,6 +315,8 @@ impl HarnessRunner {
             structured: Arc::new(StructuredState::new(structured_launcher)),
             applied: Mutex::new(HashMap::new()),
             poke: Arc::new(Poke::default()),
+            reevaluate_all: std::sync::atomic::AtomicBool::new(false),
+            view_sizes: view_size::ViewSizes::default(),
             starts_armed: std::sync::atomic::AtomicBool::new(false),
             shutting_down: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
@@ -390,10 +393,6 @@ impl HarnessRunner {
         // first (the phase record is kept for the spawn to replace).
         self.end_structured_leftover(&req.harness_id);
 
-        if let Some(argv) = &req.run_shell {
-            self.switch_to_shell(req, argv)?;
-        }
-
         let rooms = self.store.rooms();
         let (room, harness, kind) =
             lookup(&rooms, &req.room_id, &req.harness_id).map_err(EnsureError::Refused)?;
@@ -408,15 +407,14 @@ impl HarnessRunner {
             .lock()
             .get(&req.harness_id)
             .is_some_and(|applied| *applied != spec);
-        let restart = req.restart || req.run_shell.is_some() || spec_changed;
+        let restart = req.restart || spec_changed;
 
         if let Some(expect) = &req.expect_cmd
             && harness.cmd.as_ref() != Some(expect)
         {
             return Err(EnsureError::Refused(Refusal::StaleRecord));
         }
-        if req.run_shell.is_none()
-            && let Some(expect) = &req.expect_launch
+        if let Some(expect) = &req.expect_launch
             && harness.launch.clone().unwrap_or(LaunchMode::Tool) != *expect
         {
             return Err(EnsureError::Refused(Refusal::StaleRecord));
@@ -436,6 +434,12 @@ impl HarnessRunner {
                             .attach_viewer(&run.pty_id, s, size)
                             .map_err(|e| EnsureError::SpawnFailed(e.to_string()))?;
                         attach_id = Some(id);
+                        self.note_owner_size(
+                            &req.harness_id,
+                            &run.room_id,
+                            &run.pty_id,
+                            size.is_some().then_some(id),
+                        );
                         match outcome {
                             AttachOutcome::Live => None,
                             AttachOutcome::Exited { code } => Some(ExitRecord { code }),
@@ -477,6 +481,7 @@ impl HarnessRunner {
                 // The old process (if any) is already stopped, and its phase
                 // record was kept for a respawn that is not coming.
                 self.phase.forget(&req.harness_id);
+                self.note_gate_refusal(room, harness, refusal);
                 return Err(EnsureError::Refused(refusal));
             }
         };
@@ -500,7 +505,8 @@ impl HarnessRunner {
         // #848: taken before the spawn, so a transcript row the new process
         // writes is never older than this.
         let spawned_at_ms = crate::review::now_ms();
-        let spawn = match self.spawn(req, &room_id, &plan, sink, &observer) {
+        let size = Self::spawn_size(req.rows, req.cols, harness);
+        let spawn = match self.spawn(req, &room_id, &plan, size, sink, &observer) {
             Ok(spawn) => PtySpawnResult {
                 // A v2 spawn runs a sidecar on its own port: none to report.
                 opencode_port: reported_port(spawn.sidecar_generation, plan.opencode_port),
@@ -556,33 +562,31 @@ impl HarnessRunner {
             version_before.as_ref(),
         );
 
-        // The records may have changed while the spawn ran (the room was
-        // archived, the harness removed, set to stopped); `reconcile` ran
-        // then, but found no entry yet.
-        let rooms = self.store.rooms();
-        let refusal = match lookup(&rooms, &room_id, &req.harness_id) {
-            Err(refusal) => Some(refusal),
-            Ok((_, h, _)) if !h.wants_run() => Some(Refusal::Stopped),
-            // `begin_shutdown` came while this was spawning. `stop_all` waits
-            // for our gate, so it would stop this process anyway; stopping it
-            // here too (under the gate, `entries` lock not held across the
-            // kill) tells the caller it did not start.
-            Ok(_) if self.is_shutting_down() => Some(Refusal::ShuttingDown),
-            Ok(_) => None,
-        };
-        if let Some(refusal) = refusal {
+        if let Some(refusal) = self.refusal_after_spawn(&room_id, &req.harness_id) {
             self.stop_unlocked(&req.harness_id);
             // Not wanted: the next wanted state must start it again.
             self.applied.lock().remove(&req.harness_id);
             return Err(EnsureError::Refused(refusal));
         }
+        let attach_id = if has_sink {
+            self.pty.attach_id(&spawn.id)
+        } else {
+            None
+        };
+        self.announce_spawned(
+            req,
+            &room_id,
+            &spawn,
+            attach_id,
+            &started::Spawned {
+                plan: &plan,
+                session_before: session_before.as_deref(),
+                session_now: session_now.as_deref(),
+            },
+        );
         Ok(EnsureOutcome {
             started: true,
-            attach_id: if has_sink {
-                self.pty.attach_id(&spawn.id)
-            } else {
-                None
-            },
+            attach_id,
             exit: self.pty.exit_code(&spawn.id),
             spawn,
         })
@@ -614,8 +618,9 @@ impl HarnessRunner {
     fn stop_process(&self, harness_id: &str, forget_phase: bool) -> bool {
         let structured = self.stop_structured(harness_id, false);
         let removed = self.entries.lock().remove(harness_id);
+        self.view_sizes.forget(harness_id);
         if let Some(run) = &removed {
-            // Before the kill: the dying process's exit must not reach the
+            // Spawned the kill: the dying process's exit must not reach the
             // phase record (a restart is about to replace it).
             run.observer.retire();
             if let Some((sidecar_harness, generation)) = self.pty.kill(&run.pty_id) {
@@ -688,6 +693,7 @@ impl HarnessRunner {
         req: &EnsureRequest,
         room_id: &str,
         plan: &SpawnPlan,
+        size: (u16, u16),
         sink: Option<Box<dyn StreamSink<PtyEvent>>>,
         observer: &Arc<RunnerObserver>,
     ) -> Result<PtySpawnResult, EnsureError> {
@@ -710,16 +716,8 @@ impl HarnessRunner {
             PtySpawnArgs {
                 cmd,
                 cwd: plan.cwd.clone(),
-                rows: if req.rows == 0 {
-                    DEFAULT_ROWS
-                } else {
-                    req.rows
-                },
-                cols: if req.cols == 0 {
-                    DEFAULT_COLS
-                } else {
-                    req.cols
-                },
+                rows: size.0,
+                cols: size.1,
                 room_id: room_id.to_owned(),
                 harness_id: req.harness_id.clone(),
                 kind: plan.kind,

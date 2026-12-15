@@ -59,14 +59,10 @@ fn with_running_harness(dir: &TempDir) -> Arc<Dispatcher> {
         }],
     }))
     .unwrap();
-    let out = d
-        .rooms
-        .apply(
-            "test",
-            vec![skein_proto::room_mutations::RoomMutation::CreateRoom { room }],
-        )
-        .unwrap();
-    assert!(out.skipped.is_empty(), "{:?}", out.skipped);
+    d.rooms.execute_ok(
+        "test",
+        vec![skein_proto::room_commands::RoomCommand::CreateRoom { room }],
+    );
     d.harness_runner
         .ensure_running(
             &EnsureRequest {
@@ -78,7 +74,7 @@ fn with_running_harness(dir: &TempDir) -> Arc<Dispatcher> {
                 restart: false,
                 expect_cmd: None,
                 expect_launch: None,
-                run_shell: None,
+                initiator: skein_proto::harness_started::StartInitiator::View,
             },
             None,
         )

@@ -1,5 +1,4 @@
-//! Intent commands for the room list (#756). The finer-grained sibling of
-//! [`crate::room_mutations::RoomMutation`]: a client says what it means
+//! Intent commands for the room list (#756). A client says what it means
 //! (rename, archive, add a harness) and the daemon works out the record.
 //! Pure data; the logic lives in `skein-daemon`'s `room_store/commands.rs`.
 

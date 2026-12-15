@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 use rusqlite::Connection;
-use skein_proto::room_mutations::RoomMutation as M;
+use skein_proto::room_commands::RoomCommand as C;
 
 use super::{Fixture, room};
 
@@ -37,15 +37,15 @@ fn heal(f: &Fixture) {
         .unwrap();
 }
 
-fn create_r2() -> Vec<M> {
-    vec![M::CreateRoom { room: room("r2") }]
+fn create_r2() -> Vec<C> {
+    vec![C::CreateRoom { room: room("r2") }]
 }
 
 #[test]
 fn failed_structural_persist_errs_but_keeps_event_and_memory() {
     let f = Fixture::with_rooms(&[room("r1")]);
     break_writes(&f);
-    let err = f.store.apply("a", create_r2()).unwrap_err();
+    let err = f.store.execute("a", create_r2()).unwrap_err();
     assert!(err.contains("injected failure"), "{err}");
 
     let (origin, changes) = f.only_event();
@@ -59,17 +59,17 @@ fn failed_structural_persist_errs_but_keeps_event_and_memory() {
 fn retry_errs_while_failing_and_lands_after_heal() {
     let f = Fixture::with_rooms(&[room("r1")]);
     break_writes(&f);
-    f.store.apply("a", create_r2()).unwrap_err();
+    f.store.execute("a", create_r2()).unwrap_err();
 
-    // The same mutations again: the room already exists in memory, so every
-    // mutation is skipped, but that must not read as success.
-    let err = f.store.apply("a", create_r2()).unwrap_err();
+    // The same commands again: the room already exists in memory, so every
+    // command is refused, but that must not read as success.
+    let err = f.store.execute("a", create_r2()).unwrap_err();
     assert!(err.contains("injected failure"), "{err}");
     assert_eq!(f.disk_ids(), ["r1"]);
 
     heal(&f);
-    let out = f.store.apply("a", create_r2()).unwrap();
-    assert_eq!(out.skipped.len(), 1, "the retry itself is a no-op");
+    let out = f.store.execute("a", create_r2()).unwrap();
+    assert_eq!(out.refused.len(), 1, "the retry itself is a no-op");
     assert_eq!(f.disk_ids(), ["r1", "r2"], "Ok means the row is on disk");
     assert_eq!(f.store_ids(), ["r1", "r2"]);
 }
@@ -79,7 +79,7 @@ fn failed_structural_persist_reaches_sqlite_by_itself_after_heal() {
     let ms = Duration::from_millis;
     let f = Fixture::with_rooms_and_delays(&[room("r1")], ms(20), ms(60));
     break_writes(&f);
-    f.store.apply("a", create_r2()).unwrap_err();
+    f.store.execute("a", create_r2()).unwrap_err();
     heal(&f);
 
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -93,9 +93,17 @@ fn failed_structural_persist_reaches_sqlite_by_itself_after_heal() {
 #[test]
 fn load_with_errs_without_running_the_loader_when_persist_fails() {
     let f = Fixture::with_rooms(&[room("r1")]);
-    let mut r1 = room("r1");
-    r1.task = "unsaved".into();
-    f.apply("a", vec![M::UpdateRoom { room: r1 }]);
+    f.execute(
+        "a",
+        vec![C::PatchRoom {
+            room_id: "r1".into(),
+            expected_revision: 0,
+            fields: serde_json::json!({ "task": "unsaved" })
+                .as_object()
+                .unwrap()
+                .clone(),
+        }],
+    );
     break_writes(&f);
 
     let mut ran = false;

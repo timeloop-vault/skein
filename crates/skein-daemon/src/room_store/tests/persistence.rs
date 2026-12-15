@@ -3,18 +3,18 @@
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use skein_proto::room_mutations::RoomMutation as M;
-use skein_proto::rooms::{Harness, Room};
+use skein_proto::room_commands::RoomCommand as C;
+use skein_proto::rooms::Harness;
 
 use super::{Fixture, RoomStore, harness, json_of, room, room_with};
 use crate::room_store::{ROOMS_PERSIST_DELAY, ROOMS_PERSIST_MAX_WAIT, persist_deadline};
 
 #[test]
-fn apply_before_fill_errs_and_writes_nothing() {
+fn execute_before_fill_errs_and_writes_nothing() {
     let f = Fixture::unfilled();
     let err = f
         .store
-        .apply("a", vec![M::CreateRoom { room: room("r1") }])
+        .execute("a", vec![C::CreateRoom { room: room("r1") }])
         .unwrap_err();
     assert!(err.contains("not ready"), "{err}");
     f.store.flush().unwrap();
@@ -24,27 +24,19 @@ fn apply_before_fill_errs_and_writes_nothing() {
 }
 
 #[test]
-fn structural_batch_is_in_sqlite_when_apply_returns() {
+fn structural_batch_is_in_sqlite_when_execute_returns() {
     let f = Fixture::with_rooms(&[room("r1")]);
-    f.apply("a", vec![M::CreateRoom { room: room("r2") }]);
+    f.execute("a", vec![C::CreateRoom { room: room("r2") }]);
     assert_eq!(f.disk_ids(), ["r1", "r2"], "no flush needed");
 }
 
 #[test]
 fn non_structural_change_waits_for_flush() {
     let f = Fixture::with_rooms(&[room_with("r1", &["h1"])]);
-    let mut r1 = room("r1");
-    r1.task = "debounced".into();
-    f.apply("a", vec![M::UpdateRoom { room: r1 }]);
-    let mut h = harness("h1");
-    h.tokens = "42".into();
-    f.apply(
-        "a",
-        vec![M::PutHarness {
-            room_id: "r1".into(),
-            harness: h,
-        }],
-    );
+    f.execute("a", vec![patch_task(0, "debounced")]);
+    f.store
+        .edit_harness("a", "r1", "h1", |h| h.tokens = "42".into())
+        .unwrap();
 
     // The fixture's debounce is minutes long, so nothing is written yet.
     let on_disk = f.disk_room("r1").unwrap();
@@ -61,9 +53,7 @@ fn non_structural_change_waits_for_flush() {
 fn non_structural_change_reaches_sqlite_by_itself() {
     let ms = Duration::from_millis;
     let f = Fixture::with_rooms_and_delays(&[room("r1")], ms(30), ms(100));
-    let mut r1 = room("r1");
-    r1.task = "eventually".into();
-    f.apply("a", vec![M::UpdateRoom { room: r1 }]);
+    f.execute("a", vec![patch_task(0, "eventually")]);
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         if f.disk_room("r1").unwrap().task == "eventually" {
@@ -71,6 +61,15 @@ fn non_structural_change_reaches_sqlite_by_itself() {
         }
         assert!(Instant::now() < deadline, "debounced write never arrived");
         std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+/// A `PatchRoom` of `r1`'s `task`, at revision `rev`.
+fn patch_task(rev: u64, task: &str) -> C {
+    C::PatchRoom {
+        room_id: "r1".into(),
+        expected_revision: rev,
+        fields: json!({ "task": task }).as_object().unwrap().clone(),
     }
 }
 
@@ -82,12 +81,13 @@ fn patched(base: &impl serde::Serialize, key: &str, value: Value) -> Value {
 
 #[test]
 fn room_fields_flip_the_structural_classification() {
+    // `repoRoot` and `repoIdentity` are daemon-owned (#842): a patch refuses
+    // them, so neither is classified here.
     let structural = [
         ("name", json!("renamed")),
         ("archived", json!(5)),
         ("retired", json!(6)),
         ("cwd", json!("/x")),
-        ("repoRoot", json!("/y")),
         ("branch", json!("b")),
         ("createdBy", json!({"roomId": "c", "harnessId": "h"})),
         ("closedBy", json!({"roomId": "c", "at": 1})),
@@ -100,14 +100,19 @@ fn room_fields_flip_the_structural_classification() {
         ("attention", json!(true)),
         ("repo", json!("o/r")),
         ("todos", json!([{"a": 1}])),
-        ("repoIdentity", json!({"rootCommits": ["x"]})),
     ];
     for (expect_structural, table) in [(true, &structural[..]), (false, &debounced[..])] {
         for (key, value) in table {
             let f = Fixture::with_rooms(&[room_with("r1", &["h1"])]);
-            let next: Room =
-                serde_json::from_value(patched(&room("r1"), key, value.clone())).unwrap();
-            f.apply("a", vec![M::UpdateRoom { room: next }]);
+            let out = f.execute(
+                "a",
+                vec![C::PatchRoom {
+                    room_id: "r1".into(),
+                    expected_revision: 0,
+                    fields: json!({ *key: value }).as_object().unwrap().clone(),
+                }],
+            );
+            assert!(out.refused.is_empty(), "{key}: {:?}", out.refused);
             let disk = json_of(&f.disk_room("r1").unwrap());
             let changed = disk.get(key) == Some(value);
             assert_eq!(
@@ -154,11 +159,12 @@ fn harness_fields_flip_the_structural_classification() {
                 serde_json::from_value(patched(&harness("h1"), key, value.clone())).unwrap();
             if matches!(
                 *key,
-                "sessionId" | "opencodeVersion" | "launch" | "shellClaim"
+                "kind" | "sessionId" | "opencodeVersion" | "launch" | "shellClaim"
             ) {
-                // Daemon-owned (#755, #758): a put cannot change them.
+                // Daemon-owned (#755, #758): a patch refuses them.
                 f.store
                     .edit_harness("a", "r1", "h1", |h| {
+                        h.kind.clone_from(&next.kind);
                         h.session_id = next.session_id.clone();
                         h.opencode_version = next.opencode_version.clone();
                         h.launch = next.launch.clone();
@@ -166,13 +172,16 @@ fn harness_fields_flip_the_structural_classification() {
                     })
                     .unwrap();
             } else {
-                f.apply(
+                let out = f.execute(
                     "a",
-                    vec![M::PutHarness {
+                    vec![C::PatchHarness {
                         room_id: "r1".into(),
-                        harness: next,
+                        harness_id: "h1".into(),
+                        expected_revision: 0,
+                        fields: json!({ *key: value }).as_object().unwrap().clone(),
                     }],
                 );
+                assert!(out.refused.is_empty(), "{key}: {:?}", out.refused);
             }
             let disk = json_of(&f.disk_room("r1").unwrap().harnesses[0]);
             let changed = disk.get(key) == Some(value);
@@ -187,11 +196,12 @@ fn harness_fields_flip_the_structural_classification() {
 #[test]
 fn adding_a_harness_is_structural() {
     let f = Fixture::with_rooms(&[room("r1")]);
-    f.apply(
+    f.execute(
         "a",
-        vec![M::PutHarness {
+        vec![C::AddHarness {
             room_id: "r1".into(),
             harness: harness("h1"),
+            activate: false,
         }],
     );
     assert_eq!(f.disk_room("r1").unwrap().harnesses.len(), 1);
@@ -226,14 +236,16 @@ fn persist_deadline_table() {
 fn created_then_removed_before_a_persist_writes_no_row() {
     let f = Fixture::with_rooms(&[room("r1")]);
     // Non-structural first so the pending state is genuinely unpersisted.
-    let mut r1 = room("r1");
-    r1.task = "dirty".into();
-    f.apply("a", vec![M::UpdateRoom { room: r1 }]);
-    f.apply(
+    f.execute("a", vec![patch_task(0, "dirty")]);
+    f.execute(
         "a",
         vec![
-            M::CreateRoom { room: room("tmp") },
-            M::RemoveRoom {
+            C::CreateRoom { room: room("tmp") },
+            C::ArchiveRoom {
+                room_id: "tmp".into(),
+                closed_by: None,
+            },
+            C::DeleteRoom {
                 room_id: "tmp".into(),
             },
         ],
@@ -246,9 +258,7 @@ fn created_then_removed_before_a_persist_writes_no_row() {
 #[test]
 fn fill_on_a_dirty_store_flushes_first() {
     let f = Fixture::with_rooms(&[room("r1")]);
-    let mut r1 = room("r1");
-    r1.task = "pending".into();
-    f.apply("a", vec![M::UpdateRoom { room: r1 }]);
+    f.execute("a", vec![patch_task(0, "pending")]);
     assert_eq!(f.disk_room("r1").unwrap().task, "");
 
     f.store.fill(vec![room("r1"), room("r9")]).unwrap();
@@ -274,9 +284,7 @@ fn dropping_the_store_persists_pending_changes() {
         seq: _seq,
         store,
     } = Fixture::with_rooms(&[room("r1")]);
-    let mut r1 = room("r1");
-    r1.task = "on drop".into();
-    store.apply("a", vec![M::UpdateRoom { room: r1 }]).unwrap();
+    store.execute("a", vec![patch_task(0, "on drop")]).unwrap();
     drop(store);
     drop(sink);
     let conn = rusqlite::Connection::open(&path).unwrap();
@@ -292,7 +300,7 @@ fn dropping_the_store_persists_pending_changes() {
 #[test]
 fn a_store_built_twice_on_one_db_sees_what_the_first_wrote() {
     let f = Fixture::with_rooms(&[room("r1")]);
-    f.apply("a", vec![M::CreateRoom { room: room("r2") }]);
+    f.execute("a", vec![C::CreateRoom { room: room("r2") }]);
     let second = RoomStore::new(std::sync::Arc::clone(&f.db), f.sink.clone());
     second.fill(f.db.load_all().unwrap().rooms).unwrap();
     assert_eq!(

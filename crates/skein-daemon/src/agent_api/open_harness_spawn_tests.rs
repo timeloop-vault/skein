@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use skein_proto::room_mutations::RoomMutation;
+use skein_proto::room_commands::RoomCommand;
 
 use super::client::{ClientRequests, Rect, Shot, WebviewCapture};
 use super::daemon_handles::DaemonHandles;
@@ -113,8 +113,7 @@ async fn open_harness_with_no_client_leaves_the_new_harness_running() {
     r1.cwd = Some(work.to_string_lossy().into_owned());
     daemon
         .rooms
-        .apply("test", vec![RoomMutation::CreateRoom { room: r1 }])
-        .unwrap();
+        .execute_ok("test", vec![RoomCommand::CreateRoom { room: r1 }]);
 
     let revision_before = daemon.rooms.rooms()[0].revision;
     let state = clientless_state(&daemon);

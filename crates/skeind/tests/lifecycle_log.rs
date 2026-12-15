@@ -60,9 +60,6 @@ async fn the_log_records_start_and_stop_and_a_refused_daemon_adds_nothing() {
 #[cfg(unix)]
 #[tokio::test]
 async fn sigterm_stops_the_daemon_and_flushes_pending_rooms() {
-    use serde_json::json;
-    use skein_proto::room_mutations::RoomMutation;
-
     let data = tempfile::TempDir::new().unwrap();
     let work = tempfile::TempDir::new().unwrap();
     let id = identifier("sigterm");
@@ -73,11 +70,13 @@ async fn sigterm_stops_the_daemon_and_flushes_pending_rooms() {
     wait_running(&client, &running_shell()).await;
     let shell = common::shell_pid(work.path()).await;
 
-    let mut room = shell_room(work.path());
-    room["task"] = json!("changed just before SIGTERM");
-    let update: RoomMutation =
-        serde_json::from_value(json!({"type": "updateRoom", "room": room})).unwrap();
-    common::apply(&client, update).await;
+    let room = shell_room(work.path());
+    common::patch_task(
+        &client,
+        room["id"].as_str().unwrap(),
+        "changed just before SIGTERM",
+    )
+    .await;
 
     let killed = std::process::Command::new("kill")
         .args(["-TERM", &first.child.id().to_string()])

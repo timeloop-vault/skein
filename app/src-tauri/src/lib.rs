@@ -134,6 +134,8 @@ pub fn run() {
             commands::rooms::rooms_execute,
             commands::rooms::rooms_flush,
             commands::rooms::rooms_list,
+            commands::rooms::rooms_recheck_gate,
+            commands::rooms::rooms_confirm_same_repo,
             commands::todos::db_load_global_todos,
             commands::todos::db_save_global_todos,
             commands::git::git_is_repo,

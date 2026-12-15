@@ -21,10 +21,13 @@ fn running() -> (Fx, String, u32) {
 #[test]
 fn removing_the_harness_record_stops_its_process() {
     let (fx, id, pid) = running();
-    fx.apply(RoomMutation::RemoveHarness {
-        room_id: "r1".to_owned(),
-        harness_id: "h1".to_owned(),
-    });
+    exec_one(
+        &fx,
+        RoomCommand::CloseHarness {
+            room_id: "r1".to_owned(),
+            harness_id: "h1".to_owned(),
+        },
+    );
     assert!(fx.runner().pty_id("h1").is_none());
     assert!(!fx.daemon.pty.is_alive(&id));
     assert!(wait_until(|| !pid_exists(pid)), "the process survived");
@@ -33,9 +36,13 @@ fn removing_the_harness_record_stops_its_process() {
 #[test]
 fn archiving_the_room_stops_its_process() {
     let (fx, id, pid) = running();
-    let mut r = fx.daemon.rooms.rooms().remove(0);
-    r.archived = Some(1_700_000_000_000);
-    fx.apply(RoomMutation::UpdateRoom { room: r });
+    exec_one(
+        &fx,
+        RoomCommand::ArchiveRoom {
+            room_id: "r1".to_owned(),
+            closed_by: None,
+        },
+    );
     assert!(fx.runner().pty_id("h1").is_none());
     assert!(!fx.daemon.pty.is_alive(&id));
     assert!(wait_until(|| !pid_exists(pid)), "the process survived");
@@ -48,10 +55,13 @@ fn archiving_the_room_stops_its_process() {
 #[test]
 fn an_unrelated_change_stops_nothing() {
     let (fx, id, _pid) = running();
-    fx.apply(RoomMutation::RemoveHarness {
-        room_id: "r1".to_owned(),
-        harness_id: "h2".to_owned(),
-    });
+    exec_one(
+        &fx,
+        RoomCommand::CloseHarness {
+            room_id: "r1".to_owned(),
+            harness_id: "h2".to_owned(),
+        },
+    );
     assert_eq!(fx.runner().pty_id("h1").as_deref(), Some(id.as_str()));
     assert!(fx.daemon.pty.is_alive(&id));
 }
@@ -85,7 +95,7 @@ fn a_stop_during_a_spawn_waits_for_it_and_stops_what_it_made() {
                         restart: false,
                         expect_cmd: None,
                         expect_launch: None,
-                        run_shell: None,
+                        initiator: skein_proto::harness_started::StartInitiator::View,
                     },
                     None,
                 )
@@ -208,7 +218,7 @@ fn ensure_with_change_mid_spawn(fx: &Fx, change: impl FnOnce()) -> Result<bool, 
                         restart: false,
                         expect_cmd: None,
                         expect_launch: None,
-                        run_shell: None,
+                        initiator: skein_proto::harness_started::StartInitiator::View,
                     },
                     None,
                 )
@@ -258,9 +268,13 @@ fn an_archive_landing_mid_spawn_leaves_the_next_unarchive_able_to_start_it() {
     use skein_proto::room_commands::RoomCommand;
     let fx = Fx::with_shell("byoh");
     let out = ensure_with_change_mid_spawn(&fx, || {
-        let mut r = fx.daemon.rooms.rooms().remove(0);
-        r.archived = Some(1_700_000_000_000);
-        fx.apply(RoomMutation::UpdateRoom { room: r });
+        exec_one(
+            &fx,
+            RoomCommand::ArchiveRoom {
+                room_id: "r1".to_owned(),
+                closed_by: None,
+            },
+        );
     });
     assert_eq!(out, Err("room_archived".to_owned()));
     assert!(fx.runner().pty_id("h1").is_none());

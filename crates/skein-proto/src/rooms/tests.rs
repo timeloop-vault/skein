@@ -88,6 +88,29 @@ fn a_room_blob_without_revision_parses_as_zero() {
 }
 
 #[test]
+fn a_room_blob_without_gate_parses_as_not_gated_and_stays_without_the_key() {
+    let v = json!({"id":"r1","name":"r","task":"","status":"idle","badge":0,
+        "harnesses":[],"activeHarnessId":""});
+    let r: Room = serde_json::from_value(v).expect("parse");
+    assert_eq!(r.gate, None);
+    assert!(serde_json::to_value(&r).unwrap().get("gate").is_none());
+}
+
+#[test]
+fn the_room_gate_has_the_documented_wire_form() {
+    for (gate, wire) in [
+        (super::RoomGate::MissingFolder, "missingFolder"),
+        (super::RoomGate::RepoMismatch, "repoMismatch"),
+    ] {
+        let v = json!({"id":"r1","name":"r","task":"","status":"idle","badge":0,
+            "harnesses":[],"activeHarnessId":"","gate":wire});
+        let r: Room = serde_json::from_value(v).expect("parse");
+        assert_eq!(r.gate, Some(gate));
+        assert_eq!(serde_json::to_value(&r).unwrap()["gate"], wire);
+    }
+}
+
+#[test]
 fn a_room_revision_round_trips_under_its_camel_case_key() {
     let v = json!({"id":"r1","name":"r","task":"","status":"idle","badge":0,
         "harnesses":[],"activeHarnessId":"","revision":7});
@@ -116,4 +139,27 @@ fn front_end_structured_round_trips_and_pty_is_not_structured() {
     let p: Harness = serde_json::from_value(blob(&json!({"frontEnd":"pty"}))).expect("parse");
     assert!(!p.is_structured());
     assert_eq!(serde_json::to_value(&p).unwrap()["frontEnd"], "pty");
+}
+
+#[test]
+fn last_size_is_absent_in_an_old_blob_and_omitted_from_the_wire() {
+    let h: Harness = serde_json::from_value(blob(&json!({}))).expect("parse");
+    assert_eq!(h.last_size, None);
+    let back = serde_json::to_value(&h).expect("serialize");
+    assert!(back.get("lastSize").is_none());
+}
+
+#[test]
+fn last_size_has_the_documented_wire_form() {
+    let h: Harness =
+        serde_json::from_value(blob(&json!({"lastSize":{"rows":30,"cols":100}}))).expect("parse");
+    assert_eq!(
+        h.last_size,
+        Some(super::TermSize {
+            rows: 30,
+            cols: 100
+        })
+    );
+    let back = serde_json::to_value(&h).expect("serialize");
+    assert_eq!(back["lastSize"], json!({"rows":30,"cols":100}));
 }

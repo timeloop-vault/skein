@@ -9,12 +9,6 @@ fn room() -> Room {
     .unwrap()
 }
 
-fn harness() -> Harness {
-    serde_json::from_value(json!({"id":"h1","kind":"claude","name":"h","status":"idle",
-        "model":"","tokens":"0"}))
-    .unwrap()
-}
-
 fn roundtrip<T: Serialize + for<'de> Deserialize<'de>>(v: &T) -> Value {
     let a = serde_json::to_value(v).unwrap();
     let back: T = serde_json::from_value(a.clone()).unwrap();
@@ -27,65 +21,6 @@ fn tag_and_keys(v: &Value) -> (String, Vec<String>) {
     let mut keys: Vec<String> = o.keys().cloned().collect();
     keys.sort();
     (o["type"].as_str().unwrap().to_string(), keys)
-}
-
-#[test]
-fn mutation_variants_use_the_contract_tags_and_fields() {
-    let cases: Vec<(RoomMutation, &str, Vec<&str>)> = vec![
-        (
-            RoomMutation::CreateRoom { room: room() },
-            "createRoom",
-            vec!["room", "type"],
-        ),
-        (
-            RoomMutation::UpdateRoom { room: room() },
-            "updateRoom",
-            vec!["room", "type"],
-        ),
-        (
-            RoomMutation::RemoveRoom {
-                room_id: "r1".into(),
-            },
-            "removeRoom",
-            vec!["roomId", "type"],
-        ),
-        (
-            RoomMutation::ReorderRooms {
-                room_ids: vec!["a".into()],
-            },
-            "reorderRooms",
-            vec!["roomIds", "type"],
-        ),
-        (
-            RoomMutation::PutHarness {
-                room_id: "r1".into(),
-                harness: harness(),
-            },
-            "putHarness",
-            vec!["harness", "roomId", "type"],
-        ),
-        (
-            RoomMutation::RemoveHarness {
-                room_id: "r1".into(),
-                harness_id: "h1".into(),
-            },
-            "removeHarness",
-            vec!["harnessId", "roomId", "type"],
-        ),
-        (
-            RoomMutation::ReorderHarnesses {
-                room_id: "r1".into(),
-                harness_ids: vec!["h1".into()],
-            },
-            "reorderHarnesses",
-            vec!["harnessIds", "roomId", "type"],
-        ),
-    ];
-    for (m, tag, keys) in cases {
-        let (t, k) = tag_and_keys(&roundtrip(&m));
-        assert_eq!(t, tag);
-        assert_eq!(k, keys, "{tag}");
-    }
 }
 
 #[test]
@@ -134,22 +69,4 @@ fn envelope_types_are_camel_case() {
     // An old blob with no seq still parses.
     let old: RoomsChanged = serde_json::from_value(json!({"origin":"c1","changes":[]})).unwrap();
     assert_eq!(old.seq, 0);
-    let out = RoomsApplyOutcome {
-        skipped: vec![SkippedMutation {
-            index: 2,
-            reason: "exists".into(),
-        }],
-    };
-    assert_eq!(
-        roundtrip(&out),
-        json!({"skipped":[{"index":2,"reason":"exists"}]})
-    );
-}
-
-#[test]
-fn deserializes_the_frontend_shape() {
-    let m: RoomMutation =
-        serde_json::from_value(json!({"type":"removeHarness","roomId":"r","harnessId":"h"}))
-            .unwrap();
-    assert!(matches!(m, RoomMutation::RemoveHarness { .. }));
 }

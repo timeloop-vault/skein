@@ -23,20 +23,15 @@ import {
 	requestSetRoomsRetired,
 	requestUnarchiveRoom,
 } from "./roomLifecycleCommands.ts";
-import { checkProbe, probeFolder } from "./roomsStoreProbe.ts";
 import type { Room } from "./types.ts";
 
 export interface RoomsArchiveDeps {
 	activeRoomIdRef: MutableRefObject<string>;
 	activeRooms: Room[];
 	roomsRef: MutableRefObject<Room[]>;
-	mismatchedRef: MutableRefObject<Set<string>>;
 	lastUsedByGroupRef: MutableRefObject<Map<string, string>>;
 	setActiveRoomId: Dispatch<SetStateAction<string>>;
 	setRenaming: Dispatch<SetStateAction<RenameTarget | null>>;
-	setMismatch: (id: string, on: boolean) => void;
-	syncRepoMeta: (targets: Room[]) => void;
-	checkRoomFolder: (room: Room) => Promise<void>;
 }
 
 export function useRoomsArchive(d: RoomsArchiveDeps) {
@@ -44,13 +39,9 @@ export function useRoomsArchive(d: RoomsArchiveDeps) {
 		activeRoomIdRef,
 		activeRooms,
 		roomsRef,
-		mismatchedRef,
 		lastUsedByGroupRef,
 		setActiveRoomId,
 		setRenaming,
-		setMismatch,
-		syncRepoMeta,
-		checkRoomFolder,
 	} = d;
 
 	const closeRoom = async (id: string) => {
@@ -127,43 +118,21 @@ export function useRoomsArchive(d: RoomsArchiveDeps) {
 				setActiveRoomId(id);
 				return;
 			}
-			// #418: decide identity BEFORE the remount so a room whose
-			// folder now holds another repo opens on the card, resuming
-			// nothing.
-			let flagged = false;
-			if (room.repoIdentity && room.cwd) {
-				const probe = await probeFolder(room.cwd);
-				if (probe && checkProbe(room.repoIdentity, probe) === "mismatch") {
-					flagged = !mismatchedRef.current.has(id);
-					mismatchedRef.current = new Set(mismatchedRef.current).add(id);
-					setMismatch(id, true);
-				}
-			}
+			// #842: the daemon judges the folder as part of the unarchive; a
+			// missing folder or another repo shows as `room.gate` once it lands.
 			try {
 				await requestUnarchiveRoom(id);
 			} catch (err) {
 				// A second unarchive (double-click, notification click) that
 				// already landed: the room is open, just focus it.
 				if (!(err instanceof Error && err.message.includes("not_archived"))) {
-					if (flagged) {
-						const next = new Set(mismatchedRef.current);
-						next.delete(id);
-						mismatchedRef.current = next;
-						setMismatch(id, false);
-					}
 					reportRoomCommandFailure("reopen the room", err, room);
 					return;
 				}
 			}
 			setActiveRoomId(id);
-			// #76 / #418: repoRoot + identity backfill, as hydrate does.
-			syncRepoMeta([room]);
-			// #164: an archived room's folder may have vanished while it
-			// was closed - check on the way back in, same as hydrate does
-			// for rooms that were already active.
-			void checkRoomFolder(room);
 		},
-		[syncRepoMeta, setMismatch, checkRoomFolder, roomsRef, mismatchedRef, setActiveRoomId],
+		[roomsRef, setActiveRoomId],
 	);
 	// The OS-notification listener is []-keyed (re-registering it on
 	// every render would leak native listeners), so it reaches the

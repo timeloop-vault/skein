@@ -6,6 +6,7 @@
 //! The rooms-changed event's origin is not asserted: the fixture's event sink
 //! discards events.
 
+use serde_json::json;
 use skein_proto::rooms::OpencodeVersion;
 
 use super::super::record::{self, SESSION_REPORT_ORIGIN, SessionReport};
@@ -43,17 +44,31 @@ fn mid_spawn(fx: &Fx, hook: impl Fn() + Send + Sync + 'static) {
         .insert("before_spawn", Arc::new(hook));
 }
 
-fn put(store: &crate::room_store::RoomStore, h: Harness) {
+/// A client edit of `h1`: a `PatchHarness` of `fields` at the revision the
+/// store holds now. Returns the refusals' reasons (empty when it landed).
+fn patch(store: &crate::room_store::RoomStore, fields: serde_json::Value) -> Vec<String> {
+    use skein_proto::room_commands::RoomCommand;
+    let serde_json::Value::Object(fields) = fields else {
+        panic!("fields must be an object");
+    };
+    let expected_revision = store
+        .rooms()
+        .into_iter()
+        .find(|r| r.id == "r1")
+        .unwrap()
+        .revision;
     let out = store
-        .apply(
+        .execute(
             "client",
-            vec![RoomMutation::PutHarness {
+            vec![RoomCommand::PatchHarness {
                 room_id: "r1".to_owned(),
-                harness: h,
+                harness_id: "h1".to_owned(),
+                expected_revision,
+                fields,
             }],
         )
         .unwrap();
-    assert!(out.skipped.is_empty(), "{:?}", out.skipped);
+    out.refused.into_iter().map(|r| r.reason).collect()
 }
 
 #[test]
@@ -61,10 +76,8 @@ fn a_client_edit_during_a_spawn_survives_the_write_back() {
     let fx = claude_fx(None);
     let store = Arc::clone(&fx.daemon.rooms);
     mid_spawn(&fx, move || {
-        let mut h = store.harness_record("r1", "h1").unwrap();
-        h.name = "renamed".to_owned();
-        h.agent = Some("reviewer".to_owned());
-        put(&store, h);
+        let refused = patch(&store, json!({"name": "renamed", "agent": "reviewer"}));
+        assert!(refused.is_empty(), "{refused:?}");
     });
     fx.ensure(false, None).unwrap();
     let h = stored(&fx);
@@ -76,16 +89,14 @@ fn a_client_edit_during_a_spawn_survives_the_write_back() {
 }
 
 #[test]
-fn a_stale_client_put_after_the_write_back_keeps_the_minted_id() {
+fn a_client_edit_after_the_write_back_keeps_the_minted_id() {
     let fx = claude_fx(None);
-    let stale = stored(&fx);
-    assert_eq!(stale.session_id, None);
+    assert_eq!(stored(&fx).session_id, None);
     fx.ensure(false, None).unwrap();
     let minted = stored(&fx).session_id.expect("an id was minted");
 
-    let mut put_back = stale;
-    put_back.name = "client name".to_owned();
-    put(&fx.daemon.rooms, put_back);
+    let refused = patch(&fx.daemon.rooms, json!({"name": "client name"}));
+    assert!(refused.is_empty(), "{refused:?}");
 
     let h = stored(&fx);
     assert_eq!(h.session_id.as_deref(), Some(minted.as_str()));
@@ -139,9 +150,8 @@ fn the_opencode_version_lands_and_a_mid_spawn_rename_survives() {
     ));
     // What the spawn read, then a client rename before the write-back.
     let before = stored(&fx);
-    let mut renamed = before.clone();
-    renamed.name = "renamed".to_owned();
-    put(&fx.daemon.rooms, renamed);
+    let refused = patch(&fx.daemon.rooms, json!({"name": "renamed"}));
+    assert!(refused.is_empty(), "{refused:?}");
 
     record::write_back(
         &fx.daemon.rooms,
@@ -278,17 +288,17 @@ fn write_back_keeps_a_newer_id_over_a_non_blank_stored_one() {
 }
 
 #[test]
-fn a_mid_spawn_client_put_cannot_set_the_session_id_or_version() {
+fn a_mid_spawn_client_patch_cannot_set_the_session_id_or_version() {
     let fx = claude_fx(None);
     let store = Arc::clone(&fx.daemon.rooms);
     mid_spawn(&fx, move || {
-        let mut h = store.harness_record("r1", "h1").unwrap();
-        h.session_id = Some("client-sid".to_owned());
-        h.opencode_version = Some(OpencodeVersion {
-            major: 9,
-            version: "9.9.9".to_owned(),
-        });
-        put(&store, h);
+        let refused = patch(&store, json!({"sessionId": "client-sid"}));
+        assert_eq!(refused, ["owned_field"]);
+        let refused = patch(
+            &store,
+            json!({"opencodeVersion": {"major": 9, "version": "9.9.9"}}),
+        );
+        assert_eq!(refused, ["owned_field"]);
     });
     fx.ensure(false, None).unwrap();
     let h = stored(&fx);

@@ -26,7 +26,7 @@ pub struct DaemonHandles {
     /// awaits (the `files.dirty` question, agent resolution, worktree and
     /// record building) and holds it across store calls alone.
     ///
-    /// Client changes arrive through `rooms_apply` and do not take it; the
+    /// Client changes arrive through `rooms_execute` and do not take it; the
     /// re-read immediately before the apply shrinks that window to the
     /// critical section, which is the accepted limit.
     pub verb_lock: tokio::sync::Mutex<()>,

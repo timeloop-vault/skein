@@ -513,6 +513,7 @@ impl Daemon {
             endpoint: agent_endpoint.clone(),
             harness_config: state.harness_config.clone(),
             phase: Arc::clone(&phase),
+            events: state.events.clone(),
             session_probe: None,
             port_picker: None,
             structured_launcher: None,

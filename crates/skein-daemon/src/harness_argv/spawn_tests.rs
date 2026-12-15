@@ -1,6 +1,7 @@
 use std::cell::Cell;
 
 use skein_proto::harness_kind::HarnessKind;
+use skein_proto::harness_started::StartKind;
 use skein_proto::rooms::{Harness, LaunchMode, RemoteSpec};
 
 use super::spawn::{ProbeAnswer, SpawnArgv, spawn_argv};
@@ -63,10 +64,22 @@ fn unknown_probe_never_resumes() {
     );
 }
 
+/// A resume flag in the argv, as a spawn table row spells it. The start-kind
+/// table (`start_kind_table`) states every kind explicitly instead.
+fn start_of_argv(cmd: &[String]) -> StartKind {
+    if cmd.iter().any(|a| a == "--resume" || a == "--session") {
+        StartKind::Resumed
+    } else {
+        StartKind::Fresh
+    }
+}
+
 #[allow(clippy::unnecessary_wraps)]
 fn out(cmd: &[&str], sid: Option<&str>) -> Option<SpawnArgv> {
+    let cmd = sv(cmd);
     Some(SpawnArgv {
-        cmd: sv(cmd),
+        start: start_of_argv(&cmd),
+        cmd,
         session_id: sid.map(str::to_owned),
     })
 }
@@ -105,7 +118,15 @@ fn shell_launch_runs_its_argv_and_never_probes() {
             Some(1),
             || panic!("must not mint"),
         );
-        assert_eq!(got, out(&["pwsh.exe", "-NoLogo"], Some(SID)), "{kind}");
+        assert_eq!(
+            got,
+            Some(SpawnArgv {
+                cmd: sv(&["pwsh.exe", "-NoLogo"]),
+                session_id: Some(SID.to_owned()),
+                start: StartKind::Shell,
+            }),
+            "{kind}"
+        );
     }
 }
 
@@ -162,6 +183,7 @@ fn claude_table() {
         assert_eq!(
             run(&h, "claude", exists, None),
             Some(SpawnArgv {
+                start: start_of_argv(&with_agent),
                 cmd: with_agent,
                 session_id: Some(want_sid.to_owned())
             }),
@@ -362,7 +384,8 @@ fn remote_uses_spec_else_stored_cmd_and_never_probes() {
         got,
         Some(SpawnArgv {
             cmd: want,
-            session_id: Some("x".to_owned())
+            session_id: Some("x".to_owned()),
+            start: StartKind::Fresh,
         })
     );
     let h = with("remote", &["ssh", "box"], None);
@@ -449,4 +472,33 @@ fn fresh_forms_equal_cmd_for_kind() {
             want
         );
     }
+}
+
+/// #842: the start kind per kind and probe answer. `Resumed` exactly when a
+/// resume flag is in the argv; `Missing`, `Unknown` and no id are `Fresh`.
+#[test]
+fn start_kind_table() {
+    use ProbeAnswer::{Exists, Missing, Unknown};
+    use StartKind::{Fresh, Resumed};
+    let cases = [
+        ("claude", Some(SID), Exists, Resumed),
+        ("claude", Some(SID), Missing, Fresh),
+        ("claude", Some(SID), Unknown, Fresh),
+        ("claude", None, Exists, Fresh),
+        ("opencode", Some("ses_1"), Exists, Resumed),
+        ("opencode", Some("ses_1"), Missing, Fresh),
+        ("opencode", Some("ses_1"), Unknown, Fresh),
+        ("opencode", None, Exists, Fresh),
+        ("hermes", Some("h_1"), Exists, Resumed),
+        ("hermes", Some("h_1"), Missing, Fresh),
+        ("hermes", Some("h_1"), Unknown, Fresh),
+        ("hermes", None, Exists, Fresh),
+    ];
+    for (kind, sid, probe, want) in cases {
+        let h = with(kind, &[kind], sid);
+        let got = run_probe(&h, kind, probe, Some(4100)).unwrap();
+        assert_eq!(got.start, want, "{kind} {sid:?} {probe:?}");
+    }
+    let h = with("byoh", &["pwsh.exe"], Some("keep"));
+    assert_eq!(run_probe(&h, "byoh", Exists, None).unwrap().start, Fresh);
 }

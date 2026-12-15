@@ -254,7 +254,7 @@ impl HarnessRunner {
     /// asking for a terminal gets the `structured` refusal whether the
     /// session was already running or has just been started; a start that
     /// failed is `spawn_failed` with the user message. Never spawns a PTY, and
-    /// ignores `launch`, `run_shell`, `expect_cmd` and `expect_launch`.
+    /// ignores `launch`, `expect_cmd` and `expect_launch`.
     pub(super) fn ensure_structured(&self, req: &EnsureRequest) -> EnsureError {
         let rooms = self.store.rooms();
         let (room, harness, kind) = match lookup(&rooms, &req.room_id, &req.harness_id) {
@@ -355,13 +355,17 @@ impl HarnessRunner {
             // The old session (if any) is already stopped, and its phase
             // record was kept for a start that is not coming.
             self.phase.forget(id);
+            self.note_gate_refusal(room, harness, refusal);
             EnsureError::Refused(refusal)
         };
         let cwd = harness
             .cwd
             .clone()
             .or_else(|| room.cwd.clone())
-            .filter(|c| Path::new(c).is_dir())
+            .filter(|c| {
+                crate::room_gate::folder_state(Path::new(c))
+                    != crate::room_gate::FolderState::Missing
+            })
             .ok_or_else(|| refused(Refusal::FolderMissing))?;
         let repo_dir = room.cwd.as_deref().unwrap_or(&cwd);
         if check_identity(room.repo_identity.as_ref(), Path::new(repo_dir))

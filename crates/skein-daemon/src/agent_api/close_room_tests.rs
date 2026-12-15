@@ -13,7 +13,7 @@ use super::tests::{
 use super::verbs::{self, VerbError};
 use crate::db::{Harness, Room};
 use crate::room_store::RoomStore;
-use skein_proto::room_mutations::RoomMutation;
+use skein_proto::room_commands::RoomCommand;
 
 // ── closing a room (issue #411) ───────────────────────────────────────
 //
@@ -358,11 +358,13 @@ async fn close_room_refuses_when_the_store_no_longer_has_it_open() {
     // authority and had it archived in the meantime.
     let f = fixture();
     let (_tmp, state, store) = signed_off_room(&f, vec![]);
-    let mut r2 = stored(&store, "r2");
-    r2.archived = Some(7);
-    store
-        .apply("test", vec![RoomMutation::UpdateRoom { room: r2 }])
-        .unwrap();
+    store.execute_ok(
+        "test",
+        vec![RoomCommand::ArchiveRoom {
+            room_id: "r2".to_owned(),
+            closed_by: None,
+        }],
+    );
     let caller = caller_for(&f.db, "r1", Some("h1"));
     let err = verbs::close_room(&state, &caller, &close_room_args("r2"), true)
         .await

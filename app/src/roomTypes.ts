@@ -39,6 +39,9 @@ export interface Room {
 	// renames, remotes and clones; `originUrl` is display only. Backfilled
 	// on hydrate for rooms that predate it.
 	repoIdentity?: RepoIdentity;
+	// #842: the daemon's verdict on an open room's folder: why its harnesses are
+	// not started. Daemon-owned (never sent); absent = not gated.
+	gate?: RoomGate;
 	// #328: set when a room is created without switching to it
 	// (`createRoom(args, { activate: false })`), cleared the moment it
 	// becomes the active room. A ROOM-level mark rather than a
@@ -81,6 +84,9 @@ export interface Room {
 	// `todos/model.ts`.
 	todos?: Todo[];
 }
+
+/** #842: why the daemon gates an open room (mirrors `RoomGate`). */
+export type RoomGate = "missingFolder" | "repoMismatch";
 
 /** #418: mirrors `git_repo_identity` (minus the null-vs-absent originUrl). */
 export interface RepoIdentity {

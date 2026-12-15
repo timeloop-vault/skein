@@ -151,7 +151,7 @@ fn stream_kind_table() {
         (
             req(json!({"group":"runner","request":{"type":"ensureRunning",
                 "roomId":"r","harnessId":"h","rows":24,"cols":80,"envProfile":null,
-                "expectCmd":null,"expectLaunch":null,"runShell":null}})),
+                "expectCmd":null,"expectLaunch":null}})),
             StreamKind::Pty,
         ),
         (

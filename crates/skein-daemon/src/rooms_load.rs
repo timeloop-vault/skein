@@ -34,7 +34,9 @@ impl RoomsLoader {
         self.load_rooms(db, store).map(|_| ())
     }
 
-    /// [`crate::rooms::load_rooms`], then a poke to the runner's worker.
+    /// [`crate::rooms::load_rooms`], then a poke to the runner's worker. The
+    /// poke also asks the worker to judge every room's folder (#842), on its
+    /// own thread: the load does no disk or git work for it.
     /// A load with no rooms pokes too (#956): a daemon that boots with no
     /// rooms must still start what the worker alone starts (a front end
     /// switch, a restart). A failed load pokes nothing. The poke is cheap and

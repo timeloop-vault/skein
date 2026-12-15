@@ -2,7 +2,7 @@
 //! stopping everything without touching a record, and `Daemon::shutdown`.
 
 use skein_proto::lifecycle::RunningHarness;
-use skein_proto::room_mutations::RoomMutation;
+use skein_proto::room_commands::RoomCommand;
 
 use super::{Fx, claude_stand_in, exit_3_cmd, harness, pid_exists, room, shell_cmd, wait_until};
 use crate::harness_kind::HarnessKind;
@@ -164,7 +164,7 @@ fn a_spawn_in_flight_when_the_shutdown_begins_is_waited_for_and_leaves_nothing()
                     restart: false,
                     expect_cmd: None,
                     expect_launch: None,
-                    run_shell: None,
+                    initiator: skein_proto::harness_started::StartInitiator::View,
                 },
                 None,
             )
@@ -268,9 +268,17 @@ fn shutdown_flushes_a_pending_change_stops_the_harness_and_is_idempotent() {
         .expect("pid");
 
     // A badge is not structural: the store holds it back for the debounce.
-    let mut r = fx.daemon.rooms.rooms().remove(0);
-    r.badge = 7;
-    fx.apply(RoomMutation::UpdateRoom { room: r });
+    let r = fx.daemon.rooms.rooms().remove(0);
+    let mut fields = serde_json::Map::new();
+    fields.insert("badge".to_owned(), 7.into());
+    fx.daemon.rooms.execute_ok(
+        "test",
+        vec![RoomCommand::PatchRoom {
+            room_id: "r1".to_owned(),
+            expected_revision: r.revision,
+            fields,
+        }],
+    );
     let stored = |fx: &Fx| fx.daemon.db.load_all().unwrap().rooms[0].badge;
     assert_ne!(stored(&fx), 7, "the change is still only in memory");
 

@@ -3,11 +3,13 @@
 
 use std::path::Path;
 
-use skein_proto::rooms::{Harness, Room};
+use skein_proto::rooms::{Harness, Room, RoomGate};
 
 use crate::git::{IdentityCheck, check_identity};
 use crate::harness_argv::{ProbeAnswer, SpawnArgv, shell_argv, spawn_argv, uuid_session_id};
 use crate::harness_kind::HarnessKind;
+use crate::room_gate::{FolderState, folder_state};
+use skein_proto::harness_started::StartKind;
 
 /// Why a harness was not spawned. The `code` strings are a wire contract.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,8 +28,6 @@ pub enum Refusal {
     RepoMismatch,
     /// The caller expected a different argv than the record now holds.
     StaleRecord,
-    /// `run_shell` was given an empty argv: there is nothing to spawn.
-    EmptyShellArgv,
     /// The record asks for the harness to stay stopped (#759).
     Stopped,
     /// The daemon is shutting down (#798): nothing starts.
@@ -48,10 +48,19 @@ impl Refusal {
             Self::FolderMissing => "folder_missing",
             Self::RepoMismatch => "repo_mismatch",
             Self::StaleRecord => "stale_record",
-            Self::EmptyShellArgv => "empty_shell_argv",
             Self::Stopped => "stopped",
             Self::ShuttingDown => "shutting_down",
             Self::Structured => "structured",
+        }
+    }
+
+    /// The room gate this refusal is the spawn-time evidence for (#842).
+    #[must_use]
+    pub fn gate(self) -> Option<RoomGate> {
+        match self {
+            Self::FolderMissing => Some(RoomGate::MissingFolder),
+            Self::RepoMismatch => Some(RoomGate::RepoMismatch),
+            _ => None,
         }
     }
 }
@@ -176,6 +185,8 @@ pub(super) struct SpawnPlan {
     /// The port picked for this spawn's `--port` (#754); `None` when none was
     /// wanted or the pick failed.
     pub opencode_port: Option<u16>,
+    /// What the derived argv does with the conversation (#842).
+    pub start: StartKind,
 }
 
 impl SpawnPlan {
@@ -198,11 +209,13 @@ impl SpawnPlan {
             .filter(|c| c.first().is_some_and(|p| !p.is_empty()))
             .ok_or(Refusal::NoCmd)?;
         // The harness's own folder, else the room's: what the pane used.
+        // A folder whose metadata errors (not "missing") is attempted: the
+        // spawn fails as any spawn error does, and no gate is derived from it.
         let cwd = harness
             .cwd
             .clone()
             .or_else(|| room.cwd.clone())
-            .filter(|c| Path::new(c).is_dir())
+            .filter(|c| folder_state(Path::new(c)) != FolderState::Missing)
             .ok_or(Refusal::FolderMissing)?;
         let repo_dir = room.cwd.as_deref().unwrap_or(&cwd);
         if check_identity(room.repo_identity.as_ref(), Path::new(repo_dir))
@@ -225,7 +238,11 @@ impl SpawnPlan {
         } else {
             None
         };
-        let SpawnArgv { cmd, session_id } = spawn_argv(
+        let SpawnArgv {
+            cmd,
+            session_id,
+            start,
+        } = spawn_argv(
             harness,
             kind,
             || spawn_probe(harness, &probe),
@@ -240,6 +257,7 @@ impl SpawnPlan {
             kind,
             agent: harness.agent.clone(),
             session_id,
+            start,
             env_profile: request_profile
                 .map(str::to_owned)
                 .or_else(|| harness.env_profile.clone()),

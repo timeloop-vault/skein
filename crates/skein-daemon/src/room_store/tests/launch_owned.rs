@@ -1,10 +1,9 @@
-//! `launch` and `shellClaim` are daemon-owned (#758): a client put keeps the
-//! stored values, a claim change is structural, and reopening a room returns
-//! the harnesses to their tools.
+//! `launch` and `shellClaim` are daemon-owned (#758): a client patch is
+//! refused (`patches.rs`), a claim change is structural, and reopening a
+//! room returns the harnesses to their tools.
 
 use serde_json::json;
 use skein_proto::room_commands::RoomCommand as C;
-use skein_proto::room_mutations::RoomMutation as M;
 use skein_proto::rooms::{Harness, LaunchMode, Room, ShellClaim};
 
 use super::{Fixture, room_with};
@@ -45,35 +44,6 @@ fn shelled_room(archived: bool) -> Room {
     r
 }
 
-fn put(h: Harness) -> Vec<M> {
-    vec![M::PutHarness {
-        room_id: "r1".into(),
-        harness: h,
-    }]
-}
-
-#[test]
-fn a_client_put_keeps_the_stored_launch_and_claim() {
-    let f = Fixture::with_rooms(&[shelled_room(false)]);
-    let mut h = stored(&f, "r1", "h1");
-    h.launch = None;
-    h.shell_claim = None;
-    h.name = "renamed".into();
-    f.apply("client", put(h));
-    let h = stored(&f, "r1", "h1");
-    assert_eq!(h.name, "renamed");
-    assert_eq!(h.launch, Some(shell(&["pwsh"])));
-    assert_eq!(h.shell_claim, Some(claim("s1")));
-
-    let mut h = stored(&f, "r1", "h1");
-    h.launch = Some(shell(&["other"]));
-    h.shell_claim = Some(claim("zzz"));
-    f.apply("client", put(h));
-    let h = stored(&f, "r1", "h1");
-    assert_eq!(h.launch, Some(shell(&["pwsh"])));
-    assert_eq!(h.shell_claim, Some(claim("s1")));
-}
-
 #[test]
 fn a_new_harness_arrives_without_a_claim_but_keeps_its_launch() {
     let f = Fixture::with_rooms(&[room_with("r1", &["h1"])]);
@@ -84,7 +54,14 @@ fn a_new_harness_arrives_without_a_claim_but_keeps_its_launch() {
     .unwrap();
     h.launch = Some(shell(&["sh"]));
     h.shell_claim = Some(claim("s"));
-    f.apply("client", put(h));
+    f.execute(
+        "client",
+        vec![C::AddHarness {
+            room_id: "r1".into(),
+            harness: h,
+            activate: false,
+        }],
+    );
     let h = stored(&f, "r1", "h9");
     assert_eq!(h.launch, Some(shell(&["sh"])));
     assert!(h.shell_claim.is_none());
@@ -152,22 +129,15 @@ fn unarchive_room_returns_tool_harnesses_to_their_tool() {
 }
 
 #[test]
-fn a_legacy_update_room_unarchive_does_the_same() {
-    let f = Fixture::with_rooms(&[shelled_room(true)]);
-    let mut r = f.stored_room("r1");
-    r.archived = None;
-    r.harnesses.clear();
-    f.apply("client", vec![M::UpdateRoom { room: r }]);
-    assert!(f.stored_room("r1").archived.is_none());
-    assert_returned_to_tool(&f);
-}
-
-#[test]
-fn an_update_room_that_does_not_unarchive_leaves_the_shell_alone() {
+fn a_rename_that_does_not_unarchive_leaves_the_shell_alone() {
     let f = Fixture::with_rooms(&[shelled_room(false)]);
-    let mut r = f.stored_room("r1");
-    r.task = "new task".into();
-    f.apply("client", vec![M::UpdateRoom { room: r }]);
+    f.execute(
+        "client",
+        vec![C::RenameRoom {
+            room_id: "r1".into(),
+            name: "new name".into(),
+        }],
+    );
     let h = stored(&f, "r1", "h1");
     assert_eq!(h.launch, Some(shell(&["pwsh"])));
     assert_eq!(h.shell_claim, Some(claim("s1")));

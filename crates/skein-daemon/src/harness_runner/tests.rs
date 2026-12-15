@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use serde_json::{Value, json};
-use skein_proto::room_mutations::RoomMutation;
+use skein_proto::room_commands::RoomCommand;
 use skein_proto::rooms::{Harness, Room};
 use sysinfo::{Pid, ProcessesToUpdate, System};
 use tempfile::TempDir;
@@ -36,12 +36,14 @@ mod opencode_port;
 mod phase;
 mod record_race;
 mod refusals;
-mod run_shell;
+mod room_gate;
 mod shell_tail;
 mod shutdown;
 mod spawned_at;
+mod started;
 mod stops;
 mod structured;
+mod view_size;
 
 /// Keeps every event emitted, oldest first, as (name, JSON payload).
 #[derive(Default)]
@@ -263,18 +265,15 @@ impl Fx {
             .filter_map(|h| h.shell_claim.clone().map(|c| (h.id.clone(), c)))
             .collect();
         let room_id = room.id.clone();
-        self.apply(RoomMutation::CreateRoom { room });
+        self.daemon
+            .rooms
+            .execute_ok("test", vec![RoomCommand::CreateRoom { room }]);
         for (id, claim) in claims {
             self.daemon
                 .rooms
                 .edit_harness("test", &room_id, &id, |h| h.shell_claim = Some(claim))
                 .unwrap();
         }
-    }
-
-    fn apply(&self, m: RoomMutation) {
-        let out = self.daemon.rooms.apply("test", vec![m]).unwrap();
-        assert!(out.skipped.is_empty(), "{:?}", out.skipped);
     }
 
     /// One room `r1` with one stand-in shell harness `h1` of `kind`.
@@ -303,7 +302,7 @@ impl Fx {
                 restart,
                 expect_cmd: None,
                 expect_launch: None,
-                run_shell: None,
+                initiator: skein_proto::harness_started::StartInitiator::View,
             },
             sink.map(|s| Box::new(s.clone()) as Box<dyn StreamSink<PtyEvent>>),
         )

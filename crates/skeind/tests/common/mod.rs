@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use skein_client::{Client, ConnectError};
 use skein_proto::request::{DaemonRequest, RoomsRequest};
-use skein_proto::room_mutations::RoomMutation;
+use skein_proto::room_commands::RoomCommand;
 use skein_proto::wire::{ClientKind, Endpoint, Hello};
 use skein_proto::{Reply, Request};
 
@@ -192,26 +192,47 @@ async fn json_request(client: &Client, request: Request) -> serde_json::Value {
 pub async fn create_room(client: &Client, room: serde_json::Value) {
     let room_id = room["id"].clone();
     load_rooms(client).await;
-    let mutation: RoomMutation =
+    let command: RoomCommand =
         serde_json::from_value(serde_json::json!({"type": "createRoom", "room": room}))
-            .expect("room mutation");
-    let applied = apply(client, mutation).await;
-    assert_eq!(applied["skipped"], serde_json::json!([]));
+            .expect("room command");
+    let executed = execute(client, command).await;
+    assert_eq!(executed["refused"], serde_json::json!([]));
     // The daemon starts a room's harnesses on a rooms load after the room
     // exists, so a client that created the first room reloads, as the app
     // does.
     assert_eq!(load_rooms(client).await["rooms"][0]["id"], room_id);
 }
 
-pub async fn apply(client: &Client, mutation: RoomMutation) -> serde_json::Value {
+pub async fn execute(client: &Client, command: RoomCommand) -> serde_json::Value {
     json_request(
         client,
-        Request::Rooms(RoomsRequest::Apply {
+        Request::Rooms(RoomsRequest::Execute {
             client_id: "lifecycle-test".to_owned(),
-            mutations: vec![mutation],
+            commands: vec![command],
         }),
     )
     .await
+}
+
+/// Sets a stored room's `task` with a `PatchRoom` at the revision the daemon
+/// reports now. `task` is not part of the structural key, so the store only
+/// writes it after its debounce.
+pub async fn patch_task(client: &Client, room_id: &str, task: &str) {
+    let loaded = load_rooms(client).await;
+    let revision = loaded["rooms"]
+        .as_array()
+        .and_then(|rooms| rooms.iter().find(|r| r["id"] == room_id))
+        .map(|r| r["revision"].clone())
+        .expect("the room is stored");
+    let command: RoomCommand = serde_json::from_value(serde_json::json!({
+        "type": "patchRoom",
+        "roomId": room_id,
+        "expectedRevision": revision,
+        "fields": {"task": task},
+    }))
+    .expect("room command");
+    let executed = execute(client, command).await;
+    assert_eq!(executed["refused"], serde_json::json!([]));
 }
 
 pub async fn daemon_status(client: &Client) -> serde_json::Value {

@@ -10,6 +10,7 @@
 pub mod events;
 pub mod harness_kind;
 pub mod harness_log;
+pub mod harness_started;
 pub mod harness_update;
 pub mod lifecycle;
 pub mod plan_usage;
@@ -37,5 +38,7 @@ pub use wire::{Endpoint, FrameHeader, FrameKind, WireError};
 /// `SetShellClaim`, `ReleaseShellClaim`, `DeleteRoom`, `SetRoomRetired`,
 /// `RepointRoom`, `RenameHarness`, `SetActiveHarness`). 11 since #947: the
 /// `structured` request `SetConfigOption` and the `ConfigOptionUpdate`
-/// harness update.
-pub const PROTO_VERSION: u32 = 11;
+/// harness update. 12 since #842: `Harness.last_size` (`TermSize`); it also removed the
+/// `rooms` `apply` request (and its mutation types) and the ensure request's
+/// `run_shell` field (#970).
+pub const PROTO_VERSION: u32 = 12;

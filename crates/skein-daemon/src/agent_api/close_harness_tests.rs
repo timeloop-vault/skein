@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
-use skein_proto::room_mutations::RoomMutation;
+use skein_proto::room_commands::RoomCommand;
 
 use super::close_room_tests::room_created_by;
 use super::open_harness_tests::open_harness_args;
@@ -453,15 +453,13 @@ async fn close_harness_refuses_when_the_store_no_longer_has_it() {
     // harness in the meantime.
     let f = fixture();
     let (state, store) = own_room(&f, vec![harness("h2", "claude", "second")]);
-    store
-        .apply(
-            "test",
-            vec![RoomMutation::RemoveHarness {
-                room_id: "r1".to_owned(),
-                harness_id: "h2".to_owned(),
-            }],
-        )
-        .unwrap();
+    store.execute_ok(
+        "test",
+        vec![RoomCommand::CloseHarness {
+            room_id: "r1".to_owned(),
+            harness_id: "h2".to_owned(),
+        }],
+    );
     let caller = caller_for(&f.db, "r1", Some("h1"));
     let err = verbs::close_harness(&state, &caller, &close_harness_args("h2"), true)
         .await

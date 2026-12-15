@@ -44,7 +44,6 @@ pub(crate) async fn harness_ensure_running(
         env_profile,
         expect_cmd,
         expect_launch,
-        run_shell: None,
     };
     let stream = ClientStream::Pty(Box::new(TauriChannelSink::new(on_event)));
     call_json_stream(&link, runner(request), stream, page_gen).await

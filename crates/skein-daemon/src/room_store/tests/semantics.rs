@@ -1,15 +1,52 @@
-//! What a batch does to the room list, which skips it reports and which
-//! events it emits.
+//! What a batch of commands does to the room list, which refusals it reports
+//! and which events it emits.
 
-use skein_proto::room_mutations::RoomMutation as M;
+use serde_json::json;
+use skein_proto::room_commands::RoomCommand as C;
+use skein_proto::rooms::Room;
 
-use super::{Fixture, harness, ids, room, room_with, summarize};
+use super::{Fixture, harness, ids, refusals, room, room_with, summarize};
 
-fn skips(o: &skein_proto::room_mutations::RoomsApplyOutcome) -> Vec<(usize, &str)> {
-    o.skipped
-        .iter()
-        .map(|s| (s.index, s.reason.as_str()))
-        .collect()
+fn rename(id: &str, name: &str) -> C {
+    C::RenameRoom {
+        room_id: id.into(),
+        name: name.into(),
+    }
+}
+
+fn add_harness(room_id: &str, id: &str) -> C {
+    C::AddHarness {
+        room_id: room_id.into(),
+        harness: harness(id),
+        activate: false,
+    }
+}
+
+fn close_harness(room_id: &str, id: &str) -> C {
+    C::CloseHarness {
+        room_id: room_id.into(),
+        harness_id: id.into(),
+    }
+}
+
+fn create(r: Room) -> C {
+    C::CreateRoom { room: r }
+}
+
+fn archive(id: &str) -> C {
+    C::ArchiveRoom {
+        room_id: id.into(),
+        closed_by: None,
+    }
+}
+
+fn delete(id: &str) -> C {
+    C::DeleteRoom { room_id: id.into() }
+}
+
+fn archived(mut r: Room) -> Room {
+    r.archived = Some(5);
+    r
 }
 
 fn harness_ids(f: &Fixture, room_id: &str) -> Vec<String> {
@@ -35,14 +72,16 @@ fn harness_record_clones_only_the_named_harness() {
 #[test]
 fn two_clients_writing_different_rooms_do_not_erase_each_other() {
     let f = Fixture::with_rooms(&[room("r1")]);
-    f.apply("a", vec![M::CreateRoom { room: room("r2") }]);
-    let mut r1 = room("r1");
-    r1.task = "updated by b".into();
-    f.apply(
+    f.execute("a", vec![create(room("r2"))]);
+    f.execute(
         "b",
         vec![
-            M::CreateRoom { room: room("r3") },
-            M::UpdateRoom { room: r1 },
+            create(room("r3")),
+            C::PatchRoom {
+                room_id: "r1".into(),
+                expected_revision: 0,
+                fields: json!({"task": "updated by b"}).as_object().unwrap().clone(),
+            },
         ],
     );
     f.store.flush().unwrap();
@@ -56,27 +95,19 @@ fn two_clients_writing_different_rooms_do_not_erase_each_other() {
 }
 
 #[test]
-fn put_harness_and_update_room_on_the_same_room_both_survive() {
+fn a_harness_add_and_a_room_rename_on_the_same_room_both_survive() {
     for harness_first in [true, false] {
         let f = Fixture::with_rooms(&[room("r1")]);
-        let put = M::PutHarness {
-            room_id: "r1".into(),
-            harness: harness("h2"),
-        };
-        // b's copy of the room is stale: it knows nothing of h2.
-        let mut stale = room("r1");
-        stale.task = "from b".into();
-        let upd = M::UpdateRoom { room: stale };
         if harness_first {
-            f.apply("a", vec![put]);
-            f.apply("b", vec![upd]);
+            f.execute("a", vec![add_harness("r1", "h2")]);
+            f.execute("b", vec![rename("r1", "from b")]);
         } else {
-            f.apply("b", vec![upd]);
-            f.apply("a", vec![put]);
+            f.execute("b", vec![rename("r1", "from b")]);
+            f.execute("a", vec![add_harness("r1", "h2")]);
         }
         f.store.flush().unwrap();
         let r1 = f.db.load_all().unwrap().rooms.remove(0);
-        assert_eq!(r1.task, "from b");
+        assert_eq!(r1.name, "from b");
         assert_eq!(
             r1.harnesses
                 .iter()
@@ -89,25 +120,15 @@ fn put_harness_and_update_room_on_the_same_room_both_survive() {
 
 #[test]
 fn removing_every_room_after_fill_is_allowed_and_persists() {
-    let f = Fixture::with_rooms(&[room("r1"), room("r2")]);
-    let o = f.apply(
-        "a",
-        vec![
-            M::RemoveRoom {
-                room_id: "r1".into(),
-            },
-            M::RemoveRoom {
-                room_id: "r2".into(),
-            },
-        ],
-    );
-    assert!(o.skipped.is_empty());
+    let f = Fixture::with_rooms(&[archived(room("r1")), archived(room("r2"))]);
+    let o = f.execute("a", vec![delete("r1"), delete("r2")]);
+    assert!(o.refused.is_empty());
     assert!(f.store.rooms().is_empty());
     assert_eq!(f.disk_ids().len(), 0);
 }
 
 #[test]
-fn quarantined_row_is_not_resurrected_by_mutations() {
+fn quarantined_row_is_not_resurrected_by_commands() {
     let f = Fixture::unfilled();
     f.db.write_room_rows(&[room("r1"), room("r2")], &[], None)
         .unwrap();
@@ -116,19 +137,8 @@ fn quarantined_row_is_not_resurrected_by_mutations() {
     assert_eq!(out.skipped.len(), 1);
     f.store.fill(out.rooms).unwrap();
 
-    let mut r2 = room("r2");
-    r2.task = "ghost".into();
-    let o = f.apply(
-        "a",
-        vec![
-            M::UpdateRoom { room: r2 },
-            M::PutHarness {
-                room_id: "r2".into(),
-                harness: harness("h"),
-            },
-        ],
-    );
-    assert_eq!(skips(&o), [(0, "unknown_room"), (1, "unknown_room")]);
+    let o = f.execute("a", vec![rename("r2", "ghost"), add_harness("r2", "h")]);
+    assert_eq!(refusals(&o), [(0, "unknown_room"), (1, "unknown_room")]);
     f.store.flush().unwrap();
     assert_eq!(f.disk_ids(), ["r1"]);
     let quarantined: i64 = f
@@ -149,15 +159,7 @@ fn rows_a_batch_did_not_touch_are_byte_identical() {
         .unwrap();
     let r3_before = f.disk_data("r3").unwrap();
 
-    let mut r1 = room("r1");
-    r1.name = "renamed".into();
-    f.apply(
-        "a",
-        vec![
-            M::UpdateRoom { room: r1 },
-            M::CreateRoom { room: room("r4") },
-        ],
-    );
+    f.execute("a", vec![rename("r1", "renamed"), create(room("r4"))]);
     f.store.flush().unwrap();
 
     assert_eq!(f.disk_data("r2").as_deref(), Some(odd));
@@ -166,144 +168,79 @@ fn rows_a_batch_did_not_touch_are_byte_identical() {
 }
 
 #[test]
-fn every_skip_rule_reports_its_reason() {
+fn every_refusal_rule_reports_its_reason() {
     let f = Fixture::with_rooms(&[room_with("r1", &["h1"])]);
-    let o = f.apply(
+    let o = f.execute(
         "a",
         vec![
-            M::CreateRoom { room: room("r1") },
-            M::UpdateRoom { room: room("nope") },
-            M::RemoveRoom {
-                room_id: "nope".into(),
-            },
-            M::PutHarness {
-                room_id: "nope".into(),
-                harness: harness("h"),
-            },
-            M::RemoveHarness {
-                room_id: "nope".into(),
-                harness_id: "h1".into(),
-            },
-            M::RemoveHarness {
-                room_id: "r1".into(),
-                harness_id: "nope".into(),
-            },
-            M::ReorderHarnesses {
+            create(room("r1")),
+            rename("nope", "x"),
+            delete("nope"),
+            add_harness("nope", "h"),
+            close_harness("nope", "h1"),
+            close_harness("r1", "nope"),
+            C::ReorderHarnesses {
                 room_id: "nope".into(),
                 harness_ids: ids(&["h1"]),
             },
         ],
     );
     assert_eq!(
-        skips(&o),
+        refusals(&o),
         [
             (0, "exists"),
             (1, "unknown_room"),
-            (2, "absent"),
+            (2, "unknown_room"),
             (3, "unknown_room"),
             (4, "unknown_room"),
             (5, "absent"),
             (6, "unknown_room"),
         ]
     );
-    // Skipped mutations changed nothing.
+    // Refused commands changed nothing.
     assert_eq!(f.store_ids(), ["r1"]);
     assert_eq!(harness_ids(&f, "r1"), ["h1"]);
 }
 
 #[test]
-fn a_batch_where_everything_was_skipped_emits_no_event_and_writes_nothing() {
+fn a_batch_where_everything_was_refused_emits_no_event_and_writes_nothing() {
     let f = Fixture::with_rooms(&[room("r1")]);
     let before = f.disk_rows();
-    let o = f.apply(
-        "a",
-        vec![
-            M::CreateRoom { room: room("r1") },
-            M::RemoveRoom {
-                room_id: "nope".into(),
-            },
-        ],
-    );
-    assert_eq!(o.skipped.len(), 2);
+    let o = f.execute("a", vec![create(room("r1")), delete("nope")]);
+    assert_eq!(o.refused.len(), 2);
     assert!(f.events().is_empty());
     assert_eq!(f.disk_rows(), before);
 }
 
 #[test]
-fn skipped_indexes_are_right_in_a_mixed_batch() {
+fn refused_indexes_are_right_in_a_mixed_batch() {
     let f = Fixture::with_rooms(&[room("r1")]);
-    let o = f.apply(
+    let o = f.execute(
         "a",
         vec![
-            M::CreateRoom { room: room("r2") }, // 0 ok
-            M::CreateRoom { room: room("r2") }, // 1 exists
-            M::RemoveRoom {
-                room_id: "r2".into(),
-            }, // 2 ok
-            M::RemoveRoom {
-                room_id: "r2".into(),
-            }, // 3 absent
-            M::UpdateRoom { room: room("r1") }, // 4 ok
-            M::UpdateRoom { room: room("r2") }, // 5 unknown_room
+            create(room("r2")), // 0 ok
+            create(room("r2")), // 1 exists
+            archive("r2"),      // 2 ok
+            delete("r2"),       // 3 ok
+            delete("r2"),       // 4 unknown_room
+            rename("r1", "x"),  // 5 ok
+            rename("r2", "x"),  // 6 unknown_room
         ],
     );
     assert_eq!(
-        skips(&o),
-        [(1, "exists"), (3, "absent"), (5, "unknown_room")]
+        refusals(&o),
+        [(1, "exists"), (4, "unknown_room"), (6, "unknown_room")]
     );
     assert_eq!(f.store_ids(), ["r1"]);
     assert_eq!(f.events().len(), 1);
 }
 
 #[test]
-fn update_room_keeps_stored_harnesses_whatever_the_payload_carries() {
-    let f = Fixture::with_rooms(&[room_with("r1", &["h1", "h2"])]);
-    let mut payload = room_with("r1", &["other"]);
-    payload.task = "new task".into();
-    f.apply("a", vec![M::UpdateRoom { room: payload }]);
-    let r1 = f.store.rooms().remove(0);
-    assert_eq!(r1.task, "new task");
-    assert_eq!(harness_ids(&f, "r1"), ["h1", "h2"]);
-    // The event carries the final state, stored harnesses included.
-    let ev = f.events().remove(0);
-    let skein_proto::room_mutations::RoomChange::RoomPut { room: put } = &ev.changes[0] else {
-        panic!("expected roomPut");
-    };
-    assert_eq!(put.harnesses.len(), 2);
-
-    // And an empty payload list does not wipe them either.
-    f.apply("a", vec![M::UpdateRoom { room: room("r1") }]);
-    assert_eq!(harness_ids(&f, "r1"), ["h1", "h2"]);
-}
-
-#[test]
-fn put_harness_replaces_by_id_or_appends() {
-    let f = Fixture::with_rooms(&[room_with("r1", &["h1", "h2"])]);
-    let mut h1 = harness("h1");
-    h1.tokens = "99".into();
-    f.apply(
-        "a",
-        vec![
-            M::PutHarness {
-                room_id: "r1".into(),
-                harness: h1,
-            },
-            M::PutHarness {
-                room_id: "r1".into(),
-                harness: harness("h3"),
-            },
-        ],
-    );
-    assert_eq!(harness_ids(&f, "r1"), ["h1", "h2", "h3"]);
-    assert_eq!(f.store.rooms()[0].harnesses[0].tokens, "99");
-}
-
-#[test]
 fn reorder_rooms_listed_first_unknown_ignored_unlisted_keep_order() {
     let f = Fixture::with_rooms(&[room("a"), room("b"), room("c"), room("d"), room("e")]);
-    f.apply(
+    f.execute(
         "x",
-        vec![M::ReorderRooms {
+        vec![C::ReorderRooms {
             room_ids: ids(&["d", "ghost", "b"]),
         }],
     );
@@ -317,9 +254,9 @@ fn reorder_rooms_listed_first_unknown_ignored_unlisted_keep_order() {
 #[test]
 fn reorder_harnesses_listed_first_unknown_ignored_unlisted_keep_order() {
     let f = Fixture::with_rooms(&[room_with("r1", &["a", "b", "c", "d"]), room("r2")]);
-    f.apply(
+    f.execute(
         "x",
-        vec![M::ReorderHarnesses {
+        vec![C::ReorderHarnesses {
             room_id: "r1".into(),
             harness_ids: ids(&["c", "ghost", "a"]),
         }],
@@ -347,19 +284,12 @@ fn reorder_harnesses_listed_first_unknown_ignored_unlisted_keep_order() {
 #[test]
 fn one_event_per_batch_echoes_origin_with_deduped_final_state() {
     let f = Fixture::with_rooms(&[room("r1"), room("r2")]);
-    let mut r1 = room("r1");
-    r1.task = "first".into();
-    let mut r1b = room("r1");
-    r1b.task = "second".into();
-    f.apply(
+    f.execute(
         "client-7",
         vec![
-            M::UpdateRoom { room: r1 },
-            M::PutHarness {
-                room_id: "r1".into(),
-                harness: harness("h"),
-            },
-            M::UpdateRoom { room: r1b },
+            rename("r1", "first"),
+            add_harness("r1", "h"),
+            rename("r1", "second"),
         ],
     );
     let evs = f.events();
@@ -373,7 +303,7 @@ fn one_event_per_batch_echoes_origin_with_deduped_final_state() {
     let skein_proto::room_mutations::RoomChange::RoomPut { room } = &evs[0].changes[0] else {
         panic!()
     };
-    assert_eq!(room.task, "second");
+    assert_eq!(room.name, "second");
     assert_eq!(room.harnesses.len(), 1);
 }
 
@@ -381,22 +311,10 @@ fn one_event_per_batch_echoes_origin_with_deduped_final_state() {
 fn roomsorder_only_when_a_room_is_created_removed_or_reordered() {
     let f = Fixture::with_rooms(&[room("r1"), room("r2")]);
 
-    // update / harness edits: no order change.
-    f.apply("a", vec![M::UpdateRoom { room: room("r1") }]);
-    f.apply(
-        "a",
-        vec![M::PutHarness {
-            room_id: "r1".into(),
-            harness: harness("h"),
-        }],
-    );
-    f.apply(
-        "a",
-        vec![M::RemoveHarness {
-            room_id: "r1".into(),
-            harness_id: "h".into(),
-        }],
-    );
+    // rename / harness edits: no order change.
+    f.execute("a", vec![rename("r1", "x")]);
+    f.execute("a", vec![add_harness("r1", "h")]);
+    f.execute("a", vec![close_harness("r1", "h")]);
     for ev in f.events() {
         assert!(
             ev.changes
@@ -406,25 +324,27 @@ fn roomsorder_only_when_a_room_is_created_removed_or_reordered() {
         );
     }
 
-    let shapes = |ms: Vec<M>| {
-        let f2 = Fixture::with_rooms(&[room("r1"), room("r2")]);
-        f2.apply("a", ms);
+    let shapes = |rooms: &[Room], cs: Vec<C>| {
+        let f2 = Fixture::with_rooms(rooms);
+        f2.execute("a", cs);
         f2.only_event().1
     };
+    let two = [room("r1"), room("r2")];
     assert_eq!(
-        shapes(vec![M::CreateRoom { room: room("r3") }]),
+        shapes(&two, vec![create(room("r3"))]),
         ["put:r3", "order:r1,r2,r3"]
     );
     assert_eq!(
-        shapes(vec![M::RemoveRoom {
-            room_id: "r1".into()
-        }]),
+        shapes(&[archived(room("r1")), room("r2")], vec![delete("r1")]),
         ["removed:r1", "order:r2"]
     );
     assert_eq!(
-        shapes(vec![M::ReorderRooms {
-            room_ids: ids(&["r2"])
-        }]),
+        shapes(
+            &two,
+            vec![C::ReorderRooms {
+                room_ids: ids(&["r2"])
+            }]
+        ),
         ["order:r2,r1"]
     );
 }
@@ -432,16 +352,11 @@ fn roomsorder_only_when_a_room_is_created_removed_or_reordered() {
 #[test]
 fn created_then_removed_in_one_batch_ends_absent() {
     let f = Fixture::with_rooms(&[room("r1")]);
-    let o = f.apply(
+    let o = f.execute(
         "a",
-        vec![
-            M::CreateRoom { room: room("tmp") },
-            M::RemoveRoom {
-                room_id: "tmp".into(),
-            },
-        ],
+        vec![create(room("tmp")), archive("tmp"), delete("tmp")],
     );
-    assert!(o.skipped.is_empty());
+    assert!(o.refused.is_empty());
     assert_eq!(f.store_ids(), ["r1"]);
     let (_, changes) = f.only_event();
     assert!(!changes.contains(&"put:tmp".to_owned()));
@@ -450,18 +365,10 @@ fn created_then_removed_in_one_batch_ends_absent() {
 
 #[test]
 fn removed_then_recreated_in_one_batch_ends_present() {
-    let f = Fixture::with_rooms(&[room("r1"), room("r2")]);
+    let f = Fixture::with_rooms(&[archived(room("r1")), room("r2")]);
     let mut again = room("r1");
     again.task = "reborn".into();
-    f.apply(
-        "a",
-        vec![
-            M::RemoveRoom {
-                room_id: "r1".into(),
-            },
-            M::CreateRoom { room: again },
-        ],
-    );
+    f.execute("a", vec![delete("r1"), create(again)]);
     assert_eq!(f.store_ids(), ["r2", "r1"]);
     let (_, changes) = f.only_event();
     assert!(changes.contains(&"put:r1".to_owned()));
@@ -474,13 +381,7 @@ fn removed_then_recreated_in_one_batch_ends_present() {
 #[test]
 fn removing_a_harness_from_a_room_emits_a_room_put() {
     let f = Fixture::with_rooms(&[room_with("r1", &["h1", "h2"])]);
-    f.apply(
-        "a",
-        vec![M::RemoveHarness {
-            room_id: "r1".into(),
-            harness_id: "h1".into(),
-        }],
-    );
+    f.execute("a", vec![close_harness("r1", "h1")]);
     assert_eq!(harness_ids(&f, "r1"), ["h2"]);
     assert_eq!(f.only_event().1, ["put:r1"]);
 }

@@ -87,7 +87,7 @@ export interface Harness {
 	// Rust round-trips it opaquely (`design_device: Option<Value>`); the
 	// frontend validates on read via `normalizeDevice`.
 	designDevice?: DesignDevice;
-	// #759, daemon-owned (a client putHarness never changes them): whether
+	// #759, daemon-owned (a client PatchHarness is refused for them): whether
 	// the harness should run (absent = running) and the restart counter
 	// RestartHarness bumps (absent = 0). The terminal's mountKey folds
 	// restartGen in; the daemon restarts the process when it changes.
@@ -96,6 +96,9 @@ export interface Harness {
 	// #937, daemon-owned: how the harness is fronted (absent = pty). Only the
 	// setHarnessFrontEnd intent writes it; only meaningful for kind claude.
 	frontEnd?: "pty" | "structured";
+	// #842, daemon-owned and read-only here (the app never sends it): the last
+	// terminal size a view set. A daemon start with no view spawns at it.
+	lastSize?: { rows: number; cols: number };
 	// Whether this harness has attention-worthy updates (working →
 	// idle/exited/waiting, or an API error) that happened while it was
 	// *not* the harness the user was viewing. Capped at 1 — a boolean

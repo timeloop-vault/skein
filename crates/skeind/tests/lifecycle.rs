@@ -6,13 +6,12 @@ mod common;
 use std::time::Duration;
 
 use common::{
-    Daemon, STEP, apply, connect_when_ready, create_room, daemon_status, hello, identifier,
-    load_rooms, process_alive, running_shell, shell_pid, shell_room, stop_cleanly, wait_gone,
+    Daemon, STEP, connect_when_ready, create_room, daemon_status, hello, identifier, load_rooms,
+    patch_task, process_alive, running_shell, shell_pid, shell_room, stop_cleanly, wait_gone,
     wait_running,
 };
 use serde_json::json;
 use skein_client::Client;
-use skein_proto::room_mutations::RoomMutation;
 use skein_proto::wire::Endpoint;
 
 #[tokio::test]
@@ -88,12 +87,13 @@ async fn stop_completes_after_stderr_reader_is_gone() {
 /// Changes a room's `task`, which is not part of the structural key, so the
 /// store only writes it after its debounce.
 async fn change_task(client: &Client, work: &std::path::Path) {
-    let mut room = shell_room(work);
-    room["task"] = json!("changed just before the stop");
-    let update: RoomMutation =
-        serde_json::from_value(json!({"type": "updateRoom", "room": room})).unwrap();
-    let applied = apply(client, update).await;
-    assert_eq!(applied["skipped"], json!([]));
+    let room = shell_room(work);
+    patch_task(
+        client,
+        room["id"].as_str().unwrap(),
+        "changed just before the stop",
+    )
+    .await;
 }
 
 #[tokio::test]

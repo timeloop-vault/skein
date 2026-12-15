@@ -112,7 +112,7 @@ will tell you:
     │                                #   rewrite it, if an issue ever needs writes
     ├── crates/skein-proto/          # Wire types skeind and its clients share (#580, epic #575).
     │   └── src/lib.rs               #   Pure data, serde only: the Room/Harness family (rooms),
-    │                                #   RoomMutation/RoomChange/RoomsChanged (room_mutations,
+    │                                #   RoomChange/RoomsChanged (room_mutations; RoomMutation itself is gone, #970,
     │                                #   #729), RoomCommand/RoomsExecuteOutcome (room_commands,
     │                                #   #756), HarnessEvent/HarnessAction (harness_log), HarnessKind,
     │                                #   PendingDto/TranscriptStatDto (resume), DropReason
@@ -132,7 +132,12 @@ will tell you:
     │                                #   10 since #758: eight room commands, StartShell, SetShellClaim,
     │                                #   ReleaseShellClaim, DeleteRoom, SetRoomRetired, RepointRoom,
     │                                #   RenameHarness, SetActiveHarness,
-    │                                #   11 since #947: `structured` setConfigOption, the config_option_update update).
+    │                                #   11 since #947: `structured` setConfigOption, the config_option_update update,
+    │                                #   12 since #842: `Harness.lastSize` (`TermSize`), `Room.gate` (`RoomGate`),
+    │                                #   the `rooms` requests recheckGate and confirmSameRepo, and
+    │                                #   harness_started.rs (`HarnessStarted`, the `skein://harness-started` event);
+    │                                #   #970 removed in the same bump the `rooms` request `apply`
+    │                                #   and the ensure request's `run_shell`).
     │                                #   #900 added plan_usage.rs (PlanUsage, PlanUsageWindow)
     │                                #   #937 added `FrontEnd` on the Harness record (rooms.rs),
     │                                #   the `SetHarnessFrontEnd` room command, structured.rs
@@ -200,8 +205,10 @@ will tell you:
     │                                #   RoomStore observer revoking a room's token on
     │                                #   archive or removal) and daemon_handles.rs (store,
     │                                #   runner, harness config). #729 added room_store/ (the
-    │                                #   in-memory authoritative RoomStore: apply, structural,
-    │                                #   persist; #755 added edit, the field-level path; #756
+    │                                #   in-memory authoritative RoomStore: structural,
+    │                                #   persist, shared (the helpers `execute` uses, incl.
+    │                                #   `clear_daemon_owned`), edit_room (field-level room
+    │                                #   edits); `apply` went in #970; #755 added edit, the field-level path; #756
     │                                #   added commands, the intent path behind
     │                                #   `RoomStore::execute`, and the per-room revision) and
     │                                #   db/room_rows (per-row writes).
@@ -361,6 +368,14 @@ will tell you:
     │                                #   structured/stream.rs (`StructuredStream`: per-harness 4 MiB
     │                                #   replay log, seq, subscribers) and harness_runner/
     │                                #   structured_hooks.rs (the session's events into it)
+    │                                #   #842 added room_gate/ (`evaluate_room`: the daemon's verdict
+    │                                #   on a room's folder, disk and git only; `apply_verdict(s)`,
+    │                                #   `folder_state`, actions.rs `recheck_gate` /
+    │                                #   `confirm_same_repo`), room_store/edit_room.rs (field-level
+    │                                #   room edits, origin `daemon-gate`), harness_runner/
+    │                                #   view_size.rs (the last terminal size, flushed by the
+    │                                #   reconcile worker), started.rs (the harness-started event)
+    │                                #   and refusal.rs (`note_gate_refusal`, PTY and structured)
     │                                #   See docs/structured-mode.md
     │                                #   See docs/skeind-crates.md
     ├── crates/skein-review/         # The review model (#211 D3/D4, #212 D6). Tauri-free, pure.
@@ -470,7 +485,7 @@ will tell you:
     │   │   │                        #   + layout; its own state and effects moved
     │   │   │                        #   into use*.ts hooks (#19): useRoomsStore
     │   │   │                        #   (rooms state, hydrate #167, follows the daemon,
-    │   │   │                        #   archive/unarchive, missing folders #164),
+    │   │   │                        #   archive/unarchive, `gatedRooms` from `Room.gate`),
     │   │   │                        #   useHarnessCreation, useHarnessActions,
     │   │   │                        #   useHarnessNotifications (badge/toast/OS
     │   │   │                        #   notify), useOsNotificationClicks,
@@ -595,6 +610,10 @@ will tell you:
     │   │   ├── roomCommands.ts      # Typed wrapper over `rooms_execute` for the intent
     │   │   │                        #   commands (restart, startShell, setShellClaim,
     │   │   │                        #   releaseShellClaim, ...), #759, #758
+    │   │   ├── roomGate.ts          # `gatedRooms(rooms)`: the missing-folder and repo-mismatch
+    │   │   │                        #   id sets, derived from the daemon's `Room.gate` (#842), plus
+    │   │   │                        #   the `rooms_recheck_gate` / `rooms_confirm_same_repo` senders.
+    │   │   │                        #   The webview decides neither verdict; repoIdentity.ts is gone
     │   │   ├── roomsProjection.ts   # The webview's rooms state, a pure projection (#758 batch 5):
     │   │   │                        #   events buffer during a load, the load's event seq is the
     │   │   │                        #   watermark, later events apply in arrival order. roomsWire.ts
@@ -958,31 +977,40 @@ will tell you:
   `skein.db.bak` / `.bak.1` last-known-good snapshots rotate on the
   first clean non-empty load per process. **Daemon-owned fields (#755):**
   `Harness.sessionId` and `opencodeVersion` are written only by the
-  daemon, field-level (`RoomStore::edit_harness(es)`); a client
-  `PutHarness` for an existing harness keeps the stored values, and the
+  daemon, field-level (`RoomStore::edit_harness(es)`); a client write
+  to an existing harness cannot change them (`PatchHarness` refuses them,
+  `owned_field`); only a new record (`AddHarness`, `CreateRoom`) carries a
+  value, and the
   client reports what it observed through `harness_session_report`
   (capture / replace / clear, origin `daemon-session`), seeing the result
   on `rooms-changed`. `Harness.desiredRun` (`running`|`stopped`, absent
   = running) and `restartGen` (absent = 0) are daemon-owned too (#759):
-  `PutHarness` keeps the stored values, `PatchHarness` refuses them, and
+  `PatchHarness` refuses them, and
   both are in the structural key; only `RestartHarness` (bumps
   `restartGen`, clears `launch` and `shellClaim`, sets running) and
   `SetHarnessRun` write them. `Harness.frontEnd` (absent = PTY, #937) is
   daemon-owned the same way: only `SetHarnessFrontEnd` writes it, and it
-  is in the structural key. `Harness.launch` and `shellClaim` are
+  is in the structural key. **#842:** `Harness.lastSize` (`{rows, cols}`) is
+  daemon-owned (`PatchHarness` refuses it, not in the structural key): the
+  runner records the size owner's applied size (`harness_runner/view_size.rs`).
+  `Room.gate` (`missingFolder` | `repoMismatch`, absent = not gated),
+  `repoIdentity` and `repoRoot` are daemon-owned too: `PatchRoom` refuses
+  them (`owned_field`), and a client sets `repoIdentity`/`repoRoot` only in a
+  new room's record at `CreateRoom` and in `RepointRoom`'s parameters; the
+  daemon writes the rest (`room_gate/`, field-level `RoomStore::edit_room`,
+  origin `daemon-gate`). `Harness.launch` and `shellClaim` are
   daemon-owned too (#758, closing #775 gap 2): `PatchHarness` refuses them
-  (`owned_field`), a client `PutHarness` for an existing harness keeps the
-  stored values and a new harness starts with no claim. They are written
+  (`owned_field`), and a new harness starts with no claim. They are written
   only by `StartShell` (Enter on an exited pane: `launch` = shell, claim
   cleared, `restartGen` bumped, running), `SetShellClaim` /
   `ReleaseShellClaim` (the #517 follow; the former also writes `sessionId`
   and is refused `not_in_shell` outside shell mode), `RestartHarness`,
-  `SetHarnessFrontEnd`, the ensure's `run_shell`, the first-fill normalisation (#785) and
+  `SetHarnessFrontEnd`, the first-fill normalisation (#785) and
   unarchive. The webview sends `cmd` only inside the new record of
   `AddHarness` / `CreateRoom` (#754; since #758 batch 2 not at unarchive, since
-  batch 3 not through `PutHarness`); the spawn still needs it for PTY records. **Per-room revision and
+  batch 3 not as a whole record); the spawn still needs it for PTY records. **Per-room revision and
   intent commands (#756):** `Room.revision` is daemon-owned: every write
-  path (`apply`, `execute`, `edit_harness(es)`) bumps it once per touched
+  path (`execute`, `edit_harness(es)`, `edit_room(s)`) bumps it once per touched
   room, a client value is ignored, and a new room starts at 1. `rooms_execute` /
   `RoomStore::execute` take `RoomCommand`s (rename, archive, add/close
   harness, `RestartHarness`, `SetHarnessRun`, patches, ...);
@@ -991,7 +1019,7 @@ will tell you:
   four agent verbs write through them; the webview's launch and shell-claim
   writes do too (#758 batch 1), and so do the room lifecycle actions (#758
   batch 2: rename, reorder, create, archive/unarchive, delete, restore,
-  retire, repoint and the `repoIdentity`/`repoRoot` patches, with no
+  retire and repoint, with no
   optimistic echo: the state follows `rooms-changed`), and so do the harness
   lifecycle actions (#758 batch 3: add, close, reorder, rename, and the
   `envProfile`/`designEntry`/`designDevice` patches through `PatchHarness`);
@@ -1002,23 +1030,23 @@ will tell you:
   the app's `rooms_apply` command): the webview's rooms state is a pure
   projection of the `db_load_rooms` snapshot plus the `rooms-changed`
   stream, and only `useRoomsHydrate.ts` and `useRoomsProjection.ts` call
-  `setRooms`. The daemon still answers the `rooms` request `apply` (no
-  wire change, PROTO_VERSION stays 11), and the ensure request still has
-  its `run_shell` field, but the app sends neither; so the `PutHarness`
-  sentences above describe the daemon's handling only. See
-  docs/skeind-p2-design.md.
+  `setRooms`. #970 then removed the `rooms` request `apply` (with
+  `RoomMutation`) and the ensure request's `run_shell` field at
+  PROTO_VERSION 12: every write is a room command or a daemon field-level
+  edit. See docs/skeind-p2-design.md.
   **Event seq (#757):** `rooms-changed` carries the per-daemon event seq,
   and `db_load_rooms` returns the seq its rooms are valid at; the client
   drops events at or below it (`roomsProjection.ts`). See
   docs/skeind-event-sink.md. **Field policy: every field
   added to Room/Harness after v0.2.5 MUST be `#[serde(default)]` or
   `Option`** — a required field makes old blobs unparseable.
-  `repoRoot` (the #76 group key) is set at create and re-derived at
-  hydrate/unarchive/repoint via `git_inspect_folder` — but only when the
-  identity check below says the folder is the same repo (or can't tell),
-  so a mismatched room keeps its old value — and it is never cleared: a
-  room whose folder later vanishes keeps its group (#164). It is written
-  through `PatchRoom` (hydrate backfill) or `RepointRoom`.
+  `repoRoot` (the #76 group key) is set at create and re-derived by the
+  daemon's room gate (#842: by the reconcile worker, after every rooms load and
+  when a room's folder or archived state changed) — but only when the identity check below says
+  the folder is the same repo (or can't tell), so a mismatched room keeps its
+  old value — and it is never cleared: a room whose folder later vanishes
+  keeps its group (#164). The webview no longer writes it except in
+  `RepointRoom` and a new room's record.
   **Retired rooms (#417):** `retired` (epoch ms, only ever on an archived
   room) means history — hidden from Reopen unless "Show retired", never
   matched by open-from-outside (`open_request.rs`), and reported by
@@ -1031,14 +1059,30 @@ will tell you:
   field must be added there too or it is silently dropped on save.
   **Repo identity (#418):** `Room.repoIdentity` = `{rootCommits, originUrl?}`,
   the root commits from a first-parent walk of HEAD (`originUrl` is display
-  only, never compared); stored at creation and backfilled for every room,
-  archived included, on hydrate. `compareIdentity` (`repoIdentity.ts`) is
-  `unknown` when nothing was stored, the folder is missing, or the repo is
-  shallow (`RepoIdentityDto.shallow`), and `mismatch` when the folder isn't a
-  repo, is a repo with no commits (an unborn HEAD cannot be the recorded
-  history), or the root sets are disjoint. It
-  runs at hydrate, unarchive and repoint before any harness mounts, and in
-  Rust open-request resolution. A mismatched room renders `RepoMismatchCard`
+  only, never compared); stored at creation and backfilled by the daemon for
+  every room, archived included, once the folder yields a non-shallow repo
+  with a root commit. Since #842 the daemon decides (`room_gate::evaluate_room`,
+  disk and git only) and stores the verdict as `Room.gate`: a missing folder
+  is `missingFolder`, and `repoMismatch` is the identity check
+  (`check_identity`): `unknown` when nothing was stored, the folder is
+  missing, or the repo is shallow (`RepoIdentityDto.shallow`), and `mismatch`
+  when the folder isn't a repo, is a repo with no commits (an unborn HEAD
+  cannot be the recorded history), or the root sets are disjoint. An archived
+  room is never gated. A folder is missing only when it is gone or not a directory;
+  any other filesystem error is unknown and leaves the stored gate as it is
+  (`folder_state`). It runs in the reconcile worker, which re-evaluates the open
+  rooms before its start pass and the archived ones after it: every room after
+  a rooms load (the load only calls `request_reconcile`), otherwise rooms whose
+  folder or archived state changed (create, unarchive, repoint); also when a
+  spawn (PTY or structured) is refused for the folder (`note_gate_refusal`),
+  and on the `rooms` requests `recheckGate` (the app sends it on active-room
+  change) and `confirmSameRepo` ("It's the same repo": stores the folder's
+  identity, clears the gate; refused `not_storable` / `folder_missing` /
+  `unknown_room`). `start_wanted` skips a gated room and the spawn-time check in
+  `SpawnPlan::from_record` stays the enforcement; Rust open-request resolution
+  and `find_rooms_for_path` still read the disk themselves. The webview only
+  renders: `gatedRooms` (`roomGate.ts`) turns `Room.gate` into the card sets.
+  A mismatched room renders `RepoMismatchCard`
   instead of `HarnessColumn` (retire / repoint / "it's the same repo"), is
   skipped by open-from-outside, is flagged `repo_mismatch` by
   `find_rooms_for_path` (`safe_to_remove` unchanged), and is kept out of
@@ -1109,9 +1153,13 @@ will tell you:
   since #755). Since #759 the reconcile is two-way
   (`harness_runner/desired.rs`): at daemon start (no client needed,
   `Daemon::start_rooms`) and after later loads the daemon starts each open
-  room's harnesses whose record wants them running, at 24x80 until a view
-  attaches, and restarts one whose `restartGen` or launch mode changed
-  (Restart harness is the `RestartHarness` intent). See
+  room's harnesses whose record wants them running, at the harness's
+  `lastSize` (else 24x80) until a view attaches, and restarts one whose `restartGen` or launch mode changed
+  (Restart harness is the `RestartHarness` intent). Each new PTY process
+  emits `skein://harness-started` (#842, with `seq`; `{roomId, harnessId,
+  start: fresh|resumed|shell, initiator: view|reconcile|agent, sessionId,
+  sessionDropped}`), `resumed` only when the argv resumes; no attach, refused
+  spawn or structured start emits it, and nothing consumes it yet. See
   docs/skeind-p2-design.md, "Desired run state and two-way reconcile
   (#759)". The frontend takes the port from the ensure result
   (`EnsureResult.opencodePort`). Reopening an archived room sends `UnarchiveRoom`

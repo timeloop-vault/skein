@@ -44,6 +44,7 @@ pub mod pty;
 pub mod resume;
 pub mod review;
 pub mod review_surface;
+pub mod room_gate;
 pub mod room_paths;
 pub mod room_store;
 pub mod rooms;

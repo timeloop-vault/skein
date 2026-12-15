@@ -625,6 +625,12 @@ impl PtyManager {
         Ok(())
     }
 
+    /// The size the PTY has, when `viewer` is the one it follows (#842): the
+    /// size a view set. `None` for a non-owner, an unknown viewer or PTY.
+    pub fn owner_size(&self, id: &str, viewer: u64) -> Option<(u16, u16)> {
+        self.output(id)?.owner_grid(viewer)
+    }
+
     /// Ask for a full redraw for viewer `viewer`.
     pub fn request_redraw(&self, id: &str, viewer: u64) -> bool {
         self.output(id).is_some_and(|o| o.request_redraw(viewer))
@@ -826,3 +832,9 @@ mod appimage_env_tests;
 /// The default `LANG` is macOS-only, and so are its tests.
 #[cfg(all(test, target_os = "macos"))]
 mod locale_tests;
+
+/// `rows` and `cols` raised to what the terminal engine accepts (#842).
+#[must_use]
+pub(crate) fn clamp_size(rows: u16, cols: u16) -> (u16, u16) {
+    (rows.max(engine::MIN_ROWS), cols.max(engine::MIN_COLS))
+}

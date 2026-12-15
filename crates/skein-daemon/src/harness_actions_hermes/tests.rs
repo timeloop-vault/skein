@@ -291,6 +291,7 @@ fn save_room_with_cwd(env: &Env) {
         revision: 0,
         retired: None,
         repo_identity: None,
+        gate: None,
     };
     env.db.load_all().unwrap();
     env.db.save_all(&[room]).unwrap();

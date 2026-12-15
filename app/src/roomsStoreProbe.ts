@@ -1,46 +1,10 @@
-// The non-React halves of useRoomsStore (#459 split of #19): folder
-// probing (#164 / #418) and the wire shape of `db_load_rooms` (#167).
+// The non-React halves of useRoomsStore (#459 split of #19): the wire shape
+// of `db_load_rooms` (#167) and the stored-session probe. Folder and repo
+// judgements are the daemon's since #842 (`Room.gate`).
 
 import { invoke } from "@tauri-apps/api/core";
 import { isOpencodeV2 } from "./harnessCmd.ts";
-import type { FolderInfoDto } from "./NewRoomDialog.tsx";
-import {
-	compareIdentity,
-	type IdentityCheck,
-	identityFromDto,
-	type RepoIdentityDto,
-} from "./repoIdentity.ts";
-import type { Harness, RepoIdentity, Room } from "./types.ts";
-
-/** #418: what is at `path` right now: the folder facts and its repo
- *  identity. null on a failed invoke: callers treat that as "unknown",
- *  never as a mismatch. */
-export interface FolderProbe {
-	info: FolderInfoDto;
-	identity: RepoIdentity | null;
-	shallow: boolean;
-}
-export async function probeFolder(path: string): Promise<FolderProbe | null> {
-	try {
-		const info = await invoke<FolderInfoDto>("git_inspect_folder", { path });
-		if (!info.exists) return { info, identity: null, shallow: false };
-		const dto = await invoke<RepoIdentityDto | null>("git_repo_identity", { path });
-		return {
-			info,
-			identity: dto ? identityFromDto(dto) : null,
-			shallow: dto?.shallow === true,
-		};
-	} catch (err) {
-		console.warn(`[skein] folder probe failed for ${path}:`, err);
-		return null;
-	}
-}
-export const checkProbe = (stored: RepoIdentity | undefined, p: FolderProbe): IdentityCheck =>
-	compareIdentity(stored, {
-		exists: p.info.exists,
-		identity: p.identity,
-		shallow: p.shallow,
-	});
+import type { Harness, Room } from "./types.ts";
 
 /** Wire shape of `db_load_rooms` (#167): the rooms that parsed plus
  *  any rows the backend quarantined instead of failing the load.
@@ -52,21 +16,6 @@ export interface DbLoadOutcome {
 	backupRooms?: number;
 	/** Event seq the rooms reflect: every rooms-changed at or below it is in. */
 	seq?: number;
-}
-
-// #164: does `cwd` exist right now? A failed invoke is treated as
-// "unknown" rather than missing — the check is conservative in the
-// same direction as the #153 sessionId-existence probes: a
-// transient rusqlite/fs hiccup must not park a perfectly good room
-// behind a false "folder missing" card.
-export async function inspectFolderMissing(cwd: string, roomId: string): Promise<boolean> {
-	try {
-		const info = await invoke<FolderInfoDto>("git_inspect_folder", { path: cwd });
-		return !info.exists;
-	} catch (err) {
-		console.warn(`[skein] git_inspect_folder folder-check failed for room ${roomId}:`, err);
-		return false;
-	}
 }
 
 // Chapter 5 phase 4: drop any stored sessionId that no longer
