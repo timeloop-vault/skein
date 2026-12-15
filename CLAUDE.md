@@ -235,7 +235,9 @@ will tell you:
     │                                #   `ClientStream`, the typed sink a streaming command
     │                                #   passes beside its request) and, in transport.rs, the
     │                                #   `DaemonLink` trait (`request`, `request_now` (in-process,
-    │                                #   non-yielding) and, since #907, `request_ordered` (queues a
+    │                                #   non-yielding; #920: refused before dispatch, by each group's
+    │                                #   `yields` table, so a refused request runs nothing) and,
+    │                                #   since #907, `request_ordered` (queues a
     │                                #   RequestNow frame in call order without blocking; the app's
     │                                #   pty_write/resize/redraw use it, and no Tauri command blocks
     │                                #   the main thread on the daemon) with `InProcessLink`

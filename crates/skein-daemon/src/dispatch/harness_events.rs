@@ -6,7 +6,9 @@
 use skein_proto::request::HarnessEventsRequest;
 use skein_proto::{RequestName, Response};
 
-use super::{ClientStream, Dispatcher, blocking, json, missing_stream, reject_stream};
+use super::{
+    ClientStream, Dispatcher, blocking, json, missing_stream, reject_stream, spawn_guarded,
+};
 use crate::harness_events_claude::{ClaudeEvent, claude_events_attach_impl};
 use crate::harness_events_opencode::{
     OpencodeAttachArgs, OpencodeEvent, opencode_events_attach_impl,
@@ -62,7 +64,7 @@ pub(super) async fn dispatch(
             // Async: on first attach the manager reads the whole existing
             // JSONL file to derive the current phase and backfill actions
             // (#80) before it starts tailing, which is real disk I/O.
-            let join_result = tokio::task::spawn_blocking(move || {
+            let join_result = spawn_guarded(move || {
                 claude_events_attach_impl(
                     &manager,
                     harness_id,
@@ -72,7 +74,7 @@ pub(super) async fn dispatch(
                     fresh_process,
                     Tee::new(sink, phase_sink),
                 )
-            })
+            })?
             .await;
             match join_result {
                 Ok(result) => json(&result?),
@@ -102,8 +104,7 @@ pub(super) async fn dispatch(
             // `spawn_blocking`: a dead tail actually being reattached runs a
             // full `attach_at`'s worth of disk I/O (`scan_history` over the
             // whole transcript).
-            let join_result =
-                tokio::task::spawn_blocking(move || manager.reattach(&harness_id)).await;
+            let join_result = spawn_guarded(move || manager.reattach(&harness_id))?.await;
             match join_result {
                 Ok(Ok(outcome)) => {
                     tracing::info!(
@@ -175,4 +176,17 @@ async fn release_events(d: &Dispatcher, harness_id: String) -> Response {
         })
         .await?,
     )
+}
+
+/// Whether `request` can await anything that yields (#920). `true` is refused
+/// by `DaemonLink::request_now` before it runs. No wildcard: a new command
+/// has to decide.
+pub(super) fn yields(request: &HarnessEventsRequest) -> bool {
+    match request {
+        HarnessEventsRequest::ClaudeAttach { .. }
+        | HarnessEventsRequest::ClaudeDetach { .. }
+        | HarnessEventsRequest::ClaudeReattach { .. }
+        | HarnessEventsRequest::OpencodeDetach { .. } => true,
+        HarnessEventsRequest::OpencodeAttach { .. } => false,
+    }
 }

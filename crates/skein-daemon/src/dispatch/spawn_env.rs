@@ -6,7 +6,7 @@
 use skein_proto::Response;
 use skein_proto::request::SpawnEnvRequest;
 
-use super::{Dispatcher, blocking, json};
+use super::{Dispatcher, blocking, json, spawn_guarded};
 use crate::spawn_env::default_agents::{default_agent_set_impl, default_agents_import_impl};
 use crate::spawn_env::lookups::{
     claude_cli_version_impl, default_cwd_impl, default_shell_impl, opencode_cli_version_impl,
@@ -38,24 +38,24 @@ pub(super) async fn dispatch(d: &Dispatcher, request: SpawnEnvRequest) -> Respon
             // and boot fires several at once beside the agent API (#247).
             let settings = spawn_env.snapshot();
             let config = d.harness_config.clone();
-            let reply = tokio::task::spawn_blocking(move || {
+            let reply = spawn_guarded(move || {
                 let listing = crate::agents::list(kind, &cwd, &settings, Some(&config));
                 crate::harness_argv::with_verdict(listing, check.as_deref())
-            })
+            })?
             .await
             .map_err(|e| format!("agent discovery panicked: {e}"))?;
             json(&reply)
         }
         SpawnEnvRequest::ClaudeCliVersion => {
             let settings = spawn_env.snapshot();
-            let version = tokio::task::spawn_blocking(move || claude_cli_version_impl(&settings))
+            let version = spawn_guarded(move || claude_cli_version_impl(&settings))?
                 .await
                 .map_err(|e| format!("claude version probe panicked: {e}"))?;
             json(&version)
         }
         SpawnEnvRequest::OpencodeCliVersion => {
             let settings = spawn_env.snapshot();
-            let version = tokio::task::spawn_blocking(move || opencode_cli_version_impl(&settings))
+            let version = spawn_guarded(move || opencode_cli_version_impl(&settings))?
                 .await
                 .map_err(|e| format!("opencode version probe panicked: {e}"))?;
             json(&version)
@@ -70,5 +70,25 @@ pub(super) async fn dispatch(d: &Dispatcher, request: SpawnEnvRequest) -> Respon
         }
         SpawnEnvRequest::DefaultShell => json(&default_shell_impl(&spawn_env)),
         SpawnEnvRequest::DefaultCwd => json(&default_cwd_impl()),
+    }
+}
+
+/// Whether `request` can await anything that yields (#920). `true` is refused
+/// by `DaemonLink::request_now` before it runs. No wildcard: a new command
+/// has to decide.
+pub(super) fn yields(request: &SpawnEnvRequest) -> bool {
+    match request {
+        SpawnEnvRequest::SettingsSave { .. }
+        | SpawnEnvRequest::DefaultAgentsImport { .. }
+        | SpawnEnvRequest::DefaultAgentSet { .. }
+        | SpawnEnvRequest::ListHarnessAgents { .. }
+        | SpawnEnvRequest::ClaudeCliVersion
+        | SpawnEnvRequest::OpencodeCliVersion => true,
+        SpawnEnvRequest::SettingsLoad
+        | SpawnEnvRequest::Preview
+        | SpawnEnvRequest::HarnessConfigStatus
+        | SpawnEnvRequest::Reprobe
+        | SpawnEnvRequest::DefaultShell
+        | SpawnEnvRequest::DefaultCwd => false,
     }
 }

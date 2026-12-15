@@ -8,7 +8,9 @@
 //! and structured.
 //!
 //! Adding a command group: a file in `skein-proto`'s `request/`, a module
-//! here that takes the group's request enum, and one arm in [`Dispatcher::dispatch`].
+//! here that takes the group's request enum and has a `yields` fn beside its
+//! `dispatch` (#920), and one arm each in [`Dispatcher::dispatch`] and
+//! [`Dispatcher::yields`].
 
 use std::sync::Arc;
 
@@ -74,6 +76,8 @@ mod design_tests;
 mod group_tests;
 #[cfg(test)]
 mod harness_events_tests;
+#[cfg(test)]
+mod now_tests;
 #[cfg(test)]
 mod phase_delivery_tests;
 #[cfg(test)]
@@ -174,6 +178,38 @@ impl Dispatcher {
             agent_endpoint: d.agent_endpoint.clone(),
             agent_api: d.agent_api.clone(),
             lifecycle: Arc::clone(&d.lifecycle),
+        }
+    }
+
+    /// Whether `request` can await anything that yields (#920). Decided from
+    /// the request alone, before anything runs: `DaemonLink::request_now`
+    /// refuses a request this says yields, so a refusal has no effect and
+    /// does not depend on timing. Each group's `yields` is the table.
+    #[must_use]
+    pub fn yields(request: &Request) -> bool {
+        match request {
+            Request::Rooms(r) => rooms::yields(r),
+            Request::Git(r) => git::yields(r),
+            Request::Fs(r) => fs::yields(r),
+            Request::SpawnEnv(r) => spawn_env::yields(r),
+            Request::Resume(r) => resume::yields(r),
+            Request::HermesProfile(r) => hermes_profile::yields(r),
+            Request::HarnessArgv(r) => harness_argv::yields(r),
+            Request::ReviewSurface(r) => review_surface::yields(r),
+            Request::Review(r) => review::yields(r),
+            Request::Phase(r) => phase::yields(r),
+            Request::Delivery(r) => delivery::yields(r),
+            Request::Runner(r) => runner::yields(r),
+            Request::Pty(r) => pty::yields(r),
+            Request::HarnessEvents(r) => harness_events::yields(r),
+            Request::HermesActions(r) => hermes_actions::yields(r),
+            Request::HarnessLog(r) => harness_log::yields(r),
+            Request::Todos(r) => todos::yields(r),
+            Request::AgentApi(r) => agent_api::yields(r),
+            Request::Design(r) => design::yields(r),
+            Request::Daemon(r) => daemon::yields(r),
+            Request::PlanUsage(r) => plan_usage::yields(r),
+            Request::Structured(r) => structured::yields(r),
         }
     }
 
@@ -301,11 +337,39 @@ fn json<T: serde::Serialize>(v: &T) -> Response {
         .map_err(|e| e.to_string())
 }
 
+tokio::task_local! {
+    /// The request `request_now` is polling once (#920). Inside it nothing may
+    /// be queued on the blocking pool: that work would run detached, and
+    /// whether it finished before the poll would be a race.
+    static NOW_POLL: RequestName;
+}
+
+/// Polls `fut` once the way `DaemonLink::request_now` does (#920): `None` when
+/// it is pending. Blocking work started meanwhile is refused, not queued.
+pub(crate) fn poll_once_now<T>(name: RequestName, fut: BoxFuture<'static, T>) -> Option<T> {
+    NOW_POLL.sync_scope(name, || fut.now_or_never())
+}
+
+/// The error for work that needs the blocking pool during a `request_now` poll.
+fn refuse_in_now_poll() -> Result<(), String> {
+    match NOW_POLL.try_with(|name| *name) {
+        Ok(name) => Err(format!("{name} would yield; use request")),
+        Err(_) => Ok(()),
+    }
+}
+
+/// `tokio::task::spawn_blocking` for dispatch arms: refuses, queueing nothing,
+/// while `request_now` polls (the backstop for a `yields` table that is wrong).
+fn spawn_guarded<T: Send + 'static>(
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<tokio::task::JoinHandle<T>, String> {
+    refuse_in_now_poll()?;
+    Ok(tokio::task::spawn_blocking(f))
+}
+
 /// Runs blocking work on the blocking pool, flattening the join error.
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tokio::task::spawn_blocking(f)
-        .await
-        .map_err(|e| e.to_string())?
+    spawn_guarded(f)?.await.map_err(|e| e.to_string())?
 }

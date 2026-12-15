@@ -201,3 +201,15 @@ pub(super) async fn dispatch(
         RunnerRequest::EnsureRunning { .. } => unreachable!("handled above"),
     }
 }
+
+/// Whether `request` can await anything that yields (#920). `true` is refused
+/// by `DaemonLink::request_now` before it runs. No wildcard: a new command
+/// has to decide.
+pub(super) fn yields(request: &RunnerRequest) -> bool {
+    match request {
+        RunnerRequest::EnsureRunning { .. }
+        | RunnerRequest::Stop { .. }
+        | RunnerRequest::SessionReport { .. } => true,
+        RunnerRequest::Detach { .. } => false,
+    }
+}

@@ -38,3 +38,15 @@ pub(super) async fn dispatch(d: &Dispatcher, request: PtyRequest) -> Response {
         }
     }
 }
+
+/// Whether `request` can await anything that yields (#920). `true` is refused
+/// by `DaemonLink::request_now` before it runs. No wildcard: a new command
+/// has to decide.
+pub(super) fn yields(request: &PtyRequest) -> bool {
+    match request {
+        PtyRequest::ScanOpencode { .. } => true,
+        PtyRequest::Write { .. } | PtyRequest::Resize { .. } | PtyRequest::RequestRedraw { .. } => {
+            false
+        }
+    }
+}

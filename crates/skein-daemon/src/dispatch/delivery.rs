@@ -6,7 +6,7 @@
 use skein_proto::Response;
 use skein_proto::request::DeliveryRequest;
 
-use super::{Dispatcher, arg, json};
+use super::{Dispatcher, arg, json, spawn_guarded};
 use crate::prompt_delivery::{DeliveryHandle, DraftState, GateMode, Refusal, RefusalCode};
 
 /// The outcome of a send, as the webview reads it.
@@ -73,7 +73,7 @@ async fn blocking_send(
     handle: DeliveryHandle,
     f: impl FnOnce(DeliveryHandle) -> Result<(), Refusal> + Send + 'static,
 ) -> Result<SendResult, String> {
-    tokio::task::spawn_blocking(move || f(handle).into())
+    spawn_guarded(move || f(handle).into())?
         .await
         .map_err(|e| e.to_string())
 }
@@ -118,5 +118,17 @@ pub(super) async fn dispatch(d: &Dispatcher, request: DeliveryRequest) -> Respon
                 harness_ids: handle.held_snapshot(),
             })
         }
+    }
+}
+
+/// Whether `request` can await anything that yields (#920). `true` is refused
+/// by `DaemonLink::request_now` before it runs. No wildcard: a new command
+/// has to decide.
+pub(super) fn yields(request: &DeliveryRequest) -> bool {
+    match request {
+        DeliveryRequest::SendPrompt { .. }
+        | DeliveryRequest::GateCheck { .. }
+        | DeliveryRequest::MailDeliverNow { .. } => true,
+        DeliveryRequest::ClientFacts { .. } | DeliveryRequest::MailHeldSnapshot => false,
     }
 }

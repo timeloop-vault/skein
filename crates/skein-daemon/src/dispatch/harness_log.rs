@@ -56,3 +56,17 @@ pub(super) async fn dispatch(d: &Dispatcher, request: HarnessLogRequest) -> Resp
         }
     }
 }
+
+/// Whether `request` can await anything that yields (#920). `true` is refused
+/// by `DaemonLink::request_now` before it runs. No wildcard: a new command
+/// has to decide.
+pub(super) fn yields(request: &HarnessLogRequest) -> bool {
+    match request {
+        HarnessLogRequest::EventsByHarness { .. }
+        | HarnessLogRequest::EventsByRoom { .. }
+        | HarnessLogRequest::ActionsByHarness { .. }
+        | HarnessLogRequest::ActionsByRoom { .. }
+        | HarnessLogRequest::ActionsByRoomAndKind { .. }
+        | HarnessLogRequest::ContextSizes { .. } => true,
+    }
+}

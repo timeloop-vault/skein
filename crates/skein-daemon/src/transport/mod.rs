@@ -15,12 +15,11 @@
 
 use std::sync::Arc;
 
-use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use skein_proto::{Request, Response};
 
 use crate::agent_api::client::{ClientRequests, WebviewCapture};
-use crate::dispatch::{ClientStream, Dispatcher};
+use crate::dispatch::{ClientStream, Dispatcher, poll_once_now};
 use crate::event_sink::SharedEventSink;
 
 mod client_calls;
@@ -57,9 +56,12 @@ pub trait DaemonLink: Send + Sync + 'static {
         stream: Option<ClientStream>,
     ) -> BoxFuture<'static, Response>;
 
-    /// The in-process, non-yielding path. Ordered commands from the app use
-    /// `request_ordered` since #907: blocking the main thread on a reply
-    /// deadlocks on macOS.
+    /// The in-process, non-yielding path. A request whose arm can yield
+    /// (`Dispatcher::yields`, one table per group) is refused with
+    /// `<name> would yield; use request` before it runs, so a refusal has no
+    /// side effects and does not depend on timing (#920). Ordered commands
+    /// from the app use `request_ordered` since #907: blocking the main
+    /// thread on a reply deadlocks on macOS.
     fn request_now(&self, request: Request, stream: Option<ClientStream>) -> Response;
 
     /// Like `request_now` without waiting (#907). The request is queued in
@@ -94,14 +96,21 @@ impl DaemonLink for InProcessLink {
         self.dispatcher.dispatch(request, stream)
     }
 
-    /// Polls the same dispatch future once; a request that would yield is an
-    /// error naming it, so a command meant to be synchronous cannot quietly
-    /// start waiting.
+    /// Runs a request that cannot yield, in one poll. A request whose arm
+    /// can yield (`Dispatcher::yields`) is refused before it runs, so a
+    /// refusal has no effect and never depends on timing (#920). A
+    /// mis-flagged arm is caught by the backstop: blocking work is refused
+    /// inside the poll, not queued.
     fn request_now(&self, request: Request, stream: Option<ClientStream>) -> Response {
         let name = request.name_parts();
-        self.dispatcher
-            .dispatch(request, stream)
-            .now_or_never()
-            .unwrap_or_else(|| Err(format!("{name} would yield; use request")))
+        let would_yield = || Err(format!("{name} would yield; use request"));
+        if Dispatcher::yields(&request) {
+            return would_yield();
+        }
+        let fut = self.dispatcher.dispatch(request, stream);
+        poll_once_now(name, fut).unwrap_or_else(|| {
+            tracing::error!(request = %name, "request_now: the request yielded but its group's `yields` says it cannot; fix the table");
+            would_yield()
+        })
     }
 }

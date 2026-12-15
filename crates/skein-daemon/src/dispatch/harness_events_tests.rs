@@ -9,7 +9,7 @@ use skein_proto::request::{HarnessEventsRequest, HermesActionsRequest};
 use skein_proto::{Reply, Request, Response};
 use tempfile::TempDir;
 
-use super::test_support::{BlockingPoolHeld, one_blocking_slot_runtime, test_dispatcher};
+use super::test_support::{one_blocking_slot_runtime, test_dispatcher};
 use super::{ClientStream, Dispatcher};
 use crate::harness_events_claude::ClaudeEvent;
 use crate::harness_events_opencode::OpencodeEvent;
@@ -197,17 +197,18 @@ fn hermes_detach_completes_under_request_now() {
             json_of(link.request_now(hermes_detach(), None)),
             Value::Null
         );
-        // The async ones would yield, which `request_now` names.
+        // The async ones can yield, which `request_now` refuses before they
+        // run (#920), even where this one would answer at once (no tail).
         let turn_end = link.request_now(
             Request::HermesActions(HermesActionsRequest::TurnEnd {
                 harness_id: "nope".into(),
             }),
             None,
         );
-        // No tail: the arm answers before it yields.
-        assert_eq!(json_of(turn_end), json!(false));
-        // Hold the blocking pool so the one poll is always pending (#919).
-        let _held = BlockingPoolHeld::new();
+        assert_eq!(
+            turn_end.unwrap_err(),
+            "hermesActions.turnEnd would yield; use request"
+        );
         let release = link.request_now(
             Request::HarnessEvents(HarnessEventsRequest::ClaudeDetach {
                 harness_id: "nope".into(),

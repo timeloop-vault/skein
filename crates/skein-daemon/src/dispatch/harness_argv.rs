@@ -5,7 +5,7 @@
 use skein_proto::Response;
 use skein_proto::request::HarnessArgvRequest;
 
-use super::{Dispatcher, json};
+use super::{Dispatcher, json, spawn_guarded};
 use crate::harness_argv::{FreshCmdInput, ResumeRoomsInput, fresh_cmd, resume_rooms};
 
 pub(super) async fn dispatch(d: &Dispatcher, request: HarnessArgvRequest) -> Response {
@@ -17,7 +17,7 @@ pub(super) async fn dispatch(d: &Dispatcher, request: HarnessArgvRequest) -> Res
             })?;
             let spawn_env = std::sync::Arc::clone(&d.spawn_env);
             // Probes the default shell, hence the blocking pool.
-            let out = tokio::task::spawn_blocking(move || fresh_cmd(&spawn_env, &input))
+            let out = spawn_guarded(move || fresh_cmd(&spawn_env, &input))?
                 .await
                 .map_err(|e| e.to_string())?;
             json(&out)
@@ -26,10 +26,19 @@ pub(super) async fn dispatch(d: &Dispatcher, request: HarnessArgvRequest) -> Res
             let input: ResumeRoomsInput = serde_json::from_value(input).map_err(|e| {
                 format!("invalid args `input` for command `rooms_resume_cmds`: {e}")
             })?;
-            let out = tokio::task::spawn_blocking(move || resume_rooms(input))
+            let out = spawn_guarded(move || resume_rooms(input))?
                 .await
                 .map_err(|e| e.to_string())?;
             json(&out)
         }
+    }
+}
+
+/// Whether `request` can await anything that yields (#920). `true` is refused
+/// by `DaemonLink::request_now` before it runs. No wildcard: a new command
+/// has to decide.
+pub(super) fn yields(request: &HarnessArgvRequest) -> bool {
+    match request {
+        HarnessArgvRequest::FreshCmd { .. } | HarnessArgvRequest::RoomsResumeCmds { .. } => true,
     }
 }

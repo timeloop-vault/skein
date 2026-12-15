@@ -47,3 +47,16 @@ pub(super) async fn dispatch(d: &Dispatcher, request: RoomsRequest) -> Response 
         }
     }
 }
+
+/// Whether `request` can await anything that yields (#920). `true` is refused
+/// by `DaemonLink::request_now` before it runs. No wildcard: a new command
+/// has to decide.
+pub(super) fn yields(request: &RoomsRequest) -> bool {
+    match request {
+        RoomsRequest::Load
+        | RoomsRequest::Apply { .. }
+        | RoomsRequest::Execute { .. }
+        | RoomsRequest::List
+        | RoomsRequest::Flush => true,
+    }
+}
