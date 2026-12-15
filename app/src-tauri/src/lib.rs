@@ -131,7 +131,6 @@ pub fn run() {
             commands::spawn_env::opencode_cli_version,
             commands::spawn_env::default_cwd,
             commands::rooms::db_load_rooms,
-            commands::rooms::rooms_apply,
             commands::rooms::rooms_execute,
             commands::rooms::rooms_flush,
             commands::rooms::rooms_list,

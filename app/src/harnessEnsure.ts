@@ -7,7 +7,6 @@
 
 import { type Channel, invoke } from "@tauri-apps/api/core";
 import { pageGenArg } from "./pageBoot.ts";
-import { drainRoomsBounded } from "./roomsFlush.ts";
 import type { LaunchMode, OpencodeVersion } from "./types.ts";
 
 export type PtyEvent =
@@ -65,8 +64,6 @@ export interface EnsureArgs {
 	/** The stored record's tool argv and launch mode (#752); `cmd` is never the shell's. */
 	expectCmd: string[];
 	expectLaunch: LaunchMode;
-	/** #932: start this shell even if the record already stores it. */
-	runShell?: string[];
 	onEvent: Channel<PtyEvent>;
 }
 
@@ -79,14 +76,13 @@ export function detachHarness(harnessId: string, attachId: number | null | undef
 }
 
 export interface EnsureDeps {
-	drain: () => Promise<void>;
 	call: (args: Record<string, unknown>) => Promise<EnsureResult>;
 	sleep: (ms: number) => Promise<void>;
 	isCancelled: () => boolean;
 }
 
-/** Total attempts: the record usually reaches the daemon on the first drain;
- *  the retries cover a rooms sync that failed once and retries on its timer. */
+/** Total attempts: the retries cover a record that has not reached the
+ *  daemon yet (`stale_record` / `unknown_harness`). */
 export const ENSURE_ATTEMPTS = 4;
 export const ENSURE_BACKOFF_MS = 150;
 
@@ -96,15 +92,13 @@ export const errorMessage = (err: unknown): string =>
 	err instanceof Error ? err.message : String(err);
 
 export const defaultEnsureDeps = (isCancelled: () => boolean): EnsureDeps => ({
-	drain: () => drainRoomsBounded(),
 	call: (args) => invoke<EnsureResult>("harness_ensure_running", { ...args, ...pageGenArg() }),
 	sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 	isCancelled,
 });
 
-/** Drains the client's pending room mutations (so the record is at the
- *  daemon), then ensures the harness runs. On `stale_record` / `unknown_harness`
- *  drains again and retries a bounded number of times. Returns null when
+/** Ensures the harness runs. On `stale_record` / `unknown_harness`
+ *  retries a bounded number of times. Returns null when
  *  `isCancelled` turned true during any await (nothing is left attached unless
  *  a call had already succeeded, which is returned instead). Throws the
  *  daemon's `"<code>: <sentence>"` string as an Error otherwise. */
@@ -114,7 +108,6 @@ export async function ensureRunning(
 ): Promise<EnsureResult | null> {
 	let lastErr: unknown;
 	for (let attempt = 1; attempt <= ENSURE_ATTEMPTS; attempt++) {
-		await deps.drain();
 		if (deps.isCancelled()) return null;
 		try {
 			return await deps.call({
@@ -125,7 +118,6 @@ export async function ensureRunning(
 				envProfile: a.envProfile ?? null,
 				expectCmd: a.expectCmd,
 				expectLaunch: a.expectLaunch,
-				...(a.runShell ? { runShell: a.runShell } : {}),
 				onEvent: a.onEvent,
 			});
 		} catch (err) {

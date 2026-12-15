@@ -14,7 +14,7 @@ if (!rootEl) {
 	throw new Error("Skein: #root element is missing from index.html");
 }
 
-// The pop-out window must not mount App: it spawns PTYs and owns autosave.
+// The pop-out window must not mount App: it loads rooms and asks the daemon to run harnesses.
 const isPopout = getCurrentWindow().label === POPOUT_LABEL;
 
 // Both windows follow the daemon connection and reload on a new one (#800).

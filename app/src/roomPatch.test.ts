@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-vi.mock("./roomsFlush.ts", () => ({ drainRoomsBounded: vi.fn() }));
 
 import type { RoomCommand, RoomsExecuteOutcome } from "./roomCommands.ts";
 import { patchHarness, patchRoom } from "./roomPatch.ts";

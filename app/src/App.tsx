@@ -292,8 +292,8 @@ export default function App() {
 
 	// Pre-hydration: rooms haven't loaded yet, so `activeRooms` is
 	// transiently [] — a quiet shell, never the EmptyState (#39). The
-	// auto-save effect is parked on !loaded, so this never writes over the
-	// unread DB.
+	// rooms state only ever comes from the load snapshot and the
+	// rooms-changed events, and a failed load leaves `loaded` false.
 	if (!loaded) {
 		return (
 			<AppShell theme={theme} density={density} chromeFontPt={chromeFontPt}>

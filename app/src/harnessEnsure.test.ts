@@ -2,8 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
-const drainRoomsBounded = vi.fn();
-vi.mock("./roomsFlush.ts", () => ({ drainRoomsBounded: () => drainRoomsBounded() }));
 
 import {
 	defaultEnsureDeps,
@@ -31,7 +29,6 @@ const ok = { started: true, id: "p1" } as unknown as EnsureResult;
 
 function deps(over: Partial<EnsureDeps> = {}) {
 	return {
-		drain: vi.fn(async () => {}),
 		call: vi.fn(async () => ok),
 		sleep: vi.fn(async (_ms: number) => {}),
 		isCancelled: vi.fn(() => false),
@@ -41,21 +38,19 @@ function deps(over: Partial<EnsureDeps> = {}) {
 
 beforeEach(() => {
 	invoke.mockReset();
-	drainRoomsBounded.mockReset();
 });
 
 describe("ensureRunning", () => {
-	it("drains, then calls with expectCmd and a null envProfile", async () => {
+	it("calls with expectCmd and a null envProfile", async () => {
 		const order: string[] = [];
 		const d = deps({
-			drain: vi.fn(async () => void order.push("drain")),
 			call: vi.fn(async () => {
 				order.push("call");
 				return ok;
 			}),
 		});
 		await expect(ensureRunning(args, d)).resolves.toBe(ok);
-		expect(order).toEqual(["drain", "call"]);
+		expect(order).toEqual(["call"]);
 		expect(d.call).toHaveBeenCalledWith({
 			roomId: "r1",
 			harnessId: "h1",
@@ -68,15 +63,6 @@ describe("ensureRunning", () => {
 		});
 	});
 
-	it("forwards runShell when given and omits it otherwise (#932)", async () => {
-		const d = deps();
-		await ensureRunning({ ...args, runShell: ["sh"] }, d);
-		expect(d.call).toHaveBeenCalledWith(expect.objectContaining({ runShell: ["sh"] }));
-		const call = vi.fn(async (_a: Record<string, unknown>) => ok);
-		await ensureRunning(args, deps({ call }));
-		expect(call.mock.calls[0]?.[0]).not.toHaveProperty("runShell");
-	});
-
 	it.each(["stale_record", "unknown_harness"])("retries on %s then succeeds", async (code) => {
 		const call = vi
 			.fn()
@@ -86,7 +72,6 @@ describe("ensureRunning", () => {
 		const d = deps({ call });
 		await expect(ensureRunning(args, d)).resolves.toBe(ok);
 		expect(call).toHaveBeenCalledTimes(3);
-		expect(d.drain).toHaveBeenCalledTimes(3);
 		expect(vi.mocked(d.sleep).mock.calls).toEqual([[ENSURE_BACKOFF_MS], [ENSURE_BACKOFF_MS * 2]]);
 	});
 
@@ -116,7 +101,6 @@ describe("ensureRunning", () => {
 		await expect(ensureRunning(args, d)).rejects.toThrow("stale_record: still stale");
 		expect(ENSURE_ATTEMPTS).toBe(4);
 		expect(call).toHaveBeenCalledTimes(4);
-		expect(d.drain).toHaveBeenCalledTimes(4);
 		expect(d.sleep).toHaveBeenCalledTimes(3);
 	});
 
@@ -134,7 +118,7 @@ describe("ensureRunning", () => {
 		expect(call).toHaveBeenCalledTimes(1);
 	});
 
-	it("returns null without calling when cancelled after the drain", async () => {
+	it("returns null without calling when cancelled before the call", async () => {
 		const d = deps({ isCancelled: vi.fn(() => true) });
 		await expect(ensureRunning(args, d)).resolves.toBeNull();
 		expect(d.call).not.toHaveBeenCalled();
@@ -169,12 +153,9 @@ describe("ensureRunning", () => {
 });
 
 describe("defaultEnsureDeps", () => {
-	it("calls harness_ensure_running through invoke and drains via drainRoomsBounded", async () => {
+	it("calls harness_ensure_running through invoke", async () => {
 		invoke.mockResolvedValue(ok);
-		drainRoomsBounded.mockResolvedValue(undefined);
 		const d = defaultEnsureDeps(() => false);
-		await d.drain();
-		expect(drainRoomsBounded).toHaveBeenCalledTimes(1);
 		await expect(d.call({ a: 1 })).resolves.toBe(ok);
 		expect(invoke).toHaveBeenCalledWith("harness_ensure_running", { a: 1 });
 	});

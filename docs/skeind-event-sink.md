@@ -38,8 +38,9 @@ to a window.
   `skein://agent-request`.
 - `agent_api/hermes_event.rs`: `skein://harness-hermes-hook`.
 - `room_store/mod.rs`: `skein://rooms-changed` (#729), one per applied
-  `rooms_apply` batch, carrying the sender's `origin` so it can skip its
-  own echo.
+  room command batch or daemon edit, carrying an `origin`. The webview treats
+  `origin` as informational and applies every event whatever its origin (the
+  own-echo skip went with the legacy sync, #758 batch 5).
 - `harness_phase/stream.rs`: `skein://harness-phase`, one per changed
   harness (#732).
 - `prompt_delivery/daemon_env.rs`: `skein://delivery-seam` and
@@ -134,8 +135,8 @@ with a higher seq. Each snapshot holds this in its own way:
   acquisition of the same lock. `LoadOutcome.seq` is taken the same way
   when a load installs its rooms, and `boot_resume.rs` returns it with
   the rooms. `db_load_rooms` passes it to the webview;
-  `roomsSync.ts` keeps it as a watermark and drops queued or late
-  events at or below it (`useRoomsHydrate.ts` and `useRoomsSync.ts`
+  `roomsProjection.ts` keeps it as a watermark and drops queued or late
+  events at or below it (`useRoomsHydrate.ts` and `useRoomsProjection.ts`
   pass the seq in).
 - Phase. `harness_phase/stream.rs` stamps each `PhaseUpdate` under the
   service lock (`stamp_json`) and the `skein-phase-out` thread delivers

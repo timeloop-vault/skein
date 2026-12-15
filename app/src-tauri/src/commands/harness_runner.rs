@@ -32,7 +32,6 @@ pub(crate) async fn harness_ensure_running(
     env_profile: Option<String>,
     expect_cmd: Option<Vec<String>>,
     expect_launch: Option<LaunchMode>,
-    run_shell: Option<Vec<String>>,
     on_event: Channel<crate::pty::PtyEvent>,
     page_gen: Option<u64>,
     link: tauri::State<'_, Link>,
@@ -45,7 +44,7 @@ pub(crate) async fn harness_ensure_running(
         env_profile,
         expect_cmd,
         expect_launch,
-        run_shell,
+        run_shell: None,
     };
     let stream = ClientStream::Pty(Box::new(TauriChannelSink::new(on_event)));
     call_json_stream(&link, runner(request), stream, page_gen).await

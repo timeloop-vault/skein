@@ -14,7 +14,6 @@ import { followOpencodeShell, type OpencodeAdapter } from "./opencodeShellFollow
 import { sendPhaseInput } from "./phaseInput.ts";
 import { forget as forgetLatency, recordEcho } from "./ptyLatency.ts";
 import { shellClaim } from "./shellClaim.ts";
-import { takeShellRespawn } from "./shellRespawn.ts";
 import { startFailedBanner } from "./terminalBanners.ts";
 import { applyEnsureResult, forgetViewState } from "./terminalEnsureApply.ts";
 import { proposeFit } from "./terminalFit.ts";
@@ -89,9 +88,6 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 		if (!host) return;
 		if (spawnedRef.current === mountKey) return;
 		spawnedRef.current = mountKey;
-		// #932: any real mount consumes a pending Enter-for-shell, so it cannot
-		// ride a later unrelated remount. Not restored on refusal: Enter again.
-		const runShell = takeShellRespawn(harnessId);
 
 		const caps = HARNESS_KINDS[harnessKind].capabilities;
 		const linkPolicy: LinkPolicy = { mouseClicksDisabled: false };
@@ -219,7 +215,6 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 						envProfile,
 						expectCmd,
 						expectLaunch,
-						...(runShell ? { runShell } : {}),
 						onEvent: channel,
 					},
 					defaultEnsureDeps(() => cancelled),

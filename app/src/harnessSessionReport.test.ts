@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const invokeMock = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
-vi.mock("./roomsFlush.ts", () => ({ drainRoomsBounded: vi.fn(async () => {}) }));
 
 import { reportHarnessSession } from "./harnessSessionReport.ts";
 import { forgetReported, pendingSessionIds } from "./reportedSessions.ts";

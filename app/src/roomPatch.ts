@@ -1,7 +1,6 @@
 // #758 batch 2: `patchRoom` with the revision guard. The daemon refuses a
 // `patchRoom` whose `expectedRevision` is stale. The client's own copy of
-// `Room.revision` lags after its own legacy `rooms_apply` (it only follows
-// foreign rooms-changed events), so a first attempt can be stale for no real
+// `Room.revision` can lag the daemon (it only follows rooms-changed events), so a first attempt can be stale for no real
 // change: on `stale_revision` read the daemon's revision and retry.
 
 import { invoke } from "@tauri-apps/api/core";

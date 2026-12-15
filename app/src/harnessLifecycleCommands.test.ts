@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-vi.mock("./roomsFlush.ts", () => ({ drainRoomsBounded: vi.fn() }));
 
 import {
 	addHarnessCommand,
@@ -25,7 +24,6 @@ const room = (id: string, activeHarnessId: string) => ({ id, activeHarnessId }) 
 function deps(outcome: RoomsExecuteOutcome = { refused: [], revisions: [] }) {
 	const sent: RoomCommand[][] = [];
 	const d: CommandDeps = {
-		drain: vi.fn(async () => undefined),
 		execute: vi.fn(async (commands) => {
 			sent.push(commands);
 			return outcome;

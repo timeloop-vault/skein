@@ -1,6 +1,6 @@
-// Hydrate + autosave half of useRoomsStore (#459 split of #19): the
-// boot load from sqlite, the #167 hardening (autosave parked until a
-// successful load, quarantine/backup surfacing), and the #76 / #418
+// Hydrate half of useRoomsStore (#459 split of #19): the
+// boot load from sqlite, the #167 hardening (rooms state not installed
+// until a successful load, quarantine/backup surfacing), and the #76 / #418
 // repo-metadata sync. State and refs are owned by useRoomsStore and
 // passed in, so hook order there is unchanged.
 
@@ -25,12 +25,11 @@ import {
 	probeFolder,
 } from "./roomsStoreProbe.ts";
 import type { Room } from "./types.ts";
-import { useRoomsSync } from "./useRoomsSync.ts";
+import { useRoomsProjection } from "./useRoomsProjection.ts";
 
 export interface RoomsHydrateDeps {
 	rooms: Room[];
 	loaded: boolean;
-	loadFailed: string | null;
 	setRooms: Dispatch<SetStateAction<Room[]>>;
 	setActiveRoomId: Dispatch<SetStateAction<string>>;
 	setLoaded: Dispatch<SetStateAction<boolean>>;
@@ -49,7 +48,6 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 	const {
 		rooms,
 		loaded,
-		loadFailed,
 		setRooms,
 		setActiveRoomId,
 		setLoaded,
@@ -63,13 +61,8 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 		hydratedOnceRef,
 		loadedRef,
 	} = d;
-	// #729: diff-based sync with the daemon's room store; parked until loaded.
-	const { beginHydrate, finishHydrate, flushRoomsSave } = useRoomsSync({
-		rooms,
-		loaded,
-		loadFailed,
-		setRooms,
-	});
+	// #758 batch 5: rooms state = the load + the daemon's change events.
+	const { beginHydrate, finishHydrate, flushRoomsSave } = useRoomsProjection({ setRooms });
 	// #76 + #418: background repo metadata for rooms; never awaited by a
 	// caller, so a slow or failing repo cannot delay or break hydrate/
 	// reopen. Per room, in parallel: (1) a room without `repoRoot` gets
@@ -116,15 +109,15 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 		[identityTriedRef, mismatchedRef, localRevisionOf],
 	);
 	const hydrateRooms = useCallback(() => {
-		// #729: buffer foreign room events until the rooms are installed;
-		// finishHydrate sets the baseline (the rows) and replays them.
+		// Buffer room events until the rooms are installed; finishHydrate
+		// replays the ones the load does not already cover.
 		beginHydrate();
 		invoke<DbLoadOutcome>("db_load_rooms")
 			.then(async ({ rooms: rows, skipped, backupRooms, seq }) => {
 				hydratedOnceRef.current = true;
 				// Clear any failure from a concurrent sibling call —
-				// success wins, and a stale loadFailed would silently
-				// park the autosave (#167 review).
+				// success wins, and a stale loadFailed would keep
+				// the retry card up (#167 review).
 				setLoadFailed(null);
 				if (skipped.length > 0) {
 					console.warn(
@@ -171,8 +164,7 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 					);
 					mismatchedRef.current = initialMismatch;
 					setMismatchedRooms(initialMismatch);
-					// Baseline = rows; the transforms diff out as mutations.
-					const installed = finishHydrate(rows, withResume, seq);
+					const installed = finishHydrate(withResume, seq);
 					setRooms(installed);
 					syncRepoMeta(installed);
 					// #767: the room last used, else the first *active* one;
@@ -184,9 +176,8 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 					);
 					if (boot) setActiveRoomId(boot);
 				} else {
-					// Nothing stored, but a foreign client may have created rooms
-					// while we loaded.
-					const installed = finishHydrate(rows, rows, seq);
+					// Nothing stored, but rooms may have been created while we loaded.
+					const installed = finishHydrate(rows, seq);
 					if (installed.length > 0) {
 						setRooms(installed);
 						syncRepoMeta(installed);
@@ -197,7 +188,7 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 				loadedRef.current = true;
 				setLoaded(true);
 				// A sibling's failure card may have landed while we were
-				// resuming; success wins, or it would park the autosave.
+				// resuming; success wins, or the retry card would stay up.
 				setLoadFailed(null);
 			})
 			.catch((err: unknown) => {
@@ -206,9 +197,8 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 				hydratedOnceRef.current = failure.hydratedOnce;
 				if (failure.message === null) return;
 				// #167: deliberately NOT setLoaded(true) here. Flipping
-				// `loaded` with the initial [] still in state arms the
-				// autosave, whose next write is DELETE FROM sessions —
-				// the boot-wipe chain this issue exists to break.
+				// `loaded` with the initial [] still in state would present an
+				// empty room list as if it had been read.
 				setLoadFailed(failure.message);
 			});
 	}, [
@@ -232,11 +222,9 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 		hydrateRooms();
 	}, [hydrateRooms]);
 
-	// Phase 3: sync `rooms` to the daemon as mutations (#729); the daemon
-	// coalesces the writes (#594) — structural changes at once, the rest
-	// after a debounce. See roomsSync.ts. Parked while !loaded / loadFailed
-	// (#167), and a flush while parked is a no-op because nothing was ever
-	// sent from unloaded state.
+	// Rooms are not sent to the daemon from here any more: every write is a
+	// room command (#758) and the state follows rooms-changed, see
+	// roomsProjection.ts.
 	// #418: a room created this session (New room, worktree room,
 	// agent create_room) reaches `rooms` through setRooms with no
 	// identity; one effect keyed on that fact covers every creation path

@@ -167,11 +167,9 @@ describe("front end command", () => {
 	});
 
 	it("sends it through executeRoomCommands", async () => {
-		const drain = vi.fn(async () => {});
 		const execute = vi.fn(async () => ({ refused: [], revisions: [] }));
-		const deps: CommandDeps = { drain, execute };
+		const deps: CommandDeps = { execute };
 		await setHarnessFrontEnd("r", "h", "pty", deps);
-		expect(drain).toHaveBeenCalledOnce();
 		expect(execute).toHaveBeenCalledWith([
 			{ type: "setHarnessFrontEnd", roomId: "r", harnessId: "h", frontEnd: "pty" },
 		]);

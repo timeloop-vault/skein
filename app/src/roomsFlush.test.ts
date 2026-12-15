@@ -1,67 +1,54 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { drainRoomsBounded, registerRoomsDrainer, registerRoomsFlusher } from "./roomsFlush.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { flushRoomsBounded, registerRoomsFlusher } from "./roomsFlush.ts";
 
-beforeEach(() => vi.useFakeTimers());
 afterEach(() => {
-	vi.useRealTimers();
-	registerRoomsDrainer(null);
 	registerRoomsFlusher(null);
+	vi.useRealTimers();
+	vi.restoreAllMocks();
 });
 
-describe("drainRoomsBounded", () => {
-	it("is a no-op without a drainer", async () => {
-		await expect(drainRoomsBounded()).resolves.toBeUndefined();
+describe("flushRoomsBounded", () => {
+	it("resolves with no flusher registered", async () => {
+		await expect(flushRoomsBounded()).resolves.toBeUndefined();
 	});
 
-	it("calls the drainer, never the flusher, and resolves when it does", async () => {
-		const drain = vi.fn(async () => {});
-		const flush = vi.fn(async () => {});
-		registerRoomsDrainer(drain);
-		registerRoomsFlusher(flush);
-		await drainRoomsBounded();
-		expect(drain).toHaveBeenCalledTimes(1);
-		expect(flush).not.toHaveBeenCalled();
-	});
-
-	it("gives up after the timeout without rejecting", async () => {
-		registerRoomsDrainer(() => new Promise<void>(() => {}));
+	it("calls the flusher once and waits for it", async () => {
 		let done = false;
-		const p = drainRoomsBounded(500).then(() => {
+		const fn = vi.fn(async () => {
+			await new Promise((r) => setTimeout(r, 10));
 			done = true;
 		});
-		await vi.advanceTimersByTimeAsync(499);
-		expect(done).toBe(false);
-		await vi.advanceTimersByTimeAsync(1);
-		await p;
+		registerRoomsFlusher(fn);
+		await flushRoomsBounded();
+		expect(fn).toHaveBeenCalledTimes(1);
 		expect(done).toBe(true);
 	});
 
-	it("uses 3000 ms by default", async () => {
-		registerRoomsDrainer(() => new Promise<void>(() => {}));
-		let done = false;
-		const p = drainRoomsBounded().then(() => {
-			done = true;
+	it("does not reject when the flusher rejects", async () => {
+		vi.spyOn(console, "error").mockImplementation(() => {});
+		registerRoomsFlusher(() => Promise.reject(new Error("boom")));
+		await expect(flushRoomsBounded()).resolves.toBeUndefined();
+	});
+
+	it("is bounded by the timeout when the flusher never settles", async () => {
+		vi.useFakeTimers();
+		registerRoomsFlusher(() => new Promise<void>(() => {}));
+		let settled = false;
+		const p = flushRoomsBounded(50).then(() => {
+			settled = true;
 		});
-		await vi.advanceTimersByTimeAsync(2999);
-		expect(done).toBe(false);
+		await vi.advanceTimersByTimeAsync(49);
+		expect(settled).toBe(false);
 		await vi.advanceTimersByTimeAsync(1);
 		await p;
-		expect(done).toBe(true);
+		expect(settled).toBe(true);
 	});
 
-	it("logs and swallows a drainer rejection", async () => {
-		const err = vi.spyOn(console, "error").mockImplementation(() => {});
-		registerRoomsDrainer(async () => {
-			throw new Error("x");
-		});
-		await expect(drainRoomsBounded()).resolves.toBeUndefined();
-		expect(err).toHaveBeenCalled();
-		err.mockRestore();
-	});
-
-	it("clears its timer when the drainer wins", async () => {
-		registerRoomsDrainer(async () => {});
-		await drainRoomsBounded();
-		expect(vi.getTimerCount()).toBe(0);
+	it("registering null removes the flusher", async () => {
+		const fn = vi.fn(async () => {});
+		registerRoomsFlusher(fn);
+		registerRoomsFlusher(null);
+		await flushRoomsBounded();
+		expect(fn).not.toHaveBeenCalled();
 	});
 });
