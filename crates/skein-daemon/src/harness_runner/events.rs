@@ -114,11 +114,10 @@ impl HarnessRunner {
         // the client re-pointed its adapter after an opencode restarted from
         // the post-exit shell (#517), the runner never learns the new port and
         // this re-attach tails the old one; the client re-points again on its
-        // next attach. Likewise `shellClaim` is client-written and reaches the
-        // store through the debounced autosave, so `runs_tool` may see a claim
-        // that is not saved yet (no daemon tail until the next ensure/release;
-        // a view's tee covers the phase meanwhile) or one already released
-        // (the old transcript is tailed for the debounce window).
+        // next attach. `shellClaim` is daemon-owned since #758: set and released
+        // only through `SetShellClaim` / `ReleaseShellClaim` / `StartShell`,
+        // and structural (written at once), so `runs_tool` reads the store's
+        // current claim with no stale window.
         self.attach_adapters(harness_id, &run, session.as_deref(), false, runs_tool);
         // `reconcile` takes no gate and may have stopped it meanwhile.
         if !self.entries.lock().contains_key(harness_id) {

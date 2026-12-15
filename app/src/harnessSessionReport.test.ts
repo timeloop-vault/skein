@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const invokeMock = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
+vi.mock("./roomsFlush.ts", () => ({ drainRoomsBounded: vi.fn(async () => {}) }));
 
 import { reportHarnessSession } from "./harnessSessionReport.ts";
 import { forgetReported, pendingSessionIds } from "./reportedSessions.ts";
@@ -35,8 +36,7 @@ describe("reportHarnessSession", () => {
 // The hook calls no React hooks, so it can be driven as a plain function.
 describe("useHarnessWriteBacks", () => {
 	it("capture and replace report and never write rooms", () => {
-		const setRooms = vi.fn();
-		const wb = useHarnessWriteBacks(setRooms);
+		const wb = useHarnessWriteBacks();
 		wb.setHarnessSessionId("r1", "h1", "cap");
 		wb.replaceHarnessSessionId("r1", "h1", "rep");
 		expect(invokeMock).toHaveBeenNthCalledWith(1, "harness_session_report", {
@@ -49,36 +49,39 @@ describe("useHarnessWriteBacks", () => {
 			harnessId: "h1",
 			report: { mode: "replace", sessionId: "rep" },
 		});
-		expect(setRooms).not.toHaveBeenCalled();
 	});
 
-	it("setHarnessShellClaim reports replace and sets only shellClaim locally", () => {
-		const setRooms = vi.fn();
-		const wb = useHarnessWriteBacks(setRooms);
-		wb.setHarnessShellClaim("r1", "h1", "sid", 4000);
-		expect(invokeMock).toHaveBeenCalledWith("harness_session_report", {
-			roomId: "r1",
-			harnessId: "h1",
-			report: { mode: "replace", sessionId: "sid" },
+	it("setHarnessShellClaim sends one setShellClaim command and no session report (#758)", async () => {
+		invokeMock.mockResolvedValue({ refused: [], revisions: [] });
+		useHarnessWriteBacks().setHarnessShellClaim("r1", "h1", "sid", 4000);
+		await new Promise((r) => setTimeout(r, 0));
+		expect(invokeMock).toHaveBeenCalledTimes(1);
+		expect(invokeMock).toHaveBeenCalledWith("rooms_execute", {
+			clientId: expect.any(String),
+			commands: [
+				{ type: "setShellClaim", roomId: "r1", harnessId: "h1", sessionId: "sid", port: 4000 },
+			],
 		});
-		expect(setRooms).toHaveBeenCalledTimes(1);
-		const fn = setRooms.mock.calls[0]?.[0] as (p: unknown[]) => unknown[];
-		const prev = [
-			{
-				id: "r1",
-				name: "r1",
-				harnesses: [{ id: "h1", kind: "claude", name: "h1", sessionId: "old" }],
-			},
-		];
-		const next = fn(prev) as { harnesses: Record<string, unknown>[] }[];
-		const h = next[0]?.harnesses[0];
-		expect(h?.sessionId).toBe("old");
-		expect(h?.shellClaim).toBeDefined();
+		forgetReported("h1");
+	});
+
+	it("a refused setShellClaim (not_in_shell) is swallowed and logged", async () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		invokeMock.mockResolvedValue({
+			refused: [{ index: 0, reason: "not_in_shell" }],
+			revisions: [],
+		});
+		useHarnessWriteBacks().setHarnessShellClaim("r1", "hn5", "sid");
+		useHarnessWriteBacks().clearHarnessShellClaim("r1", "hn5");
+		await new Promise((r) => setTimeout(r, 0));
+		expect(warn).toHaveBeenCalledTimes(2);
+		expect(pendingSessionIds()).not.toContain("sid");
+		warn.mockRestore();
 	});
 
 	it("notes the id before the daemon answers; true keeps it, false or a rejection drops it", async () => {
 		const err = vi.spyOn(console, "error").mockImplementation(() => {});
-		const wb = useHarnessWriteBacks(vi.fn());
+		const wb = useHarnessWriteBacks();
 		const flush = () => new Promise((r) => setTimeout(r, 0));
 		try {
 			let resolve: (v: boolean) => void = () => {};
@@ -112,7 +115,8 @@ describe("useHarnessWriteBacks", () => {
 	});
 
 	it("setHarnessShellClaim notes its session id", () => {
-		useHarnessWriteBacks(vi.fn()).setHarnessShellClaim("r1", "hn4", "claimed");
+		invokeMock.mockReturnValue(new Promise(() => {}));
+		useHarnessWriteBacks().setHarnessShellClaim("r1", "hn4", "claimed");
 		expect(pendingSessionIds()).toContain("claimed");
 		forgetReported("hn4");
 	});
@@ -120,7 +124,7 @@ describe("useHarnessWriteBacks", () => {
 	it("a failing report is logged, not thrown", async () => {
 		const err = vi.spyOn(console, "error").mockImplementation(() => {});
 		invokeMock.mockRejectedValue(new Error("x"));
-		useHarnessWriteBacks(vi.fn()).setHarnessSessionId("r1", "h1", "s");
+		useHarnessWriteBacks().setHarnessSessionId("r1", "h1", "s");
 		await new Promise((r) => setTimeout(r, 0));
 		expect(err).toHaveBeenCalled();
 	});

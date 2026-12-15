@@ -28,7 +28,6 @@ import { HARNESS_KINDS } from "./data.tsx";
 import type { DesignDevice } from "./designDevice.ts";
 import { filesRegistry } from "./filesRegistry.ts";
 import { harnessActivity, TRANSITION_SOURCE } from "./harnessActivity.ts";
-import { withShellLaunch } from "./harnessCreation.ts";
 import { harnessInput } from "./harnessInput.ts";
 import type { GateResult } from "./harnessInputGate.ts";
 import { canRestart } from "./harnessRestart.ts";
@@ -36,9 +35,8 @@ import { mailHold } from "./mailHold.ts";
 import { type RestartSource, sendPhaseInput } from "./phaseInput.ts";
 import type { RenameTarget } from "./RoomStrip.tsx";
 import { forgetReported } from "./reportedSessions.ts";
-import { requestRestart } from "./roomCommands.ts";
+import { requestRestart, requestStartShell } from "./roomCommands.ts";
 import { stillExists } from "./roomsStoreProbe.ts";
-import { needsShellRespawn, requestShellRespawn } from "./shellRespawn.ts";
 import { pickerAfterHarnessSelect } from "./tempView.ts";
 import type { Room } from "./types.ts";
 
@@ -183,13 +181,11 @@ export function useHarnessActions(
 	// #752: Enter on an exited pane records the post-exit shell as the
 	// harness's launch mode; the tool's `cmd` stays on the record.
 	const startShell = (roomId: string, harnessId: string, argv: string[]) => {
-		// #932: a record already on this shell changes no mount key, so ask for a
-		// remount and a `runShell` ensure. Otherwise the launch change does it.
-		const cur = roomsRef.current
-			.find((r) => r.id === roomId)
-			?.harnesses.find((x) => x.id === harnessId);
-		if (cur && needsShellRespawn(cur, argv)) requestShellRespawn(harnessId, argv);
-		setRooms((prev) => withShellLaunch(prev, roomId, harnessId, argv));
+		// #758: the daemon's `startShell` sets launch, clears the claim and bumps
+		// restartGen, so the pane remounts on the rooms-changed echo. No local write.
+		requestStartShell(roomId, harnessId, argv).catch((err: unknown) => {
+			console.warn("[skein] start_shell failed:", err);
+		});
 	};
 
 	// #490: restart a harness in place — kill its process and respawn from

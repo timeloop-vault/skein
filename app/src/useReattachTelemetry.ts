@@ -1,5 +1,6 @@
 import { type MutableRefObject, useCallback } from "react";
 import { reattachClaudeTelemetry } from "./harnessEvents.ts";
+import { canReattachTelemetry } from "./harnessLaunch.ts";
 import { reattachOutcomeMessage } from "./reattachOutcomeMessage.ts";
 import type { Room } from "./types.ts";
 import type { useHarnessNotifications } from "./useHarnessNotifications.ts";
@@ -8,7 +9,7 @@ type PushToast = ReturnType<typeof useHarnessNotifications>["pushToast"];
 
 // #410: manual "Reattach telemetry" action (HarnessActionsMenu's
 // menu item + its command palette twin, both gated on
-// `hasClaudeTranscriptTail`) for when the badge is visibly wrong
+// `canReattachTelemetry`) for when the badge is visibly wrong
 // because the Rust-side Claude JSONL tail died silently. Just an
 // invoke + a toast reporting what happened — the phase itself
 // settles on its own from the events a genuine reattach picks back
@@ -19,6 +20,7 @@ export function useReattachTelemetry(roomsRef: MutableRefObject<Room[]>, pushToa
 			const owningRoom = roomsRef.current.find((r) => r.id === roomId);
 			const harness = owningRoom?.harnesses.find((h) => h.id === harnessId);
 			if (!owningRoom || !harness) return;
+			if (!canReattachTelemetry(harness)) return;
 			const toast = (message: string) =>
 				pushToast({
 					id: `t_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,

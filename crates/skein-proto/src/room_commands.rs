@@ -5,7 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::rooms::{DesiredRun, FrontEnd, Harness, Room};
+use crate::rooms::{DesiredRun, FrontEnd, Harness, RepoIdentity, Room};
 
 /// Who closed a room, as the caller names it. The daemon adds the time.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -85,6 +85,71 @@ pub enum RoomCommand {
         room_id: String,
         harness_id: String,
         front_end: FrontEnd,
+    },
+    /// The record half of "Enter on an exited pane" (#758): `launch` becomes
+    /// `shell` with `argv`, `shell_claim` is cleared, `restart_gen` is bumped
+    /// by one and `desired_run` resets to running (as `RestartHarness`).
+    /// Refused `invalid_argv` on an empty `argv`, and `invalid_kind` when the
+    /// harness is structured or its kind has no PTY. Always a change.
+    StartShell {
+        room_id: String,
+        harness_id: String,
+        argv: Vec<String>,
+    },
+    /// Re-binds a post-exit shell to a CLI the user started in it (#520): sets
+    /// `shell_claim` and the harness `session_id` in one write. Refused
+    /// `not_in_shell` unless `launch` is a shell, and `invalid_session_id` on
+    /// a blank `session_id` (it would clobber the stored one). No change when both already
+    /// equal.
+    SetShellClaim {
+        room_id: String,
+        harness_id: String,
+        session_id: String,
+        #[serde(default)]
+        port: Option<u16>,
+    },
+    /// Clears `shell_claim` only; `session_id` stays. No change when absent.
+    ReleaseShellClaim {
+        room_id: String,
+        harness_id: String,
+    },
+    /// Removes an archived room for good, like the `RemoveRoom` mutation.
+    /// Refused `not_archived` unless the room is archived.
+    DeleteRoom {
+        room_id: String,
+    },
+    /// `true` stamps `retired` with the daemon's clock (an already retired room
+    /// keeps its stamp), `false` clears it. No change when already so.
+    /// Refused `not_archived` when retiring a room that is not archived.
+    SetRoomRetired {
+        room_id: String,
+        retired: bool,
+    },
+    /// Moves a room to another folder (#164): sets `cwd` and `repo_root`
+    /// (always replaced: `None` clears it, for a folder that is no repo), and
+    /// `repo_identity` when given (`None` leaves the stored value). Every
+    /// harness whose `cwd` equalled the old room `cwd` follows to the new one
+    /// and, if it sits in a post-exit shell, returns to its tool (`launch` and
+    /// `shell_claim` cleared; session ids are left alone).
+    RepointRoom {
+        room_id: String,
+        cwd: String,
+        #[serde(default)]
+        repo_root: Option<String>,
+        #[serde(default)]
+        repo_identity: Option<RepoIdentity>,
+    },
+    /// Sets the harness's display name.
+    RenameHarness {
+        room_id: String,
+        harness_id: String,
+        name: String,
+    },
+    /// Sets the room's active harness. Refused `unknown_harness` when the
+    /// harness is not in that room. No change when already active.
+    SetActiveHarness {
+        room_id: String,
+        harness_id: String,
     },
     /// `None` = the tool's own default. Takes effect at the next spawn.
     SetHarnessAgent {

@@ -23,6 +23,8 @@ use crate::event_sink::EventSink;
 
 mod commands;
 mod failure;
+mod intents;
+mod launch_owned;
 mod load;
 mod owned_fields;
 mod patches;

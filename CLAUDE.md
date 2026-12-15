@@ -128,7 +128,10 @@ will tell you:
     │                                #   the read-only `rooms` request `list`, every stored room,
     │                                #   6 in #898, 7 since #900: the `plan_usage` request,
     │                                #   8 since #937: `structured` requests, `Harness.front_end`,
-    │                                #   9 since #938: `structured` attach/detach, the Structured stream kind).
+    │                                #   9 since #938: `structured` attach/detach, the Structured stream kind,
+    │                                #   10 since #758: eight room commands, StartShell, SetShellClaim,
+    │                                #   ReleaseShellClaim, DeleteRoom, SetRoomRetired, RepointRoom,
+    │                                #   RenameHarness, SetActiveHarness).
     │                                #   #900 added plan_usage.rs (PlanUsage, PlanUsageWindow)
     │                                #   #937 added `FrontEnd` on the Harness record (rooms.rs),
     │                                #   the `SetHarnessFrontEnd` room command, structured.rs
@@ -580,7 +583,8 @@ will tell you:
     │   │   │                        #   RepoIdentity) and spawnEnvTypes.ts (mirrors
     │   │   │                        #   spawn_settings.rs), #759 split
     │   │   ├── roomCommands.ts      # Typed wrapper over `rooms_execute` for the intent
-    │   │   │                        #   commands (restart, ...), #759
+    │   │   │                        #   commands (restart, startShell, setShellClaim,
+    │   │   │                        #   releaseShellClaim, ...), #759, #758
     │   │   ├── roomGroups.ts        # Pure room-group model (#76), a two-level strip: group
     │   │   │                        #   key = normalized Room.repoRoot, the main checkout;
     │   │   │                        #   the main room leads. buildStrip → top-level
@@ -905,7 +909,7 @@ will tell you:
   apply (`roomChanges.ts`, `roomsRebase.ts`, `roomsSync.ts`,
   `useRoomsSync.ts`). **Coalesced (#594, now by the daemon, #729):** a
   change to which rooms/harnesses exist or their
-  scope (the structural key: ids, names, order, archived/retired, cwd, repo/branch, harness agent/session/remote/frontEnd, attribution)
+  scope (the structural key: ids, names, order, archived/retired, cwd, repo/branch, harness agent/session/remote/frontEnd/shellClaim, attribution)
   is written at once, because Rust reads the persisted rows; anything else is
   debounced 500 ms / max 2 s and flushed on window close, Cmd+Q, updater
   install and page hide (`roomsFlush.ts` drains the client's sync, then
@@ -927,11 +931,17 @@ will tell you:
   `restartGen`, clears `launch` and `shellClaim`, sets running) and
   `SetHarnessRun` write them. `Harness.frontEnd` (absent = PTY, #937) is
   daemon-owned the same way: only `SetHarnessFrontEnd` writes it, and it
-  is in the structural key. `cmd`, `launch` and `shellClaim` are still
-  written by the webview through `PutHarness` (#754; Enter on an exited
-  pane sets `launch`; the daemon has `run_shell` on ensure, and since
-  #759 Restart harness is its `RestartHarness` intent, which clears
-  `launch` and `shellClaim`; the client moves in #758). **Per-room revision and
+  is in the structural key. `Harness.launch` and `shellClaim` are
+  daemon-owned too (#758, closing #775 gap 2): `PatchHarness` refuses them
+  (`owned_field`), a client `PutHarness` for an existing harness keeps the
+  stored values and a new harness starts with no claim. They are written
+  only by `StartShell` (Enter on an exited pane: `launch` = shell, claim
+  cleared, `restartGen` bumped, running), `SetShellClaim` /
+  `ReleaseShellClaim` (the #517 follow; the former also writes `sessionId`
+  and is refused `not_in_shell` outside shell mode), `RestartHarness`,
+  `SetHarnessFrontEnd`, the ensure's `run_shell`, boot preparation and
+  unarchive. Only `cmd` is still written by the webview through
+  `PutHarness` (#754: at create and unarchive). **Per-room revision and
   intent commands (#756):** `Room.revision` is daemon-owned: every write
   path (`apply`, `execute`, `edit_harness(es)`) bumps it once per touched
   room, a client value is ignored (`DAEMON_OWNED_ROOM_KEYS` in the diff
@@ -940,8 +950,9 @@ will tell you:
   harness, `RestartHarness`, `SetHarnessRun`, patches, ...);
   `PatchRoom`/`PatchHarness` are refused, never merged, on a stale
   `expectedRevision`; other intents carry none. The
-  four agent verbs write through them; the webview still syncs through
-  `rooms_apply` until #758. See docs/skeind-p2-design.md.
+  four agent verbs write through them; the webview's launch and shell-claim
+  writes do too (#758 batch 1), and the rest of it still syncs through
+  `rooms_apply` until the later batches. See docs/skeind-p2-design.md.
   **Event seq (#757):** `rooms-changed` carries the per-daemon event seq,
   and `db_load_rooms` returns the seq its rooms are valid at; the client
   drops events at or below it (`roomsSync.ts`). See
@@ -1014,10 +1025,11 @@ will tell you:
   the version that actually runs, and when the stored id belongs to the
   other major version it starts a fresh session and reports `sessionNotice`
   in the spawn result, #679), never `--continue`, and the shell argv when
-  `Harness.launch` is a shell (Enter on an exited pane sets it and leaves
-  `cmd` alone; Restart harness clears it, and since #768 is allowed on
-  an exited harness; boot and unarchive clear it for a tool harness that
-  is not running, #745).
+  `Harness.launch` is a shell (Enter on an exited pane sends `StartShell`, which
+  sets it and leaves `cmd` alone; Restart harness clears it, and since #768
+  is allowed on an exited harness; boot clears it for a tool harness that
+  is not running, #745, and the daemon's unarchive returns a harness left
+  in a shell to its tool, #758).
   Boot preparation is the daemon's too (`boot_resume.rs`, reduced by
   #753): every rooms load takes a mutex, and the first load that returns
   a room prepares it, once it succeeds (a failure is logged, that load
@@ -1443,7 +1455,8 @@ will tell you:
   bare `opencode` or `--session` alone has no event source: the session
   follows when given, the status is not live until Restart harness
   (#490), and a one-time hint in the pane says so. A proven re-bind is
-  persisted as `Harness.shellClaim` (#520's field; `opencodeShellClaim.ts`),
+  persisted as `Harness.shellClaim` (#520's field; `opencodeShellClaim.ts`)
+  through `SetShellClaim`, released through `ReleaseShellClaim` (#758),
   so a restart resumes `opencode --session <sid>` on a freshly allocated
   port — the claimed port is recorded, never reused — and two empty scans
   in a row (the user quit opencode) release it, restoring the shell.

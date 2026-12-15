@@ -5,6 +5,8 @@ use std::collections::HashSet;
 use skein_proto::room_mutations::RoomMutation;
 use skein_proto::rooms::{Harness, Room};
 
+use crate::harness_argv::return_to_tool;
+
 use super::structural::{harness_key_eq, room_key_eq};
 
 /// What one applied mutation did, for the batch's change list and
@@ -47,6 +49,9 @@ pub(super) fn apply_one(
             next.harnesses = std::mem::take(&mut slot.harnesses);
             next.revision = slot.revision; // the store owns it (#756)
             let structural = !room_key_eq(slot, &next);
+            if slot.archived.is_some() && next.archived.is_none() {
+                return_harnesses_to_tool(&mut next);
+            }
             let id = next.id.clone();
             *slot = next;
             Ok(touched(id, structural))
@@ -120,14 +125,30 @@ fn keep_daemon_owned(slot: &Harness, incoming: &mut Harness) {
     incoming.desired_run = slot.desired_run;
     incoming.restart_gen = slot.restart_gen;
     incoming.front_end = slot.front_end;
+    incoming.launch.clone_from(&slot.launch);
+    incoming.shell_claim.clone_from(&slot.shell_claim);
 }
 
 /// #759: a harness arriving as new cannot be created stopped or carry a
-/// restart generation; only intents write those.
+/// restart generation; only intents write those. #758: nor can it arrive
+/// with a shell claim (a claim names a live process of THIS record). Its
+/// `launch` is kept: a record born in a shell launch is a creation choice,
+/// and the agent verbs build `None` anyway.
 pub(super) fn clear_daemon_owned(harness: &mut Harness) {
     harness.desired_run = None;
     harness.restart_gen = None;
     harness.front_end = None;
+    harness.shell_claim = None;
+}
+
+/// #745/#758: reopening a room returns every harness left in the post-exit
+/// shell to its tool, with or without a live claim (the session id stays).
+/// Kinds without a tool-plus-shell shape are untouched. The client's
+/// write-back can no longer clear `launch`/`shellClaim`, so the daemon does.
+pub(super) fn return_harnesses_to_tool(room: &mut Room) {
+    for h in &mut room.harnesses {
+        return_to_tool(h);
+    }
 }
 
 fn touched(id: String, structural: bool) -> Applied {

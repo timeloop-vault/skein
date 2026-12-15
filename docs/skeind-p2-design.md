@@ -1330,8 +1330,8 @@ is authoritative (non-normative).
 | `sessionId` | The runner, after a spawn | `edit_harness`, origin `daemon-runner`; only if the stored id still equals what the spawn read, else the newer id is kept (logged) |
 | `sessionId` | The client, for what it observed | `harness_session_report`, origin `daemon-session`; modes below |
 | `opencodeVersion` | The runner, at each opencode spawn | Same edit; the probed version, or none to clear a stale one |
-| `launch` | The client; boot preparation | Client: `PutHarness` (Enter on an exited pane, Restart harness). Boot: `migrate_launch` and a live shell claim, by edit |
-| `shellClaim` | The client; boot preparation | Client: `PutHarness` (#520). Boot: settles or clears it, by edit |
+| `launch` | The daemon (client-written until #758) | `StartShell`, `RestartHarness`, the ensure `run_shell`, unarchive, boot (`migrate_launch` and a live shell claim, by edit) |
+| `shellClaim` | The daemon (client-written until #758) | `SetShellClaim` / `ReleaseShellClaim` (#520's follow), `StartShell`, `RestartHarness`, unarchive. Boot: settles or clears it, by edit |
 | `cmd` | The client; boot preparation | Client: `PutHarness` on create, unarchive (superseded by #759: a restart no longer writes it, `RestartHarness` leaves `cmd` alone). Boot: the program-only reduction after a live shell claim and, since #754, the legacy opencode argument strip, by edit (#753 wrote a fresh opencode `--port` here) |
 
 The `harness_session_report` command (`commands/harness_runner.rs`, over
@@ -1390,14 +1390,13 @@ the store and must not block.
 
 ### Known limits
 
-- `cmd`, `launch` and `shellClaim` are still client-written through
-  `PutHarness`. A stale client put can overwrite a daemon write to those
-  three: the boot's `cmd` cleanup, a cleared claim. The boot's stale
-  check protects the other direction only. #754 took the port out of
-  `cmd` (it was the boot's fresh port in #755's own time); #756 added
-  intent commands with a revision (see "Intent commands and a per-room
-  revision (#756)"), but the webview does not send them yet (#758), so
-  this window stays until it does.
+- (Narrowed by #758 batch 1, see "Thin client G, batch 1".) Only `cmd` is
+  still client-written through `PutHarness`; `launch` and `shellClaim` are
+  daemon-owned. A stale client put can still overwrite a daemon write to
+  `cmd`, such as the boot's cleanup. The boot's stale check protects the
+  other direction only. #754 took the port out of `cmd` (it was the boot's
+  fresh port in #755's own time); #756 added intent commands with a
+  revision (see "Intent commands and a per-room revision (#756)").
 - The window between a session report and its `rooms-changed` event is
   narrowed by `app/src/reportedSessions.ts`: the client's capture/follow
   decisions and the claimed-session set use a reported id until the
@@ -1428,7 +1427,8 @@ the store and must not block.
   commands and a per-room revision (#756)"). The edit path got the same
   revision bump, and `RestartHarness` and the ensure `run_shell` option
   are the launch writes.
-- #758 (G) builds on the same edit path.
+- #758 (G) builds on the same edit path; batch 1 is shipped (see "Thin
+  client G, batch 1").
 - `harness_session_report` is the first intent-shaped command: the client
   says what it saw, the daemon decides what the record becomes.
 
@@ -1516,7 +1516,7 @@ Known limits:
 - After a #517 re-point from the post-exit shell the daemon's running entry
   still holds the spawn-time port (pre-existing; see
   `harness_runner/events.rs`).
-- `cmd`, `launch` and `shellClaim` are still client-written (#756).
+- `cmd` is still client-written; `launch` and `shellClaim` are not since #758.
 - A busy legacy harness keeps its old `cmd` text, with the old `--port`,
   until its next process start. That is harmless, since nothing reads a
   port from it and the spawn builds its argv from the record.
@@ -1592,6 +1592,14 @@ one (all but `CreateRoom` and `ReorderRooms`).
 | `RestartHarness` | Clears `launch` and `shellClaim` (the record half of Restart harness) | `unknown_harness` |
 | `SetHarnessAgent` | `agent`; none means the tool's own default; takes effect at the next spawn | `unknown_harness` |
 | `ReorderHarnesses` | Harness order in the room, same rule as `ReorderRooms` | none |
+| `StartShell` (#758) | `launch` = shell with `argv`, clears `shellClaim`, bumps `restartGen`, resets `desiredRun`; always a change | `invalid_argv`, `invalid_kind` (structured, or a kind with no PTY), `unknown_harness` |
+| `SetShellClaim` (#758) | `shellClaim` and the harness `sessionId` in one write; none when both already equal | `not_in_shell`, `invalid_session_id` (blank), `unknown_harness` |
+| `ReleaseShellClaim` (#758) | Clears `shellClaim`, keeps `sessionId` | `unknown_harness` |
+| `DeleteRoom` (#758) | Removes an archived room, as the `RemoveRoom` mutation does | `not_archived` |
+| `SetRoomRetired` (#758) | `retired` = the daemon's clock (kept if already retired), or cleared | `not_archived` (when retiring) |
+| `RepointRoom` (#758) | `cwd` and `repoRoot` (always replaced, none clears it), and `repoIdentity` when given; harnesses whose `cwd` was the old room `cwd` follow and return to their tool (`launch`, `shellClaim` cleared; session ids kept) | none |
+| `RenameHarness` (#758) | Harness `name` | `unknown_harness` |
+| `SetActiveHarness` (#758) | `activeHarnessId`; none when already active | `unknown_harness` |
 | `PatchRoom` | Room-level fields by key, see below | `owned_field`, `stale_revision`, `invalid_patch` |
 | `PatchHarness` | One harness's fields by key | `owned_field`, `unknown_harness`, `stale_revision`, `invalid_patch` |
 
@@ -1664,7 +1672,9 @@ from its own clock; the verb no longer reads one.
 
 `rooms_execute` (`app/src-tauri/src/commands/rooms.rs`) hands a batch to
 `RoomStore::execute` and returns the outcome. It is registered in
-`lib.rs`, and the webview does not call it yet (#758).
+`lib.rs`. The webview calls it for `RestartHarness` and, since #758 batch 1,
+for `StartShell`, `SetShellClaim` and `ReleaseShellClaim`; its other writes
+still go through `rooms_apply`.
 
 ### Run shell as an ensure option
 
@@ -1731,6 +1741,73 @@ the webview.
 - Boot preparation still writes `launch`, `shellClaim` and `cmd` by edit.
   The follow-up that removes that can rely on `RestartHarness` and
   `run_shell` for the launch writes.
+
+## Thin client G, batch 1 (#758, #775): launch and shell claim
+
+`Harness.launch` and `Harness.shellClaim` moved from the webview to the
+daemon. `PROTO_VERSION` is 10 (eight new room commands, the table above).
+
+- `PatchHarness` refuses both (`owned_field`). A client `PutHarness` for an
+  existing harness keeps the stored values; a new harness starts with no
+  claim (its `launch` is kept, since a record born in a shell launch is a
+  creation choice).
+- The writers: `StartShell` (Enter on an exited pane; the webview no longer
+  writes `launch`), `SetShellClaim` and `ReleaseShellClaim` (the #517
+  follow), `RestartHarness`, `SetHarnessFrontEnd`, the ensure `run_shell`,
+  boot preparation and unarchive.
+- `shellClaim` is in the structural key, so a claim change is written at
+  once. #775 gap 2 (`release_events` reading a stale claim after a debounced
+  save) is closed by that.
+- Unarchive: the daemon returns claude, opencode and hermes harnesses left in
+  a shell launch to their tool (clears `launch` and the claim, resets `cmd`
+  to the bare program, keeps `sessionId`), in the `UnarchiveRoom` command and
+  in the legacy `UpdateRoom` path alike, because the client's write-back can
+  no longer clear them.
+- #775 gap 1: "Reattach telemetry" (menu, palette, the action) needs
+  `canReattachTelemetry`: a Claude transcript tail and a harness that runs
+  its tool.
+- Still client-written through `rooms_apply`: `cmd` (at create and unarchive)
+  and everything else in the room and harness records. `DeleteRoom`,
+  `SetRoomRetired`, `RepointRoom`, `RenameHarness` and `SetActiveHarness`
+  exist but have no client caller yet; they are for batches 2 to 5.
+
+Figure: the room-write path for this domain, before and after. Renders the
+text above; the text is authoritative.
+
+```mermaid
+flowchart TD
+    subgraph Before
+        A1[webview setRooms] --> A2[diffRooms]
+        A2 --> A3["rooms_apply PutHarness, debounced"]
+        A3 --> A4[RoomStore]
+        A4 -. "daemon may read a stale claim" .-> A5[runner]
+    end
+    subgraph After
+        B1[webview Enter or claim follow] --> B2["rooms_execute StartShell, SetShellClaim, ReleaseShellClaim"]
+        B2 --> B3["RoomStore, written at once"]
+        B3 --> B4[rooms-changed]
+        B4 --> B5[webview mirror]
+    end
+```
+
+1. Before: every edit went through the whole-record diff and was debounced,
+   so the runner could act on a claim the webview had already changed.
+2. After: the webview states an intent, the daemon applies it under the
+   store lock and the webview only mirrors the result.
+3. The other domains still use the Before path until batches 2 to 5.
+
+Known limits after batch 1, both decided with the user on 2026-12-15:
+
+- Repoint still runs on the legacy path. Its local drop of `launch` is
+  ignored now, so a repointed harness that was in its post-exit shell
+  returns to its tool only through the `RestartHarness` the repoint
+  sends. When the identity check reads mismatch, or that restart fails,
+  it stays in the shell until Restart harness. Batch 2 moves repoint
+  onto `RepointRoom`, which returns moved harnesses to their tool itself.
+- The client half of #932 is unused: nothing calls `requestShellRespawn`
+  or `needsShellRespawn`, so `runShell` is never sent on an ensure
+  (`shellRespawn.ts`, `takeShellRespawn` in `useTerminalSpawn.ts`,
+  `runShell` in `harnessEnsure.ts`). Batch 5 removes it.
 
 ## Desired run state and two-way reconcile (#759)
 
@@ -2278,9 +2355,10 @@ crates/skein-daemon/src/harness_phase/; the text is authoritative
   reading.
 - `mail_held` got no facts at the end of this slice; resolved by #733
   part B.
-- The shell claim reaches the daemon through debounced room saves
-  (`shellClaim` and `cmd` are not in the structural key). A permission
-  ping within that window can be gated against the old claim.
+- (Closed by #758.) The shell claim used to reach the daemon through
+  debounced room saves, so a permission ping within that window could be
+  gated against the old claim. `shellClaim` is now in the structural key
+  and written through `SetShellClaim`, at once.
 - The mirror lags the daemon by one update. A read straight after a
   forwarded input sees the old record.
 - An update that changes only `lastOutputAt` reached the mirror within
