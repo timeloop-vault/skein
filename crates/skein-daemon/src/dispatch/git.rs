@@ -93,3 +93,23 @@ pub(super) async fn dispatch(
         }
     }
 }
+
+/// Whether `request` can await anything that yields (#920). `true` is refused
+/// by `DaemonLink::request_now` before it runs. No wildcard: a new command
+/// has to decide.
+pub(super) fn yields(request: &GitRequest) -> bool {
+    match request {
+        GitRequest::IsRepo { .. }
+        | GitRequest::InspectFolder { .. }
+        | GitRequest::RepoIdentity { .. }
+        | GitRequest::HeadBranch { .. }
+        | GitRequest::AddWorktree { .. }
+        | GitRequest::RestoreWorktree { .. }
+        | GitRequest::Status { .. }
+        | GitRequest::Diff { .. } => true,
+        GitRequest::ProposeWorktreePath { .. }
+        | GitRequest::WatchStart { .. }
+        | GitRequest::HeadWatchStart { .. }
+        | GitRequest::WatchStop { .. } => false,
+    }
+}

@@ -188,3 +188,26 @@ pub(super) async fn dispatch(d: &Dispatcher, request: ReviewSurfaceRequest) -> R
         ),
     }
 }
+
+/// Whether `request` can await anything that yields (#920). `true` is refused
+/// by `DaemonLink::request_now` before it runs. No wildcard: a new command
+/// has to decide.
+pub(super) fn yields(request: &ReviewSurfaceRequest) -> bool {
+    match request {
+        ReviewSurfaceRequest::Scope { .. }
+        | ReviewSurfaceRequest::File { .. }
+        | ReviewSurfaceRequest::ImageBytes { .. }
+        | ReviewSurfaceRequest::AddThread { .. }
+        | ReviewSurfaceRequest::ElementSeen { .. }
+        | ReviewSurfaceRequest::ElementThreads { .. }
+        | ReviewSurfaceRequest::Reply { .. }
+        | ReviewSurfaceRequest::EditComment { .. }
+        | ReviewSurfaceRequest::DeleteComment { .. }
+        | ReviewSurfaceRequest::DeleteThread { .. }
+        | ReviewSurfaceRequest::ResolveThread { .. }
+        | ReviewSurfaceRequest::MarkViewed { .. }
+        | ReviewSurfaceRequest::SetBase { .. }
+        | ReviewSurfaceRequest::SignoffStatus { .. }
+        | ReviewSurfaceRequest::SetSignoff { .. } => true,
+    }
+}

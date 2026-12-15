@@ -70,3 +70,13 @@ pub(super) async fn dispatch(d: &Dispatcher, request: StructuredRequest) -> Resp
         }
     }
 }
+
+/// Whether `request` can await anything that yields (#920). `true` is refused
+/// by `DaemonLink::request_now` before it runs. No wildcard: a new command
+/// has to decide.
+pub(super) fn yields(request: &StructuredRequest) -> bool {
+    match request {
+        StructuredRequest::PermissionAnswer { .. } | StructuredRequest::CancelTurn { .. } => true,
+        StructuredRequest::Permissions { .. } => false,
+    }
+}
