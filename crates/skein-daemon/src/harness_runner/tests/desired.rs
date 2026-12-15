@@ -161,19 +161,12 @@ fn a_launch_mode_change_in_the_record_restarts_once_into_the_shell() {
     ));
     fx.runner().reconcile_now();
     let first = pty(&fx).unwrap();
-    let revision = fx.daemon.rooms.rooms()[0].revision;
-    let mut fields = serde_json::Map::new();
-    fields.insert(
-        "launch".to_owned(),
-        json!({"mode": "shell", "argv": shell_cmd()}),
-    );
     exec(
         &fx,
-        RoomCommand::PatchHarness {
+        RoomCommand::StartShell {
             room_id: "r1".to_owned(),
             harness_id: "h1".to_owned(),
-            expected_revision: revision,
-            fields,
+            argv: shell_cmd(),
         },
     );
     fx.runner().reconcile_now();

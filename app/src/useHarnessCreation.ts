@@ -50,7 +50,7 @@ export function useHarnessCreation(
 	setShowNewRoom: Dispatch<SetStateAction<boolean>>,
 	switchHarnessInRoom: (roomId: string, harnessId: string) => void,
 ) {
-	const writeBacks = useHarnessWriteBacks(setRooms);
+	const writeBacks = useHarnessWriteBacks();
 	const { setHarnessSessionId } = writeBacks;
 	// #49 phase A: per room, the last PTY harness the user was on
 	// before Mod+E jumped to a Files harness — so Mod+E toggles back

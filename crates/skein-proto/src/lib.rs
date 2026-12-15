@@ -33,5 +33,7 @@ pub use wire::{Endpoint, FrameHeader, FrameKind, WireError};
 ///
 /// 8 since #937: `structured` requests, `Harness.front_end`. 9 since #938:
 /// the `structured` attach/detach requests, the Structured stream kind,
-/// `HarnessUpdate`.
-pub const PROTO_VERSION: u32 = 9;
+/// `HarnessUpdate`. 10 since #758: eight more room commands (`StartShell`,
+/// `SetShellClaim`, `ReleaseShellClaim`, `DeleteRoom`, `SetRoomRetired`,
+/// `RepointRoom`, `RenameHarness`, `SetActiveHarness`).
+pub const PROTO_VERSION: u32 = 10;

@@ -64,6 +64,18 @@ fn hook(f: impl FnMut()) -> impl Fn(&Harness) -> Result<bool, String> {
     }
 }
 
+/// A field-level edit under the store lock: how `launch` and `shellClaim`
+/// change since #758 (a client put cannot write them).
+fn daemon_edit(store: &RoomStore, id: &str, f: impl FnOnce(&mut Harness)) {
+    let room_id = store
+        .rooms()
+        .iter()
+        .find(|r| r.harnesses.iter().any(|h| h.id == id))
+        .map(|r| r.id.clone())
+        .unwrap();
+    store.edit_harness("client", &room_id, id, f).unwrap();
+}
+
 /// A whole-harness client put of the stored record after `f`.
 fn client_put(store: &RoomStore, room_id: &str, id: &str, f: impl FnOnce(&mut Harness)) {
     let mut h = find(&store.rooms(), id).clone();
@@ -357,10 +369,8 @@ fn a_client_restart_to_the_tool_is_not_migrated_to_a_shell() {
         .unwrap();
     let boot = BootResume::detached();
     let probe = hook(|| {
-        client_put(&store, "r1", "l", |h| {
-            h.cmd = Some(sv(&["claude"]));
-            h.shell_claim = None;
-        });
+        client_put(&store, "r1", "l", |h| h.cmd = Some(sv(&["claude"])));
+        daemon_edit(&store, "l", |h| h.shell_claim = None);
     });
     let out = boot.load_rooms_with(&db, &store, probe).unwrap();
     for rooms in [out.rooms, store.rooms(), db.load_all().unwrap().rooms] {
@@ -378,7 +388,7 @@ fn a_client_claim_removal_alone_blocks_the_migration() {
     db.write_room_rows(&legacy_shell_fixture(), &[], None)
         .unwrap();
     let boot = BootResume::detached();
-    let probe = hook(|| client_put(&store, "r1", "l", |h| h.shell_claim = None));
+    let probe = hook(|| daemon_edit(&store, "l", |h| h.shell_claim = None));
     let out = boot.load_rooms_with(&db, &store, probe).unwrap();
     for rooms in [out.rooms, store.rooms(), db.load_all().unwrap().rooms] {
         let l = find(&rooms, "l");
@@ -396,7 +406,7 @@ fn a_client_launch_change_is_not_migrated_over() {
         .unwrap();
     let boot = BootResume::detached();
     let mine = Some(LaunchMode::Shell { argv: sv(&["zsh"]) });
-    let probe = hook(|| client_put(&store, "r1", "l", |h| h.launch = mine.clone()));
+    let probe = hook(|| daemon_edit(&store, "l", |h| h.launch = mine.clone()));
     let out = boot.load_rooms_with(&db, &store, probe).unwrap();
     for rooms in [out.rooms, store.rooms(), db.load_all().unwrap().rooms] {
         let l = find(&rooms, "l");

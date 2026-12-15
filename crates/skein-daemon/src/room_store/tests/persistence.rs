@@ -131,6 +131,7 @@ fn harness_fields_flip_the_structural_classification() {
         ),
         ("sessionId", json!("sid")),
         ("launch", json!({"mode": "shell", "argv": ["bash"]})),
+        ("shellClaim", json!({"sessionId": "s"})),
         ("createdBy", json!({"roomId": "c"})),
     ];
     let debounced = [
@@ -142,7 +143,6 @@ fn harness_fields_flip_the_structural_classification() {
         ("designEntry", json!("a.html")),
         ("designDevice", json!({"w": 1})),
         ("pendingNotifications", json!(2)),
-        ("shellClaim", json!({"sessionId": "s"})),
         ("envProfile", json!("p")),
         ("hermesProfile", json!("q")),
         ("opencodeVersion", json!({"major": 2, "version": "2.0"})),
@@ -152,12 +152,17 @@ fn harness_fields_flip_the_structural_classification() {
             let f = Fixture::with_rooms(&[room_with("r1", &["h1"])]);
             let next: Harness =
                 serde_json::from_value(patched(&harness("h1"), key, value.clone())).unwrap();
-            if matches!(*key, "sessionId" | "opencodeVersion") {
-                // Daemon-owned (#755): a put cannot change them.
+            if matches!(
+                *key,
+                "sessionId" | "opencodeVersion" | "launch" | "shellClaim"
+            ) {
+                // Daemon-owned (#755, #758): a put cannot change them.
                 f.store
                     .edit_harness("a", "r1", "h1", |h| {
                         h.session_id = next.session_id.clone();
                         h.opencode_version = next.opencode_version.clone();
+                        h.launch = next.launch.clone();
+                        h.shell_claim = next.shell_claim.clone();
                     })
                     .unwrap();
             } else {

@@ -144,30 +144,6 @@ const mapHarness = (
 	return changed ? next : rooms;
 };
 
-// #520: the post-exit-shell claim. Writes ONLY `shellClaim`: the session id
-// the claim names is daemon-owned since #755 and is reported separately
-// (`reportHarnessSession`, mode replace), so it is never set here.
-export const withShellClaim = (
-	rooms: Room[],
-	targetRoomId: string,
-	harnessId: string,
-	sessionId: string,
-	port?: number,
-): Room[] =>
-	mapHarness(rooms, targetRoomId, harnessId, (h) =>
-		h.shellClaim?.sessionId === sessionId && h.shellClaim.port === port
-			? h
-			: { ...h, shellClaim: port === undefined ? { sessionId } : { sessionId, port } },
-	);
-
-// #520: the claim was released; the key is removed, not set to undefined.
-export const withoutShellClaim = (rooms: Room[], targetRoomId: string, harnessId: string): Room[] =>
-	mapHarness(rooms, targetRoomId, harnessId, (h) => {
-		if (!("shellClaim" in h)) return h;
-		const { shellClaim: _released, ...rest } = h;
-		return rest;
-	});
-
 // The user renamed a harness from its tab. Display only: nothing keys on
 // `Harness.name`. Unchanged = same rooms reference.
 export const withHarnessName = (
@@ -177,18 +153,3 @@ export const withHarnessName = (
 	name: string,
 ): Room[] =>
 	mapHarness(rooms, targetRoomId, harnessId, (h) => (h.name === name ? h : { ...h, name }));
-
-// Enter-for-shell (#752): the pane switches to its post-exit shell. `cmd`
-// (the tool's argv) and `sessionId` stay; the launch mode records the shell.
-// Drops any shell claim (#520). The launch mode is part of the terminal's
-// mount key, so the view remounts and the daemon switches to the shell (#759).
-export const withShellLaunch = (
-	rooms: Room[],
-	targetRoomId: string,
-	harnessId: string,
-	argv: string[],
-): Room[] =>
-	mapHarness(rooms, targetRoomId, harnessId, (h) => {
-		const { shellClaim: _dropped, ...rest } = h;
-		return { ...rest, launch: { mode: "shell", argv } };
-	});

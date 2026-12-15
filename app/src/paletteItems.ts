@@ -10,8 +10,8 @@ import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import type { PaletteItem } from "./CommandPalette.tsx";
 import { HARNESS_KINDS } from "./data.tsx";
 import { harnessActivity } from "./harnessActivity.ts";
-import { hasClaudeTranscriptTail } from "./harnessEvents.ts";
 import { harnessInput } from "./harnessInput.ts";
+import { canReattachTelemetry } from "./harnessLaunch.ts";
 import { canRestart } from "./harnessRestart.ts";
 import { mailHold } from "./mailHold.ts";
 import { hints } from "./shortcuts.ts";
@@ -199,7 +199,7 @@ export function buildPaletteItems(params: BuildPaletteItemsParams): PaletteItem[
 				invoke: () => void redrawTerminal(id),
 			});
 		}
-		if (activeHarness && hasClaudeTranscriptTail(activeHarness.kind, activeHarness.sessionId)) {
+		if (activeHarness && canReattachTelemetry(activeHarness)) {
 			paletteItems.push({
 				id: "cmd:reattach-telemetry",
 				label: `Reattach telemetry · ${activeHarness.name}`,

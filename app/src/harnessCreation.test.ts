@@ -6,9 +6,6 @@ import {
 	harnessDisplayName,
 	resolveAgentName,
 	withHarnessName,
-	withoutShellClaim,
-	withShellClaim,
-	withShellLaunch,
 } from "./harnessCreation.ts";
 import type { Room } from "./types.ts";
 
@@ -73,58 +70,6 @@ describe("harnessCreation", () => {
 
 	it("collects claimed session ids", () => {
 		expect([...claimedSessionIdsOf([room("a"), room()])]).toEqual(["a"]);
-	});
-});
-
-describe("shell claim helpers (#520)", () => {
-	const SHELL = ["/bin/zsh", "-l"];
-	const shellRoom = (sessionId = "old"): Room => {
-		const r = room(sessionId);
-		return { ...r, harnesses: r.harnesses.map((h) => ({ ...h, cmd: SHELL })) };
-	};
-	const h0 = (rooms: Room[]) => rooms[0]?.harnesses[0];
-
-	it("withShellClaim sets only the claim; the session id stays the daemon's (#755)", () => {
-		const out = withShellClaim([shellRoom("old")], "s1", "h1", "new");
-		expect(h0(out)?.sessionId).toBe("old");
-		expect(h0(out)?.shellClaim).toEqual({ sessionId: "new" });
-	});
-
-	it("withShellClaim is an identity no-op when already claimed or harness missing", () => {
-		const once = withShellClaim([shellRoom()], "s1", "h1", "new");
-		expect(withShellClaim(once, "s1", "h1", "new")).toBe(once);
-		expect(withShellClaim(once, "nope", "h1", "x")).toBe(once);
-		expect(withShellClaim(once, "s1", "nope", "x")).toBe(once);
-	});
-
-	it("withShellClaim records a port, omits the key otherwise, and stays no-churn", () => {
-		const withPort = withShellClaim([shellRoom()], "s1", "h1", "new", 7);
-		expect(h0(withPort)?.shellClaim).toEqual({ sessionId: "new", port: 7 });
-		expect(withShellClaim(withPort, "s1", "h1", "new", 7)).toBe(withPort);
-		expect(h0(withShellClaim(withPort, "s1", "h1", "new", 8))?.shellClaim?.port).toBe(8);
-		const bare = h0(withShellClaim(withPort, "s1", "h1", "new"));
-		expect(bare?.shellClaim).toEqual({ sessionId: "new" });
-		expect(bare?.shellClaim).not.toHaveProperty("port");
-	});
-
-	it("withoutShellClaim removes the key and is a no-op when absent", () => {
-		const once = withShellClaim([shellRoom()], "s1", "h1", "new");
-		const out = withoutShellClaim(once, "s1", "h1");
-		expect(h0(out)).not.toHaveProperty("shellClaim");
-		expect(h0(out)?.sessionId).toBe("old");
-		expect(withoutShellClaim(out, "s1", "h1")).toBe(out);
-		expect(withoutShellClaim(out, "nope", "h1")).toBe(out);
-	});
-
-	it("withShellLaunch sets the launch mode, keeps cmd and sessionId, drops the claim and touches no restart counter", () => {
-		const claimed = withShellClaim([shellRoom()], "s1", "h1", "new");
-		const before = h0(claimed);
-		const out = withShellLaunch(claimed, "s1", "h1", SHELL);
-		expect(h0(out)).not.toHaveProperty("shellClaim");
-		expect(h0(out)?.launch).toEqual({ mode: "shell", argv: SHELL });
-		expect(h0(out)?.cmd).toEqual(before?.cmd);
-		expect(h0(out)?.sessionId).toBe("old");
-		expect(h0(out)).not.toHaveProperty("restartGen");
 	});
 });
 

@@ -261,3 +261,95 @@ fn set_harness_front_end_has_the_documented_wire_shape() {
         }
     ));
 }
+
+fn pinned(cmd: &RoomCommand, expected: &Value) {
+    assert_eq!(&wire(cmd), expected);
+}
+
+#[test]
+fn the_758_commands_have_the_documented_wire_shapes() {
+    pinned(
+        &RoomCommand::StartShell {
+            room_id: "r1".into(),
+            harness_id: "h1".into(),
+            argv: vec!["pwsh".into()],
+        },
+        &json!({"type":"startShell","roomId":"r1","harnessId":"h1","argv":["pwsh"]}),
+    );
+    pinned(
+        &RoomCommand::SetShellClaim {
+            room_id: "r1".into(),
+            harness_id: "h1".into(),
+            session_id: "s".into(),
+            port: Some(7),
+        },
+        &json!({"type":"setShellClaim","roomId":"r1","harnessId":"h1","sessionId":"s","port":7}),
+    );
+    pinned(
+        &RoomCommand::ReleaseShellClaim {
+            room_id: "r1".into(),
+            harness_id: "h1".into(),
+        },
+        &json!({"type":"releaseShellClaim","roomId":"r1","harnessId":"h1"}),
+    );
+    pinned(
+        &RoomCommand::DeleteRoom {
+            room_id: "r1".into(),
+        },
+        &json!({"type":"deleteRoom","roomId":"r1"}),
+    );
+    pinned(
+        &RoomCommand::SetRoomRetired {
+            room_id: "r1".into(),
+            retired: true,
+        },
+        &json!({"type":"setRoomRetired","roomId":"r1","retired":true}),
+    );
+    pinned(
+        &RoomCommand::RepointRoom {
+            room_id: "r1".into(),
+            cwd: "/x".into(),
+            repo_root: Some("/y".into()),
+            repo_identity: Some(crate::rooms::RepoIdentity {
+                root_commits: vec!["abc".into()],
+                origin_url: None,
+            }),
+        },
+        &json!({"type":"repointRoom","roomId":"r1","cwd":"/x","repoRoot":"/y",
+            "repoIdentity":{"rootCommits":["abc"]}}),
+    );
+    pinned(
+        &RoomCommand::RenameHarness {
+            room_id: "r1".into(),
+            harness_id: "h1".into(),
+            name: "n".into(),
+        },
+        &json!({"type":"renameHarness","roomId":"r1","harnessId":"h1","name":"n"}),
+    );
+    pinned(
+        &RoomCommand::SetActiveHarness {
+            room_id: "r1".into(),
+            harness_id: "h1".into(),
+        },
+        &json!({"type":"setActiveHarness","roomId":"r1","harnessId":"h1"}),
+    );
+}
+
+#[test]
+fn optional_fields_of_the_758_commands_may_be_absent() {
+    let c: RoomCommand = serde_json::from_value(
+        json!({"type":"setShellClaim","roomId":"r","harnessId":"h","sessionId":"s"}),
+    )
+    .unwrap();
+    assert!(matches!(c, RoomCommand::SetShellClaim { port: None, .. }));
+    let c: RoomCommand =
+        serde_json::from_value(json!({"type":"repointRoom","roomId":"r","cwd":"/x"})).unwrap();
+    assert!(matches!(
+        c,
+        RoomCommand::RepointRoom {
+            repo_root: None,
+            repo_identity: None,
+            ..
+        }
+    ));
+}

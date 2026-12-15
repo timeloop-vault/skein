@@ -7,10 +7,13 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
+use skein_proto::harness_kind::HarnessKind;
 use skein_proto::room_commands::RoomCommand;
-use skein_proto::rooms::{ClosedBy, DesiredRun, FrontEnd, Harness, Room};
+use skein_proto::rooms::{ClosedBy, DesiredRun, FrontEnd, Harness, LaunchMode, Room, ShellClaim};
 
-use super::apply::{Applied, clear_daemon_owned, find, reorder};
+use crate::harness_argv::return_to_tool;
+
+use super::apply::{Applied, clear_daemon_owned, find, reorder, return_harnesses_to_tool};
 use super::structural::{harness_key_eq, room_key_eq};
 
 /// Per-batch inputs, read once before the batch runs.
@@ -30,9 +33,11 @@ pub(super) fn now_ms() -> i64 {
 /// Room-level keys a patch may not set.
 const OWNED_ROOM_KEYS: [&str; 3] = ["id", "harnesses", "revision"];
 /// Harness keys a patch may not set: the daemon owns `sessionId` and
-/// `opencodeVersion` (#755), and a running process must not disagree with
-/// its record about `kind`.
-const OWNED_HARNESS_KEYS: [&str; 7] = [
+/// `opencodeVersion` (#755), `launch` and `shellClaim` (#758: set through
+/// `StartShell`, `SetShellClaim`, `ReleaseShellClaim`, `RestartHarness` and
+/// unarchive), and a running process must not disagree with its record
+/// about `kind`.
+const OWNED_HARNESS_KEYS: [&str; 9] = [
     "id",
     "kind",
     "sessionId",
@@ -40,6 +45,8 @@ const OWNED_HARNESS_KEYS: [&str; 7] = [
     "desiredRun",
     "restartGen",
     "frontEnd",
+    "launch",
+    "shellClaim",
 ];
 
 // Every wire name of the record, the one list a patch key is checked against.
@@ -138,6 +145,21 @@ pub(super) fn execute_one(
                 ..Applied::default()
             })
         }
+        RoomCommand::DeleteRoom { room_id } => {
+            let Some(pos) = rooms.iter().position(|r| r.id == room_id) else {
+                return Err("unknown_room");
+            };
+            if rooms[pos].archived.is_none() {
+                return Err("not_archived");
+            }
+            rooms.remove(pos);
+            Ok(Applied {
+                removed: Some(room_id),
+                order: true,
+                structural: true,
+                ..Applied::default()
+            })
+        }
         other => {
             // The runner keys its process table by harness id alone, so an id
             // is taken if ANY room has it. An unknown room is refused first.
@@ -174,14 +196,24 @@ fn room_id(cmd: &RoomCommand) -> &str {
         | RoomCommand::SetHarnessAgent { room_id, .. }
         | RoomCommand::ReorderHarnesses { room_id, .. }
         | RoomCommand::PatchRoom { room_id, .. }
-        | RoomCommand::PatchHarness { room_id, .. } => room_id,
+        | RoomCommand::PatchHarness { room_id, .. }
+        | RoomCommand::StartShell { room_id, .. }
+        | RoomCommand::SetShellClaim { room_id, .. }
+        | RoomCommand::ReleaseShellClaim { room_id, .. }
+        | RoomCommand::DeleteRoom { room_id }
+        | RoomCommand::SetRoomRetired { room_id, .. }
+        | RoomCommand::RepointRoom { room_id, .. }
+        | RoomCommand::RenameHarness { room_id, .. }
+        | RoomCommand::SetActiveHarness { room_id, .. } => room_id,
     }
 }
 
 /// Mutate one room for a command that targets a room.
 fn edit_room(room: &mut Room, cmd: RoomCommand, ctx: &Ctx) -> Result<(), &'static str> {
     match cmd {
-        RoomCommand::CreateRoom { .. } | RoomCommand::ReorderRooms { .. } => {}
+        RoomCommand::CreateRoom { .. }
+        | RoomCommand::ReorderRooms { .. }
+        | RoomCommand::DeleteRoom { .. } => {}
         RoomCommand::RenameRoom { name, .. } => room.name = name,
         RoomCommand::ArchiveRoom { closed_by, .. } => {
             if room.archived.is_some() {
@@ -201,6 +233,7 @@ fn edit_room(room: &mut Room, cmd: RoomCommand, ctx: &Ctx) -> Result<(), &'stati
             room.archived = None;
             room.retired = None;
             room.closed_by = None;
+            return_harnesses_to_tool(room);
         }
         RoomCommand::AddHarness {
             harness, activate, ..
@@ -234,6 +267,81 @@ fn edit_room(room: &mut Room, cmd: RoomCommand, ctx: &Ctx) -> Result<(), &'stati
             h.shell_claim = None;
             h.restart_gen = Some(h.restart_generation() + 1);
             h.desired_run = None;
+        }
+        RoomCommand::StartShell {
+            harness_id, argv, ..
+        } => {
+            if argv.is_empty() {
+                return Err("invalid_argv");
+            }
+            let h = harness_mut(room, &harness_id)?;
+            // A structured harness or a kind with no PTY has no pane to
+            // hold a shell.
+            if h.is_structured()
+                || !HarnessKind::from_name(&h.kind).is_some_and(HarnessKind::has_pty)
+            {
+                return Err("invalid_kind");
+            }
+            h.launch = Some(LaunchMode::Shell { argv });
+            h.shell_claim = None;
+            h.restart_gen = Some(h.restart_generation() + 1);
+            h.desired_run = None;
+        }
+        RoomCommand::SetShellClaim {
+            harness_id,
+            session_id,
+            port,
+            ..
+        } => {
+            if session_id.trim().is_empty() {
+                return Err("invalid_session_id");
+            }
+            let h = harness_mut(room, &harness_id)?;
+            if !matches!(h.launch, Some(LaunchMode::Shell { .. })) {
+                return Err("not_in_shell");
+            }
+            h.session_id = Some(session_id.clone());
+            h.shell_claim = Some(ShellClaim { session_id, port });
+        }
+        RoomCommand::ReleaseShellClaim { harness_id, .. } => {
+            harness_mut(room, &harness_id)?.shell_claim = None;
+        }
+        RoomCommand::SetRoomRetired { retired, .. } => {
+            if !retired {
+                room.retired = None;
+            } else if room.archived.is_none() {
+                return Err("not_archived");
+            } else if room.retired.is_none() {
+                room.retired = Some(ctx.now_ms);
+            }
+        }
+        RoomCommand::RepointRoom {
+            cwd,
+            repo_root,
+            repo_identity,
+            ..
+        } => {
+            for h in &mut room.harnesses {
+                if h.cwd.is_some() && h.cwd == room.cwd {
+                    h.cwd = Some(cwd.clone());
+                    // The old client dropped `launch` here; session ids are
+                    // still cleared by the client.
+                    return_to_tool(h);
+                }
+            }
+            room.cwd = Some(cwd);
+            // Always replaced: `None` clears it (the new folder is no repo).
+            room.repo_root = repo_root;
+            if repo_identity.is_some() {
+                room.repo_identity = repo_identity;
+            }
+        }
+        RoomCommand::RenameHarness {
+            harness_id, name, ..
+        } => harness_mut(room, &harness_id)?.name = name,
+        RoomCommand::SetActiveHarness { harness_id, .. } => {
+            harness_mut(room, &harness_id)?;
+            room.active_harness_id = harness_id;
         }
         RoomCommand::SetHarnessRun {
             harness_id, run, ..

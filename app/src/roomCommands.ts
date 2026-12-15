@@ -21,6 +21,15 @@ import type { Room } from "./types.ts";
 /** The subset of `RoomCommand` the webview sends. */
 export type RoomCommand =
 	| { type: "restartHarness"; roomId: string; harnessId: string }
+	| { type: "startShell"; roomId: string; harnessId: string; argv: string[] }
+	| {
+			type: "setShellClaim";
+			roomId: string;
+			harnessId: string;
+			sessionId: string;
+			port?: number;
+	  }
+	| { type: "releaseShellClaim"; roomId: string; harnessId: string }
 	| {
 			type: "setHarnessFrontEnd";
 			roomId: string;
@@ -69,13 +78,12 @@ export const restartCommandsFor = (room: Room): RoomCommand[] =>
 		.filter((h) => HARNESS_KINDS[h.kind].capabilities.pty)
 		.map((h) => restartCommand(room.id, h.id));
 
-/** Drains the pending room sync (so the daemon acts on current records), then
- *  executes the commands in one batch. Throws when any is refused. */
-export async function executeRoomCommands(
-	commands: RoomCommand[],
-	deps: CommandDeps = defaultCommandDeps,
-): Promise<void> {
-	if (commands.length === 0) return;
+/** Calls reach the daemon in call order: each starts its drain + execute only
+ *  after the previous call settled, success or failure. Callers fire these
+ *  without awaiting each other (release a claim, then set one). */
+let chain: Promise<unknown> = Promise.resolve();
+
+async function runRoomCommands(commands: RoomCommand[], deps: CommandDeps): Promise<void> {
 	await deps.drain();
 	const outcome = await deps.execute(commands);
 	if (outcome.refused.length > 0) {
@@ -84,9 +92,73 @@ export async function executeRoomCommands(
 	}
 }
 
+/** Drains the pending room sync (so the daemon acts on current records), then
+ *  executes the commands in one batch. Throws when any is refused. Serialised
+ *  with every other call (see `chain`); a failed call does not affect later ones. */
+export function executeRoomCommands(
+	commands: RoomCommand[],
+	deps: CommandDeps = defaultCommandDeps,
+): Promise<void> {
+	if (commands.length === 0) return Promise.resolve();
+	const result = chain.then(() => runRoomCommands(commands, deps));
+	chain = result.catch(() => undefined);
+	return result;
+}
+
 /** Restart one harness: exactly one `restartHarness` command. */
 export const requestRestart = (
 	roomId: string,
 	harnessId: string,
 	deps: CommandDeps = defaultCommandDeps,
 ): Promise<void> => executeRoomCommands([restartCommand(roomId, harnessId)], deps);
+
+/** #758: the post-exit shell. The daemon sets `launch`, clears the claim and
+ *  bumps `restartGen`, so the pane remounts when the record comes back. */
+export const startShellCommand = (
+	roomId: string,
+	harnessId: string,
+	argv: string[],
+): RoomCommand => ({ type: "startShell", roomId, harnessId, argv });
+
+/** Sets the claim and the harness's session id in one daemon write. `port` is
+ *  absent from the JSON when undefined. */
+export const setShellClaimCommand = (
+	roomId: string,
+	harnessId: string,
+	sessionId: string,
+	port?: number,
+): RoomCommand => ({
+	type: "setShellClaim",
+	roomId,
+	harnessId,
+	sessionId,
+	...(port === undefined ? {} : { port }),
+});
+
+export const releaseShellClaimCommand = (roomId: string, harnessId: string): RoomCommand => ({
+	type: "releaseShellClaim",
+	roomId,
+	harnessId,
+});
+
+export const requestStartShell = (
+	roomId: string,
+	harnessId: string,
+	argv: string[],
+	deps: CommandDeps = defaultCommandDeps,
+): Promise<void> => executeRoomCommands([startShellCommand(roomId, harnessId, argv)], deps);
+
+export const requestSetShellClaim = (
+	roomId: string,
+	harnessId: string,
+	sessionId: string,
+	port?: number,
+	deps: CommandDeps = defaultCommandDeps,
+): Promise<void> =>
+	executeRoomCommands([setShellClaimCommand(roomId, harnessId, sessionId, port)], deps);
+
+export const requestReleaseShellClaim = (
+	roomId: string,
+	harnessId: string,
+	deps: CommandDeps = defaultCommandDeps,
+): Promise<void> => executeRoomCommands([releaseShellClaimCommand(roomId, harnessId)], deps);

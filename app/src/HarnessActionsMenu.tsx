@@ -23,8 +23,8 @@ import { staleLine } from "./envProfileMenu.ts";
 import { useEnvProfiles } from "./envProfileStore.ts";
 import { type ActionsMenuItem, actionsButtonState } from "./harnessActionsMenu.ts";
 import { useHarnessActivity } from "./harnessActivity.ts";
-import { hasClaudeTranscriptTail } from "./harnessEvents.ts";
 import { type GateResult, harnessInput, sendPrompt } from "./harnessInput.ts";
+import { canReattachTelemetry } from "./harnessLaunch.ts";
 import { canRestart } from "./harnessRestart.ts";
 import { useMailHold } from "./mailHold.ts";
 import { actionNudges } from "./nudgeRegistry.ts";
@@ -172,9 +172,7 @@ export const HarnessActionsMenu = ({
 	// send a prompt, it calls Rust directly, so it carries no
 	// send gate of its own. Shown only for the
 	// harnesses `attachClaudeEvents` would ever attach to.
-	const canReattach = Boolean(
-		activeHarness && hasClaudeTranscriptTail(activeHarness.kind, activeHarness.sessionId),
-	);
+	const canReattach = Boolean(activeHarness && canReattachTelemetry(activeHarness));
 	const hasProfiles = envProfiles.names.length > 0 || activeHarness?.envProfile !== undefined;
 	const staleNote =
 		activeHarness && envProfiles.loaded

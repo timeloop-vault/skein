@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { launchOf, runsItsTool, spawnArgv } from "./harnessLaunch.ts";
+import { canReattachTelemetry, launchOf, runsItsTool, spawnArgv } from "./harnessLaunch.ts";
 import type { LaunchMode } from "./types.ts";
 
 describe("harnessLaunch", () => {
@@ -26,5 +26,18 @@ describe("harnessLaunch", () => {
 		expect(runsItsTool({ launch: { mode: "tool" } })).toBe(true);
 		expect(runsItsTool({ launch: shell })).toBe(false);
 		expect(runsItsTool({ launch: shell, shellClaim: { sessionId: "s" } })).toBe(true);
+	});
+
+	it("canReattachTelemetry needs a claude session and a running tool (#775)", () => {
+		const shell: LaunchMode = { mode: "shell", argv: ["bash"] };
+		const base = { kind: "claude", sessionId: "abc" } as const;
+		expect(canReattachTelemetry(base)).toBe(true);
+		expect(canReattachTelemetry({ ...base, launch: { mode: "tool" } })).toBe(true);
+		expect(canReattachTelemetry({ ...base, launch: shell })).toBe(false);
+		expect(canReattachTelemetry({ ...base, launch: shell, shellClaim: { sessionId: "s" } })).toBe(
+			true,
+		);
+		expect(canReattachTelemetry({ kind: "claude" })).toBe(false);
+		expect(canReattachTelemetry({ kind: "opencode", sessionId: "abc" })).toBe(false);
 	});
 });

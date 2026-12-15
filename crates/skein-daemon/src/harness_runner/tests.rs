@@ -254,7 +254,21 @@ impl Fx {
 
     /// Create a room through the daemon's own write path.
     fn create(&self, room: Room) {
+        // A created record carries no shell claim (#758): it is written as
+        // the daemon would, field-level, after the room exists.
+        let claims: Vec<_> = room
+            .harnesses
+            .iter()
+            .filter_map(|h| h.shell_claim.clone().map(|c| (h.id.clone(), c)))
+            .collect();
+        let room_id = room.id.clone();
         self.apply(RoomMutation::CreateRoom { room });
+        for (id, claim) in claims {
+            self.daemon
+                .rooms
+                .edit_harness("test", &room_id, &id, |h| h.shell_claim = Some(claim))
+                .unwrap();
+        }
     }
 
     fn apply(&self, m: RoomMutation) {

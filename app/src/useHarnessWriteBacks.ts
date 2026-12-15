@@ -8,14 +8,12 @@
 // record comes back on skein://rooms-changed one round-trip later. A failed
 // report is logged and not retried. The opencode version needs no write-back
 // at all: the runner records it at every spawn, before ensure returns.
-// `shellClaim` is still client-written (one `setRooms` over a pure transform
-// in harnessCreation.ts).
+// #758: `shellClaim` is daemon-owned too: `setShellClaim` / `releaseShellClaim`
+// intents, the record comes back on rooms-changed (no optimistic write).
 
-import type { Dispatch, SetStateAction } from "react";
-import { withoutShellClaim, withShellClaim } from "./harnessCreation.ts";
 import { reportHarnessSession, type SessionReport } from "./harnessSessionReport.ts";
 import { noteReported, settleReported } from "./reportedSessions.ts";
-import type { Room } from "./types.ts";
+import { requestReleaseShellClaim, requestSetShellClaim } from "./roomCommands.ts";
 
 const report = (roomId: string, harnessId: string, what: SessionReport) => {
 	// #755: remember the id until the record shows it (reportedSessions.ts).
@@ -32,7 +30,13 @@ const report = (roomId: string, harnessId: string, what: SessionReport) => {
 	);
 };
 
-export function useHarnessWriteBacks(setRooms: Dispatch<SetStateAction<Room[]>>) {
+/** Runs from event listeners: a rejection (including `not_in_shell`, expected
+ *  when the harness left its shell first) is logged, never thrown. */
+export const logClaimFailure = (what: string, harnessId: string, err: unknown): void => {
+	console.warn(`[skein] ${what} failed for ${harnessId}`, err);
+};
+
+export function useHarnessWriteBacks() {
 	// Report a harness's session id after phase 2b's async capture finds the
 	// new opencode row. First writer wins, and the daemon decides which one
 	// that was, so both creation paths and the SSE adapter can all report.
@@ -58,19 +62,29 @@ export function useHarnessWriteBacks(setRooms: Dispatch<SetStateAction<Room[]>>)
 	};
 
 	// #520: persist the post-exit-shell claim so a restart can resume it;
-	// release removes it again. The claim is client-written; the session id
-	// it names is daemon-owned (#755), so it is reported (replace) alongside.
+	// release removes it again. #758: the daemon sets the claim and the session
+	// id it names in one write, so there is no separate session report.
 	const setHarnessShellClaim = (
 		targetRoomId: string,
 		harnessId: string,
 		sessionId: string,
 		port?: number,
 	) => {
-		report(targetRoomId, harnessId, { mode: "replace", sessionId });
-		setRooms((prev) => withShellClaim(prev, targetRoomId, harnessId, sessionId, port));
+		// The id the claim names is daemon-written now; keep it noted until the
+		// record shows it, like a report would (reportedSessions.ts).
+		noteReported(harnessId, sessionId);
+		requestSetShellClaim(targetRoomId, harnessId, sessionId, port).then(
+			() => settleReported(harnessId, sessionId, true),
+			(err: unknown) => {
+				settleReported(harnessId, sessionId, false);
+				logClaimFailure("set_shell_claim", harnessId, err);
+			},
+		);
 	};
 	const clearHarnessShellClaim = (targetRoomId: string, harnessId: string) => {
-		setRooms((prev) => withoutShellClaim(prev, targetRoomId, harnessId));
+		requestReleaseShellClaim(targetRoomId, harnessId).catch((err: unknown) =>
+			logClaimFailure("release_shell_claim", harnessId, err),
+		);
 	};
 
 	return {

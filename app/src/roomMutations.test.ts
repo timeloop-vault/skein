@@ -158,29 +158,17 @@ describe("diffRooms: launch mode (#752)", () => {
 	};
 	const shell: Harness["launch"] = { mode: "shell", argv: ["bash"] };
 
-	it("setting launch emits putHarness, and a remote put applies it", () => {
+	it("a local launch change emits nothing (daemon-owned, #758); a remote put applies it", () => {
 		const next = withLaunch(shell);
-		const out = diffRooms([withLaunch()], [next]);
-		expect(out).toEqual([{ type: "putHarness", roomId: "r1", harness: next.harnesses[0] }]);
+		expect(diffRooms([withLaunch()], [next])).toEqual([]);
+		expect(diffRooms([withLaunch(shell)], [withLaunch()])).toEqual([]);
 		const applied = applyRoomChanges([withLaunch()], [{ type: "roomPut", room: next }]);
 		expect(applied[0]?.harnesses[0]?.launch).toEqual(shell);
-	});
-
-	it("removing launch emits putHarness, and a remote put clears it", () => {
-		const next = withLaunch();
-		const out = diffRooms([withLaunch(shell)], [next]);
-		expect(out).toEqual([{ type: "putHarness", roomId: "r1", harness: next.harnesses[0] }]);
-		const applied = applyRoomChanges([withLaunch(shell)], [{ type: "roomPut", room: next }]);
-		expect(applied[0]?.harnesses[0]?.launch).toBeUndefined();
-	});
-
-	it("round trips through the reference store both ways", () => {
-		for (const [a, b] of [
-			[withLaunch(), withLaunch(shell)],
-			[withLaunch(shell), withLaunch()],
-		] as const) {
-			expect(applyMutations(clone([a]), diffRooms([a], [b])).rooms).toEqual([b]);
-		}
+		const cleared = applyRoomChanges(
+			[withLaunch(shell)],
+			[{ type: "roomPut", room: withLaunch() }],
+		);
+		expect(cleared[0]?.harnesses[0]?.launch).toBeUndefined();
 	});
 });
 
@@ -306,5 +294,18 @@ describe("diffRooms: daemon-owned room keys (#756)", () => {
 		const next = room("r1", ["h1"], { name: "renamed", revision: 2 });
 		const ms = diffRooms([room("r1", ["h1"], { revision: 1 })], [next]);
 		expect(types(ms)).toEqual(["updateRoom"]);
+	});
+});
+
+describe("diffRooms: launch and shellClaim are daemon-owned (#758)", () => {
+	it("a local-only difference in either produces no mutation", () => {
+		const next = room("r1");
+		next.harnesses = [
+			harness("h1", {
+				launch: { mode: "shell", argv: ["sh"] },
+				shellClaim: { sessionId: "s" },
+			} as unknown as Partial<Harness>),
+		];
+		expect(diffRooms([room("r1")], [next])).toEqual([]);
 	});
 });
