@@ -16,6 +16,7 @@ pub mod permission_seams;
 pub mod permissions;
 pub mod process;
 pub mod session;
+pub mod shim;
 pub mod stream;
 pub mod translate;
 

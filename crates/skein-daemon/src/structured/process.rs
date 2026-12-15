@@ -230,12 +230,10 @@ fn kill_shared(shared: &Shared) {
     let exited = shared.exited.load(Ordering::Acquire);
     // On Unix a reaped leader's group id may be reused: tree kill only while
     // it lives. On Windows the job still holds leftovers after the exit.
-    // OPEN (Unix): a Claude Code child that outlives an adapter that already
-    // exited is not signalled, the same deliberate limit as `pty/tree.rs`.
-    // Once the leader is reaped nothing proves the group still has a member
-    // (an empty group's id may belong to a stranger), and skein-procprio
-    // exposes no safe "is this group non-empty" probe; adding one needs a
-    // check-then-signal that is still racy, so it is left to a procprio change.
+    // Leftovers of an adapter that exited by itself (a Claude Code child that
+    // outlives it) are ended by the waiter at the reap (`end_leftovers`),
+    // the one safe moment. A later kill must still not signal a reaped
+    // leader's group: once it emptied, its id may belong to a stranger.
     if let Some(tree) = &shared.tree
         && (cfg!(windows) || !exited)
         && tree.kill().is_ok()
@@ -251,7 +249,12 @@ fn wait_loop(shared: &Shared, on_exit: Box<dyn FnOnce(Option<i32>) + Send>) {
     let code = loop {
         let result = lock(&shared.child).try_wait();
         match result {
-            Ok(Some(status)) => break status.code(),
+            Ok(Some(status)) => {
+                // First: from here no other kill signals the reaped group.
+                shared.exited.store(true, Ordering::Release);
+                end_leftovers(shared);
+                break status.code();
+            }
             Ok(None) => std::thread::sleep(POLL),
             Err(e) => {
                 tracing::warn!(error = %e, "structured adapter wait failed");
@@ -264,6 +267,25 @@ fn wait_loop(shared: &Shared, on_exit: Box<dyn FnOnce(Option<i32>) + Send>) {
     shared.changed.notify_all();
     on_exit(code);
 }
+
+/// Called right after the waiter reaped the adapter and set `exited`, so no
+/// other kill signals the group any more: the group id cannot have been
+/// recycled yet, so anything still in the group is a leftover and is ended
+/// (what the Windows job does at the stop).
+#[cfg(unix)]
+fn end_leftovers(shared: &Shared) {
+    let Some(tree) = &shared.tree else { return };
+    if !tree.has_members() {
+        return;
+    }
+    tracing::info!("structured adapter exited with processes left in its group; ending them");
+    if let Err(e) = tree.kill() {
+        tracing::warn!(error = %e, "structured adapter leftovers could not be ended");
+    }
+}
+
+#[cfg(not(unix))]
+fn end_leftovers(_shared: &Shared) {}
 
 fn attach_tree(pid: u32) -> Option<ProcessTree> {
     match ProcessTree::attach(pid) {

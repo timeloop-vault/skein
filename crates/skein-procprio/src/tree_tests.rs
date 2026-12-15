@@ -196,3 +196,31 @@ fn attach_rejects_pid_1() {
     let err = ProcessTree::attach(1).expect_err("pid 1");
     assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
 }
+
+#[cfg(unix)]
+#[test]
+fn has_members_is_true_for_a_live_group_and_false_once_it_is_gone() {
+    use std::os::unix::process::CommandExt;
+    // A lone leader with no children: once reaped, nothing is left.
+    let mut cmd = Command::new("sleep");
+    cmd.arg("60").stdout(Stdio::null()).process_group(0);
+    let mut guard = Guard(cmd.spawn().expect("spawn"));
+    let tree = ProcessTree::attach(guard.0.id()).expect("attach");
+    assert!(tree.has_members());
+    tree.kill().expect("kill");
+    guard.0.wait().expect("reap");
+    assert!(!tree.has_members());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_survivor_of_a_reaped_leader_keeps_the_group_and_kill_ends_it() {
+    let (mut guard, rx) = unix_group("sleep 60 & echo started");
+    let tree = ProcessTree::attach(guard.0.id()).expect("attach");
+    expect_msg(&rx, &Msg::Started, BOUND);
+    guard.0.wait().expect("reap the leader");
+    assert!(tree.has_members(), "the backgrounded sleep is in the group");
+    tree.kill().expect("kill");
+    // The survivor's end shows as EOF on the shared stdout.
+    expect_msg(&rx, &Msg::Eof, BOUND);
+}
