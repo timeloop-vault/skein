@@ -164,6 +164,67 @@ jobs:
             app/src-tauri/target/${{ matrix.target }}/release/bundle/**/*.msi
             app/src-tauri/target/${{ matrix.target }}/release/bundle/**/*.sig
 
+      # --- Standalone host package (#993): Linux and macOS only (D8) ---
+      # skeind + harness-config + a systemd and a launchd unit, as one
+      # tar.gz for a headless host (docs/skeind-host.md). The binary is the
+      # one the build above copied to binaries/ (release profile, with
+      # SKEIN_BUILD_VERSION baked in). It is signed with the app updater's
+      # key so `skeind update` (#994) can verify it. The updater-manifest job
+      # below is unaffected: it matches *.sig by suffix (.app.tar.gz,
+      # .AppImage, .deb, .rpm, .msi, -setup.exe), and
+      # skeind-<v>-<label>.tar.gz.sig ends in none of them.
+      - name: Package skeind host
+        id: host
+        if: matrix.platform != 'windows-latest' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch')
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          LABEL: ${{ matrix.label }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          archive=$(bash scripts/package-host.sh \
+            --version "$VERSION" \
+            --label "$LABEL" \
+            --binary "app/src-tauri/binaries/skeind-$TARGET" \
+            --out "$RUNNER_TEMP/host" | tail -n 1)
+          test -s "$archive"
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+
+      - name: Sign skeind host package
+        if: matrix.platform != 'windows-latest' && (github.event_name == 'release' || github.event_name == 'workflow_dispatch')
+        working-directory: app
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          VERSION: ${{ steps.version.outputs.version }}
+          ARCHIVE: ${{ steps.host.outputs.archive }}
+        run: |
+          set -euo pipefail
+          npx tauri signer sign --app-version "$VERSION" "$ARCHIVE"
+          test -s "$ARCHIVE.sig"
+
+      - name: Upload skeind host package (release)
+        if: github.event_name == 'release' && matrix.platform != 'windows-latest'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+          ARCHIVE: ${{ steps.host.outputs.archive }}
+        run: |
+          set -euo pipefail
+          gh release upload "$TAG" "$ARCHIVE" "$ARCHIVE.sig" --repo "$GITHUB_REPOSITORY" --clobber
+
+      - name: Upload skeind host package (manual dispatch)
+        if: github.event_name == 'workflow_dispatch' && matrix.platform != 'windows-latest'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.label }}-skeind-host
+          path: |
+            ${{ steps.host.outputs.archive }}
+            ${{ steps.host.outputs.archive }}.sig
+
   # #817: each matrix job used to read-modify-write the shared latest.json
   # asset concurrently, so a platform could drop out. One job writes it
   # once, after every build, so there is nothing to race. Skipped if any

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  skeind as a launchd LaunchAgent (standalone host package, #993).
+
+  Install: unpack the package so that ~/.local/share/skeind/ holds the
+  `skeind` binary and `harness-config/`, then copy this file to
+  ~/Library/LaunchAgents/com.timeloop-vault.skeind.plist.
+
+  launchd does no ~ or variable expansion, so fill these placeholders
+  (for example with sed) before loading:
+    @HOME@            your absolute home directory
+    @WORKSPACE_ROOT@  the directory whose checkouts the host offers
+    @LISTEN@          the address:port skeind listens on
+
+  launchd does not create the parent directory of the log files: create
+  @HOME@/.local/state/skeind/logs first (the guide does this).
+
+  launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.timeloop-vault.skeind.plist
+
+  PATH and SHELL are deliberately not set: skeind captures the login-shell
+  environment itself (#984).
+
+  The package is described in docs/skeind-host.md.
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.timeloop-vault.skeind</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>@HOME@/.local/share/skeind/skeind</string>
+		<string>--identifier</string>
+		<string>com.timeloop-vault.skein.host</string>
+		<string>--data-dir</string>
+		<string>@HOME@/.local/state/skeind</string>
+		<string>--resource-dir</string>
+		<string>@HOME@/.local/share/skeind</string>
+		<string>--log-dir</string>
+		<string>@HOME@/.local/state/skeind/logs</string>
+		<string>--workspace-root</string>
+		<string>@WORKSPACE_ROOT@</string>
+		<string>--listen</string>
+		<string>@LISTEN@</string>
+	</array>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>SKEIND_IDENTIFIER</key>
+		<string>com.timeloop-vault.skein.host</string>
+		<key>SKEIND_DATA_DIR</key>
+		<string>@HOME@/.local/state/skeind</string>
+	</dict>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>KeepAlive</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>@HOME@/.local/state/skeind/logs/launchd.log</string>
+	<key>StandardErrorPath</key>
+	<string>@HOME@/.local/state/skeind/logs/launchd.log</string>
+</dict>
+</plist>
