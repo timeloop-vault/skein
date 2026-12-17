@@ -10,6 +10,7 @@
 // here via `mailStore.set`; the daemon decides about nudging (#733).
 
 import { useSyncExternalStore } from "react";
+import type { HarnessKey } from "./daemonKeys.ts";
 
 /// DTO mirror of `agent_api::verbs::MailUnread` — see `mail_unread` in
 /// `app/src-tauri/src/agent_api/commands.rs`.
@@ -27,10 +28,10 @@ export interface UnreadMail {
 
 const EMPTY: UnreadMail = { count: 0, fromRoomNames: [] };
 
-const unread = new Map<string, UnreadMail>();
-const listeners = new Map<string, Set<() => void>>();
+const unread = new Map<HarnessKey, UnreadMail>();
+const listeners = new Map<HarnessKey, Set<() => void>>();
 
-const emit = (harnessId: string): void => {
+const emit = (harnessId: HarnessKey): void => {
 	for (const cb of listeners.get(harnessId) ?? []) cb();
 };
 
@@ -38,7 +39,7 @@ export const mailStore = {
 	/// Record the latest known unread state for `harnessId`. No-op (and
 	/// no emit) when nothing actually changed, so a redundant re-fetch
 	/// doesn't re-render every subscriber.
-	set(harnessId: string, count: number, fromRoomNames: readonly string[]): void {
+	set(harnessId: HarnessKey, count: number, fromRoomNames: readonly string[]): void {
 		const cur = unread.get(harnessId);
 		if (
 			cur &&
@@ -60,16 +61,16 @@ export const mailStore = {
 	/// Drop a harness entirely. Wired into the same teardown path as
 	/// `harnessActivity.forget`/`subagents.forget` — otherwise this map
 	/// grows for the life of the app.
-	forget(harnessId: string): void {
+	forget(harnessId: HarnessKey): void {
 		if (!unread.delete(harnessId)) return;
 		emit(harnessId);
 	},
 
-	get(harnessId: string): UnreadMail {
+	get(harnessId: HarnessKey): UnreadMail {
 		return unread.get(harnessId) ?? EMPTY;
 	},
 
-	subscribe(harnessId: string, cb: () => void): () => void {
+	subscribe(harnessId: HarnessKey, cb: () => void): () => void {
 		let set = listeners.get(harnessId);
 		if (!set) {
 			set = new Set();
@@ -86,7 +87,7 @@ export const mailStore = {
 };
 
 /// React hook: this harness's current unread-mail marker, kept live.
-export function useUnreadMail(harnessId: string): UnreadMail {
+export function useUnreadMail(harnessId: HarnessKey): UnreadMail {
 	return useSyncExternalStore(
 		(cb) => mailStore.subscribe(harnessId, cb),
 		() => mailStore.get(harnessId),

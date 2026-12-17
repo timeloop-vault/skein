@@ -8,25 +8,26 @@
 // stale against); `null` = spawned with no profile.
 
 import { useSyncExternalStore } from "react";
+import type { HarnessKey } from "./daemonKeys.ts";
 
-const spawned = new Map<string, string | null>();
+const spawned = new Map<HarnessKey, string | null>();
 const listeners = new Set<() => void>();
 
 function emit(): void {
 	for (const l of listeners) l();
 }
 
-export function recordSpawnedProfile(harnessId: string, name: string | null): void {
+export function recordSpawnedProfile(harnessId: HarnessKey, name: string | null): void {
 	if (spawned.has(harnessId) && spawned.get(harnessId) === name) return;
 	spawned.set(harnessId, name);
 	emit();
 }
 
-export function spawnedProfile(harnessId: string): string | null | undefined {
+export function spawnedProfile(harnessId: HarnessKey): string | null | undefined {
 	return spawned.get(harnessId);
 }
 
-export function forgetSpawnedProfile(harnessId: string): void {
+export function forgetSpawnedProfile(harnessId: HarnessKey): void {
 	if (spawned.delete(harnessId)) emit();
 }
 
@@ -37,7 +38,7 @@ function subscribe(cb: () => void): () => void {
 	};
 }
 
-export function useSpawnedProfile(harnessId: string): string | null | undefined {
+export function useSpawnedProfile(harnessId: HarnessKey): string | null | undefined {
 	return useSyncExternalStore(
 		subscribe,
 		() => spawned.get(harnessId),

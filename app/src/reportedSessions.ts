@@ -15,6 +15,7 @@
 // more, in case the record is later changed by someone else. An entry whose
 // report has not settled has no expiry. The clock is injectable (`now`).
 
+import type { HarnessKey } from "./daemonKeys.ts";
 export const REPORTED_SESSION_GRACE_MS = 2000;
 
 type Now = () => number;
@@ -24,10 +25,10 @@ interface Entry {
 	expiresAt: number | null;
 }
 
-const pending = new Map<string, Entry>();
+const pending = new Map<HarnessKey, Entry>();
 
 /** A capture/replace report for `harnessId` was just fired. */
-export function noteReported(harnessId: string, sessionId: string): void {
+export function noteReported(harnessId: HarnessKey, sessionId: string): void {
 	pending.set(harnessId, { sessionId, expiresAt: null });
 }
 
@@ -35,7 +36,7 @@ export function noteReported(harnessId: string, sessionId: string): void {
  *  rejection): drop the pending id if it is still the one reported. Taken:
  *  keep it for the grace period. */
 export function settleReported(
-	harnessId: string,
+	harnessId: HarnessKey,
 	sessionId: string,
 	changed: boolean,
 	now: Now = Date.now,
@@ -46,7 +47,7 @@ export function settleReported(
 	else pending.delete(harnessId);
 }
 
-const live = (harnessId: string, now: Now): Entry | undefined => {
+const live = (harnessId: HarnessKey, now: Now): Entry | undefined => {
 	const e = pending.get(harnessId);
 	if (e && e.expiresAt !== null && now() >= e.expiresAt) {
 		pending.delete(harnessId);
@@ -58,7 +59,7 @@ const live = (harnessId: string, now: Now): Entry | undefined => {
 /** The session id to decide against: the pending one while it differs from
  *  the record, else the record's (clearing the entry once the record caught up). */
 export function effectiveSessionId(
-	harnessId: string,
+	harnessId: HarnessKey,
 	recordSessionId: string | undefined,
 	now: Now = Date.now,
 ): string | undefined {
@@ -79,6 +80,6 @@ export function pendingSessionIds(now: Now = Date.now): string[] {
 }
 
 /** Drop whatever is pending for a harness that no longer exists. */
-export function forgetReported(harnessId: string): void {
+export function forgetReported(harnessId: HarnessKey): void {
 	pending.delete(harnessId);
 }

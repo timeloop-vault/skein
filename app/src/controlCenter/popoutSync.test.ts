@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ActiveRoomKey } from "../roomKeys.ts";
 import type { CcSnapshotPayload } from "./popoutProtocol.ts";
 import { createThrottle, NOW_REFRESH_MS, snapshotChanged, toggleAction } from "./popoutSync.ts";
 
@@ -43,9 +44,12 @@ describe("createThrottle", () => {
 });
 
 describe("snapshotChanged", () => {
-	const snap = (now: number, activeRoomId: string | null = "a"): CcSnapshotPayload => ({
+	const snap = (
+		now: number,
+		activeRoomKey: ActiveRoomKey = "d/a" as ActiveRoomKey,
+	): CcSnapshotPayload => ({
 		sections: [],
-		activeRoomId,
+		activeRoomKey,
 		now,
 		todos: [],
 	});
@@ -63,13 +67,18 @@ describe("snapshotChanged", () => {
 
 	it("sends when the active room changes", () => {
 		const first = snapshotChanged(null, snap(0));
-		expect(snapshotChanged({ json: first.json, now: 0 }, snap(1, "b")).send).toBe(true);
+		expect(
+			snapshotChanged({ json: first.json, now: 0 }, snap(1, "d/b" as ActiveRoomKey)).send,
+		).toBe(true);
 	});
 
 	it("sends when a todo changes", () => {
 		const first = snapshotChanged(null, snap(0));
 		const todo = { scope: "global" as const, todo: { id: "t", createdMs: 0, title: "x" } };
-		const next = { ...snap(1), todos: [{ ...todo, roomName: null, harnessGone: false }] };
+		const next = {
+			...snap(1),
+			todos: [{ ...todo, roomName: null, roomKey: null, harnessKey: null, harnessGone: false }],
+		};
 		expect(snapshotChanged({ json: first.json, now: 0 }, next).send).toBe(true);
 	});
 });

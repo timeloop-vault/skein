@@ -6,6 +6,7 @@
 // list; this module is the frontend's read-only view of it.
 
 import { useSyncExternalStore } from "react";
+import type { HarnessKey } from "./daemonKeys.ts";
 import type { BackgroundTaskKind } from "./harnessEvents.ts";
 import { phaseMirror } from "./phaseMirror.ts";
 
@@ -40,13 +41,13 @@ export function deadlineOf(
 
 export const backgroundTasks = {
 	/// The harness's live tasks, oldest first.
-	live(harnessId: string): readonly BackgroundTaskEntry[] {
+	live(harnessId: HarnessKey): readonly BackgroundTaskEntry[] {
 		return phaseMirror.backgroundTasks(harnessId);
 	},
 
 	/// Tasks that count as working for the deferral: not attach-only
 	/// orphans, not overdue.
-	workingCount(harnessId: string): number {
+	workingCount(harnessId: HarnessKey): number {
 		let n = 0;
 		for (const e of phaseMirror.backgroundTasks(harnessId)) if (!e.fromAttach && !e.overdue) n++;
 		return n;
@@ -54,17 +55,17 @@ export const backgroundTasks = {
 
 	/// Overdue tasks (attach-only excluded) no earlier ceiling notice has
 	/// announced; marks them announced. Silent.
-	takeUnreportedOverdue(harnessId: string): number {
+	takeUnreportedOverdue(harnessId: HarnessKey): number {
 		return phaseMirror.takeUnreportedOverdue(harnessId);
 	},
 
-	subscribe(harnessId: string, cb: () => void): () => void {
+	subscribe(harnessId: HarnessKey, cb: () => void): () => void {
 		return phaseMirror.subscribeTasks(harnessId, cb);
 	},
 };
 
 /// React hook: a harness's live background tasks, referentially stable.
-export function useLiveBackgroundTasks(harnessId: string): readonly BackgroundTaskEntry[] {
+export function useLiveBackgroundTasks(harnessId: HarnessKey): readonly BackgroundTaskEntry[] {
 	return useSyncExternalStore(
 		(cb) => backgroundTasks.subscribe(harnessId, cb),
 		() => backgroundTasks.live(harnessId),
@@ -72,7 +73,7 @@ export function useLiveBackgroundTasks(harnessId: string): readonly BackgroundTa
 }
 
 /// React hook: `backgroundTasks.workingCount` for one harness, kept live.
-export function useWorkingBackgroundTaskCount(harnessId: string): number {
+export function useWorkingBackgroundTaskCount(harnessId: HarnessKey): number {
 	return useSyncExternalStore(
 		(cb) => backgroundTasks.subscribe(harnessId, cb),
 		() => backgroundTasks.workingCount(harnessId),

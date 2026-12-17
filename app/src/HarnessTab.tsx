@@ -3,6 +3,7 @@ import { ContextChip } from "./ContextMarks.tsx";
 import type { VersionNotice } from "./claudeVersion.ts";
 import { badgeAriaLabel, badgeTitle, updateSegmentText } from "./claudeVersionText.ts";
 import { CONTEXT_SIZE_KINDS } from "./contextSize.ts";
+import { parseRoomKey } from "./daemonKeys.ts";
 import type { DragProps } from "./dragProps.ts";
 import { HChip, StatusDot } from "./HChip.tsx";
 import { type AgentLabel, opencodeVersionLabel } from "./harnessAgent.ts";
@@ -55,19 +56,20 @@ export const HarnessTab = ({
 	// #329: the mailbox unread marker — read live so a message arriving
 	// (or being read) updates the tab without a re-render trigger from
 	// anywhere else.
-	const mail = useUnreadMail(h.id);
-	const hold = useMailHold(h.id);
+	const mail = useUnreadMail(h.key);
+	const hold = useMailHold(h.key);
 	const openTodoMenu = useTodoMenu();
 	// Local, unlike the room tab's (#241): nothing outside the tab opens it.
 	const [renaming, setRenaming] = useState(false);
 	return (
 		<div
 			// #335: right-click → add this harness (and its room) as a todo.
-			// `dragRoomId` is the owning room's id, set by HarnessColumn.
+			// `dragRoomId` is the owning room's key, set by HarnessColumn.
 			onContextMenu={(e) => {
 				// Leave the native menu in the inline rename field (cut/copy/paste).
 				if (renaming) return;
-				if (dragRoomId) openTodoMenu(e, dragRoomId, h.id);
+				const room = dragRoomId ? parseRoomKey(dragRoomId) : null;
+				if (room) openTodoMenu(e, room, h.key);
 			}}
 			className={`sk-harness-tab ${active ? "active" : ""} ${dragging ? "dragging" : ""} ${dropSide ? `drop-${dropSide}` : ""}`}
 			data-htab={h.id}
@@ -100,6 +102,7 @@ export const HarnessTab = ({
 			<HChip
 				kind={h.kind}
 				harnessId={h.id}
+				harnessKey={h.key}
 				agent={agent}
 				version={opencodeVersionLabel(h)}
 				mailCount={mail.count}
@@ -137,7 +140,7 @@ export const HarnessTab = ({
 					}
 					onClick={(e) => {
 						e.stopPropagation();
-						void requestDeliverNow(h.id);
+						void requestDeliverNow(h.key);
 					}}
 				>
 					✉ {mail.count} held

@@ -4,6 +4,7 @@
 
 import type { FitAddon } from "@xterm/addon-fit";
 import type { Terminal } from "@xterm/xterm";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import type { ShellClaimSink } from "./opencodeShellClaim.ts";
 import type { FrameView } from "./terminalFrames.ts";
 import type { HarnessKind, LaunchMode } from "./types.ts";
@@ -15,7 +16,11 @@ export interface UseTerminalSpawnParams {
 	// double-invocation in dev doesn't spawn twice.
 	mountKey: string;
 	harnessId: string;
+	/** The same harness as a mirror key (#986). */
+	harnessKey: HarnessKey;
 	roomId: string;
+	/** The same room as a key (#986). */
+	roomKey: RoomKey;
 	harnessKind: HarnessKind;
 	sessionId: string | undefined;
 	agent: string | undefined;

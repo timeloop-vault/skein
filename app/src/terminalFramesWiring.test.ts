@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { asDaemonId } from "./daemonKeys.ts";
 import { createViewFrames, withAttachId } from "./terminalFramesWiring.ts";
 
 const setup = () => {
@@ -8,6 +9,7 @@ const setup = () => {
 	const attachIdRef = { current: null as number | null };
 	const view = createViewFrames({
 		term,
+		daemon: asDaemonId("daemon-b"),
 		gate: { inOrder: (fn) => fn() },
 		propose: () => ({ rows: 30, cols: 100 }),
 		ptyIdRef,
@@ -41,6 +43,7 @@ describe("createViewFrames", () => {
 		view.proposeSize(); // the lost proposal is sent again
 		vi.advanceTimersByTime(500);
 		expect(invoke).toHaveBeenCalledWith("pty_resize", {
+			daemon: "daemon-b",
 			id: "p",
 			rows: 30,
 			cols: 100,
@@ -74,10 +77,15 @@ describe("createViewFrames", () => {
 		attachIdRef.current = 7;
 		expect(view.canRedraw()).toBe(true);
 		expect(view.requestRedraw()).toBe(true);
-		expect(invoke).toHaveBeenCalledWith("pty_request_redraw", { id: "p", attachId: 7 });
+		expect(invoke).toHaveBeenCalledWith("pty_request_redraw", {
+			daemon: "daemon-b",
+			id: "p",
+			attachId: 7,
+		});
 		view.proposeSize();
 		vi.advanceTimersByTime(500);
 		expect(invoke).toHaveBeenCalledWith("pty_resize", {
+			daemon: "daemon-b",
 			id: "p",
 			rows: 30,
 			cols: 100,

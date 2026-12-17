@@ -27,6 +27,7 @@ import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useCallback, useRef } from "react";
 import { claudeVersionStore } from "./claudeVersionStore.ts";
 import { confirmDialog } from "./confirmDialog.ts";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import type { DesignDevice } from "./designDevice.ts";
 import { filesRegistry } from "./filesRegistry.ts";
@@ -45,6 +46,7 @@ import type { RenameTarget } from "./RoomStrip.tsx";
 import { forgetReported } from "./reportedSessions.ts";
 import { requestedActive } from "./requestedActiveHarness.ts";
 import { requestRestart, requestStartShell } from "./roomCommands.ts";
+import { type ActiveRoomKey, activeHarnessKeyOf } from "./roomKeys.ts";
 import { requestRenameRoom } from "./roomLifecycleCommands.ts";
 import { patchHarness } from "./roomPatch.ts";
 import { stillExists } from "./roomsStoreProbe.ts";
@@ -52,27 +54,27 @@ import { pickerAfterHarnessSelect } from "./tempView.ts";
 import type { Room } from "./types.ts";
 import { writePending } from "./viewFieldWrites.ts";
 
-/// #490: harness ids with a restart currently awaiting.
-const restartsInFlight = new Set<string>();
+/// #490: harness keys with a restart currently awaiting.
+const restartsInFlight = new Set<HarnessKey>();
 
 export function useHarnessActions(
-	switchRoom: (id: string) => void,
-	activeRoomId: string,
+	switchRoom: (key: RoomKey) => void,
+	activeRoomId: ActiveRoomKey,
 	activeRooms: Room[],
-	setShowPicker: Dispatch<SetStateAction<string | null>>,
+	setShowPicker: Dispatch<SetStateAction<RoomKey | null>>,
 	setRenaming: Dispatch<SetStateAction<RenameTarget | null>>,
 	roomsRef: MutableRefObject<Room[]>,
 ) {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: setRenaming is a plain useState setter passed in from App.tsx (#19) — stable across renders like any local useState, but biome can't prove that through a function parameter.
 	const startRenameRoom = useCallback(
-		(roomId: string, host: "group" | "tab" = "tab") => setRenaming({ roomId, host }),
+		(key: RoomKey, host: "group" | "tab" = "tab") => setRenaming({ key, host }),
 		[],
 	);
 	// biome-ignore lint/correctness/useExhaustiveDependencies: setRenaming is a plain useState setter passed in from App.tsx (#19) — stable across renders like any local useState, but biome can't prove that through a function parameter.
 	const endRenameRoom = useCallback(() => setRenaming(null), []);
 	// #758 batch 2: the daemon renames; the name follows rooms-changed.
-	const commitRenameRoom = useCallback((roomId: string, name: string) => {
-		requestRenameRoom(roomId, name).catch((err) => {
+	const commitRenameRoom = useCallback((room: RoomKey, name: string) => {
+		requestRenameRoom(room, name).catch((err) => {
 			console.warn("[skein] rename room refused:", err);
 		});
 	}, []);
@@ -85,30 +87,32 @@ export function useHarnessActions(
 	// on-view effect's deps do not change by themselves.
 	const activeRoomIdLive = useRef(activeRoomId);
 	activeRoomIdLive.current = activeRoomId;
-	const switchHarnessInRoom = (roomId: string, harnessId: string) => {
-		void switchActiveHarness(roomsRef.current, roomId, harnessId, undefined, {
-			onRefused: (rid) => {
-				if (rid !== activeRoomIdLive.current) return;
-				const shown = roomsRef.current.find((r) => r.id === rid)?.activeHarnessId;
-				if (shown) void writePending(roomsRef, shown, 0, rid);
+	const switchHarnessInRoom = (room: RoomKey, harness: HarnessKey) => {
+		void switchActiveHarness(roomsRef.current, room, harness, undefined, {
+			onRefused: (rk) => {
+				if (rk !== activeRoomIdLive.current) return;
+				const r = roomsRef.current.find((x) => x.key === rk);
+				// `activeHarnessId` is the daemon's bare id: key it with the room's daemon.
+				const shown = r ? activeHarnessKeyOf(r) : null;
+				if (shown) void writePending(roomsRef, shown, 0, rk);
 			},
 		});
 	};
 
 	// #561: a USER picking a harness tab; also dismisses that room's open
 	// "+ harness" picker. Programmatic callers use `switchHarnessInRoom`.
-	const selectHarness = (roomId: string, harnessId: string) => {
-		switchHarnessInRoom(roomId, harnessId);
-		setShowPicker((cur) => pickerAfterHarnessSelect(cur, roomId));
+	const selectHarness = (room: RoomKey, harness: HarnessKey) => {
+		switchHarnessInRoom(room, harness);
+		setShowPicker((cur) => pickerAfterHarnessSelect(cur, room));
 	};
 
 	// Jump to a specific harness: activate its room AND focus it within
 	// that room. Every click-to-jump surface (toast, status-bar urgent
 	// indicator, future inbox) should land on the harness that wanted
 	// attention, not just its room (#65).
-	const jumpToHarness = (roomId: string, harnessId: string) => {
-		switchRoom(roomId);
-		selectHarness(roomId, harnessId);
+	const jumpToHarness = (room: RoomKey, harness: HarnessKey) => {
+		switchRoom(room);
+		selectHarness(room, harness);
 	};
 
 	// #67: the same "highest-pending harness, ties broken by harness
@@ -128,7 +132,7 @@ export function useHarnessActions(
 			(r) => r.harnesses.reduce((a, h) => a + (h.pendingNotifications ?? 0), 0) > 0,
 		);
 		if (alerted.length === 0) return;
-		const idx = alerted.findIndex((r) => r.id === activeRoomId);
+		const idx = alerted.findIndex((r) => r.key === activeRoomId);
 		const nextIdx =
 			idx === -1
 				? delta > 0
@@ -138,23 +142,23 @@ export function useHarnessActions(
 		const next = alerted[nextIdx];
 		if (!next) return;
 		const winner = topPendingHarness(next);
-		if (winner) jumpToHarness(next.id, winner.id);
-		else switchRoom(next.id);
+		if (winner) jumpToHarness(next.key, winner.key);
+		else switchRoom(next.key);
 	};
 
 	// #67: step across every alerted harness (room order × harness order),
 	// visiting each once before wrapping. Lands on the exact harness.
 	const cycleAlertedHarness = (delta: number) => {
-		const tuples: Array<{ roomId: string; harnessId: string }> = [];
+		const tuples: Array<{ room: RoomKey; harness: HarnessKey }> = [];
 		for (const r of activeRooms) {
 			for (const h of r.harnesses) {
-				if ((h.pendingNotifications ?? 0) > 0) tuples.push({ roomId: r.id, harnessId: h.id });
+				if ((h.pendingNotifications ?? 0) > 0) tuples.push({ room: r.key, harness: h.key });
 			}
 		}
 		if (tuples.length === 0) return;
-		const curRoom = activeRooms.find((r) => r.id === activeRoomId);
+		const curRoom = activeRooms.find((r) => r.key === activeRoomId);
 		const curActive = curRoom ? requestedActive.effectiveActive(curRoom, Date.now()) : undefined;
-		const idx = tuples.findIndex((t) => t.roomId === activeRoomId && t.harnessId === curActive);
+		const idx = tuples.findIndex((t) => t.room === activeRoomId && t.harness === curActive);
 		const nextIdx =
 			idx === -1
 				? delta > 0
@@ -162,21 +166,21 @@ export function useHarnessActions(
 					: tuples.length - 1
 				: (idx + delta + tuples.length) % tuples.length;
 		const next = tuples[nextIdx];
-		if (next) jumpToHarness(next.roomId, next.harnessId);
+		if (next) jumpToHarness(next.room, next.harness);
 	};
 
-	const closeHarness = (roomId: string, harnessId: string) => {
+	const closeHarness = (roomKey: RoomKey, harness: HarnessKey) => {
 		// The daemon's CloseHarness does not refuse a room's last harness, so
 		// the guard stays here, read from live state before sending.
-		const room = roomsRef.current.find((r) => r.id === roomId);
+		const room = roomsRef.current.find((r) => r.key === roomKey);
 		if (!room || room.harnesses.length <= 1) return;
 		const proceed = () => {
 			// #758 batch 3: the daemon closes it; the record leaves state on
 			// rooms-changed. Local forgets only once it succeeded.
-			requestCloseHarness(roomId, harnessId)
+			requestCloseHarness(roomKey, harness)
 				.then(() => {
-					claudeVersionStore.forget(harnessId);
-					forgetReported(harnessId);
+					claudeVersionStore.forget(harness);
+					forgetReported(harness);
 				})
 				.catch((err: unknown) => {
 					console.warn("[skein] close harness refused:", err);
@@ -184,7 +188,7 @@ export function useHarnessActions(
 		};
 		// #185: a files harness may hold unsaved buffers (memory-only).
 		// #242: in-app confirm, not plugin-dialog's native one.
-		const dirty = filesRegistry.dirtyNames(harnessId);
+		const dirty = filesRegistry.dirtyNames(harness);
 		if (dirty.length > 0) {
 			void confirmDialog({
 				title: "Unsaved changes",
@@ -206,10 +210,10 @@ export function useHarnessActions(
 
 	// #752: Enter on an exited pane records the post-exit shell as the
 	// harness's launch mode; the tool's `cmd` stays on the record.
-	const startShell = (roomId: string, harnessId: string, argv: string[]) => {
+	const startShell = (room: RoomKey, harness: HarnessKey, argv: string[]) => {
 		// #758: the daemon's `startShell` sets launch, clears the claim and bumps
 		// restartGen, so the pane remounts on the rooms-changed echo. No local write.
-		requestStartShell(roomId, harnessId, argv).catch((err: unknown) => {
+		requestStartShell(room, harness, argv).catch((err: unknown) => {
 			console.warn("[skein] start_shell failed:", err);
 		});
 	};
@@ -221,42 +225,42 @@ export function useHarnessActions(
 	// front, and again after the async port/probe work, because a turn or
 	// keystroke can land while awaiting.
 	const restartHarness = async (
-		roomId: string,
-		harnessId: string,
+		room: RoomKey,
+		harness: HarnessKey,
 		source: RestartSource = TRANSITION_SOURCE.UserRestart,
 	): Promise<GateResult> => {
 		// One restart per harness at a time: the awaits below leave a window
 		// where a second call would pass the same gates and respawn twice.
-		if (restartsInFlight.has(harnessId)) {
+		if (restartsInFlight.has(harness)) {
 			return { ok: false, reason: "a restart is already in progress" };
 		}
-		restartsInFlight.add(harnessId);
+		restartsInFlight.add(harness);
 		try {
-			return await doRestart(roomId, harnessId, source);
+			return await doRestart(room, harness, source);
 		} finally {
-			restartsInFlight.delete(harnessId);
+			restartsInFlight.delete(harness);
 		}
 	};
 
-	const localRevision = (roomId: string) => roomsRef.current.find((r) => r.id === roomId)?.revision;
+	const localRevision = (room: RoomKey) => roomsRef.current.find((r) => r.key === room)?.revision;
 
-	const findHarness = (roomId: string, harnessId: string) =>
-		roomsRef.current.find((r) => r.id === roomId)?.harnesses.find((x) => x.id === harnessId);
+	const findHarness = (room: RoomKey, harness: HarnessKey) =>
+		roomsRef.current.find((r) => r.key === room)?.harnesses.find((x) => x.key === harness);
 
 	const doRestart = async (
-		roomId: string,
-		harnessId: string,
+		room: RoomKey,
+		harness: HarnessKey,
 		source: RestartSource,
 	): Promise<GateResult> => {
-		const h = findHarness(roomId, harnessId);
+		const h = findHarness(room, harness);
 		if (!h) return { ok: false, reason: "that harness no longer exists" };
 		const gate = (): GateResult =>
 			canRestart({
 				kind: h.kind,
 				capabilities: HARNESS_KINDS[h.kind].capabilities,
-				phase: harnessActivity.get(harnessId)?.phase ?? null,
-				mailHeld: mailHold.get(harnessId).held,
-				draft: harnessInput.draft(harnessId),
+				phase: harnessActivity.get(h.key)?.phase ?? null,
+				mailHeld: mailHold.get(h.key).held,
+				draft: harnessInput.draft(h.key),
 			});
 		const first = gate();
 		if (!first.ok) return first;
@@ -273,20 +277,20 @@ export function useHarnessActions(
 		// A turn or keystroke may have landed during the await.
 		const second = gate();
 		if (!second.ok) return second;
-		if (!findHarness(roomId, harnessId)) {
+		if (!findHarness(room, harness)) {
 			return { ok: false, reason: "that harness no longer exists" };
 		}
 		// Before the command: the daemon's row reads the harness's phase now
 		// (`from`, has-user-input), and once it has respawned that is the new
 		// process's. If the command then fails, one stray "spawning" row is
 		// logged; the machine itself is untouched by this input.
-		sendPhaseInput(harnessId, { kind: "restartRequested", source });
+		sendPhaseInput(h.key, { kind: "restartRequested", source });
 		// #759: the restart is the daemon's. It bumps the record's restartGen,
 		// clears launch/shellClaim and restarts the process once; the spawn
 		// derives the argv from the record and probes the session itself (a
 		// vanished Claude transcript starts fresh), so no cmd is written here.
 		try {
-			await requestRestart(roomId, harnessId);
+			await requestRestart(room, harness);
 		} catch (err) {
 			console.warn("[skein] restart_harness failed:", err);
 			return { ok: false, reason: "couldn't restart the harness" };
@@ -296,29 +300,27 @@ export function useHarnessActions(
 
 	// #758 batch 3: the daemon renames; the tab follows rooms-changed. An
 	// unchanged name is a daemon no-op.
-	const renameHarness = (roomId: string, harnessId: string, name: string) => {
-		requestRenameHarness(roomId, harnessId, name).catch((err: unknown) => {
+	const renameHarness = (room: RoomKey, harness: HarnessKey, name: string) => {
+		requestRenameHarness(room, harness, name).catch((err: unknown) => {
 			console.warn("[skein] rename harness refused:", err);
 		});
 	};
 
 	// #433: a design harness's chosen preview entry. Persisted with the
 	// rooms blob; there is no process to respawn.
-	const setHarnessDesignEntry = (roomId: string, harnessId: string, entry: string) => {
-		patchHarness(roomId, harnessId, { designEntry: entry }, { localRevision }).catch(
-			(err: unknown) => {
-				console.warn("[skein] design entry patch failed:", err);
-			},
-		);
+	const setHarnessDesignEntry = (room: RoomKey, harness: HarnessKey, entry: string) => {
+		patchHarness(room, harness, { designEntry: entry }, { localRevision }).catch((err: unknown) => {
+			console.warn("[skein] design entry patch failed:", err);
+		});
 	};
 
 	// #528: the design pane's device setting. undefined removes the key.
 	const setHarnessDesignDevice = (
-		roomId: string,
-		harnessId: string,
+		room: RoomKey,
+		harness: HarnessKey,
 		device: DesignDevice | undefined,
 	) => {
-		patchHarness(roomId, harnessId, { designDevice: device ?? null }, { localRevision }).catch(
+		patchHarness(room, harness, { designDevice: device ?? null }, { localRevision }).catch(
 			(err: unknown) => {
 				console.warn("[skein] design device patch failed:", err);
 			},
@@ -326,7 +328,7 @@ export function useHarnessActions(
 	};
 
 	// #189: clicking + harness again toggles the picker closed.
-	const addHarness = (roomId: string) => setShowPicker((cur) => (cur === roomId ? null : roomId));
+	const addHarness = (room: RoomKey) => setShowPicker((cur) => (cur === room ? null : room));
 
 	return {
 		startRenameRoom,

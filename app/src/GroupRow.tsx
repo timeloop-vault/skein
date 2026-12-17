@@ -1,4 +1,5 @@
-import { type StripSegment, segmentId } from "./roomGroups.ts";
+import type { RoomKey } from "./daemonKeys.ts";
+import { type GroupKey, groupKeyPath, type StripSegment, segmentId } from "./roomGroups.ts";
 import { LiveRoomTab, type RenameTarget, type RoomDragWiring } from "./roomStripShared.tsx";
 import "./RoomStrip.css";
 
@@ -24,14 +25,14 @@ export const GroupRow = ({
 	onRenameEnd,
 }: {
 	seg: Extract<StripSegment, { kind: "group" }>;
-	activeRoomId: string | null;
-	onSwitchRoom: (id: string) => void;
-	onCloseRoom: (id: string) => void;
+	activeRoomId: RoomKey | null;
+	onSwitchRoom: (key: RoomKey) => void;
+	onCloseRoom: (key: RoomKey) => void;
 	/** Called with the group's key (for matching an archived main room)
 	 *  and a real, un-normalized folder path (for prefilling New Room)
 	 *  when the placeholder lead is clicked — App.tsx decides
 	 *  reopen-archived vs. New Room. */
-	onOpenPlaceholder: (key: string, folder: string) => void;
+	onOpenPlaceholder: (key: GroupKey, folder: string) => void;
 	onNewRoom: (folder: string) => void;
 	dragWiring: RoomDragWiring;
 	/** #241: same rename wiring as `RoomStrip` — covers the lead (a real
@@ -39,26 +40,26 @@ export const GroupRow = ({
 	 *  of an active main room lands on this second-row tab, not the
 	 *  top-row `GroupTab`) and every member, never the dimmed placeholder. */
 	renaming?: RenameTarget | null | undefined;
-	onStartRename?: ((id: string, host: "group" | "tab") => void) | undefined;
-	onRename?: ((id: string, name: string) => void) | undefined;
+	onStartRename?: ((key: RoomKey, host: "group" | "tab") => void) | undefined;
+	onRename?: ((key: RoomKey, name: string) => void) | undefined;
 	onRenameEnd?: (() => void) | undefined;
 }) => {
 	const segId = segmentId(seg);
 	const lead = seg.lead;
-	const folder = (lead ?? seg.members[0])?.repoRoot ?? seg.key;
+	const folder = (lead ?? seg.members[0])?.repoRoot ?? groupKeyPath(seg.key);
 
 	return (
 		<div className="sk-grouprow" data-drag-strip="room">
 			{lead ? (
 				<LiveRoomTab
-					key={lead.id}
+					key={lead.key}
 					room={lead}
-					active={lead.id === activeRoomId}
-					onClick={() => onSwitchRoom(lead.id)}
-					onClose={() => onCloseRoom(lead.id)}
-					renaming={renaming?.roomId === lead.id && renaming.host === "tab"}
-					onStartRename={() => onStartRename?.(lead.id, "tab")}
-					onRename={(name) => onRename?.(lead.id, name)}
+					active={lead.key === activeRoomId}
+					onClick={() => onSwitchRoom(lead.key)}
+					onClose={() => onCloseRoom(lead.key)}
+					renaming={renaming?.key === lead.key && renaming.host === "tab"}
+					onStartRename={() => onStartRename?.(lead.key, "tab")}
+					onRename={(name) => onRename?.(lead.key, name)}
 					onRenameEnd={onRenameEnd}
 				/>
 			) : (
@@ -77,17 +78,17 @@ export const GroupRow = ({
 			)}
 			{seg.members.map((m) => (
 				<LiveRoomTab
-					key={m.id}
+					key={m.key}
 					room={m}
-					active={m.id === activeRoomId}
-					onClick={() => onSwitchRoom(m.id)}
-					onClose={() => onCloseRoom(m.id)}
+					active={m.key === activeRoomId}
+					onClick={() => onSwitchRoom(m.key)}
+					onClose={() => onCloseRoom(m.key)}
 					dragWiring={dragWiring}
 					dragSegId={segId}
 					dragRole="member"
-					renaming={renaming?.roomId === m.id && renaming.host === "tab"}
-					onStartRename={() => onStartRename?.(m.id, "tab")}
-					onRename={(name) => onRename?.(m.id, name)}
+					renaming={renaming?.key === m.key && renaming.host === "tab"}
+					onStartRename={() => onStartRename?.(m.key, "tab")}
+					onRename={(name) => onRename?.(m.key, name)}
 					onRenameEnd={onRenameEnd}
 				/>
 			))}

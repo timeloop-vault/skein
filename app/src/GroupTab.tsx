@@ -41,7 +41,7 @@ export const GroupTab = ({
 	const harnessRefs = useMemo(
 		() =>
 			rooms.flatMap((r) =>
-				r.harnesses.map((h) => ({ id: h.id, pendingNotifications: h.pendingNotifications })),
+				r.harnesses.map((h) => ({ key: h.key, pendingNotifications: h.pendingNotifications })),
 			),
 		[rooms],
 	);
@@ -96,7 +96,7 @@ export const GroupTab = ({
 			}}
 		>
 			<div className="row-1">
-				<StatusDot status={status} roomIds={rooms.map((r) => r.id)} aggName={displayName} />
+				<StatusDot status={status} roomKeys={rooms.map((r) => r.key)} aggName={displayName} />
 				{renaming ? (
 					<TabNameInput
 						className="name name-input"

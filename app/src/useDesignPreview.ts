@@ -4,6 +4,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
+import { type RoomKey, splitRoomKey } from "./daemonKeys.ts";
 import { retryDelay } from "./designPreview.ts";
 import { pageGenArg } from "./pageBoot.ts";
 
@@ -25,7 +26,9 @@ const invokeWithRetry = async <T>(fn: () => Promise<T>, isCancelled: () => boole
 	}
 };
 
-export const useDesignPreview = (roomId: string) => {
+export const useDesignPreview = (room: RoomKey) => {
+	// The commands take the bare room id and name the daemon beside it (#986).
+	const { daemon, roomId } = splitRoomKey(room);
 	const [base, setBase] = useState<string | null>(null);
 	const [entries, setEntries] = useState<string[] | null>(null);
 	const [error, setError] = useState<string | null>(null);
@@ -34,11 +37,11 @@ export const useDesignPreview = (roomId: string) => {
 
 	const refreshEntries = useCallback(async () => {
 		try {
-			setEntries(await invoke<string[]>("design_list_entries", { roomId }));
+			setEntries(await invoke<string[]>("design_list_entries", { daemon, roomId }));
 		} catch (e) {
 			setError(String(e));
 		}
-	}, [roomId]);
+	}, [daemon, roomId]);
 
 	// Preview base + entry list; `attempt` is the inline retry.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: attempt is the retry trigger
@@ -46,14 +49,14 @@ export const useDesignPreview = (roomId: string) => {
 		let cancelled = false;
 		const isCancelled = () => cancelled;
 		setError(null);
-		invokeWithRetry(() => invoke<string>("design_preview_base", { roomId }), isCancelled)
+		invokeWithRetry(() => invoke<string>("design_preview_base", { daemon, roomId }), isCancelled)
 			.then((b) => {
 				if (!cancelled) setBase(b);
 			})
 			.catch((e) => {
 				if (!cancelled) setError(String(e));
 			});
-		invokeWithRetry(() => invoke<string[]>("design_list_entries", { roomId }), isCancelled)
+		invokeWithRetry(() => invoke<string[]>("design_list_entries", { daemon, roomId }), isCancelled)
 			.then((list) => {
 				if (!cancelled) setEntries(list);
 			})
@@ -63,7 +66,7 @@ export const useDesignPreview = (roomId: string) => {
 		return () => {
 			cancelled = true;
 		};
-	}, [roomId, attempt]);
+	}, [daemon, roomId, attempt]);
 
 	// The watcher runs only while mounted; a tick reloads the frame.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: attempt is the retry trigger
@@ -76,12 +79,18 @@ export const useDesignPreview = (roomId: string) => {
 		let watchId: string | null = null;
 		let cancelled = false;
 		invokeWithRetry(
-			() => invoke<string>("design_watch_start", { roomId, onChange: channel, ...pageGenArg() }),
+			() =>
+				invoke<string>("design_watch_start", {
+					daemon,
+					roomId,
+					onChange: channel,
+					...pageGenArg(),
+				}),
 			() => cancelled,
 		)
 			.then((id) => {
 				if (cancelled) {
-					void invoke("git_watch_stop", { id });
+					void invoke("git_watch_stop", { daemon, id });
 					return;
 				}
 				watchId = id;
@@ -91,9 +100,9 @@ export const useDesignPreview = (roomId: string) => {
 			});
 		return () => {
 			cancelled = true;
-			if (watchId !== null) void invoke("git_watch_stop", { id: watchId });
+			if (watchId !== null) void invoke("git_watch_stop", { daemon, id: watchId });
 		};
-	}, [roomId, attempt, refreshEntries]);
+	}, [daemon, roomId, attempt, refreshEntries]);
 
 	return {
 		base,

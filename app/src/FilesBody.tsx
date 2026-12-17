@@ -17,6 +17,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
+import { daemonOfHarness, type HarnessKey } from "./daemonKeys.ts";
 import { FileTree } from "./FileTree.tsx";
 import { joinRootRel, leafOfRel, parentOfRel, registerFilesPane } from "./filesControl.ts";
 import { ImageView } from "./ImageView.tsx";
@@ -31,12 +32,13 @@ import "./FilesBody.css";
 const DEFAULT_TREE_WIDTH = 280;
 
 interface FilesBodyProps {
-	harnessId: string;
+	harnessKey: HarnessKey;
 	cwd: string;
 	visible: boolean;
 }
 
-export const FilesBody = ({ harnessId, cwd, visible }: FilesBodyProps) => {
+export const FilesBody = ({ harnessKey, cwd, visible }: FilesBodyProps) => {
+	const daemon = daemonOfHarness(harnessKey);
 	const [treeWidth, setTreeWidth] = usePersistedState<number>("filesTreeWidth", DEFAULT_TREE_WIDTH);
 	const [mdModeRaw, setMdModeRaw] = usePersistedState<MdViewMode>("mdViewMode", "source");
 	const {
@@ -54,7 +56,7 @@ export const FilesBody = ({ harnessId, cwd, visible }: FilesBodyProps) => {
 		selectTab,
 		openFile,
 		closeBuffer,
-	} = useFileBuffers(harnessId, visible);
+	} = useFileBuffers(harnessKey, visible);
 	const [subPath, setSubPath] = useState("");
 
 	// #873 (and #399 later): `openInRoomFiles` hands over a path relative to
@@ -67,8 +69,8 @@ export const FilesBody = ({ harnessId, cwd, visible }: FilesBodyProps) => {
 		void openFile(joinRootRel(cwd, rel), leafOfRel(rel));
 	};
 	useEffect(
-		() => registerFilesPane(harnessId, { openPath: (rel) => openRel.current(rel) }),
-		[harnessId],
+		() => registerFilesPane(harnessKey, { openPath: (rel) => openRel.current(rel) }),
+		[harnessKey],
 	);
 
 	const activeTab = tabs.find((t) => t.path === active) ?? null;
@@ -97,6 +99,7 @@ export const FilesBody = ({ harnessId, cwd, visible }: FilesBodyProps) => {
 				minSecond={320}
 				first={
 					<FileTree
+						daemon={daemon}
 						cwd={cwd}
 						visible={visible}
 						activePath={active}
@@ -166,6 +169,7 @@ export const FilesBody = ({ harnessId, cwd, visible }: FilesBodyProps) => {
 							/>
 							{isMd && active && mdMode !== "source" && (
 								<MarkdownPreview
+									daemon={daemon}
 									path={active}
 									cwd={cwd}
 									store={docStore}
@@ -177,7 +181,7 @@ export const FilesBody = ({ harnessId, cwd, visible }: FilesBodyProps) => {
 									<ImageView
 										path={active}
 										loadKey={`${active}#${imgRef.current.get(active) ?? 0}`}
-										load={() => invoke<ArrayBuffer>("read_image_bytes", { path: active })}
+										load={() => invoke<ArrayBuffer>("read_image_bytes", { daemon, path: active })}
 									/>
 								</div>
 							)}

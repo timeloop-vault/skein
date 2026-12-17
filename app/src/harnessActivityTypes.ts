@@ -4,6 +4,8 @@
 // a mirror of its `PhaseView` (`phaseMirror.ts`); these are the shapes it
 // deserializes into. Pure types + one const object, no store, no behaviour.
 
+import type { HarnessKey } from "./daemonKeys.ts";
+
 export type ActivityPhase = "spawning" | "running" | "idle" | "waiting" | "permission" | "exited";
 
 /// Mirror of `PhaseView` in skein-daemon `harness_phase/stream.rs`: the part
@@ -53,7 +55,7 @@ export interface HarnessActivity {
 /// across every harness, and by the L6 sqlite writer that persists
 /// each transition with its provenance for the L7 activity feed.
 export type TransitionListener = (
-	id: string,
+	key: HarnessKey,
 	from: ActivityPhase,
 	to: ActivityPhase,
 	source: TransitionSource,

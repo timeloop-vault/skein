@@ -14,6 +14,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { MutableRefObject } from "react";
 import { useEffect } from "react";
 import { requestedActive, shouldClearDisplayedBadge } from "./requestedActiveHarness.ts";
+import { type ActiveRoomKey, activeHarnessKeyOf } from "./roomKeys.ts";
 import type { Room } from "./types.ts";
 import { writePending } from "./viewFieldWrites.ts";
 
@@ -21,7 +22,7 @@ export type NotificationPermission = "unknown" | "granted" | "denied";
 
 export function useWindowFocusPermission(
 	roomsRef: MutableRefObject<Room[]>,
-	activeRoomIdRef: MutableRefObject<string>,
+	activeRoomIdRef: MutableRefObject<ActiveRoomKey>,
 	windowFocusedRef: MutableRefObject<boolean>,
 	notificationPermissionRef: MutableRefObject<NotificationPermission>,
 ) {
@@ -37,9 +38,9 @@ export function useWindowFocusPermission(
 		// neither tuple value changed. Hook the focus→true edge
 		// instead.
 		const clearDisplayedHarnessPending = () => {
-			const room = roomsRef.current.find((r) => r.id === activeRoomIdRef.current);
+			const room = roomsRef.current.find((r) => r.key === activeRoomIdRef.current);
 			if (!room) return;
-			const displayedH = room.activeHarnessId;
+			const displayedH = activeHarnessKeyOf(room);
 			if (!displayedH) return;
 			// Same rule as the on-view effect: mid-jump the displayed harness is unseen.
 			const req = requestedActive.pending(room, Date.now());
@@ -47,7 +48,7 @@ export function useWindowFocusPermission(
 			// useHarnessNotifications re-checks at the pending entry's expiry (it
 			// runs for the same room and harness when focus is on a displayed one).
 			if (!shouldClearDisplayedBadge(req, displayedH)) return;
-			void writePending(roomsRef, displayedH, 0, room.id);
+			void writePending(roomsRef, displayedH, 0, room.key);
 		};
 		void win.isFocused().then((f) => {
 			windowFocusedRef.current = f;

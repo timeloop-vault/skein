@@ -1,15 +1,17 @@
-import type { Harness, Status } from "./harnessTypes.ts";
+import type { DaemonId, RoomKey } from "./daemonKeys.ts";
+import type { Harness, Status, WireHarness } from "./harnessTypes.ts";
 import type { Todo } from "./todos/model.ts";
 
 // The Room record. Re-exported from ./types.ts.
 
-export interface Room {
+/** The room as the daemon sends it and as commands send it back: no key (#986). */
+export interface WireRoom {
 	id: string;
 	name: string;
 	task: string;
 	status: Status;
 	badge: number;
-	harnesses: Harness[];
+	harnesses: WireHarness[];
 	activeHarnessId: string;
 	// Daemon-owned per-room revision (#756): bumped by the daemon on every change, never written by the client.
 	revision?: number;
@@ -83,6 +85,13 @@ export interface Room {
 	// opaquely (`todos: Option<Vec<Value>>`); the shape lives in
 	// `todos/model.ts`.
 	todos?: Todo[];
+}
+
+/** The client room (#986): the wire room plus the daemon-qualified key. `id` stays the bare wire id. */
+export interface Room extends Omit<WireRoom, "harnesses"> {
+	key: RoomKey;
+	daemon: DaemonId;
+	harnesses: Harness[];
 }
 
 /** #842: why the daemon gates an open room (mirrors `RoomGate`). */

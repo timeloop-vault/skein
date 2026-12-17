@@ -1,4 +1,5 @@
 import { memo, type PointerEvent as ReactPointerEvent, useCallback, useMemo } from "react";
+import { type HarnessKey, harnessKey, type RoomKey } from "./daemonKeys.ts";
 import type { DesignDevice } from "./designDevice.ts";
 import { type DockedDesign, dockedDesignHarnesses } from "./designDock.ts";
 import { HarnessColumn } from "./HarnessColumn.tsx";
@@ -21,40 +22,40 @@ type PointerEv = ReactPointerEvent<HTMLDivElement>;
 // re-render the other rooms' columns and panes.
 export interface RoomHandlers {
 	pick: Creation["pickHarness"];
-	addHarness: (roomId: string) => void;
+	addHarness: (room: RoomKey) => void;
 	cancelPick: () => void;
-	switchHarness: (roomId: string, harnessId: string) => void;
-	closeHarness: (roomId: string, harnessId: string) => void;
-	renameHarness: (roomId: string, harnessId: string, name: string) => void;
-	shellRequest: (roomId: string, harnessId: string, argv: string[]) => void;
-	designEntry: (roomId: string, harnessId: string, entry: string) => void;
-	designDevice: (roomId: string, harnessId: string, device: DesignDevice | undefined) => void;
-	designDock: (roomId: string, harnessId: string, docked: boolean) => void;
-	designShow: (roomId: string, harnessId: string) => void;
-	designPick: (roomId: string, harnessId: string) => void;
-	designUndock: (roomId: string, harnessId: string) => void;
-	sessionCaptured: (roomId: string, harnessId: string, sessionId: string) => void;
-	sessionFollowed: (roomId: string, harnessId: string, sessionId: string) => void;
-	shellClaimSet: (roomId: string, harnessId: string, sessionId: string, port?: number) => void;
-	shellClaimRelease: (roomId: string, harnessId: string) => void;
-	reattach: (roomId: string, harnessId: string) => void;
-	envProfile: (roomId: string, harnessId: string, name: string | undefined) => void;
-	restart: (roomId: string, harnessId: string) => Promise<GateResult>;
+	switchHarness: (room: RoomKey, harness: HarnessKey) => void;
+	closeHarness: (room: RoomKey, harness: HarnessKey) => void;
+	renameHarness: (room: RoomKey, harness: HarnessKey, name: string) => void;
+	shellRequest: (room: RoomKey, harness: HarnessKey, argv: string[]) => void;
+	designEntry: (room: RoomKey, harness: HarnessKey, entry: string) => void;
+	designDevice: (room: RoomKey, harness: HarnessKey, device: DesignDevice | undefined) => void;
+	designDock: (room: RoomKey, harness: HarnessKey, docked: boolean) => void;
+	designShow: (room: RoomKey, harness: HarnessKey) => void;
+	designPick: (room: RoomKey, harness: HarnessKey) => void;
+	designUndock: (room: RoomKey, harness: HarnessKey) => void;
+	sessionCaptured: (room: RoomKey, harness: HarnessKey, sessionId: string) => void;
+	sessionFollowed: (room: RoomKey, harness: HarnessKey, sessionId: string) => void;
+	shellClaimSet: (room: RoomKey, harness: HarnessKey, sessionId: string, port?: number) => void;
+	shellClaimRelease: (room: RoomKey, harness: HarnessKey) => void;
+	reattach: (room: RoomKey, harness: HarnessKey) => void;
+	envProfile: (room: RoomKey, harness: HarnessKey, name: string | undefined) => void;
+	restart: (room: RoomKey, harness: HarnessKey) => Promise<GateResult>;
 	recreateWorktree: Store["recreateMissingWorktree"];
 	pickFolder: Store["pickMissingFolder"];
 	closeRoom: Store["closeRoom"];
 	retire: Store["retireMismatchedRoom"];
 	sameRepo: Store["confirmSameRepo"];
 	toggleTurnCosts: () => void;
-	branchChange: (roomId: string, branch: string | null) => void;
-	tabChange: (roomId: string, tab: RightPaneTab) => void;
+	branchChange: (room: RoomKey, branch: string | null) => void;
+	tabChange: (room: RoomKey, tab: RightPaneTab) => void;
 	showInDesign: (
-		roomId: string,
-		pick: { harnessId: string; setEntry: boolean },
+		room: RoomKey,
+		pick: { harnessId: HarnessKey; setEntry: boolean },
 		entry: string,
 		threadId: string,
 	) => void;
-	dragStart: (e: PointerEv, roomId: string, harnessId: string) => void;
+	dragStart: (e: PointerEv, room: RoomKey, harnessId: string) => void;
 	dragMove: (e: PointerEv) => void;
 	dragUp: (e: PointerEv) => void;
 	dragCancel: (e: PointerEv) => void;
@@ -83,7 +84,8 @@ export interface LeftSlotProps {
 // The left slot of one room: the recovery card or the harness column.
 export const LeftSlot = memo((p: LeftSlotProps) => {
 	const { room, h } = p;
-	const id = room.id;
+	const key = room.key;
+	const daemon = room.daemon;
 	const harnessDrag = useMemo(
 		() => ({
 			draggedHarnessId: p.draggedHarnessId,
@@ -99,33 +101,42 @@ export const LeftSlot = memo((p: LeftSlotProps) => {
 		[p.draggedHarnessId, p.dropTargetHarnessId, p.dropSide, h],
 	);
 	const onDesignDock = useCallback(
-		(harnessId: string, docked: boolean) => h.designDock(id, harnessId, docked),
-		[h, id],
+		(harnessId: string, docked: boolean) =>
+			h.designDock(key, harnessKey(daemon, harnessId), docked),
+		[h, key, daemon],
 	);
-	const onDesignShow = useCallback((harnessId: string) => h.designShow(id, harnessId), [h, id]);
+	const onDesignShow = useCallback(
+		(harnessId: string) => h.designShow(key, harnessKey(daemon, harnessId)),
+		[h, key, daemon],
+	);
 	const onOpencodeSessionCaptured = useCallback(
-		(harnessId: string, sid: string) => h.sessionCaptured(id, harnessId, sid),
-		[h, id],
+		(harnessId: string, sid: string) => h.sessionCaptured(key, harnessKey(daemon, harnessId), sid),
+		[h, key, daemon],
 	);
 	const onOpencodeSessionFollowed = useCallback(
-		(harnessId: string, sid: string) => h.sessionFollowed(id, harnessId, sid),
-		[h, id],
+		(harnessId: string, sid: string) => h.sessionFollowed(key, harnessKey(daemon, harnessId), sid),
+		[h, key, daemon],
 	);
 	const opencodeShellClaim = useCallback(
 		(harnessId: string) => ({
-			set: (sid: string, port?: number) => h.shellClaimSet(id, harnessId, sid, port),
-			release: () => h.shellClaimRelease(id, harnessId),
+			set: (sid: string, port?: number) =>
+				h.shellClaimSet(key, harnessKey(daemon, harnessId), sid, port),
+			release: () => h.shellClaimRelease(key, harnessKey(daemon, harnessId)),
 		}),
-		[h, id],
+		[h, key, daemon],
 	);
 	const onReattachTelemetry = useCallback(
-		(harnessId: string) => h.reattach(id, harnessId),
-		[h, id],
+		(harnessId: string) => h.reattach(key, harnessKey(daemon, harnessId)),
+		[h, key, daemon],
 	);
-	const onRestartHarness = useCallback((harnessId: string) => h.restart(id, harnessId), [h, id]);
+	const onRestartHarness = useCallback(
+		(harnessId: string) => h.restart(key, harnessKey(daemon, harnessId)),
+		[h, key, daemon],
+	);
 	const onEnvProfileChange = useCallback(
-		(harnessId: string, name: string | undefined) => h.envProfile(id, harnessId, name),
-		[h, id],
+		(harnessId: string, name: string | undefined) =>
+			h.envProfile(key, harnessKey(daemon, harnessId), name),
+		[h, key, daemon],
 	);
 
 	if (p.missing) {
@@ -137,7 +148,7 @@ export const LeftSlot = memo((p: LeftSlotProps) => {
 				room={room}
 				onRecreateWorktree={() => h.recreateWorktree(room)}
 				onPickFolder={(newCwd) => void h.pickFolder(room, newCwd)}
-				onClose={() => void h.closeRoom(id)}
+				onClose={() => void h.closeRoom(key)}
 			/>
 		);
 	}
@@ -147,9 +158,9 @@ export const LeftSlot = memo((p: LeftSlotProps) => {
 		return (
 			<RepoMismatchCard
 				room={room}
-				onRetire={() => h.retire(id)}
+				onRetire={() => h.retire(key)}
 				onRepoint={(newCwd) => void h.pickFolder(room, newCwd)}
-				onSameRepo={() => void h.sameRepo(id)}
+				onSameRepo={() => void h.sameRepo(key)}
 			/>
 		);
 	}
@@ -193,14 +204,14 @@ export interface RightSlotProps {
 	showTurnCosts: boolean;
 	tab: RightPaneTab;
 	dockedDesign: DockedDesign;
-	designPick: string | undefined;
+	designPick: HarnessKey | undefined;
 	h: RoomHandlers;
 }
 
 // The right slot of one room: its RightPane (Live Context / Review / Design).
 export const RightSlot = memo((p: RightSlotProps) => {
 	const { room: r, h } = p;
-	const id = r.id;
+	const key = r.key;
 	const activeHarness = useMemo(
 		() => r.harnesses.find((x) => x.id === r.activeHarnessId),
 		[r.harnesses, r.activeHarnessId],
@@ -215,23 +226,23 @@ export const RightSlot = memo((p: RightSlotProps) => {
 			room: r,
 			docked,
 			pick: p.designPick,
-			onPick: (harnessId: string) => h.designPick(id, harnessId),
+			onPick: (harness: HarnessKey) => h.designPick(key, harness),
 			onEntryChange: h.designEntry,
 			onDeviceChange: h.designDevice,
-			onUndock: (harnessId: string) => h.designUndock(id, harnessId),
+			onUndock: (harness: HarnessKey) => h.designUndock(key, harness),
 		}),
-		[r, docked, p.designPick, h, id],
+		[r, docked, p.designPick, h, key],
 	);
-	const onTabChange = useCallback((tab: RightPaneTab) => h.tabChange(id, tab), [h, id]);
+	const onTabChange = useCallback((tab: RightPaneTab) => h.tabChange(key, tab), [h, key]);
 	const onShowInDesign = useCallback(
-		(pick: { harnessId: string; setEntry: boolean }, entry: string, threadId: string) =>
-			h.showInDesign(id, pick, entry, threadId),
-		[h, id],
+		(pick: { harnessId: HarnessKey; setEntry: boolean }, entry: string, threadId: string) =>
+			h.showInDesign(key, pick, entry, threadId),
+		[h, key],
 	);
 	if (!r.cwd) return null;
 	return (
 		<RightPane
-			roomId={id}
+			room={key}
 			cwd={r.cwd}
 			harnesses={r.harnesses}
 			activeHarness={activeHarness}

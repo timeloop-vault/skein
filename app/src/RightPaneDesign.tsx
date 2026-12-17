@@ -2,7 +2,12 @@
 // of the room stays mounted (display:none unless shown), so a switch or a
 // tab change never reloads a preview. A picker appears with two or more.
 
-import { DesignHarnessBody, type DeviceChangeHandler } from "./DesignHarnessBody.tsx";
+import {
+	DesignHarnessBody,
+	type DeviceChangeHandler,
+	type EntryChangeHandler,
+} from "./DesignHarnessBody.tsx";
+import type { HarnessKey } from "./daemonKeys.ts";
 import type { Harness, Room } from "./types.ts";
 
 export interface RightPaneDesignProps {
@@ -13,11 +18,11 @@ export interface RightPaneDesignProps {
 	shown: Harness | undefined;
 	/** Pane visible and the Design tab selected. */
 	visible: boolean;
-	onPick: (harnessId: string) => void;
-	onEntryChange: (roomId: string, harnessId: string, entry: string) => void;
+	onPick: (harness: HarnessKey) => void;
+	onEntryChange: EntryChangeHandler;
 	onDeviceChange: DeviceChangeHandler;
 	/** Undock a harness: it returns to the harness column (#551). */
-	onUndock: (harnessId: string) => void;
+	onUndock: (harness: HarnessKey) => void;
 }
 
 export const RightPaneDesign = ({
@@ -35,11 +40,14 @@ export const RightPaneDesign = ({
 			<div className="sk-rp-design-picker">
 				<select
 					aria-label="Docked design harness"
-					value={shown?.id ?? ""}
-					onChange={(e) => onPick(e.target.value)}
+					value={shown?.key ?? ""}
+					onChange={(e) => {
+						const picked = docked.find((h) => h.key === e.target.value);
+						if (picked) onPick(picked.key);
+					}}
 				>
 					{docked.map((h) => (
-						<option key={h.id} value={h.id}>
+						<option key={h.id} value={h.key}>
 							{h.name}
 						</option>
 					))}
@@ -58,7 +66,7 @@ export const RightPaneDesign = ({
 					visible={visible && h.id === shown?.id}
 					onEntryChange={onEntryChange}
 					onDeviceChange={onDeviceChange}
-					dock={{ docked: true, onToggle: () => onUndock(h.id) }}
+					dock={{ docked: true, onToggle: () => onUndock(h.key) }}
 				/>
 			</div>
 		))}

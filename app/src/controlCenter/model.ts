@@ -4,13 +4,14 @@
 // `buildControlCenter`. Grouping is NOT re-derived here: it comes from
 // `buildStrip`'s segments.
 
+import type { HarnessKey, RoomKey } from "../daemonKeys";
 import type { ActivityPhase } from "../harnessActivityTypes";
 import { isSuperseded, type ParsedStatusLine, parseStatusLine } from "../reportedStatus/model";
 import { groupDisplayName, groupRooms, type StripSegment } from "../roomGroups";
 import type { HarnessKind, Room, Status } from "../types";
 
 export interface HarnessSnapshot {
-	id: string;
+	key: HarnessKey;
 	name: string;
 	kind: HarnessKind;
 	status: ActivityPhase;
@@ -36,7 +37,7 @@ export interface SignoffSnapshot {
 }
 
 export interface RoomSnapshot {
-	roomId: string;
+	roomKey: RoomKey;
 	/// Room order; the first is the lead.
 	harnesses: HarnessSnapshot[];
 	signoff: SignoffSnapshot | null;
@@ -53,7 +54,7 @@ export interface RoomAttention {
 	since: number | null;
 	/// The harness that drives the rank: the permission/waiting/running one;
 	/// for status-line and sign-off ranks and idle, the lead (first) harness.
-	harnessId: string | null;
+	harnessKey: HarnessKey | null;
 	/// True only for a waiting rank whose waiting harnesses have all been
 	/// looked at: same text, neutral styling, sorted after unseen ones.
 	seen: boolean;
@@ -143,14 +144,14 @@ export function roomAttention(snap: RoomSnapshot): RoomAttention {
 		);
 	const status = lastStatus && !superseded ? parseStatusLine(lastStatus.body) : null;
 
-	const leadId = harnesses[0]?.id ?? null;
+	const leadKey = harnesses[0]?.key ?? null;
 	const permission = harnesses.filter((h) => h.status === "permission");
 	if (permission.length > 0) {
 		return {
 			rank: "blocked",
 			reason: "permission",
 			since: oldest(permission),
-			harnessId: oldestOf(permission)?.id ?? leadId,
+			harnessKey: oldestOf(permission)?.key ?? leadKey,
 			seen: false,
 		};
 	}
@@ -159,7 +160,7 @@ export function roomAttention(snap: RoomSnapshot): RoomAttention {
 			rank: "blocked",
 			reason: "blocked on you",
 			since: statusMs,
-			harnessId: leadId,
+			harnessKey: leadKey,
 			seen: false,
 		};
 	}
@@ -170,14 +171,14 @@ export function roomAttention(snap: RoomSnapshot): RoomAttention {
 			rank: "review",
 			reason: "sign-off stale",
 			since: statusMs,
-			harnessId: leadId,
+			harnessKey: leadKey,
 			seen: false,
 		};
 	}
 	if (status?.state === "review" && !busy && !approvedCurrent) {
 		const open = signoff?.unresolvedCount ?? 0;
 		const reason = open > 0 ? `ready for review, ${open} open threads` : "ready for review";
-		return { rank: "review", reason, since: statusMs, harnessId: leadId, seen: false };
+		return { rank: "review", reason, since: statusMs, harnessKey: leadKey, seen: false };
 	}
 
 	const waiting = harnesses.filter((h) => h.status === "waiting");
@@ -189,7 +190,7 @@ export function roomAttention(snap: RoomSnapshot): RoomAttention {
 			rank: "waiting",
 			reason: "your turn",
 			since: oldest(driving),
-			harnessId: oldestOf(driving)?.id ?? leadId,
+			harnessKey: oldestOf(driving)?.key ?? leadKey,
 			seen: unseen.length === 0,
 		};
 	}
@@ -199,7 +200,7 @@ export function roomAttention(snap: RoomSnapshot): RoomAttention {
 			rank: "working",
 			reason: "working",
 			since: roomLastActivity(snap),
-			harnessId: running[0]?.id ?? leadId,
+			harnessKey: running[0]?.key ?? leadKey,
 			seen: false,
 		};
 	}
@@ -207,13 +208,13 @@ export function roomAttention(snap: RoomSnapshot): RoomAttention {
 		rank: "idle",
 		reason: "idle",
 		since: roomLastActivity(snap),
-		harnessId: leadId,
+		harnessKey: leadKey,
 		seen: false,
 	};
 }
 
-function emptySnap(roomId: string): RoomSnapshot {
-	return { roomId, harnesses: [], signoff: null, lastStatus: null, branch: null };
+function emptySnap(roomKey: RoomKey): RoomSnapshot {
+	return { roomKey, harnesses: [], signoff: null, lastStatus: null, branch: null };
 }
 
 interface Keyed {
@@ -253,12 +254,12 @@ function compare(a: Keyed, b: Keyed): number {
 /// Sections (one per strip segment) of rows ranked by need for attention.
 export function buildControlCenter(
 	segments: readonly StripSegment[],
-	snaps: ReadonlyMap<string, RoomSnapshot>,
+	snaps: ReadonlyMap<RoomKey, RoomSnapshot>,
 ): CCSection[] {
 	let order = 0;
 	const built = segments.map((seg, segIndex) => {
 		const rows = groupRooms(seg).map((room) => {
-			const snap = snaps.get(room.id) ?? emptySnap(room.id);
+			const snap = snaps.get(room.key) ?? emptySnap(room.key);
 			const attention = roomAttention(snap);
 			return {
 				row: { room, snap, attention } satisfies CCRow,
@@ -272,7 +273,7 @@ export function buildControlCenter(
 		const best = rows[0];
 		const isGroup = seg.kind === "group";
 		const section: CCSection = {
-			key: seg.kind === "group" ? seg.key : seg.room.id,
+			key: seg.kind === "group" ? seg.key : seg.room.key,
 			label: seg.kind === "group" ? groupDisplayName(seg) : seg.room.name,
 			isGroup,
 			rank: best?.row.attention.rank ?? "idle",

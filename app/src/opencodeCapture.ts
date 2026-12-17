@@ -21,15 +21,17 @@
 // excluding already-claimed ids breaks the tie deterministically.
 
 import { invoke } from "@tauri-apps/api/core";
+import type { DaemonId } from "./daemonKeys.ts";
 
 export const captureOpencodeSessionId = async (
+	daemon: DaemonId,
 	cwd: string,
 	claimedIds: () => Set<string>,
 	onCapture: (sessionId: string) => void,
 ): Promise<void> => {
 	let snapshot: string[];
 	try {
-		snapshot = await invoke<string[]>("opencode_list_sessions", { cwd });
+		snapshot = await invoke<string[]>("opencode_list_sessions", { daemon, cwd });
 	} catch (err) {
 		console.warn("[skein] opencode capture: snapshot failed", err);
 		return;
@@ -45,7 +47,7 @@ export const captureOpencodeSessionId = async (
 		const waitMs = elapsed < 5_000 ? 250 : elapsed < 30_000 ? 1_000 : 5_000;
 		await new Promise((resolve) => setTimeout(resolve, waitMs));
 		try {
-			const current = await invoke<string[]>("opencode_list_sessions", { cwd });
+			const current = await invoke<string[]>("opencode_list_sessions", { daemon, cwd });
 			const taken = claimedIds();
 			const fresh = current.find((id) => !before.has(id) && !taken.has(id));
 			if (fresh) {

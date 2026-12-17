@@ -118,3 +118,15 @@ describe("bannerModel", () => {
 		expect(bannerModel({ kind: "resync" }, false)?.actions).toEqual([]);
 	});
 });
+
+describe("daemon state store: remote daemons (#986)", () => {
+	it("ignores an event or snapshot with isLocal false", () => {
+		const store = createDaemonStateStore();
+		store.event({ state: "reconnecting", daemonId: "r", isLocal: false });
+		expect(store.getSnapshot().state).toBeNull();
+		store.snapshot({ state: "reconnecting", daemonId: "r", isLocal: false });
+		expect(store.getSnapshot().state).toBeNull();
+		store.event({ state: "connecting", daemonId: null, isLocal: true });
+		expect(store.getSnapshot().state?.state).toBe("connecting");
+	});
+});

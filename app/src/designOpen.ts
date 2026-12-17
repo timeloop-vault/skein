@@ -6,12 +6,13 @@
 // design body reads `Harness.designEntry` when it mounts.
 
 import { invoke } from "@tauri-apps/api/core";
+import type { RoomKey } from "./daemonKeys.ts";
 
 export interface OpenInDesignHandler {
 	/** The root the chosen design harness resolves its entry against. */
-	rootOf(roomId: string): string | undefined;
+	rootOf(roomId: RoomKey): string | undefined;
 	/** Find/create the room's Design harness, point it at `rel`, focus it. */
-	open(roomId: string, rel: string): Promise<boolean>;
+	open(roomId: RoomKey, rel: string): Promise<boolean>;
 }
 let handler: OpenInDesignHandler | null = null;
 
@@ -24,7 +25,7 @@ export function setOpenInDesignHandler(h: OpenInDesignHandler | null): void {
  *  one if needed) and focus it. Resolves true once handed over, false when
  *  the caller should open it elsewhere: not a file inside the room folder,
  *  no room/cwd, or no handler. */
-export async function openInRoomDesign(roomId: string, absPath: string): Promise<boolean> {
+export async function openInRoomDesign(roomId: RoomKey, absPath: string): Promise<boolean> {
 	if (!handler) return false;
 	const h = handler;
 	const root = h.rootOf(roomId);

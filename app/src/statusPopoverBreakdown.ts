@@ -4,6 +4,7 @@
 
 import { backgroundTasks } from "./backgroundTasks.ts";
 import { formatContextTokens } from "./contextSize.ts";
+import type { RoomKey } from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import { harnessActivity, statusLabel } from "./harnessActivity.ts";
 import { liveReportForHarness } from "./reportedStatus/live.ts";
@@ -129,18 +130,19 @@ export const renderBreakdown = (
 // mid-hover is picked up too.
 export const buildFor = (
 	getRooms: () => readonly Room[],
-	roomIds: readonly string[],
+	roomKeys: readonly RoomKey[],
 ): { breakdown: Breakdown; rooms: readonly BreakdownRoomInput[] } => {
-	const byId = new Map(getRooms().map((r) => [r.id, r]));
+	const byKey = new Map(getRooms().map((r) => [r.key, r]));
 	const rooms: BreakdownRoomInput[] = [];
-	for (const id of roomIds) {
-		const r = byId.get(id);
+	for (const key of roomKeys) {
+		const r = byKey.get(key);
 		if (!r) continue;
 		rooms.push({
 			id: r.id,
 			name: r.name,
 			harnesses: r.harnesses.map((h) => ({
 				id: h.id,
+				key: h.key,
 				kind: h.kind,
 				name: h.name,
 				pendingNotifications: h.pendingNotifications,
@@ -154,8 +156,7 @@ export const buildFor = (
 		backgroundTasks: backgroundTasks.live,
 		workingTaskCount: backgroundTasks.workingCount,
 		contextSize: getHarnessContextSize,
-		reportedState: (_roomId, harnessId) =>
-			liveReportForHarness(getRooms(), harnessId)?.state ?? null,
+		reportedState: (harness) => liveReportForHarness(getRooms(), harness)?.state ?? null,
 	});
 	return { breakdown, rooms };
 };

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { hk } from "./phaseTestSupport.ts";
 import {
 	releasePersists,
 	runsKindProgram,
@@ -6,7 +7,7 @@ import {
 	shouldReplaceClaim,
 } from "./shellClaim";
 
-const H = "h1";
+const H = hk("h1");
 const start = (
 	current: string | undefined,
 	sessionId: string | null,

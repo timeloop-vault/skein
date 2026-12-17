@@ -10,6 +10,9 @@ import {
 	thresholdDisplay,
 	thresholdTextChanged,
 } from "./contextSize.ts";
+import type { HarnessKey } from "./daemonKeys.ts";
+import { hk } from "./phaseTestSupport.ts";
+import { TEST_DAEMON } from "./testDaemon.ts";
 
 describe("formatContextTokens", () => {
 	it.each([
@@ -38,35 +41,43 @@ describe("contextLabel", () => {
 });
 
 describe("applyResponse", () => {
-	const tracked = new Set(["h1"]);
+	const H1 = hk("h1");
+	const tracked = new Set([H1]);
 	const row = (tokens: number) => [{ harnessId: "h1", tokens, timestampMs: 0 }];
-	const empty = new Map<string, number>();
-	const one = new Map([["h1", 1]]);
+	const empty = new Map<HarnessKey, number>();
+	const one = new Map([[H1, 1]]);
 
 	it("applies the newest request", () => {
-		const out = applyResponse(empty, new Map([["h1", 2]]), new Map([["h1", 2]]), tracked, row(50));
-		expect(out.get("h1")).toBe(50);
+		const out = applyResponse(
+			TEST_DAEMON,
+			empty,
+			new Map([[H1, 2]]),
+			new Map([[H1, 2]]),
+			tracked,
+			row(50),
+		);
+		expect(out.get(hk("h1"))).toBe(50);
 	});
 
 	it("drops a response superseded by a newer request", () => {
-		const state = new Map([["h1", 90]]);
-		const out = applyResponse(state, new Map([["h1", 2]]), one, tracked, row(10));
+		const state = new Map([[H1, 90]]);
+		const out = applyResponse(TEST_DAEMON, state, new Map([[H1, 2]]), one, tracked, row(10));
 		expect(out).toBe(state);
 	});
 
 	it("does not re-add an untracked harness", () => {
-		const out = applyResponse(empty, one, one, new Set(), row(50));
+		const out = applyResponse(TEST_DAEMON, empty, one, one, new Set(), row(50));
 		expect(out).toBe(empty);
 	});
 
 	it("returns the same state when the value is unchanged", () => {
-		const state = new Map([["h1", 50]]);
-		expect(applyResponse(state, one, one, tracked, row(50))).toBe(state);
+		const state = new Map([[H1, 50]]);
+		expect(applyResponse(TEST_DAEMON, state, one, one, tracked, row(50))).toBe(state);
 	});
 
 	it("clears a harness that has no row", () => {
-		const out = applyResponse(new Map([["h1", 9]]), one, one, tracked, []);
-		expect(out.has("h1")).toBe(false);
+		const out = applyResponse(TEST_DAEMON, new Map([[H1, 9]]), one, one, tracked, []);
+		expect(out.has(hk("h1"))).toBe(false);
 	});
 });
 
@@ -88,14 +99,15 @@ describe("isOverLimit", () => {
 
 describe("anyOver", () => {
 	const sizes = new Map([
-		["a", 10],
-		["b", 500],
+		[hk("a"), 10],
+		[hk("b"), 500],
 	]);
-	const get = (id: string) => sizes.get(id);
-	const a = { id: "a" };
-	const b = { id: "b" };
+	const get = (key: HarnessKey) => sizes.get(key);
+	const a = { key: hk("a") };
+	const b = { key: hk("b") };
 	it("is true when one harness is over", () => expect(anyOver([a, b], get, () => 100)).toBe(true));
-	it("is false when none is", () => expect(anyOver([a, { id: "x" }], get, () => 100)).toBe(false));
+	it("is false when none is", () =>
+		expect(anyOver([a, { key: hk("x") }], get, () => 100)).toBe(false));
 	it("is false when off or empty", () => {
 		expect(anyOver([b], get, () => null)).toBe(false);
 		expect(anyOver([], get, () => 100)).toBe(false);
@@ -104,10 +116,12 @@ describe("anyOver", () => {
 		const rules = [{ pattern: "fast*", limit: 5 }];
 		const limitFor = (agent: string | undefined) => resolveContextLimit(agent, rules, 1000);
 		// a (10 tokens) is over only under the lower per-agent limit.
-		expect(anyOver([{ id: "a", agent: "fast-x" }], get, limitFor)).toBe(true);
-		expect(anyOver([{ id: "a", agent: "slow" }], get, limitFor)).toBe(false);
-		expect(anyOver([{ id: "a" }, { id: "b", agent: "fast-x" }], get, limitFor)).toBe(true);
-		expect(anyOver([{ id: "a" }], get, limitFor)).toBe(false);
+		expect(anyOver([{ key: hk("a"), agent: "fast-x" }], get, limitFor)).toBe(true);
+		expect(anyOver([{ key: hk("a"), agent: "slow" }], get, limitFor)).toBe(false);
+		expect(anyOver([{ key: hk("a") }, { key: hk("b"), agent: "fast-x" }], get, limitFor)).toBe(
+			true,
+		);
+		expect(anyOver([{ key: hk("a") }], get, limitFor)).toBe(false);
 	});
 });
 

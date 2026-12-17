@@ -1,6 +1,8 @@
 import type { ComponentProps } from "react";
+import type { RoomKey } from "./daemonKeys.ts";
 import { GroupRow, type RenameTarget, RoomStrip } from "./RoomStrip.tsx";
 import type { StripSegment } from "./roomGroups.ts";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 import { hints } from "./shortcuts.ts";
 import { shownActiveId } from "./tempView.ts";
 import "./RoomStrip.css";
@@ -29,23 +31,23 @@ export const RoomTabStrip = ({
 }: {
 	stripSegments: StripSegment[];
 	activeSegment: StripSegment | undefined;
-	activeRoomId: string;
+	activeRoomId: ActiveRoomKey;
 	onSelectSegment: StripProps["onSelectSegment"];
-	closeRoom: (id: string) => Promise<void> | void;
+	closeRoom: (key: RoomKey) => Promise<void> | void;
 	openNewRoom: () => Promise<void> | void;
 	openNewRoomAt: ComponentProps<typeof GroupRow>["onNewRoom"];
 	openGroupPlaceholder: ComponentProps<typeof GroupRow>["onOpenPlaceholder"];
-	switchRoom: ComponentProps<typeof GroupRow>["onSwitchRoom"];
+	switchRoom: (key: RoomKey) => void;
 	dragWiring: StripProps["dragWiring"];
 	renaming: RenameTarget | null;
 	onStartRename: StripProps["onStartRename"];
-	onRename: StripProps["onRename"];
+	onRename: (key: RoomKey, name: string) => void;
 	onRenameEnd: StripProps["onRenameEnd"];
 	controlCenterOpen: boolean;
 	onToggleControlCenter: () => void;
 }) => {
 	// #560: no room tab reads as active while the Control Center owns the area.
-	const shown = shownActiveId(activeRoomId, controlCenterOpen);
+	const shown = shownActiveId(activeRoomId === "" ? null : activeRoomId, controlCenterOpen);
 	return (
 		<>
 			{/* #271: data-drag-strip lets useTabDrag's hitTest resolve a drop
@@ -56,7 +58,7 @@ export const RoomTabStrip = ({
 					segments={stripSegments}
 					activeRoomId={shown}
 					onSelectSegment={onSelectSegment}
-					onCloseRoom={(id) => void closeRoom(id)}
+					onCloseRoom={(key) => void closeRoom(key)}
 					dragWiring={dragWiring}
 					renaming={renaming}
 					onStartRename={onStartRename}
@@ -85,7 +87,7 @@ export const RoomTabStrip = ({
 					seg={activeSegment}
 					activeRoomId={shown}
 					onSwitchRoom={switchRoom}
-					onCloseRoom={(id) => void closeRoom(id)}
+					onCloseRoom={(key) => void closeRoom(key)}
 					onOpenPlaceholder={openGroupPlaceholder}
 					onNewRoom={openNewRoomAt}
 					dragWiring={dragWiring}

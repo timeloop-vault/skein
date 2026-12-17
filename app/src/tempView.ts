@@ -5,11 +5,17 @@
 // was active before — dismisses the view and lands there.
 
 /** The id a strip should draw as active: none while a temp view owns the area. */
-export function shownActiveId(activeId: string | null, tempViewOpen: boolean): string | null {
+export function shownActiveId<T extends string>(
+	activeId: T | null,
+	tempViewOpen: boolean,
+): T | null {
 	return tempViewOpen ? null : activeId;
 }
 
 /** Selecting a harness in `roomId` closes the picker only if it is open for that room. */
-export function pickerAfterHarnessSelect(showPicker: string | null, roomId: string): string | null {
+export function pickerAfterHarnessSelect<T extends string>(
+	showPicker: T | null,
+	roomId: T,
+): T | null {
 	return showPicker === roomId ? null : showPicker;
 }

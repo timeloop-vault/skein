@@ -18,6 +18,7 @@
 // in the Live Context store to say which harness wrote each one.
 
 import { invoke } from "@tauri-apps/api/core";
+import { type RoomKey, splitRoomKey } from "../daemonKeys.ts";
 import { type DiffHunk, normalizeStructuredPatch, parseUnifiedDiff } from "./diff.ts";
 import { inputFilePath, obj, parsePayload, str } from "./payload.ts";
 import type { HarnessAction } from "./store.ts";
@@ -56,14 +57,14 @@ export interface PendingFile {
 /// Advance the baseline. `path` undefined accepts every pending file in
 /// the room; `hunks` empty accepts the whole file. Never writes to disk.
 export const acceptReview = (
-	roomId: string,
+	room: RoomKey,
 	cwd: string,
 	path: string | undefined,
 	hunks: ReviewHunk[],
 	contentHash: string | undefined,
 ): Promise<number> =>
 	invoke<number>("review_accept", {
-		roomId,
+		...splitRoomKey(room),
 		cwd,
 		path: path ?? null,
 		hunks,
@@ -73,14 +74,14 @@ export const acceptReview = (
 /// Put the working tree back to the baseline. `hunks` empty rejects the
 /// whole file. There is deliberately no reject-all.
 export const rejectReview = (
-	roomId: string,
+	room: RoomKey,
 	cwd: string,
 	path: string,
 	hunks: ReviewHunk[],
 	contentHash: string | undefined,
 ): Promise<void> =>
 	invoke<void>("review_reject", {
-		roomId,
+		...splitRoomKey(room),
 		cwd,
 		path,
 		hunks,

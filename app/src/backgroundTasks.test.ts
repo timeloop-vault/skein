@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { backgroundTasks, deadlineOf } from "./backgroundTasks.ts";
 import { resetPhaseMirror } from "./phaseMirror.ts";
-import { mirrorForget, mirrorSet, taskEntry } from "./phaseTestSupport.ts";
+import { hk, mirrorForget, mirrorSet, taskEntry } from "./phaseTestSupport.ts";
 
 // #732: the registry is the daemon's; this is the read side over the mirror.
 
-const H = "h";
+const H = hk("h");
 const set = (...tasks: ReturnType<typeof taskEntry>[]) =>
 	mirrorSet(H, "running", {}, { backgroundTasks: tasks });
 
@@ -16,7 +16,7 @@ beforeEach(() => {
 describe("backgroundTasks (mirror read side)", () => {
 	it("is empty for an unknown harness, with a stable empty list", () => {
 		expect(backgroundTasks.live(H)).toEqual([]);
-		expect(backgroundTasks.live(H)).toBe(backgroundTasks.live("other"));
+		expect(backgroundTasks.live(H)).toBe(backgroundTasks.live(hk("other")));
 		expect(backgroundTasks.workingCount(H)).toBe(0);
 	});
 

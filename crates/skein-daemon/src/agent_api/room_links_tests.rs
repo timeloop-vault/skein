@@ -33,9 +33,12 @@ async fn list_rooms_carries_the_profile_scheme_link() {
     )
     .await
     .unwrap();
-    assert_eq!(out.rooms[0].url.as_deref(), Some("skein-dev://room/r1"));
+    assert_eq!(
+        out.rooms[0].url.as_deref(),
+        Some("skein-dev://room/r1?daemon=test-daemon")
+    );
     let v = serde_json::to_value(&out.rooms[0]).unwrap();
-    assert_eq!(v["url"], "skein-dev://room/r1");
+    assert_eq!(v["url"], "skein-dev://room/r1?daemon=test-daemon");
 }
 
 #[tokio::test]
@@ -49,13 +52,16 @@ async fn get_room_links_the_room_and_each_harness() {
     )
     .await
     .unwrap();
-    assert_eq!(out.url.as_deref(), Some("skein-dev://room/r1"));
+    assert_eq!(
+        out.url.as_deref(),
+        Some("skein-dev://room/r1?daemon=test-daemon")
+    );
     let urls: Vec<_> = out.harnesses.iter().map(|h| h.url.as_deref()).collect();
     assert_eq!(
         urls,
         [
-            Some("skein-dev://room/r1?harness=h1"),
-            Some("skein-dev://room/r1?harness=h2")
+            Some("skein-dev://room/r1?daemon=test-daemon&harness=h1"),
+            Some("skein-dev://room/r1?daemon=test-daemon&harness=h2")
         ]
     );
 }
@@ -70,8 +76,8 @@ async fn list_harnesses_links_each_harness() {
     assert_eq!(
         urls,
         [
-            Some("skein-local://room/r1?harness=h1"),
-            Some("skein-local://room/r1?harness=h2")
+            Some("skein-local://room/r1?daemon=test-daemon&harness=h1"),
+            Some("skein-local://room/r1?daemon=test-daemon&harness=h2")
         ]
     );
 }
@@ -126,13 +132,13 @@ async fn create_room_returns_room_and_harness_links() {
     .unwrap();
     assert_eq!(
         out.url.as_deref(),
-        Some(format!("skein-dev://room/{}", out.room_id).as_str())
+        Some(format!("skein-dev://room/{}?daemon=test-daemon", out.room_id).as_str())
     );
     assert_eq!(
         out.harness_url.as_deref(),
         Some(
             format!(
-                "skein-dev://room/{}?harness={}",
+                "skein-dev://room/{}?daemon=test-daemon&harness={}",
                 out.room_id, out.harness_id
             )
             .as_str()

@@ -2,6 +2,7 @@
 // one installed" (#491). No React, no invoke. Unknown input never raises a
 // notice: a false alarm costs more than a missed one.
 
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import type { ActivityPhase } from "./harnessActivityTypes.ts";
 
 export interface ParsedVersion {
@@ -125,8 +126,8 @@ export function shouldProbe(nowMs: number, lastProbeMs: number | null, inFlight:
 }
 
 export interface AutoRestartCandidate {
-	roomId: string;
-	harnessId: string;
+	room: RoomKey;
+	harness: HarnessKey;
 	notice: VersionNotice | null;
 	phase: ActivityPhase | null;
 	autoRestartedFor: string | null;
@@ -135,8 +136,8 @@ export interface AutoRestartCandidate {
 }
 
 export interface AutoRestartTarget {
-	roomId: string;
-	harnessId: string;
+	room: RoomKey;
+	harness: HarnessKey;
 	installed: string;
 }
 
@@ -159,7 +160,7 @@ export function autoRestartTargets(
 			nowMs,
 		});
 		if (action.kind === "restart" && c.notice) {
-			out.push({ roomId: c.roomId, harnessId: c.harnessId, installed: c.notice.installed });
+			out.push({ room: c.room, harness: c.harness, installed: c.notice.installed });
 		}
 	}
 	return out;

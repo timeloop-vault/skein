@@ -6,6 +6,7 @@
 // can use it without a second copy of the rules.
 
 import { invoke } from "@tauri-apps/api/core";
+import { type HarnessKey, splitHarnessKey } from "./daemonKeys.ts";
 import type { GateResult } from "./harnessInputGate.ts";
 
 export type GateMode = "send" | "insert";
@@ -18,12 +19,13 @@ type GateWire = { ok: true } | { ok: false; code: string; reason: string };
 /// time), so it reads as allowed; an `insert` has no later check, so it
 /// refuses.
 export async function checkGate(
-	harnessId: string,
+	key: HarnessKey,
 	body: string | null,
 	mode: GateMode,
 ): Promise<GateResult> {
 	try {
-		const wire = await invoke<GateWire>("harness_gate_check", { harnessId, body, mode });
+		const { daemon, harnessId } = splitHarnessKey(key);
+		const wire = await invoke<GateWire>("harness_gate_check", { daemon, harnessId, body, mode });
 		return wire.ok ? { ok: true } : { ok: false, reason: wire.reason, code: wire.code };
 	} catch {
 		return mode === "send"

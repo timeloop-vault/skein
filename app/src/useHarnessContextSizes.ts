@@ -1,5 +1,5 @@
 // Harness context sizes (#368). `useHarnessContextSizes(rooms)` is mounted
-// once (App) and keeps a module-level store, keyed by harness id, current for
+// once (App) and keeps a module-level store, keyed by harness key, current for
 // every claude/opencode harness in the open rooms. Popovers read it through
 // `getHarnessContextSize` / `subscribeContextSizes` (imperative) or
 // `useHarnessContextSize` (React). A harness with no value has no entry,
@@ -9,18 +9,24 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { applyResponse, CONTEXT_SIZE_KINDS, type ContextSizeRow } from "./contextSize.ts";
+import {
+	type DaemonId,
+	type HarnessKey,
+	harnessKeyOfEvent,
+	splitHarnessKey,
+} from "./daemonKeys.ts";
 import type { Room } from "./types.ts";
 
-let sizes: ReadonlyMap<string, number> = new Map();
+let sizes: ReadonlyMap<HarnessKey, number> = new Map();
 // The harness ids tracked by the latest render; a response is checked against
 // THIS, not against the set its request was made with.
-let tracked: ReadonlySet<string> = new Set();
+let tracked: ReadonlySet<HarnessKey> = new Set();
 // Newest request sequence issued per harness id (see applyResponse).
-const latestSeq = new Map<string, number>();
+const latestSeq = new Map<HarnessKey, number>();
 let seqCounter = 0;
 const listeners = new Set<() => void>();
 
-function commit(next: ReadonlyMap<string, number>): void {
+function commit(next: ReadonlyMap<HarnessKey, number>): void {
 	if (next === sizes) return;
 	sizes = next;
 	for (const l of listeners) l();
@@ -35,11 +41,11 @@ export function subscribeContextSizes(cb: () => void): () => void {
 }
 
 /** This harness's latest-turn context size, or undefined when unknown. */
-export function getHarnessContextSize(harnessId: string): number | undefined {
+export function getHarnessContextSize(harnessId: HarnessKey): number | undefined {
 	return sizes.get(harnessId);
 }
 
-export function useHarnessContextSize(harnessId: string): number | undefined {
+export function useHarnessContextSize(harnessId: HarnessKey): number | undefined {
 	return useSyncExternalStore(subscribeContextSizes, () => sizes.get(harnessId));
 }
 
@@ -51,36 +57,54 @@ export function useHarnessContextSize(harnessId: string): number | undefined {
 // An invoke failure likewise keeps a previously shown value rather than
 // clearing it: a transient db error should not blank the UI, and a harness
 // never shows 0 for a missing value.
-async function refresh(harnessIds: string[]): Promise<void> {
-	const issued = new Map<string, number>();
-	for (const id of harnessIds) {
-		const seq = ++seqCounter;
-		latestSeq.set(id, seq);
-		issued.set(id, seq);
+async function refresh(keys: HarnessKey[]): Promise<void> {
+	// One request per daemon: the db is the daemon's, and its ids are bare.
+	const byDaemon = new Map<DaemonId, { keys: HarnessKey[]; ids: string[] }>();
+	for (const key of keys) {
+		const { daemon, harnessId } = splitHarnessKey(key);
+		const group = byDaemon.get(daemon) ?? { keys: [], ids: [] };
+		group.keys.push(key);
+		group.ids.push(harnessId);
+		byDaemon.set(daemon, group);
 	}
-	try {
-		const rows = await invoke<ContextSizeRow[]>("db_harness_context_sizes", { harnessIds });
-		commit(applyResponse(sizes, latestSeq, issued, tracked, rows));
-	} catch (err) {
-		console.warn("[skein] db_harness_context_sizes failed:", err);
-	}
+	await Promise.all(
+		[...byDaemon].map(async ([daemon, group]) => {
+			const issued = new Map<HarnessKey, number>();
+			for (const key of group.keys) {
+				const seq = ++seqCounter;
+				latestSeq.set(key, seq);
+				issued.set(key, seq);
+			}
+			try {
+				const rows = await invoke<ContextSizeRow[]>("db_harness_context_sizes", {
+					daemon,
+					harnessIds: group.ids,
+				});
+				commit(applyResponse(daemon, sizes, latestSeq, issued, tracked, rows));
+			} catch (err) {
+				console.warn("[skein] db_harness_context_sizes failed:", err);
+			}
+		}),
+	);
 }
 
 interface ActionEvent {
+	/** The daemon that wrote the row (#986). */
+	daemon?: string | null;
 	harnessId: string;
 	kind: string;
 }
 
 /** Mount once with the open rooms. */
 export function useHarnessContextSizes(rooms: readonly Room[]): void {
-	// JSON of the tracked harness ids: ids may contain any character, so no
+	// JSON of the tracked harness keys: ids may contain any character, so no
 	// delimiter scheme; a stable primitive to key effects on.
 	const key = JSON.stringify(
 		rooms.flatMap((r) =>
-			r.harnesses.filter((h) => CONTEXT_SIZE_KINDS.has(h.kind)).map((h) => h.id),
+			r.harnesses.filter((h) => CONTEXT_SIZE_KINDS.has(h.kind)).map((h) => h.key),
 		),
 	);
-	const ids = useMemo(() => JSON.parse(key) as string[], [key]);
+	const ids = useMemo(() => JSON.parse(key) as HarnessKey[], [key]);
 
 	useEffect(() => {
 		tracked = new Set(ids);
@@ -92,7 +116,9 @@ export function useHarnessContextSizes(rooms: readonly Room[]): void {
 	useEffect(() => {
 		const unlisten = listen<ActionEvent>("harness-action", (e) => {
 			const a = e.payload;
-			if (a.kind === "turn_cost" && tracked.has(a.harnessId)) void refresh([a.harnessId]);
+			if (a.kind !== "turn_cost") return;
+			const hk = harnessKeyOfEvent("harness-action event", a.daemon, a.harnessId);
+			if (hk !== null && tracked.has(hk)) void refresh([hk]);
 		});
 		return () => {
 			void unlisten.then((f) => f());

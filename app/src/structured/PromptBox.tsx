@@ -3,6 +3,7 @@
 // out when the turn ends, see heldPrompt.ts).
 
 import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
+import type { HarnessKey } from "../daemonKeys.ts";
 import { useHarnessActivity } from "../useHarnessActivity.ts";
 import { cancelStructuredTurn } from "./api.ts";
 import { isSlashInput, slashMatches } from "./promptLogic.ts";
@@ -12,15 +13,15 @@ import { usePromptHold } from "./usePromptHold.ts";
 import "./prompt.css";
 
 interface Props {
-	harnessId: string;
+	harnessKey: HarnessKey;
 	state: TranscriptState;
 }
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-export const PromptBox = ({ harnessId, state }: Props) => {
-	const phase = useHarnessActivity(harnessId)?.phase;
-	const hold = usePromptHold(harnessId, state.turnActive, state.lastStopReason, phase);
+export const PromptBox = ({ harnessKey, state }: Props) => {
+	const phase = useHarnessActivity(harnessKey)?.phase;
+	const hold = usePromptHold(harnessKey, state.turnActive, state.lastStopReason, phase);
 	const [popClosed, setPopClosed] = useState(false);
 	const [active, setActive] = useState(0);
 	const [cancelError, setCancelError] = useState<string | null>(null);
@@ -59,7 +60,7 @@ export const PromptBox = ({ harnessId, state }: Props) => {
 	};
 	const cancel = () => {
 		setCancelError(null);
-		cancelStructuredTurn(harnessId).catch((e: unknown) => setCancelError(errText(e)));
+		cancelStructuredTurn(harnessKey).catch((e: unknown) => setCancelError(errText(e)));
 	};
 
 	const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {

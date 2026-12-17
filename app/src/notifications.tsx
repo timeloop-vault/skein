@@ -2,6 +2,7 @@ import { sendNotification } from "@choochmeque/tauri-plugin-notifications-api";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef } from "react";
 import { HChip } from "./components.tsx";
+import type { OsNotifyTarget } from "./osNotifyClick.ts";
 import { isWindows } from "./shortcuts.ts";
 import type { ToastEntry } from "./toastStack.ts";
 import { toastRemainingMs } from "./toastStack.ts";
@@ -43,16 +44,17 @@ let osNotifyId = 0;
 /// id → where-to-jump, populated at send time and consumed on click.
 /// Bounded so a long-running session can't grow it unboundedly; ids are
 /// monotonic so the oldest insertion is the first key.
-export const osNotifyTargets = new Map<number, { roomId: string; harnessId: string }>();
+export const osNotifyTargets = new Map<number, OsNotifyTarget>();
 const OS_NOTIFY_TARGETS_MAX = 100;
 /// `extra` rides along as the notification's payload and comes back via
 /// `onNotificationClicked` so a click can jump to the harness that fired
 /// it (#118). Values must be strings (the click data is Record<string,
-/// string>).
+/// string). #986: the target names its daemon, since two daemons can hold the
+/// same room and harness ids.
 export const enqueueOsNotification = (
 	title: string,
 	body: string,
-	extra?: { roomId: string; harnessId: string },
+	extra?: OsNotifyTarget,
 ): void => {
 	osNotifyId = (osNotifyId + 1) % 0x7fff_ffff;
 	const id = osNotifyId;
@@ -77,10 +79,11 @@ export const enqueueOsNotification = (
 			// own command instead, which wires up a real click.
 			if (isWindows) {
 				if (!extra) {
-					console.warn("[skein] os_notify_show skipped: no roomId/harnessId (#294)");
+					console.warn("[skein] os_notify_show skipped: no daemon/roomId/harnessId (#294)");
 					return undefined;
 				}
 				return invoke("os_notify_show", {
+					daemon: extra.daemon,
 					roomId: extra.roomId,
 					harnessId: extra.harnessId,
 					title,

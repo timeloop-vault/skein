@@ -11,17 +11,20 @@ import {
 	useCallback,
 	useEffect,
 } from "react";
+import type { DaemonId } from "./daemonKeys.ts";
 import { hydrateFailure } from "./hydrateFailure.ts";
 import { pickBootRoom } from "./lastActiveRoom.ts";
 import { loadLastActiveRoom } from "./prefs.ts";
+import { resolveLocalDaemonId } from "./resolveLocalDaemonId.ts";
 import { gatedRooms } from "./roomGate.ts";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 import type { DbLoadOutcome } from "./roomsStoreProbe.ts";
 import type { Room } from "./types.ts";
 import { useRoomsProjection } from "./useRoomsProjection.ts";
 
 export interface RoomsHydrateDeps {
 	setRooms: Dispatch<SetStateAction<Room[]>>;
-	setActiveRoomId: Dispatch<SetStateAction<string>>;
+	setActiveRoomId: Dispatch<SetStateAction<ActiveRoomKey>>;
 	setLoaded: Dispatch<SetStateAction<boolean>>;
 	setLoadFailed: Dispatch<SetStateAction<string | null>>;
 	setQuarantinedCount: Dispatch<SetStateAction<number>>;
@@ -44,11 +47,32 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 	// #758 batch 5: rooms state = the load + the daemon's change events.
 	const { beginHydrate, finishHydrate, flushRoomsSave } = useRoomsProjection({ setRooms });
 	const hydrateRooms = useCallback(() => {
-		// Buffer room events until the rooms are installed; finishHydrate
-		// replays the ones the load does not already cover.
-		beginHydrate();
-		invoke<DbLoadOutcome>("db_load_rooms")
-			.then(({ rooms: rows, skipped, backupRooms, seq }) => {
+		// The local id first, then begin, then the load: events are queued only
+		// from `begin` on, and the snapshot is taken after it, so it covers
+		// anything that arrived earlier (which the projection dropped).
+		// Failure UX as before #986: with no id the load is still called, so a
+		// daemon that is down fails with the same message and retry card.
+		const loadWithId = async (): Promise<{ outcome: DbLoadOutcome; localId: DaemonId }> => {
+			let localId: DaemonId | null = null;
+			try {
+				localId = await resolveLocalDaemonId();
+			} catch (err) {
+				console.warn("[skein] local daemon id not resolved before the load:", err);
+			}
+			if (localId !== null) beginHydrate(localId);
+			// No `daemon` argument: none means the local daemon (#985).
+			const outcome = await invoke<DbLoadOutcome>("db_load_rooms");
+			if (localId === null) {
+				// The load worked without an id; ask once more, never install
+				// rooms without one (resolve throws a clear message).
+				localId = await resolveLocalDaemonId();
+				beginHydrate(localId);
+				return { outcome: await invoke<DbLoadOutcome>("db_load_rooms"), localId };
+			}
+			return { outcome, localId };
+		};
+		loadWithId()
+			.then(({ outcome: { rooms: rows, skipped, backupRooms, seq }, localId }) => {
 				hydratedOnceRef.current = true;
 				// Clear any failure from a concurrent sibling call —
 				// success wins, and a stale loadFailed would keep
@@ -72,9 +96,10 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 				// folder or another repo never mounts a harness and the webview
 				// probes nothing. Rooms may also have been created while we
 				// loaded; finishHydrate folds those in.
-				const installed = finishHydrate(rows, seq);
+				const update = finishHydrate(localId, rows, seq);
+				const installed = update([]);
 				if (installed.length > 0) {
-					setRooms(installed);
+					setRooms(update);
 					// #767: the room last used, else the first *active* one;
 					// archived and gated rooms aren't the boot-time selection.
 					const { missing, mismatched } = gatedRooms(installed);

@@ -11,6 +11,7 @@
 //     when the pane registers (latest wins).
 
 import { invoke } from "@tauri-apps/api/core";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import type { Harness, Room } from "./types.ts";
 
 /** What a mounted FilesBody implements. `rel` is "/"-separated, relative to
@@ -19,11 +20,11 @@ export interface FilesPaneApi {
 	openPath(rel: string): void;
 }
 
-const panes = new Map<string, FilesPaneApi>();
-const pending = new Map<string, string>();
+const panes = new Map<HarnessKey, FilesPaneApi>();
+const pending = new Map<HarnessKey, string>();
 
 /** Register a mounted pane; consumes a pending open for it. Returns a disposer. */
-export function registerFilesPane(harnessId: string, api: FilesPaneApi): () => void {
+export function registerFilesPane(harnessId: HarnessKey, api: FilesPaneApi): () => void {
 	panes.set(harnessId, api);
 	const queued = pending.get(harnessId);
 	if (queued !== undefined) {
@@ -37,7 +38,7 @@ export function registerFilesPane(harnessId: string, api: FilesPaneApi): () => v
 
 /** Open `rel` in the harness's pane now, or park it until the pane mounts
  *  (latest wins). */
-export function requestFilesOpen(harnessId: string, rel: string): void {
+export function requestFilesOpen(harnessId: HarnessKey, rel: string): void {
 	const pane = panes.get(harnessId);
 	if (pane) pane.openPath(rel);
 	else pending.set(harnessId, rel);
@@ -80,9 +81,9 @@ export function leafOfRel(rel: string): string {
 
 export interface OpenInFilesHandler {
 	/** The room's folder, read from live rooms state. */
-	rootOf(roomId: string): string | undefined;
+	rootOf(roomId: RoomKey): string | undefined;
 	/** Find/create the room's Files harness, focus it, hand it `rel`. */
-	open(roomId: string, rel: string): Promise<boolean>;
+	open(roomId: RoomKey, rel: string): Promise<boolean>;
 }
 let handler: OpenInFilesHandler | null = null;
 
@@ -95,7 +96,7 @@ export function setOpenInFilesHandler(h: OpenInFilesHandler | null): void {
  *  one if needed) and focus it. Resolves true once handed to a Files
  *  harness, false when the caller should open it externally: not a file
  *  inside the room folder, no room/cwd, or no handler. */
-export async function openInRoomFiles(roomId: string, absPath: string): Promise<boolean> {
+export async function openInRoomFiles(roomId: RoomKey, absPath: string): Promise<boolean> {
 	if (!handler) return false;
 	const h = handler;
 	const root = h.rootOf(roomId);

@@ -4,6 +4,7 @@
 // the document, and nothing is fetched from the network.
 
 import { invoke } from "@tauri-apps/api/core";
+import type { DaemonId } from "../daemonKeys.ts";
 import { describeImageError, imageMime, isImagePath } from "../imageFiles.ts";
 
 /** Blob URLs per absolute path, for the life of one open file. */
@@ -12,10 +13,13 @@ export class ImageUrlCache {
 	private readonly urls = new Set<string>();
 	private disposed = false;
 
+	/** `daemon` is the host of the room's files (#986). */
+	constructor(private readonly daemon: DaemonId) {}
+
 	get(path: string): Promise<string> {
 		let p = this.entries.get(path);
 		if (!p) {
-			p = invoke<ArrayBuffer>("read_image_bytes", { path }).then((buf) => {
+			p = invoke<ArrayBuffer>("read_image_bytes", { daemon: this.daemon, path }).then((buf) => {
 				const url = URL.createObjectURL(
 					new Blob([buf], { type: imageMime(path) ?? "application/octet-stream" }),
 				);

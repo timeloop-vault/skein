@@ -5,6 +5,7 @@
 
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { DaemonId } from "../daemonKeys.ts";
 import type { DocStore } from "./docStore.ts";
 import { decideLinkAction, type MdClickAction, samePath } from "./mdActions.ts";
 import { hydrateImages, ImageUrlCache } from "./mdImages.ts";
@@ -16,6 +17,8 @@ import "./MarkdownPreview.css";
 const TYPING_DEBOUNCE_MS = 150;
 
 interface MarkdownPreviewProps {
+	/** The daemon the room's files live on (#986); it reads the images. */
+	daemon: DaemonId;
 	/** Absolute path of the active Markdown buffer. */
 	path: string;
 	/** The room's folder, which scopes links and images. */
@@ -38,7 +41,7 @@ function scrollToAnchor(root: HTMLElement, slug: string): void {
 
 const leaf = (p: string): string => p.split(/[/\\]/).pop() ?? p;
 
-export const MarkdownPreview = ({ path, cwd, store, onOpenFile }: MarkdownPreviewProps) => {
+export const MarkdownPreview = ({ daemon, path, cwd, store, onOpenFile }: MarkdownPreviewProps) => {
 	const rootRef = useRef<HTMLDivElement | null>(null);
 	const version = useSyncExternalStore(store.subscribe, store.getVersion);
 	const cacheRef = useRef<{ path: string; cache: ImageUrlCache } | null>(null);
@@ -77,7 +80,7 @@ export const MarkdownPreview = ({ path, cwd, store, onOpenFile }: MarkdownPrevie
 			let entry = cacheRef.current;
 			if (!entry || entry.path !== path) {
 				entry?.cache.dispose();
-				entry = { path, cache: new ImageUrlCache() };
+				entry = { path, cache: new ImageUrlCache(daemon) };
 				cacheRef.current = entry;
 			}
 			renderedPathRef.current = path;

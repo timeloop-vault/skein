@@ -3,6 +3,7 @@
 // in the webview). Fire-and-forget: the mirror never waits on the answer.
 
 import { invoke } from "@tauri-apps/api/core";
+import { type HarnessKey, splitHarnessKey } from "./daemonKeys.ts";
 
 export type RestartSource = "user-restart" | "version-auto-restart";
 
@@ -16,9 +17,10 @@ export type PhaseInput =
 	/// The user (or the version auto-restart) asked to restart the harness.
 	| { kind: "restartRequested"; source: RestartSource };
 
-export function sendPhaseInput(harnessId: string, input: PhaseInput): void {
+export function sendPhaseInput(key: HarnessKey, input: PhaseInput): void {
 	try {
-		void invoke("harness_phase_input", { harnessId, input }).catch((e: unknown) => {
+		const { daemon, harnessId } = splitHarnessKey(key);
+		void invoke("harness_phase_input", { daemon, harnessId, input }).catch((e: unknown) => {
 			console.debug("[skein] harness_phase_input failed", e);
 		});
 	} catch (e) {

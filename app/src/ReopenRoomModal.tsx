@@ -20,6 +20,8 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { confirmDialog } from "./confirmDialog.ts";
+import type { RoomKey } from "./daemonKeys.ts";
+import { closedLabel } from "./reopenLabels.ts";
 import {
 	click,
 	emptySelection,
@@ -43,15 +45,15 @@ interface ReopenRoomModalProps {
 	// attribution to a display name — the closing room is very often
 	// still active (a planning room), so `rooms` above isn't enough.
 	allRooms: Room[];
-	onReopen: (id: string) => void;
+	onReopen: (key: RoomKey) => void;
 	// #89: permanently remove archived rooms from state (and, via the
 	// delete room command, from the DB).
-	onDelete: (ids: readonly string[]) => void;
+	onDelete: (keys: readonly RoomKey[]) => void;
 	// #89: re-insert rooms dropped by `onDelete`, for the undo window.
 	onRestore: (rooms: Room[]) => void;
 	// #417: hide from the list without deleting; reversible via Show retired.
-	onRetire: (ids: readonly string[]) => void;
-	onUnretire: (ids: readonly string[]) => void;
+	onRetire: (keys: readonly RoomKey[]) => void;
+	onUnretire: (keys: readonly RoomKey[]) => void;
 	onClose: () => void;
 }
 
@@ -62,29 +64,6 @@ interface PendingUndo {
 
 // How long the "Deleted X · Undo" affordance stays around after an action.
 const UNDO_MS = 5_000;
-
-const formatClosed = (ms: number): string => {
-	const diff = Date.now() - ms;
-	if (diff < 60_000) return "just now";
-	if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} min ago`;
-	if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} h ago`;
-	if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)} d ago`;
-	return new Date(ms).toLocaleDateString();
-};
-
-// #411: "3 h ago" or, when the `close_room` agent verb closed it,
-// "3 h ago · closed by <room>". Folded into one string (rather than a
-// separate element) so the existing two-child `.meta` row's
-// `space-between` layout doesn't need to change for a third. Falls
-// back to the bare id if the closing room itself is gone (deleted
-// forever since).
-const closedLabel = (room: Room, allRooms: Room[]): string => {
-	if (!room.archived) return "";
-	const age = formatClosed(room.archived);
-	if (!room.closedBy) return age;
-	const name = allRooms.find((r) => r.id === room.closedBy?.roomId)?.name ?? room.closedBy.roomId;
-	return `${age} · closed by ${name}`;
-};
 
 const noun = (n: number): string => `${n} room${n === 1 ? "" : "s"}`;
 
@@ -128,7 +107,7 @@ export const ReopenRoomModal = ({
 		() => visibleArchived(rooms, query, showRetired),
 		[rooms, query, showRetired],
 	);
-	const ids = useMemo(() => filtered.map((r) => r.id), [filtered]);
+	const ids = useMemo(() => filtered.map((r) => r.key), [filtered]);
 
 	// Keep the cursor in range and the selection to visible rows as the
 	// filter / Show retired / the room list change.
@@ -146,7 +125,7 @@ export const ReopenRoomModal = ({
 	const cursorRoom = filtered[selectedIdx];
 	// What a toolbar action / shortcut acts on: the selection, else the cursor row.
 	const targets: Room[] =
-		sel.ids.size > 0 ? filtered.filter((r) => sel.ids.has(r.id)) : cursorRoom ? [cursorRoom] : [];
+		sel.ids.size > 0 ? filtered.filter((r) => sel.ids.has(r.key)) : cursorRoom ? [cursorRoom] : [];
 	const retirable = targets.filter((r) => r.retired === undefined);
 
 	const offerUndo = (next: PendingUndo) => {
@@ -170,7 +149,7 @@ export const ReopenRoomModal = ({
 	const retire = (list: Room[]) => {
 		const rs = list.filter((r) => r.retired === undefined);
 		if (rs.length === 0) return;
-		const rIds = rs.map((r) => r.id);
+		const rIds = rs.map((r) => r.key);
 		onRetire(rIds);
 		offerUndo({ message: `Retired ${noun(rs.length)}`, run: () => onUnretire(rIds) });
 	};
@@ -198,7 +177,7 @@ export const ReopenRoomModal = ({
 			}
 			if (!ok) return;
 		}
-		onDelete(list.map((r) => r.id));
+		onDelete(list.map((r) => r.key));
 		offerUndo({
 			message: list.length === 1 ? `Deleted “${list[0]?.name}”` : `Deleted ${noun(list.length)}`,
 			run: () => onRestore(list),
@@ -207,13 +186,13 @@ export const ReopenRoomModal = ({
 	};
 
 	const activate = (r: Room) => {
-		if (r.retired !== undefined) onUnretire([r.id]);
-		else onReopen(r.id);
+		if (r.retired !== undefined) onUnretire([r.key]);
+		else onReopen(r.key);
 	};
 
 	// Shift-extend needs an anchor; with none yet, start from the cursor row.
 	const extend = (id: string): Selection => {
-		const base = sel.anchor === null && cursorRoom ? click(sel, cursorRoom.id) : sel;
+		const base = sel.anchor === null && cursorRoom ? click(sel, cursorRoom.key) : sel;
 		return extendTo(base, ids, id);
 	};
 
@@ -337,14 +316,14 @@ export const ReopenRoomModal = ({
 						const retired = r.retired !== undefined;
 						return (
 							<div
-								key={r.id}
+								key={r.key}
 								ref={i === selectedIdx ? selectedRef : null}
-								className={`sk-archived-row ${i === selectedIdx ? "selected" : ""} ${sel.ids.has(r.id) ? "checked" : ""} ${retired ? "retired" : ""}`}
+								className={`sk-archived-row ${i === selectedIdx ? "selected" : ""} ${sel.ids.has(r.key) ? "checked" : ""} ${retired ? "retired" : ""}`}
 							>
 								<button
 									type="button"
 									className="sk-archived-open"
-									onClick={(e) => onRowClick(e, i, r.id)}
+									onClick={(e) => onRowClick(e, i, r.key)}
 									onDoubleClick={() => activate(r)}
 								>
 									<div className="top">

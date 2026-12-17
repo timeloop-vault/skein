@@ -10,9 +10,11 @@ import {
 	createDaemonStateStore,
 	DAEMON_STATE_EVENT,
 	type DaemonState,
+	type DaemonStatePayload,
 	decideDaemon,
 } from "./daemonState.ts";
 import { filesRegistry } from "./filesRegistry.ts";
+import { localDaemonStore } from "./localDaemon.ts";
 
 export const daemonStateStore = createDaemonStateStore();
 
@@ -48,8 +50,13 @@ export function startDaemonStateMirror(): void {
 	});
 	void (async () => {
 		try {
-			await listen<DaemonState>(DAEMON_STATE_EVENT, (e) => daemonStateStore.event(e.payload));
-			daemonStateStore.snapshot(await invoke<DaemonState>("daemon_state"));
+			await listen<DaemonStatePayload>(DAEMON_STATE_EVENT, (e) => {
+				if (e.payload.isLocal) localDaemonStore.note(e.payload.daemonId);
+				daemonStateStore.event(e.payload);
+			});
+			const snap = await invoke<DaemonStatePayload>("daemon_state");
+			if (snap.isLocal) localDaemonStore.note(snap.daemonId);
+			daemonStateStore.snapshot(snap);
 		} catch (e) {
 			console.error("[skein] daemon state mirror failed to start", e);
 		}

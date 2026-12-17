@@ -3,6 +3,7 @@
 // place: `apply`, when an event moves the state into `sending`.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { HarnessKey } from "../daemonKeys.ts";
 import { sendPrompt } from "../harnessInputSend.ts";
 import { emptyHeld, type HeldEvent, type HeldState, reduceHeld, shouldSend } from "./heldPrompt.ts";
 import { isSafePhase, turnEnd } from "./promptLogic.ts";
@@ -20,7 +21,7 @@ export interface PromptHold {
 }
 
 export function usePromptHold(
-	harnessId: string,
+	harnessKey: HarnessKey,
 	turnActive: boolean,
 	lastStopReason: string | null,
 	phase: string | undefined,
@@ -46,7 +47,7 @@ export function usePromptHold(
 				);
 			}
 			if (shouldSend(prev, next)) {
-				sendPrompt(harnessId, next.text)
+				sendPrompt(harnessKey, next.text)
 					.then((r) =>
 						apply(
 							r.ok
@@ -63,7 +64,7 @@ export function usePromptHold(
 					);
 			}
 		},
-		[harnessId],
+		[harnessKey],
 	);
 
 	// The turn ended in the stream: send what was queued (or keep it as a draft).

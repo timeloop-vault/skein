@@ -1,5 +1,6 @@
 import type { MutableRefObject } from "react";
 import { envProfileState, setActiveEnvProfile } from "./envProfileStore.ts";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 import { spawnedProfile } from "./spawnedEnvProfile.ts";
 import { countStaleHarnesses, switchToastMessage } from "./staleProfiles.ts";
 import type { Room } from "./types.ts";
@@ -12,7 +13,7 @@ type PushToast = ReturnType<typeof useHarnessNotifications>["pushToast"];
 // their env until restarted.
 export function useEnvProfileSwitch(
 	roomsRef: MutableRefObject<Room[]>,
-	activeRoomId: string,
+	activeRoomId: ActiveRoomKey,
 	pushToast: PushToast,
 ) {
 	return (name: string | null) => {
@@ -21,14 +22,14 @@ export function useEnvProfileSwitch(
 				const { names, active, loaded } = envProfileState();
 				if (!loaded) return;
 				const rooms = roomsRef.current.filter((r) => !r.archived);
-				const owner = rooms.find((r) => r.id === activeRoomId);
+				const owner = rooms.find((r) => r.key === activeRoomId);
 				const harness = owner?.harnesses.find((h) => h.id === owner.activeHarnessId);
 				if (!owner || !harness) return;
 				const stale = countStaleHarnesses(rooms, active, names, spawnedProfile);
 				pushToast({
 					id: `t_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-					roomId: owner.id,
-					harnessId: harness.id,
+					room: owner.key,
+					harness: harness.key,
 					kind: harness.kind,
 					roomName: owner.name,
 					harnessName: harness.name,
@@ -38,13 +39,13 @@ export function useEnvProfileSwitch(
 			})
 			.catch((err: unknown) => {
 				// The store is unchanged, so the chip still shows the truth; say why.
-				const owner = roomsRef.current.find((r) => r.id === activeRoomId);
+				const owner = roomsRef.current.find((r) => r.key === activeRoomId);
 				const harness = owner?.harnesses.find((h) => h.id === owner.activeHarnessId);
 				if (!owner || !harness) return;
 				pushToast({
 					id: `t_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-					roomId: owner.id,
-					harnessId: harness.id,
+					room: owner.key,
+					harness: harness.key,
 					kind: harness.kind,
 					roomName: owner.name,
 					harnessName: harness.name,

@@ -13,7 +13,7 @@ import "./ContextMarks.css";
 /** Amber chip on a harness tab, e.g. "162k"; renders nothing unless over. */
 export const ContextChip = ({ harness }: { harness: ContextHarnessRef }) => {
 	const over = useHarnessOverLimit(harness);
-	const size = useHarnessContextSize(harness.id);
+	const size = useHarnessContextSize(harness.key);
 	const limit = useHarnessContextLimit(harness.agent);
 	if (!over || size === undefined || limit === null) return null;
 	const text = `Context ${formatContextTokens(size)} is above your ${formatContextTokens(limit)} limit`;

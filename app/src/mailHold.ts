@@ -5,6 +5,7 @@
 // plain selector so a non-React view (#414) can read it too.
 
 import { useSyncExternalStore } from "react";
+import type { HarnessKey } from "./daemonKeys.ts";
 
 export interface MailHold {
 	held: boolean;
@@ -15,23 +16,23 @@ export interface MailHold {
 
 const NOT_HELD: MailHold = { held: false };
 
-const holds = new Map<string, MailHold>();
-const listeners = new Map<string, Set<() => void>>();
+const holds = new Map<HarnessKey, MailHold>();
+const listeners = new Map<HarnessKey, Set<() => void>>();
 
-const heldListeners = new Set<(harnessId: string, held: boolean) => void>();
+const heldListeners = new Set<(harnessId: HarnessKey, held: boolean) => void>();
 
-const emitHeld = (harnessId: string, held: boolean): void => {
+const emitHeld = (harnessId: HarnessKey, held: boolean): void => {
 	for (const cb of [...heldListeners]) cb(harnessId, held);
 };
 
-const emit = (harnessId: string): void => {
+const emit = (harnessId: HarnessKey): void => {
 	for (const cb of listeners.get(harnessId) ?? []) cb();
 };
 
 export const mailHold = {
 	/// Record whether mail is held. Not held drops the entry (and any
 	/// releaseRefusal). No emit when nothing changed.
-	set(harnessId: string, held: boolean): void {
+	set(harnessId: HarnessKey, held: boolean): void {
 		const cur = holds.get(harnessId);
 		if (!held) {
 			if (!cur) return;
@@ -46,7 +47,7 @@ export const mailHold = {
 
 	/// `cb(id, held)` whenever a harness's held flag turns true or false
 	/// (not for a releaseRefusal-only change). Returns an unsubscribe.
-	subscribeHeld(cb: (harnessId: string, held: boolean) => void): () => void {
+	subscribeHeld(cb: (harnessId: HarnessKey, held: boolean) => void): () => void {
 		heldListeners.add(cb);
 		return () => {
 			heldListeners.delete(cb);
@@ -55,25 +56,25 @@ export const mailHold = {
 
 	/// Record why a deliver-now attempt was refused (kept on the entry,
 	/// held or not, until the next check that finds nothing held).
-	setReleaseRefusal(harnessId: string, reason: string): void {
+	setReleaseRefusal(harnessId: HarnessKey, reason: string): void {
 		const cur = holds.get(harnessId);
 		if (cur?.releaseRefusal === reason) return;
 		holds.set(harnessId, { held: cur?.held ?? false, releaseRefusal: reason });
 		emit(harnessId);
 	},
 
-	forget(harnessId: string): void {
+	forget(harnessId: HarnessKey): void {
 		const cur = holds.get(harnessId);
 		if (!holds.delete(harnessId)) return;
 		emit(harnessId);
 		if (cur?.held) emitHeld(harnessId, false);
 	},
 
-	get(harnessId: string): MailHold {
+	get(harnessId: HarnessKey): MailHold {
 		return holds.get(harnessId) ?? NOT_HELD;
 	},
 
-	subscribe(harnessId: string, cb: () => void): () => void {
+	subscribe(harnessId: HarnessKey, cb: () => void): () => void {
 		let set = listeners.get(harnessId);
 		if (!set) {
 			set = new Set();
@@ -89,7 +90,7 @@ export const mailHold = {
 	},
 };
 
-export function useMailHold(harnessId: string): MailHold {
+export function useMailHold(harnessId: HarnessKey): MailHold {
 	return useSyncExternalStore(
 		(cb) => mailHold.subscribe(harnessId, cb),
 		() => mailHold.get(harnessId),

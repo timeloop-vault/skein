@@ -17,7 +17,7 @@ interface Props {
 }
 
 export const StructuredView = ({ room, harness, visible }: Props) => {
-	const { state, error } = useStructuredTranscript(harness.id);
+	const { state, error } = useStructuredTranscript(harness.key);
 	return (
 		<div className="sv-view" data-visible={visible} data-room={room.id}>
 			<div className="sv-header-slot">
@@ -30,8 +30,8 @@ export const StructuredView = ({ room, harness, visible }: Props) => {
 				visible={visible}
 			/>
 			<div className="sv-dock-slot">
-				<PermissionDock harnessId={harness.id} />
-				<PromptBox harnessId={harness.id} state={state} />
+				<PermissionDock harness={harness.key} />
+				<PromptBox harnessKey={harness.key} state={state} />
 			</div>
 		</div>
 	);

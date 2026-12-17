@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { BackgroundTaskEntry } from "./backgroundTasks.ts";
+import { splitHarnessKey } from "./daemonKeys.ts";
 import type { ActivityPhase, HarnessActivity } from "./harnessActivityTypes.ts";
+import { hk } from "./phaseTestSupport.ts";
 import {
 	BREAKDOWN_MAX_ROWS,
 	BREAKDOWN_MAX_SUBAGENTS,
@@ -36,6 +38,7 @@ const phaseActivity = (
 ): HarnessActivity => activity({ phase, ...over });
 
 const harness = (over: Partial<BreakdownHarnessInput> & { id: string }): BreakdownHarnessInput => ({
+	key: hk(over.id),
 	kind: "claude",
 	name: over.id,
 	...over,
@@ -57,11 +60,11 @@ const makeDeps = (
 	tasksById: Record<string, readonly BackgroundTaskEntry[]> = {},
 	workingTaskCounts: Record<string, number> = {},
 ): BreakdownDeps => ({
-	backgroundTasks: (id) => tasksById[id] ?? [],
-	workingTaskCount: (id) => workingTaskCounts[id] ?? 0,
-	activity: (id) => activities[id] ?? null,
-	subagents: (id) => subagentsById[id] ?? [],
-	workingCount: (id) => workingCounts[id] ?? 0,
+	backgroundTasks: (k) => tasksById[splitHarnessKey(k).harnessId] ?? [],
+	workingTaskCount: (k) => workingTaskCounts[splitHarnessKey(k).harnessId] ?? 0,
+	activity: (k) => activities[splitHarnessKey(k).harnessId] ?? null,
+	subagents: (k) => subagentsById[splitHarnessKey(k).harnessId] ?? [],
+	workingCount: (k) => workingCounts[splitHarnessKey(k).harnessId] ?? 0,
 });
 
 const subagent = (over: Partial<SubagentEntry> & { agentId: string }): SubagentEntry => ({

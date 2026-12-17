@@ -8,7 +8,7 @@ import {
 	higherPriorityStatus,
 	statusLabel,
 } from "./harnessActivityLabels.ts";
-import { mkActivity } from "./phaseTestSupport.ts";
+import { hk, mkActivity } from "./phaseTestSupport.ts";
 
 describe("question wording (#912)", () => {
 	it("reads 'question' for a question permission, dropping the tool", () => {
@@ -270,25 +270,25 @@ describe("aggregateRoomStatus (#290)", () => {
 	});
 
 	it("returns idle when no harness in the room has an activity record", () => {
-		const refs = [{ id: "h_files" }, { id: "h_other" }];
+		const refs = [{ key: hk("h_files") }, { key: hk("h_other") }];
 		expect(aggregateRoomStatus(refs, () => undefined)).toBe("idle");
 	});
 
 	it("aggregates across a mix of recorded and unrecorded harnesses", () => {
-		const records = new Map([["a", mkActivity("running")]]);
-		const refs = [{ id: "h_files" }, { id: "a" }];
-		expect(aggregateRoomStatus(refs, (id) => records.get(id))).toBe("running");
+		const records = new Map([[hk("a"), mkActivity("running")]]);
+		const refs = [{ key: hk("h_files") }, { key: hk("a") }];
+		expect(aggregateRoomStatus(refs, (key) => records.get(key))).toBe("running");
 	});
 
 	it("downgrades waiting to idle with no pending notifications", () => {
-		const records = new Map([["a", mkActivity("waiting")]]);
-		const refs = [{ id: "a", pendingNotifications: 0 }];
-		expect(aggregateRoomStatus(refs, (id) => records.get(id))).toBe("idle");
+		const records = new Map([[hk("a"), mkActivity("waiting")]]);
+		const refs = [{ key: hk("a"), pendingNotifications: 0 }];
+		expect(aggregateRoomStatus(refs, (key) => records.get(key))).toBe("idle");
 	});
 
 	it("keeps waiting when notifications are pending", () => {
-		const records = new Map([["a", mkActivity("waiting")]]);
-		const refs = [{ id: "a", pendingNotifications: 1 }];
-		expect(aggregateRoomStatus(refs, (id) => records.get(id))).toBe("waiting");
+		const records = new Map([[hk("a"), mkActivity("waiting")]]);
+		const refs = [{ key: hk("a"), pendingNotifications: 1 }];
+		expect(aggregateRoomStatus(refs, (key) => records.get(key))).toBe("waiting");
 	});
 });

@@ -3,5 +3,10 @@
 
 export { LiveContext } from "./LiveContext.tsx";
 export { parsePayload } from "./payload.ts";
-export { ACTION_EVENT, type HarnessAction, useRoomActions } from "./store.ts";
+export {
+	ACTION_EVENT,
+	type HarnessAction,
+	type LiveHarnessAction,
+	useRoomActions,
+} from "./store.ts";
 export { apiErrorToastText } from "./toolRows.tsx";

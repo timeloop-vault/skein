@@ -4,7 +4,9 @@ const sent = vi.hoisted(() => ({ sendPhaseInput: vi.fn() }));
 vi.mock("./phaseInput.ts", () => ({ sendPhaseInput: sent.sendPhaseInput }));
 
 import type { AgentVerdict } from "./agents.ts";
+import { harnessKey } from "./daemonKeys.ts";
 import { agentResolves } from "./terminalSpawnAgent.ts";
+import { TEST_DAEMON } from "./testDaemon.ts";
 
 const run = async (
 	verdict: AgentVerdict,
@@ -17,7 +19,7 @@ const run = async (
 		agent: "agent" in over ? over.agent : "ghost",
 		cmdToSpawn: over.cmd ?? ["claude", "--agent", "ghost"],
 		harnessKind: "claude",
-		harnessId: "h1",
+		harnessKey: harnessKey(TEST_DAEMON, "h1"),
 		cwd: "/w",
 		out,
 		isCancelled: () => false,
@@ -34,7 +36,9 @@ describe("agentResolves (#730: the daemon's verdict)", () => {
 		const r = await run({ kind: "unknown", agent: "ghost" });
 		expect(r.ok).toBe(false);
 		expect(r.onRefused).toHaveBeenCalled();
-		expect(sent.sendPhaseInput).toHaveBeenCalledWith("h1", { kind: "startFailed" });
+		expect(sent.sendPhaseInput).toHaveBeenCalledWith(harnessKey(TEST_DAEMON, "h1"), {
+			kind: "startFailed",
+		});
 		expect(r.out.write.mock.calls.join("")).toContain('agent "ghost"');
 	});
 

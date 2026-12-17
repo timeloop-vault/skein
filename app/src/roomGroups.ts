@@ -6,11 +6,18 @@
 // Everything here operates on plain `Room[]` snapshots and returns new
 // arrays (or, where noted, the same reference) rather than mutating.
 
-import { computeSegments, type RawSegment, type StripSegment } from "./roomSegments";
+import type { RoomKey } from "./daemonKeys";
+import { computeSegments, type GroupKey, type RawSegment, type StripSegment } from "./roomSegments";
 import type { Room } from "./types";
 
 export { resolveRowDrop, resolveTopDrop } from "./roomDrop";
-export { groupKey, roomIsGroupMain, type StripSegment } from "./roomSegments";
+export {
+	type GroupKey,
+	groupKey,
+	groupKeyPath,
+	roomIsGroupMain,
+	type StripSegment,
+} from "./roomSegments";
 
 function dropFirstIndex(seg: RawSegment): StripSegment {
 	if (seg.kind === "plain") {
@@ -19,11 +26,14 @@ function dropFirstIndex(seg: RawSegment): StripSegment {
 	return { kind: "group", key: seg.key, label: seg.label, lead: seg.lead, members: seg.members };
 }
 
+/// The room last used in each group, in memory only (see useRoomStripNav.ts).
+export type LastUsedByGroup = Map<GroupKey, RoomKey>;
+
 /// Build the tab strip's top-level segments from a flat room list.
 /// `ungrouped` (#418) names rooms that always render as plain tabs.
 export function buildStrip(
 	rooms: readonly Room[],
-	ungrouped?: ReadonlySet<string>,
+	ungrouped?: ReadonlySet<RoomKey>,
 ): StripSegment[] {
 	return computeSegments(rooms, ungrouped).map(dropFirstIndex);
 }
@@ -61,26 +71,26 @@ export function allRoomOrder(segments: readonly StripSegment[]): Room[] {
 	return out;
 }
 
-/// Which segment `roomId` is currently in — as a plain tab, a group
+/// Which segment the room `key` is currently in — as a plain tab, a group
 /// lead, or a group member — used to derive the active group from the
 /// active room. `undefined` if no segment holds it (an archived or
 /// unknown room).
 export function segmentOfRoom(
 	segments: readonly StripSegment[],
-	roomId: string,
+	key: RoomKey,
 ): StripSegment | undefined {
 	return segments.find((seg) => {
 		if (seg.kind === "plain") {
-			return seg.room.id === roomId;
+			return seg.room.key === key;
 		}
-		return seg.lead?.id === roomId || seg.members.some((m) => m.id === roomId);
+		return seg.lead?.key === key || seg.members.some((m) => m.key === key);
 	});
 }
 
 /// The room a click on `seg`'s top-level tab (or Alt+N) should land
 /// on. A plain tab always goes to its own room. A group goes to the
 /// last room used in that group (`lastUsedByGroup`, keyed on group
-/// `key`) as long as that id is STILL a member or the lead of `seg` —
+/// `key`) as long as that room key is STILL a member or the lead of `seg` —
 /// a stale id (its room left the group, or was closed) falls back to
 /// the lead, and a group with no lead open falls back to its first
 /// member. `rooms` supplies the up-to-date Room object for the
@@ -90,17 +100,17 @@ export function segmentOfRoom(
 /// least one member), but the return type stays honest about it.
 export function topLevelTarget(
 	seg: StripSegment,
-	lastUsedByGroup: ReadonlyMap<string, string>,
+	lastUsedByGroup: ReadonlyMap<GroupKey, RoomKey>,
 	rooms: readonly Room[],
 ): Room | null {
 	if (seg.kind === "plain") {
 		return seg.room;
 	}
-	const lastUsedId = lastUsedByGroup.get(seg.key);
-	if (lastUsedId) {
-		const stillValid = seg.lead?.id === lastUsedId || seg.members.some((m) => m.id === lastUsedId);
+	const lastUsed = lastUsedByGroup.get(seg.key);
+	if (lastUsed) {
+		const stillValid = seg.lead?.key === lastUsed || seg.members.some((m) => m.key === lastUsed);
 		if (stillValid) {
-			const room = rooms.find((r) => r.id === lastUsedId);
+			const room = rooms.find((r) => r.key === lastUsed);
 			if (room) {
 				return room;
 			}
@@ -112,7 +122,7 @@ export function topLevelTarget(
 	return seg.members[0] ?? null;
 }
 
-/// Where to land after closing `closedId`, computed against `rooms`
+/// Where to land after closing `closedKey`, computed against `rooms`
 /// (the active list from BEFORE the close — it still contains the
 /// closed room, so its segment can be found). Closing a room inside a
 /// group that still has another open room stays in that group: the
@@ -122,36 +132,36 @@ export function topLevelTarget(
 /// hops to the adjacent top-level segment instead (pre-close order —
 /// left, then right), resolved through `topLevelTarget` so a group
 /// neighbour honours `lastUsedByGroup`. `null` if there's no other
-/// room to land on. A `closedId` not found in any segment (shouldn't
+/// room to land on. A `closedKey` not found in any segment (shouldn't
 /// happen — the caller only calls this for a room it just saw close)
 /// falls back to the first other room in `allRoomOrder`.
 export function nextActiveAfterClose(
 	rooms: readonly Room[],
-	closedId: string,
-	lastUsedByGroup: ReadonlyMap<string, string>,
+	closedKey: RoomKey,
+	lastUsedByGroup: ReadonlyMap<GroupKey, RoomKey>,
 ): Room | null {
 	const segments = buildStrip(rooms);
 	const segIndex = segments.findIndex((seg) => {
 		if (seg.kind === "plain") {
-			return seg.room.id === closedId;
+			return seg.room.key === closedKey;
 		}
-		return seg.lead?.id === closedId || seg.members.some((m) => m.id === closedId);
+		return seg.lead?.key === closedKey || seg.members.some((m) => m.key === closedKey);
 	});
 
 	if (segIndex === -1) {
-		const fallback = allRoomOrder(segments).find((r) => r.id !== closedId);
+		const fallback = allRoomOrder(segments).find((r) => r.key !== closedKey);
 		return fallback ?? null;
 	}
 
 	const seg = segments[segIndex];
 	if (seg?.kind === "group") {
 		const row = groupRooms(seg);
-		const stillOpen = row.filter((r) => r.id !== closedId);
+		const stillOpen = row.filter((r) => r.key !== closedKey);
 		if (stillOpen.length > 0) {
-			if (seg.lead && seg.lead.id !== closedId) {
+			if (seg.lead && seg.lead.key !== closedKey) {
 				return seg.lead;
 			}
-			const closedIdx = row.findIndex((r) => r.id === closedId);
+			const closedIdx = row.findIndex((r) => r.key === closedKey);
 			return row[closedIdx - 1] ?? row[closedIdx + 1] ?? null;
 		}
 	}
@@ -163,7 +173,7 @@ export function nextActiveAfterClose(
 			continue;
 		}
 		const target = topLevelTarget(adjacent, lastUsedByGroup, rooms);
-		if (target && target.id !== closedId) {
+		if (target && target.key !== closedKey) {
 			return target;
 		}
 	}
@@ -171,10 +181,10 @@ export function nextActiveAfterClose(
 }
 
 /// Identifier for a strip segment, stable across rebuilds as long as
-/// the underlying group key / room id doesn't change: `"g:" + key` for
-/// a group, `"r:" + room.id` for a plain tab. Used by `resolveTopDrop`
+/// the underlying group key / room key doesn't change: `"g:" + key` for
+/// a group, `"r:" + room.key` for a plain tab. Used by `resolveTopDrop`
 /// so callers (drag-and-drop in the top row) have one string to
 /// compare against without reaching into the segment's shape.
 export function segmentId(seg: StripSegment): string {
-	return seg.kind === "group" ? `g:${seg.key}` : `r:${seg.room.id}`;
+	return seg.kind === "group" ? `g:${seg.key}` : `r:${seg.room.key}`;
 }

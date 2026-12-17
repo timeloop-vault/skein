@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { hk } from "./phaseTestSupport.ts";
 
 const m = vi.hoisted(() => ({
 	markSpawned: vi.fn(),
@@ -30,7 +31,7 @@ const result = (over: Partial<EnsureResult> = {}): EnsureResult => ({
 
 const apply = (over: Partial<ApplyEnsure> = {}): ApplyEnsure => ({
 	result: result(),
-	harnessId: "h1",
+	harnessKey: hk("h1"),
 	spawnStartedAt: 1234,
 	...over,
 });
@@ -43,20 +44,20 @@ beforeEach(() => {
 describe("applyEnsureResult", () => {
 	it("a started process gets fresh-process bookkeeping", () => {
 		applyEnsureResult(apply());
-		expect(m.markSpawned).toHaveBeenCalledWith("h1", 1234);
-		expect(m.adoptionForget).toHaveBeenCalledWith("h1");
-		expect(spawnedProfile("h1")).toBe("work");
+		expect(m.markSpawned).toHaveBeenCalledWith(hk("h1"), 1234);
+		expect(m.adoptionForget).toHaveBeenCalledWith(hk("h1"));
+		expect(spawnedProfile(hk("h1"))).toBe("work");
 	});
 
 	it("a re-attach keeps every row as its own (spawnedAt 0) and forgets no adoption", () => {
 		applyEnsureResult(apply({ result: result({ started: false }) }));
-		expect(m.markSpawned).toHaveBeenCalledWith("h1", 0);
+		expect(m.markSpawned).toHaveBeenCalledWith(hk("h1"), 0);
 		expect(m.adoptionForget).not.toHaveBeenCalled();
 	});
 
 	it("uses the daemon's spawnedAtMs even when this call only attached (#848)", () => {
 		applyEnsureResult(apply({ result: result({ started: false, spawnedAtMs: 5000 }) }));
-		expect(m.markSpawned).toHaveBeenCalledWith("h1", 5000);
+		expect(m.markSpawned).toHaveBeenCalledWith(hk("h1"), 5000);
 		expect(m.adoptionForget).not.toHaveBeenCalled();
 	});
 
@@ -114,9 +115,9 @@ describe("applyEnsureResult", () => {
 
 describe("forgetViewState", () => {
 	it("drops the per-harness view state", () => {
-		forgetViewState("h1");
-		expect(m.shellForget).toHaveBeenCalledWith("h1");
-		expect(m.adoptionForget).toHaveBeenCalledWith("h1");
-		expect(spawnedProfile("h1")).toBeUndefined();
+		forgetViewState(hk("h1"));
+		expect(m.shellForget).toHaveBeenCalledWith(hk("h1"));
+		expect(m.adoptionForget).toHaveBeenCalledWith(hk("h1"));
+		expect(spawnedProfile(hk("h1"))).toBeUndefined();
 	});
 });

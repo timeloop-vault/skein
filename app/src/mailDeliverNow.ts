@@ -9,6 +9,7 @@
 
 import type { ComposerDraft } from "./composerDraft.ts";
 import { confirmDialog } from "./confirmDialog.ts";
+import type { HarnessKey } from "./daemonKeys.ts";
 import { logBoth } from "./frontendLog.ts";
 import { deliverMailNow, harnessInput } from "./harnessInput.ts";
 import { mailHold } from "./mailHold.ts";
@@ -28,17 +29,17 @@ export function decideRelease(
 	return "confirm";
 }
 
-export async function requestDeliverNow(harnessId: string): Promise<void> {
+export async function requestDeliverNow(harnessKey: HarnessKey): Promise<void> {
 	const decision = decideRelease(
-		harnessInput.draft(harnessId),
-		harnessInput.readComposerNow(harnessId),
+		harnessInput.draft(harnessKey),
+		harnessInput.readComposerNow(harnessKey),
 	);
 	if (decision === "refuse") {
-		mailHold.setReleaseRefusal(harnessId, DELIVER_NOW_REFUSAL);
+		mailHold.setReleaseRefusal(harnessKey, DELIVER_NOW_REFUSAL);
 		logBoth(
 			"info",
 			"skein::seam",
-			`[skein] deliver-now refused — composer shows a draft (#413) (harness ${harnessId})`,
+			`[skein] deliver-now refused — composer shows a draft (#413) (harness ${harnessKey})`,
 		);
 		return;
 	}
@@ -58,13 +59,13 @@ export async function requestDeliverNow(harnessId: string): Promise<void> {
 	}
 	// The daemon delivers (it bypasses only the draft guard for this call) and
 	// answers with its own refusal, shown the way the client-side one is.
-	const result = await deliverMailNow(harnessId);
+	const result = await deliverMailNow(harnessKey);
 	if (!result.ok) {
-		mailHold.setReleaseRefusal(harnessId, result.reason);
+		mailHold.setReleaseRefusal(harnessKey, result.reason);
 		logBoth(
 			"info",
 			"skein::mail",
-			`[skein] deliver-now refused by the daemon — ${result.reason} (#413) (harness ${harnessId})`,
+			`[skein] deliver-now refused by the daemon — ${result.reason} (#413) (harness ${harnessKey})`,
 		);
 	}
 }

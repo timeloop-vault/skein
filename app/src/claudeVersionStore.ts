@@ -4,6 +4,7 @@
 
 import { useMemo, useSyncExternalStore } from "react";
 import { type VersionNotice, versionNotice } from "./claudeVersion.ts";
+import type { HarnessKey } from "./daemonKeys.ts";
 
 interface Entry {
 	spawnedAt: number | null;
@@ -12,7 +13,7 @@ interface Entry {
 	autoRestartedFor: string | null;
 }
 
-const entries = new Map<string, Entry>();
+const entries = new Map<HarnessKey, Entry>();
 let installedVersion: string | null = null;
 let version = 0;
 const listeners = new Set<() => void>();
@@ -22,7 +23,7 @@ const emit = (): void => {
 	for (const cb of [...listeners]) cb();
 };
 
-const entry = (id: string): Entry => {
+const entry = (id: HarnessKey): Entry => {
 	let e = entries.get(id);
 	if (!e) {
 		e = { spawnedAt: null, running: null, refusal: null, autoRestartedFor: null };
@@ -34,7 +35,7 @@ const entry = (id: string): Entry => {
 export const claudeVersionStore = {
 	/// A new process: forget what the old one ran. autoRestartedFor stays,
 	/// it is per installed version.
-	markSpawned(harnessId: string, atMs: number): void {
+	markSpawned(harnessId: HarnessKey, atMs: number): void {
 		const e = entry(harnessId);
 		e.spawnedAt = atMs;
 		e.running = null;
@@ -43,7 +44,7 @@ export const claudeVersionStore = {
 	},
 
 	/// Rows written before this process started say nothing about it.
-	recordRunning(harnessId: string, ver: string, timestampMs: number | null): void {
+	recordRunning(harnessId: HarnessKey, ver: string, timestampMs: number | null): void {
 		const e = entries.get(harnessId);
 		if (!e || e.spawnedAt === null || timestampMs === null) return;
 		if (timestampMs < e.spawnedAt) return;
@@ -62,39 +63,39 @@ export const claudeVersionStore = {
 		return installedVersion;
 	},
 
-	markAutoRestarted(harnessId: string, installedVer: string): void {
+	markAutoRestarted(harnessId: HarnessKey, installedVer: string): void {
 		entry(harnessId).autoRestartedFor = installedVer;
 		emit();
 	},
 
-	clearAutoRestarted(harnessId: string): void {
+	clearAutoRestarted(harnessId: HarnessKey): void {
 		const e = entries.get(harnessId);
 		if (!e || e.autoRestartedFor === null) return;
 		e.autoRestartedFor = null;
 		emit();
 	},
 
-	autoRestartedFor(harnessId: string): string | null {
+	autoRestartedFor(harnessId: HarnessKey): string | null {
 		return entries.get(harnessId)?.autoRestartedFor ?? null;
 	},
 
-	setRefusal(harnessId: string, reason: string | null): void {
+	setRefusal(harnessId: HarnessKey, reason: string | null): void {
 		const e = entry(harnessId);
 		if (e.refusal === reason) return;
 		e.refusal = reason;
 		emit();
 	},
 
-	refusal(harnessId: string): string | null {
+	refusal(harnessId: HarnessKey): string | null {
 		return entries.get(harnessId)?.refusal ?? null;
 	},
 
-	forget(harnessId: string): void {
+	forget(harnessId: HarnessKey): void {
 		if (!entries.delete(harnessId)) return;
 		emit();
 	},
 
-	notice(harnessId: string): VersionNotice | null {
+	notice(harnessId: HarnessKey): VersionNotice | null {
 		return versionNotice(entries.get(harnessId)?.running, installedVersion);
 	},
 
@@ -113,7 +114,7 @@ export const claudeVersionStore = {
 	},
 };
 
-export function useVersionNotice(harnessId: string): {
+export function useVersionNotice(harnessId: HarnessKey): {
 	notice: VersionNotice | null;
 	refusal: string | null;
 } {

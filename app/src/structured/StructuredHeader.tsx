@@ -28,7 +28,7 @@ export const StructuredHeader = ({ room, harness, state }: Props) => {
 	const toTerminal = () => {
 		setBusy(true);
 		setError(null);
-		setHarnessFrontEnd(room.id, harness.id, "pty")
+		setHarnessFrontEnd(room.key, harness.key, "pty")
 			.then(() => setConfirming(false))
 			.catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
 			.finally(() => setBusy(false));
@@ -43,12 +43,12 @@ export const StructuredHeader = ({ room, harness, state }: Props) => {
 				{state.sessionId ? <span className="sv-sid">{state.sessionId}</span> : null}
 				<span className="sv-hsep" />
 				<OptionPicker
-					harnessId={harness.id}
+					harness={harness.key}
 					name="mode"
 					model={pickerModel(state.configOptions, MODE_OPTION_ID)}
 				/>
 				<OptionPicker
-					harnessId={harness.id}
+					harness={harness.key}
 					name="model"
 					model={pickerModel(state.configOptions, MODEL_OPTION_ID)}
 				/>

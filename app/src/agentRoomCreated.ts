@@ -2,6 +2,7 @@
 // creates the room for the `create_room` verb itself and only tells the
 // webview, so it can show the "opened by <room>" toast.
 
+import { asDaemonId, type DaemonId, harnessKey, roomKey } from "./daemonKeys.ts";
 import { HARNESS_ORDER } from "./data.tsx";
 import type { NewToast } from "./toastStack.ts";
 import type { HarnessKind } from "./types.ts";
@@ -9,6 +10,9 @@ import type { HarnessKind } from "./types.ts";
 export const AGENT_ROOM_CREATED_EVENT = "skein://agent-room-created";
 
 export interface AgentRoomCreated {
+	/** The daemon that created the room, from the event's top-level `daemon`;
+	 *  null when it names none, and the toast then has nowhere to jump. */
+	daemon: DaemonId | null;
 	roomId: string;
 	roomName: string;
 	harnessId: string;
@@ -21,10 +25,8 @@ export interface AgentRoomCreated {
  *  non-empty and `kind` is a known harness kind. */
 export function parseAgentRoomCreated(raw: unknown): AgentRoomCreated | null {
 	if (typeof raw !== "object" || raw === null) return null;
-	const { roomId, roomName, harnessId, harnessName, kind, requesterRoomName } = raw as Record<
-		string,
-		unknown
-	>;
+	const { daemon, roomId, roomName, harnessId, harnessName, kind, requesterRoomName } =
+		raw as Record<string, unknown>;
 	if (
 		typeof roomId !== "string" ||
 		typeof roomName !== "string" ||
@@ -37,15 +39,32 @@ export function parseAgentRoomCreated(raw: unknown): AgentRoomCreated | null {
 	) {
 		return null;
 	}
-	return { roomId, roomName, harnessId, harnessName, kind: kind as HarnessKind, requesterRoomName };
+	let daemonId: DaemonId | null = null;
+	if (typeof daemon === "string") {
+		try {
+			daemonId = asDaemonId(daemon);
+		} catch {
+			// malformed: no jump target
+		}
+	}
+	if (daemonId === null) console.warn("[skein] agent-room-created without a usable daemon id");
+	return {
+		daemon: daemonId,
+		roomId,
+		roomName,
+		harnessId,
+		harnessName,
+		kind: kind as HarnessKind,
+		requesterRoomName,
+	};
 }
 
 /** The "created" toast, built from the payload alone. */
 export function agentRoomCreatedToast(p: AgentRoomCreated, id: string): NewToast {
 	return {
 		id,
-		roomId: p.roomId,
-		harnessId: p.harnessId,
+		room: p.daemon === null || p.roomId === "" ? null : roomKey(p.daemon, p.roomId),
+		harness: p.daemon === null || p.harnessId === "" ? null : harnessKey(p.daemon, p.harnessId),
 		kind: p.kind,
 		roomName: p.roomName,
 		harnessName: p.harnessName,

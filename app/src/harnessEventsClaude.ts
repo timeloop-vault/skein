@@ -6,6 +6,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { claudeVersionStore } from "./claudeVersionStore.ts";
+import { type HarnessKey, splitHarnessKey } from "./daemonKeys.ts";
 import { logToRust } from "./frontendLog.ts";
 import { guardChannelHandler } from "./harnessEventsShared.ts";
 import { pageGenArg } from "./pageBoot.ts";
@@ -123,7 +124,7 @@ export function hasClaudeTranscriptTail(
 /// unset, parent dir unwritable, …) we log; the harness keeps working,
 /// just without the sharper waiting signal.
 export function attachClaudeEvents(
-	harnessId: string,
+	key: HarnessKey,
 	roomId: string,
 	sessionId: string,
 	cwd: string,
@@ -132,17 +133,19 @@ export function attachClaudeEvents(
 	// `awaiting_prompt`. False for a re-point under a running process.
 	freshProcess = false,
 ): () => void {
+	const { daemon, harnessId } = splitHarnessKey(key);
 	const channel = new Channel<ClaudeEvent>();
 	let closed = false;
 	channel.onmessage = guardChannelHandler(harnessId, "claude_events", (event) => {
 		// #116: a `/clear` re-point detaches and reattaches this same
 		// harness mid-life, so a straggler from the OLD tail landing after
 		// that detach must not feed the NEW session's state.
-		if (!closed) translate(harnessId, event);
+		if (!closed) translate(key, event);
 	});
 
 	logToRust("info", "claude_events", `attach invoking harness=${harnessId} session=${sessionId}`);
 	void invoke("claude_events_attach", {
+		daemon,
 		harnessId,
 		roomId,
 		sessionId,
@@ -162,7 +165,7 @@ export function attachClaudeEvents(
 
 	return () => {
 		closed = true;
-		void invoke("claude_events_detach", { harnessId }).catch((err: unknown) => {
+		void invoke("claude_events_detach", { daemon, harnessId }).catch((err: unknown) => {
 			const msg = err instanceof Error ? err.message : String(err);
 			console.warn(`[skein] claude_events_detach failed for ${harnessId}:`, msg);
 			logToRust(
@@ -193,9 +196,13 @@ export type ReattachOutcome = "reattached" | "healthy" | "not_attached";
 /// survives in `skein.log` even from a release build with devtools
 /// closed — rejects are re-thrown for the caller to turn into
 /// user-facing feedback.
-export async function reattachClaudeTelemetry(harnessId: string): Promise<ReattachOutcome> {
+export async function reattachClaudeTelemetry(key: HarnessKey): Promise<ReattachOutcome> {
+	const { daemon, harnessId } = splitHarnessKey(key);
 	try {
-		const outcome = await invoke<ReattachOutcome>("claude_events_reattach", { harnessId });
+		const outcome = await invoke<ReattachOutcome>("claude_events_reattach", {
+			daemon,
+			harnessId,
+		});
 		logToRust("info", "claude_events", `reattach harness=${harnessId} outcome=${outcome}`);
 		return outcome;
 	} catch (err: unknown) {
@@ -207,8 +214,8 @@ export async function reattachClaudeTelemetry(harnessId: string): Promise<Reatta
 
 /// Since #732 the daemon tees this channel into its phase machine, so the
 /// only event with a client-side effect is the CLI version.
-const translate = (harnessId: string, event: ClaudeEvent): void => {
+const translate = (key: HarnessKey, event: ClaudeEvent): void => {
 	if (event.kind === "cli_version") {
-		claudeVersionStore.recordRunning(harnessId, event.version, event.timestamp_ms);
+		claudeVersionStore.recordRunning(key, event.version, event.timestamp_ms);
 	}
 };

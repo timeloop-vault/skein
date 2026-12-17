@@ -1,5 +1,5 @@
 import { type Dispatch, type MutableRefObject, type SetStateAction, useMemo, useRef } from "react";
-import { allRoomOrder } from "./roomGroups.ts";
+import { allRoomOrder, type LastUsedByGroup } from "./roomGroups.ts";
 import { type AddTodoWithFeedback, activeTodoTarget } from "./todos/addFeedback.ts";
 import type { TodoScope } from "./todos/model.ts";
 import type { Room } from "./types.ts";
@@ -32,7 +32,7 @@ export function useAppShortcuts(a: {
 	creation: Creation;
 	settings: Settings;
 	activeRoomsRef: MutableRefObject<Room[]>;
-	lastUsedByGroupRef: MutableRefObject<Map<string, string>>;
+	lastUsedByGroupRef: MutableRefObject<LastUsedByGroup>;
 	setShowPalette: Dispatch<SetStateAction<boolean>>;
 	setShowSettings: Dispatch<SetStateAction<boolean>>;
 	toggleControlCenterRef: MutableRefObject<() => void>;
@@ -82,7 +82,7 @@ export function useAppShortcuts(a: {
 	const addTodoForActiveRef = useRef<(scope: TodoScope) => void>(() => {});
 	addTodoForActiveRef.current = (scope) => {
 		const target = activeTodoTarget(a.activeRoomsRef.current, store.activeRoomIdRef.current);
-		if (target) a.addTodo(scope, target.roomId, target.harnessId);
+		if (target) a.addTodo(scope, target.room, target.harness);
 	};
 
 	// #19: the window-level keyboard shortcut listener (cycleRoom,

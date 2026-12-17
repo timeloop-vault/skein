@@ -19,6 +19,7 @@
 // docs/design/skein/project/Live Context.html.
 
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
+import { type HarnessKey, harnessKey, type RoomKey, splitRoomKey } from "../daemonKeys.ts";
 import { type HarnessKindOf, resolveHarnessKind } from "../harnessAttribution.ts";
 import { usePersistedState } from "../prefs.ts";
 import type { Harness, HarnessKind } from "../types.ts";
@@ -34,7 +35,7 @@ import { useRoomActions } from "./store.ts";
 import { useGitBranchWatcher } from "./useGitBranchWatcher.ts";
 
 interface LiveContextProps {
-	roomId: string;
+	room: RoomKey;
 	cwd: string;
 	/** The room's harnesses — used to resolve a row's `harnessId` to a
 	 *  `HarnessKind` for its chip (the action store carries ids, chips
@@ -62,7 +63,7 @@ interface LiveContextProps {
 	 * roomId so App can pass one stable callback to every room (needed for
 	 * the memo below to skip non-switching rooms).
 	 */
-	onBranchChange?: ((roomId: string, branch: string | null) => void) | undefined;
+	onBranchChange?: ((room: RoomKey, branch: string | null) => void) | undefined;
 }
 
 /// How many cards the stack holds: Plan, Activity. The Diff card moved
@@ -84,7 +85,7 @@ function formatIdle(ms: number): string {
 // stable per room), only the rooms whose `visible` actually flips
 // re-render — the rest bail out here.
 export const LiveContext = memo(function LiveContext({
-	roomId,
+	room,
 	cwd,
 	harnesses,
 	visible,
@@ -93,13 +94,14 @@ export const LiveContext = memo(function LiveContext({
 	onToggleTurnCosts,
 	onBranchChange,
 }: LiveContextProps) {
-	const { actions, liveIds, derived, lastLiveArrivalMs } = useRoomActions(roomId, visible);
+	const { daemon } = splitRoomKey(room);
+	const { actions, liveIds, derived, lastLiveArrivalMs } = useRoomActions(room, visible);
 	// Two cards since #212 took the Diff card into the review pane.
 	// Layouts persisted when there were three are reconciled rather than
 	// discarded — losing a user's pane sizes over a refactor is a small
 	// betrayal, and normalizeLayout costs nothing.
 	const [stored, setLayout] = usePersistedState<CardLayout>(
-		`liveContext:layout:${roomId}`,
+		`liveContext:layout:${room}`,
 		defaultLayout(CARD_COUNT),
 	);
 	const layout = useMemo(() => normalizeLayout(stored, CARD_COUNT), [stored]);
@@ -107,16 +109,17 @@ export const LiveContext = memo(function LiveContext({
 	// Resolve harnessId → kind for row chips: the row's stored kind, else
 	// the current harness's, else null (unknown chip, #538).
 	const harnessKindOf = useMemo<HarnessKindOf>(() => {
-		const byId = new Map<string, HarnessKind>(harnesses.map((h) => [h.id, h.kind]));
-		return (harnessId, storedKind) => resolveHarnessKind(storedKind, harnessId, byId);
-	}, [harnesses]);
+		const byKey = new Map<HarnessKey, HarnessKind>(harnesses.map((h) => [h.key, h.kind]));
+		return (harnessId, storedKind) =>
+			resolveHarnessKind(storedKind, harnessKey(daemon, harnessId), byKey);
+	}, [harnesses, daemon]);
 
 	// Plan-card group head wants the harness's instance name; fall back to
 	// the id when a harness has been closed since its rows were logged.
 	const harnessNameOf = useMemo(() => {
-		const byId = new Map<string, string>(harnesses.map((h) => [h.id, h.name]));
-		return (harnessId: string): string => byId.get(harnessId) ?? harnessId;
-	}, [harnesses]);
+		const byKey = new Map<HarnessKey, string>(harnesses.map((h) => [h.key, h.name]));
+		return (harnessId: string): string => byKey.get(harnessKey(daemon, harnessId)) ?? harnessId;
+	}, [harnesses, daemon]);
 
 	// Plan, head totals and event count come from the room's incremental
 	// fold (roomFold.ts), not a rescan. Head totals are independent of the
@@ -130,10 +133,10 @@ export const LiveContext = memo(function LiveContext({
 	// this per-render closure never re-subscribes it. (The review pane runs
 	// its own worktree watcher; this stays for the status-bar branch.)
 	const onBranch = useCallback(
-		(branch: string | null) => onBranchChange?.(roomId, branch),
-		[onBranchChange, roomId],
+		(branch: string | null) => onBranchChange?.(room, branch),
+		[onBranchChange, room],
 	);
-	useGitBranchWatcher(cwd, visible, onBranch);
+	useGitBranchWatcher(daemon, cwd, visible, onBranch);
 
 	// Watcher-driven review discovery (#221): baselines a shell write, a
 	// hand edit, or a files-harness save the moment it lands on disk, not
@@ -141,7 +144,7 @@ export const LiveContext = memo(function LiveContext({
 	// regardless of `visible` or which right-pane tab is open — a file
 	// touched while looking at Live Context must still be pending when
 	// the user switches to Review.
-	useReviewDiscovery(roomId, cwd, gated);
+	useReviewDiscovery(room, cwd, gated);
 
 	// "· idle 2h 14m" in the Activity head once the room's been silent
 	// past the tail threshold (§10 long-quiet). A per-minute ticker

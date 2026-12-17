@@ -1,5 +1,5 @@
 // Hosts the ONE context menu the tabs share (#335). A tab calls
-// `useTodoMenu()(event, roomId, harnessId?)` from its onContextMenu; the
+// `useTodoMenu()(event, roomKey, harnessKey?)` from its onContextMenu; the
 // provider owns the menu state, so nothing is drilled through the strip or
 // the harness column.
 
@@ -13,9 +13,10 @@ import {
 	useRef,
 } from "react";
 import { ContextMenu, useContextMenu } from "../ContextMenu.tsx";
+import type { HarnessKey, RoomKey } from "../daemonKeys.ts";
 import type { AddTodoWithFeedback } from "./addFeedback.ts";
 
-type OpenTodoMenu = (e: ReactMouseEvent, roomId: string, harnessId?: string) => void;
+type OpenTodoMenu = (e: ReactMouseEvent, room: RoomKey, harness?: HarnessKey) => void;
 
 const TodoMenuContext = createContext<OpenTodoMenu>((e) => e.preventDefault());
 
@@ -37,17 +38,17 @@ export const TodoMenuProvider = ({
 		addTodoRef.current = addTodo;
 	});
 	const openTodoMenu = useCallback<OpenTodoMenu>(
-		(e, roomId, harnessId) =>
+		(e, room, harness) =>
 			open(e, [
 				{
 					id: "room",
 					label: "Add to room todos",
-					onSelect: () => addTodoRef.current("room", roomId, harnessId),
+					onSelect: () => addTodoRef.current("room", room, harness),
 				},
 				{
 					id: "global",
 					label: "Add to global todos",
-					onSelect: () => addTodoRef.current("global", roomId, harnessId),
+					onSelect: () => addTodoRef.current("global", room, harness),
 				},
 			]),
 		[open],

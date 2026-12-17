@@ -10,6 +10,7 @@ import { Unicode11Addon } from "@xterm/addon-unicode11";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
+import type { RoomKey } from "./daemonKeys.ts";
 import type { HarnessCapabilities } from "./data.tsx";
 import { linkOpener, openOwnLink } from "./ownLinkOpen.ts";
 import { isMac } from "./shortcuts.ts";
@@ -50,7 +51,7 @@ export function createXterm(
 	caps: Pick<HarnessCapabilities, "opensClickedLinks" | "localPaths">,
 	linkPolicy: LinkPolicy,
 	cwd: string,
-	roomId: string,
+	roomKey: RoomKey,
 ): { term: Terminal; fit: FitAddon } {
 	const term = new Terminal({
 		fontFamily: '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
@@ -167,7 +168,7 @@ export function createXterm(
 		activate: (event, uri) => handleUriClick(event, uri),
 	};
 	if (caps.localPaths) {
-		term.registerLinkProvider(pathLinkProvider(term, cwd, isMac, roomId));
+		term.registerLinkProvider(pathLinkProvider(term, cwd, isMac, roomKey));
 	}
 
 	// Trackpad scrolling in a mouse-tracking TUI: one wheel report per

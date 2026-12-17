@@ -1,4 +1,5 @@
 import { type MutableRefObject, useCallback } from "react";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import { reattachClaudeTelemetry } from "./harnessEvents.ts";
 import { canReattachTelemetry } from "./harnessLaunch.ts";
 import { reattachOutcomeMessage } from "./reattachOutcomeMessage.ts";
@@ -16,23 +17,23 @@ type PushToast = ReturnType<typeof useHarnessNotifications>["pushToast"];
 // up, same as any other attach.
 export function useReattachTelemetry(roomsRef: MutableRefObject<Room[]>, pushToast: PushToast) {
 	return useCallback(
-		(roomId: string, harnessId: string) => {
-			const owningRoom = roomsRef.current.find((r) => r.id === roomId);
-			const harness = owningRoom?.harnesses.find((h) => h.id === harnessId);
+		(room: RoomKey, harnessKey: HarnessKey) => {
+			const owningRoom = roomsRef.current.find((r) => r.key === room);
+			const harness = owningRoom?.harnesses.find((h) => h.key === harnessKey);
 			if (!owningRoom || !harness) return;
 			if (!canReattachTelemetry(harness)) return;
 			const toast = (message: string) =>
 				pushToast({
 					id: `t_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-					roomId: owningRoom.id,
-					harnessId,
+					room: owningRoom.key,
+					harness: harness.key,
 					kind: harness.kind,
 					roomName: owningRoom.name,
 					harnessName: harness.name,
 					state: "info",
 					message,
 				});
-			void reattachClaudeTelemetry(harnessId)
+			void reattachClaudeTelemetry(harness.key)
 				.then((outcome) => toast(reattachOutcomeMessage({ ok: true, outcome })))
 				.catch((err: unknown) => {
 					const msg = err instanceof Error ? err.message : String(err);

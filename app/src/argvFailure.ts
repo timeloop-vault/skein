@@ -37,16 +37,16 @@ export async function prepareOrThrow<T>(what: string, call: () => Promise<T>): P
  *  refused or never reached (no argv is prepared by the client there). */
 export function argvFailureToast(
 	action: string,
-	room: Pick<Room, "id" | "name">,
-	harness: Pick<Harness, "id" | "kind" | "name"> | undefined,
+	room: Pick<Room, "key" | "name">,
+	harness: Pick<Harness, "key" | "kind" | "name"> | undefined,
 	now: number,
 	rand: number,
 	reason?: string,
 ): NewToast {
 	return {
 		id: `t_${now}_${rand.toString(36).slice(2, 8)}`,
-		roomId: room.id,
-		harnessId: harness?.id ?? "",
+		room: room.key,
+		harness: harness?.key ?? null,
 		kind: harness?.kind ?? "byoh",
 		roomName: room.name,
 		harnessName: harness?.name ?? "",
@@ -67,8 +67,8 @@ export function setArgvFailureSink(fn: ((toast: NewToast) => void) | null): void
 export function reportArgvFailure(
 	action: string,
 	err: unknown,
-	room: Pick<Room, "id" | "name"> | undefined,
-	harness?: Pick<Harness, "id" | "kind" | "name">,
+	room: Pick<Room, "key" | "name"> | undefined,
+	harness?: Pick<Harness, "key" | "kind" | "name">,
 ): void {
 	console.error(`[skein] can't ${action}:`, err);
 	if (!room || !sink) return;
@@ -88,7 +88,7 @@ export function daemonRefusalReason(err: unknown): string {
 export function reportActionFailure(
 	action: string,
 	reason: string,
-	room: Pick<Room, "id" | "name"> | undefined,
+	room: Pick<Room, "key" | "name"> | undefined,
 ): void {
 	console.error(`[skein] can't ${action}: ${reason}`);
 	if (!room || !sink) return;
@@ -100,7 +100,7 @@ export function reportActionFailure(
 export function reportRoomCommandFailure(
 	action: string,
 	err: unknown,
-	room: Pick<Room, "id" | "name"> | undefined,
+	room: Pick<Room, "key" | "name"> | undefined,
 ): void {
 	console.error(`[skein] can't ${action}:`, err);
 	if (!room || !sink) return;

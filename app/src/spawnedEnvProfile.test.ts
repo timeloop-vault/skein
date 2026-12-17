@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { hk } from "./phaseTestSupport.ts";
 import {
 	effectiveProfile,
 	forgetSpawnedProfile,
@@ -9,27 +10,27 @@ import {
 
 describe("spawned profile registry", () => {
 	beforeEach(() => {
-		forgetSpawnedProfile("h1");
-		forgetSpawnedProfile("h2");
+		forgetSpawnedProfile(hk("h1"));
+		forgetSpawnedProfile(hk("h2"));
 	});
 
 	it("is undefined before any spawn", () => {
-		expect(spawnedProfile("h1")).toBeUndefined();
+		expect(spawnedProfile(hk("h1"))).toBeUndefined();
 	});
 
 	it("records names and null per harness", () => {
-		recordSpawnedProfile("h1", "work");
-		recordSpawnedProfile("h2", null);
-		expect(spawnedProfile("h1")).toBe("work");
-		expect(spawnedProfile("h2")).toBeNull();
+		recordSpawnedProfile(hk("h1"), "work");
+		recordSpawnedProfile(hk("h2"), null);
+		expect(spawnedProfile(hk("h1"))).toBe("work");
+		expect(spawnedProfile(hk("h2"))).toBeNull();
 	});
 
 	it("overwrites and forgets", () => {
-		recordSpawnedProfile("h1", "a");
-		recordSpawnedProfile("h1", "b");
-		expect(spawnedProfile("h1")).toBe("b");
-		forgetSpawnedProfile("h1");
-		expect(spawnedProfile("h1")).toBeUndefined();
+		recordSpawnedProfile(hk("h1"), "a");
+		recordSpawnedProfile(hk("h1"), "b");
+		expect(spawnedProfile(hk("h1"))).toBe("b");
+		forgetSpawnedProfile(hk("h1"));
+		expect(spawnedProfile(hk("h1"))).toBeUndefined();
 	});
 });
 

@@ -550,7 +550,8 @@ will tell you:
     │   │   │                        #   skein-daemon's harness_phase/). phaseMirror.ts holds
     │   │   │                        #   the latest skein://harness-phase update per harness
     │   │   │                        #   (listen, buffer, harness_phase_snapshot, then apply
-    │   │   │                        #   by seq); harnessActivity.ts keeps the read surface
+    │   │   │                        #   by seq; since #986 keyed by HarnessKey, seq per daemon,
+    │   │   │                        #   an update with no `daemon` dropped); harnessActivity.ts keeps the read surface
     │   │   │                        #   (get/phaseSnapshot/subscribe/subscribeTransitions/...) over it
     │   │   │                        #   and forwards client-only inputs via phaseInput.ts
     │   │   │                        #   (harness_phase_input). Public entry + re-exports over
@@ -637,12 +638,34 @@ will tell you:
     │   │   │                        #   id sets, derived from the daemon's `Room.gate` (#842), plus
     │   │   │                        #   the `rooms_recheck_gate` / `rooms_confirm_same_repo` senders.
     │   │   │                        #   The webview decides neither verdict; repoIdentity.ts is gone
+    │   │   ├── daemonKeys.ts        # Daemon-qualified keys (#986): branded DaemonId / RoomKey /
+    │   │   │                        #   HarnessKey, runtime `<daemonId>/<id>`; build, split,
+    │   │   │                        #   parse (storage, other windows) and harnessKeyOfEvent
+    │   │   │                        #   (null + one warning when an event names no daemon).
+    │   │   │                        #   The client Room/Harness keep the bare wire `id` and
+    │   │   │                        #   gain `key` (Room also `daemon`); roomKeys.ts converts to
+    │   │   │                        #   and from WireRoom/WireHarness, and a key never goes to
+    │   │   │                        #   the daemon. localDaemon.ts remembers the local id from
+    │   │   │                        #   the first `daemon-state` with one (resolveLocalDaemonId.ts
+    │   │   │                        #   asks the shell at boot). roomCreateTarget.ts: a new room
+    │   │   │                        #   goes to the active room's daemon, else the local one
+    │   │   ├── prefsKeyMigration.ts # Rewrites bare room/harness ids in lastActiveRoom,
+    │   │   │                        #   designPicks, rightPaneTabs, dockedDesign and the
+    │   │   │                        #   `liveContext:layout:<key>` items to local-daemon keys at
+    │   │   │                        #   main-window boot, before render (main.tsx). Per entry
+    │   │   │                        #   and idempotent, no done-marker; skipped until the local
+    │   │   │                        #   daemon's id is known
     │   │   ├── roomsProjection.ts   # The webview's rooms state, a pure projection (#758 batch 5):
     │   │   │                        #   events buffer during a load, the load's event seq is the
     │   │   │                        #   watermark, later events apply in arrival order. roomsWire.ts
     │   │   │                        #   = inbound types + event name; roomChanges.ts =
     │   │   │                        #   `applyRoomChanges`; useRoomsProjection.ts = the
-    │   │   │                        #   `skein://rooms-changed` listener, the flusher, the page hide flush
+    │   │   │                        #   `skein://rooms-changed` listener, the flusher, the page hide flush.
+    │   │   │                        #   Since #986 one slot per daemon (hydrating flag, queue,
+    │   │   │                        #   watermark); an event is read by its top-level `daemon`
+    │   │   │                        #   and an untagged one is dropped with a warning. Events queue
+    │   │   │                        #   only between that daemon's `begin` and `finish`; one from a
+    │   │   │                        #   daemon with no slot is dropped (its load covers it)
     │   │   ├── roomLifecycleCommands.ts # Room lifecycle command builders + `request*` helpers
     │   │   │                        #   (rename, reorder, create, archive, unarchive, delete,
     │   │   │                        #   retire, repoint), #758 batch 2. roomPatch.ts =
@@ -659,17 +682,20 @@ will tell you:
     │   │   │                        #   `pendingNotifications` badge (PatchHarness) and a room's
     │   │   │                        #   `attention` clear (PatchRoom), from the pure decisions
     │   │   │                        #   `pendingPatch` / `attentionClearPatch`; no echo, a gone
-    │   │   │                        #   harness or room is a quiet no-op; tracks badge sets in flight (3 s max)
+    │   │   │                        #   harness or room is a quiet no-op; tracks badge sets in flight (3 s max).
+    │   │   │                        #   Since #986 keyed by HarnessKey / RoomKey
     │   │   ├── requestedActiveHarness.ts # The last active harness the webview ASKED for, per room
     │   │   │                        #   (#758 batch 4): send-side memory, never rendered; ends on the
     │   │   │                        #   event, a refusal or 3 s (the on-view clear re-checks then). Switch skip, Mod+Tab and the on-view
-    │   │   │                        #   badge clear read it, because state follows the daemon's event
+    │   │   │                        #   badge clear read it, because state follows the daemon's event.
+    │   │   │                        #   Keyed by RoomKey / HarnessKey since #986
     │   │   ├── todos/todoWrites.ts  # `createTodoWriter` (#758 batch 4): room todos as a
     │   │   │                        #   whole-list PatchRoom through a per-room serial queue
     │   │   │                        #   (no echo, so a second write would clobber the first),
     │   │   │                        #   waiting (25 ms, 3 s) for state to show each sent list
     │   │   ├── roomGroups.ts        # Pure room-group model (#76), a two-level strip: group
-    │   │   │                        #   key = normalized Room.repoRoot, the main checkout;
+    │   │   │                        #   key = (daemon, normalized Room.repoRoot) since #986 (roomSegments.ts),
+    │   │   │                        #   the main checkout; roomDrop.ts refuses a cross-daemon drop;
     │   │   │                        #   the main room leads. buildStrip → top-level
     │   │   │                        #   StripSegment[] (plain room, or a group = lead +
     │   │   │                        #   members); allRoomOrder/segmentOfRoom/topLevelTarget
@@ -793,8 +819,8 @@ will tell you:
     │       │                        #   build a `Request`, send it over the managed `Link`
     │       │                        #   (commands/link.rs; since #800 the socket link);
     │       │                        #   since #985 each takes an optional `daemon` through
-    │       │                        #   `DaemonArg` (absent/null = local; the webview passes none
-    │       │                        #   yet, #986);
+    │       │                        #   `DaemonArg` (absent/null = local; since #986 the webview
+    │       │                        #   passes it on every room-, harness- and folder-bound call);
     │       │                        #   commands/daemon.rs: `daemon_state`, `daemon_status`,
     │       │                        #   `daemon_stop`, `daemon_start`, `daemon_restart` (also
     │       │                        #   `daemon`; the state event and command carry `daemonId` and
@@ -865,7 +891,9 @@ will tell you:
     │       │                        #   (as does profile_db, since #581)
     │       ├── src/open_request.rs  # Opening a folder from outside Skein (#255): argv / link
     │       │                        #   parsing, the pending slot, and path → room resolution;
-    │       │                        #   also `<scheme>://room/<id>[?harness=<id>]` links (#812), and
+    │       │                        #   also `<scheme>://room/<id>[?daemon=<id>][&harness=<id>]` links (#812; #986:
+    │       │                        #   `OpenTarget::Jump` carries the link's daemon, else the local one's,
+    │       │                        #   unchecked in Rust; now open_request/), and
     │       │                        #   `open_request_resolve_link` (#821) resolving one clicked in a terminal
     │       ├── src/cli_shim.rs      # The `skein` sh script Settings installs in ~/.local/bin
     │       ├── src/review.rs        # Moved to crates/skein-daemon (#581) with review/discovery.rs;
@@ -1006,7 +1034,11 @@ will tell you:
   changed rows only (`Database::write_room_rows`, never a wipe +
   re-insert) and broadcasts `skein://rooms-changed`, which every client
   applies whatever its origin (`roomsProjection.ts`, `roomChanges.ts`,
-  `useRoomsProjection.ts`). **Coalesced (#594, now by the daemon, #729):** a
+  `useRoomsProjection.ts`; since #986 per daemon: each has its own
+  hydrating flag, queue and seq watermark, events are read by their
+  top-level `daemon`, and the client keys rooms and harnesses by
+  `RoomKey` / `HarnessKey`, `<daemonId>/<id>`, see `daemonKeys.ts`).
+  **Coalesced (#594, now by the daemon, #729):** a
   change to which rooms/harnesses exist or their
   scope (the structural key: ids, names, order, archived/retired, cwd, repo/branch, harness agent/session/remote/frontEnd/shellClaim, attribution)
   is written at once, because Rust reads the persisted rows; anything else is
@@ -1238,7 +1270,8 @@ will tell you:
   `PhaseView` lives in the daemon crate until the transport work
   moves the phase wire types to `skein-proto`; the `skein-phase-out` thread
   writes the `harness_events` rows first, so the app writes none) and
-  the webview mirrors it; badges, toasts and OS notifications stay in
+  the webview mirrors it (since #986 per `HarnessKey`, with a seq per daemon;
+  an update with no `daemon` is dropped); badges, toasts and OS notifications stay in
   the frontend, driven by the mirrored transitions. The inputs only a
   client can see (keystroke, induced-output mute, launch signal,
   session switch, startFailed, restartRequested; six inputs since #810,
@@ -1574,7 +1607,8 @@ will tell you:
   agent (per-agent `contextLimits` patterns, else the default), and sends
   nothing. `list_rooms`, `get_room`, `list_harnesses` and `create_room`
   return a clickable `url` per room and harness (`agent_api/links.rs`, #812), in the build's own
-  deep-link scheme; absent when the build has none. Full contract:
+  deep-link scheme (with `?daemon=<daemonId>` since #986, then `&harness=`);
+  absent when the build has none. Full contract:
   `docs/agent-api.md`.
 - **Harness config injection** (#215, epic #52 E): the variables above
   are useless until the CLI knows there is a server at that address, so
@@ -1680,7 +1714,7 @@ will tell you:
   frontend keeps you in the room you are in if it is one of the equal
   owners, otherwise focuses/reopens via `unarchiveRoom`, or opens New
   room seeded with the enclosing checkout. A `skein://room/<id>[?harness=<id>]`
-  link (#812) jumps to that room and harness like a notification click, with
+  link (#812; `?daemon=<daemonId>` since #986, absent = the local daemon) jumps to that room and harness like a notification click, with
   a notice when either is gone; one clicked inside a harness terminal is
   resolved in-app through `open_request_resolve_link` instead of the OS
   opener (#821). Single instance matters

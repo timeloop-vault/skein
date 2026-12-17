@@ -6,10 +6,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useRef } from "react";
+import type { DaemonId } from "./daemonKeys.ts";
 import { registerRoomsFlusher } from "./roomsFlush.ts";
-import { createRoomsProjection, type RoomsProjection } from "./roomsProjection.ts";
+import {
+	createRoomsProjection,
+	type RoomsProjection,
+	type RoomsUpdater,
+} from "./roomsProjection.ts";
 import { ROOMS_CHANGED_EVENT, type RoomsChanged } from "./roomsWire.ts";
-import type { Room } from "./types.ts";
+import type { Room, WireRoom } from "./types.ts";
 
 export interface RoomsProjectionDeps {
 	setRooms: Dispatch<SetStateAction<Room[]>>;
@@ -21,15 +26,18 @@ export function useRoomsProjection(d: RoomsProjectionDeps) {
 	const projRef = useRef<RoomsProjection | null>(null);
 	if (projRef.current === null) projRef.current = createRoomsProjection();
 
-	/** Buffer events from before the load until finishHydrate. */
-	const beginHydrate = useCallback(() => {
-		projRef.current?.begin();
+	/** Buffer `daemon`'s events from here until its finishHydrate. */
+	const beginHydrate = useCallback((daemon: DaemonId) => {
+		projRef.current?.begin(daemon);
 	}, []);
 
-	/** The rows as loaded plus the buffered events applied; `seq` is the load's. */
+	/**
+	 * The updater that installs `daemon`'s rows as loaded plus its buffered
+	 * events applied; `seq` is the load's. Other daemons' rooms are untouched.
+	 */
 	const finishHydrate = useCallback(
-		(rows: readonly Room[], seq?: number): Room[] =>
-			projRef.current?.finish(rows, seq) ?? [...rows],
+		(daemon: DaemonId, rows: readonly WireRoom[], seq?: number): RoomsUpdater =>
+			projRef.current?.finish(daemon, rows, seq) ?? ((prev) => [...prev]),
 		[],
 	);
 

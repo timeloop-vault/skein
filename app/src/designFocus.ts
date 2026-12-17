@@ -3,12 +3,18 @@
 // the request is made, so the latest request per harness is kept until the
 // body takes it; a mounted body hears it through `subscribeDesignFocus`.
 
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import type { Harness } from "./types.ts";
 
-export type DesignFocus = { roomId: string; harnessId: string; entry: string; threadId: string };
+export type DesignFocus = {
+	roomId: RoomKey;
+	harnessId: HarnessKey;
+	entry: string;
+	threadId: string;
+};
 
-const pending = new Map<string, DesignFocus>();
-const subs = new Map<string, Set<(f: DesignFocus) => void>>();
+const pending = new Map<HarnessKey, DesignFocus>();
+const subs = new Map<HarnessKey, Set<(f: DesignFocus) => void>>();
 
 export function publishDesignFocus(f: DesignFocus): void {
 	const listeners = [...(subs.get(f.harnessId) ?? [])];
@@ -19,7 +25,10 @@ export function publishDesignFocus(f: DesignFocus): void {
 	for (const cb of listeners) cb(f);
 }
 
-export function subscribeDesignFocus(harnessId: string, cb: (f: DesignFocus) => void): () => void {
+export function subscribeDesignFocus(
+	harnessId: HarnessKey,
+	cb: (f: DesignFocus) => void,
+): () => void {
 	let set = subs.get(harnessId);
 	if (!set) {
 		set = new Set();
@@ -34,7 +43,7 @@ export function subscribeDesignFocus(harnessId: string, cb: (f: DesignFocus) => 
 
 /** The pending request for a body that mounted or became visible after
  *  it was published. Clears it. */
-export function takeDesignFocus(harnessId: string): DesignFocus | undefined {
+export function takeDesignFocus(harnessId: HarnessKey): DesignFocus | undefined {
 	const f = pending.get(harnessId);
 	pending.delete(harnessId);
 	return f;
@@ -43,12 +52,12 @@ export function takeDesignFocus(harnessId: string): DesignFocus | undefined {
 /** Which design harness shows `entry`: the first already on it, else the
  *  first design harness (which then has to be pointed at `entry`). */
 export function pickDesignHarness(
-	room: { harnesses: Pick<Harness, "id" | "kind" | "designEntry">[] },
+	room: { harnesses: Pick<Harness, "key" | "kind" | "designEntry">[] },
 	entry: string,
-): { harnessId: string; setEntry: boolean } | null {
+): { harnessId: HarnessKey; setEntry: boolean } | null {
 	const designs = room.harnesses.filter((h) => h.kind === "design");
 	const exact = designs.find((h) => h.designEntry === entry);
-	if (exact) return { harnessId: exact.id, setEntry: false };
+	if (exact) return { harnessId: exact.key, setEntry: false };
 	const first = designs[0];
-	return first ? { harnessId: first.id, setEntry: true } : null;
+	return first ? { harnessId: first.key, setEntry: true } : null;
 }

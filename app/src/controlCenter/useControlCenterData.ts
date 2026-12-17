@@ -8,6 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { backgroundTasks } from "../backgroundTasks.ts";
+import { type HarnessKey, parseHarnessKey, type RoomKey } from "../daemonKeys.ts";
 import { HARNESS_KINDS } from "../data.tsx";
 import { harnessActivity } from "../harnessActivity.ts";
 import { harnessDisplayStatus } from "../harnessActivityLabels.ts";
@@ -30,7 +31,7 @@ export const CLOCK_MS = 30_000;
 const SYNC_MS = 1_500;
 
 function snapshotSignature(s: HarnessSnapshot): string {
-	return `${s.id}:${s.status}:${s.display}:${s.label}:${s.lastActivityAt ?? ""}:${s.since ?? ""}`;
+	return `${s.key}:${s.status}:${s.display}:${s.label}:${s.lastActivityAt ?? ""}:${s.since ?? ""}`;
 }
 
 interface Remote {
@@ -57,17 +58,17 @@ export function meaningfulActivityAt(activity: HarnessActivity | null | undefine
 }
 
 function harnessSnapshot(h: Harness, turnStartedAt: number | null): HarnessSnapshot {
-	const activity = harnessActivity.get(h.id);
+	const activity = harnessActivity.get(h.key);
 	const pty = HARNESS_KINDS[h.kind].capabilities.pty;
 	const { status: display, label } = harnessDisplayStatus(
 		pty,
 		activity,
 		h.pendingNotifications ?? 0,
-		subagents.workingCount(h.id),
-		backgroundTasks.workingCount(h.id),
+		subagents.workingCount(h.key),
+		backgroundTasks.workingCount(h.key),
 	);
 	return {
-		id: h.id,
+		key: h.key,
 		name: h.name,
 		kind: h.kind,
 		status: activity?.phase ?? "idle",
@@ -83,7 +84,7 @@ async function fetchRoom(room: Room): Promise<Remote> {
 	const cwd = room.cwd ?? "";
 	const [signoff, branch] = await Promise.all([
 		cwd
-			? fetchSignoff(room.id, cwd).then(
+			? fetchSignoff(room.key, cwd).then(
 					(s): SignoffSnapshot => ({
 						approved: s.approved,
 						stale: s.stale,
@@ -94,7 +95,7 @@ async function fetchRoom(room: Room): Promise<Remote> {
 				)
 			: Promise.resolve(null),
 		cwd
-			? invoke<string | null>("git_head_branch", { path: cwd }).then(
+			? invoke<string | null>("git_head_branch", { daemon: room.daemon, path: cwd }).then(
 					(b) => b,
 					() => null,
 				)
@@ -106,34 +107,35 @@ async function fetchRoom(room: Room): Promise<Remote> {
 export function useControlCenterData(
 	rooms: Room[],
 	visible: boolean,
-): ReadonlyMap<string, RoomSnapshot> {
+): ReadonlyMap<RoomKey, RoomSnapshot> {
 	const [version, bump] = useReducer((n: number) => n + 1, 0);
-	const [remote, setRemote] = useState<ReadonlyMap<string, Remote>>(new Map());
+	const [remote, setRemote] = useState<ReadonlyMap<RoomKey, Remote>>(new Map());
 	const statuses = useReportedStatuses();
 	const [now, setNow] = useState(() => Date.now());
 	const roomsRef = useRef(rooms);
 	roomsRef.current = rooms;
 	// Latest new-turn start per harness; recorded even while closed.
-	const turnStarts = useRef(new Map<string, number>());
+	const turnStarts = useRef(new Map<HarnessKey, number>());
 
 	useEffect(
 		() =>
-			harnessActivity.subscribeTransitions((id, from, to) => {
-				if (isTurnStart(from, to)) turnStarts.current.set(id, Date.now());
+			harnessActivity.subscribeTransitions((key, from, to) => {
+				if (isTurnStart(from, to)) turnStarts.current.set(key, Date.now());
 			}),
 		[],
 	);
 
 	// Stable key so the subscriptions only re-attach when the harness set changes.
-	const harnessKey = rooms.flatMap((r) => r.harnesses.map((h) => h.id)).join(",");
+	const harnessKeysSig = rooms.flatMap((r) => r.harnesses.map((h) => h.key)).join(",");
 
 	// Live stores -> re-render.
 	useEffect(() => {
 		if (!visible) return;
 		bump();
-		const unsubs = harnessKey
+		const unsubs = harnessKeysSig
 			.split(",")
-			.filter((id) => id !== "")
+			.map(parseHarnessKey)
+			.filter((id): id is HarnessKey => id !== null)
 			.flatMap((id) => [
 				harnessActivity.subscribe(id, bump),
 				subagents.subscribe(id, bump),
@@ -156,7 +158,7 @@ export function useControlCenterData(
 			for (const u of unsubs) u();
 			clearInterval(poll);
 		};
-	}, [visible, harnessKey]);
+	}, [visible, harnessKeysSig]);
 
 	// Relative-time clock.
 	useEffect(() => {
@@ -167,7 +169,7 @@ export function useControlCenterData(
 	}, [visible]);
 
 	// Async parts.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: roomsRef is read live; roomIds key re-runs on set change
+	// biome-ignore lint/correctness/useExhaustiveDependencies: roomsRef is read live; room keys re-run on set change
 	useEffect(() => {
 		if (!visible) return;
 		let cancelled = false;
@@ -186,19 +188,19 @@ export function useControlCenterData(
 				const [, results] = await Promise.all([
 					reportedStatus.refresh(),
 					Promise.all(
-						current.map(async (r): Promise<[string, Remote | null]> => {
+						current.map(async (r): Promise<[RoomKey, Remote | null]> => {
 							try {
-								return [r.id, await fetchRoom(r)];
+								return [r.key, await fetchRoom(r)];
 							} catch (e) {
-								console.warn(`[skein] control center fetch failed for ${r.id}:`, e);
-								return [r.id, null];
+								console.warn(`[skein] control center fetch failed for ${r.key}:`, e);
+								return [r.key, null];
 							}
 						}),
 					),
 				]);
 				if (cancelled) return;
 				setRemote((prev) => {
-					const next = new Map<string, Remote>();
+					const next = new Map<RoomKey, Remote>();
 					for (const [id, res] of results) {
 						const old = prev.get(id);
 						if (res) next.set(id, res);
@@ -227,19 +229,19 @@ export function useControlCenterData(
 				void u.then((off) => off());
 			}
 		};
-	}, [visible, rooms.map((r) => `${r.id}@${r.cwd ?? ""}`).join("|")]);
+	}, [visible, rooms.map((r) => `${r.key}@${r.cwd ?? ""}`).join("|")]);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: version/now are the re-read triggers for the external stores
 	return useMemo(() => {
-		const out = new Map<string, RoomSnapshot>();
+		const out = new Map<RoomKey, RoomSnapshot>();
 		if (!visible) return out;
 		for (const room of rooms) {
-			const r = remote.get(room.id);
-			const s = statuses.get(room.id);
-			out.set(room.id, {
-				roomId: room.id,
+			const r = remote.get(room.key);
+			const s = statuses.get(room.key);
+			out.set(room.key, {
+				roomKey: room.key,
 				harnesses: room.harnesses.map((h) =>
-					harnessSnapshot(h, turnStarts.current.get(h.id) ?? null),
+					harnessSnapshot(h, turnStarts.current.get(h.key) ?? null),
 				),
 				signoff: r?.signoff ?? null,
 				lastStatus: s ? { body: s.body, createdMs: s.createdMs } : null,

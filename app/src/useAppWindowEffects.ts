@@ -15,6 +15,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { Dispatch, SetStateAction } from "react";
 import { useEffect } from "react";
+import type { RoomKey } from "./daemonKeys.ts";
 import { confirmQuit } from "./exitGuard.ts";
 import { flushPerfSummary, startPerfTelemetry } from "./perfTelemetry.ts";
 import { flushRoomsBounded } from "./roomsFlush.ts";
@@ -22,8 +23,8 @@ import { attachStatusPopover } from "./statusPopover.ts";
 import type { Room } from "./types.ts";
 
 export function useAppWindowEffects(
-	showPicker: string | null,
-	setShowPicker: Dispatch<SetStateAction<string | null>>,
+	showPicker: RoomKey | null,
+	setShowPicker: Dispatch<SetStateAction<RoomKey | null>>,
 	setShowSettings: Dispatch<SetStateAction<boolean>>,
 	setDefaultShell: Dispatch<SetStateAction<string[]>>,
 	setDefaultCwd: Dispatch<SetStateAction<string>>,

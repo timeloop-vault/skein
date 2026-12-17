@@ -5,45 +5,54 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import {
+	type DaemonId,
+	type HarnessKey,
+	type RoomKey,
+	splitHarnessKey,
+	splitRoomKey,
+} from "./daemonKeys.ts";
+import {
 	executeRoomCommandsOutcome,
 	type RoomCommand,
 	type RoomsExecuteOutcome,
 } from "./roomCommands.ts";
-import type { Room } from "./types.ts";
+import type { WireRoom } from "./types.ts";
 
 export const MAX_PATCH_ATTEMPTS = 3;
 
 export interface PatchDeps {
 	/** The revision of the client's own copy of the room. */
-	localRevision: (roomId: string) => number | undefined;
-	/** The daemon's revision (absent = 0); undefined when the room is gone. */
-	freshRevision: (roomId: string) => Promise<number | undefined>;
-	execute: (commands: RoomCommand[]) => Promise<RoomsExecuteOutcome>;
+	localRevision: (room: RoomKey) => number | undefined;
+	/** The room's daemon's revision (absent = 0); undefined when the room is gone. */
+	freshRevision: (room: RoomKey) => Promise<number | undefined>;
+	execute: (daemon: DaemonId, commands: RoomCommand[]) => Promise<RoomsExecuteOutcome>;
 }
 
-/** Reads `rooms_list` (a JSON array of every stored room). */
-async function listedRevision(roomId: string): Promise<number | undefined> {
-	const rooms = await invoke<Pick<Room, "id" | "revision">[]>("rooms_list");
+/** Reads `rooms_list` of the room's daemon (a JSON array of every room it
+ *  stores, wire ids: matched by bare id within that daemon only). */
+async function listedRevision(key: RoomKey): Promise<number | undefined> {
+	const { daemon, roomId } = splitRoomKey(key);
+	const rooms = await invoke<Pick<WireRoom, "id" | "revision">[]>("rooms_list", { daemon });
 	const room = rooms.find((r) => r.id === roomId);
 	return room ? (room.revision ?? 0) : undefined;
 }
 
 export const defaultPatchDeps: Omit<PatchDeps, "localRevision"> = {
 	freshRevision: listedRevision,
-	execute: (commands) => executeRoomCommandsOutcome(commands),
+	execute: (daemon, commands) => executeRoomCommandsOutcome(daemon, commands),
 };
 
 /** Patches `fields` of a room (a JSON null value removes the key). Empty
  *  `fields` send nothing. Throws on any refusal other than a recoverable
  *  `stale_revision`; resolves quietly when the room is gone. */
 export const patchRoom = (
-	roomId: string,
+	room: RoomKey,
 	fields: Record<string, unknown>,
 	given: Pick<PatchDeps, "localRevision"> & Partial<PatchDeps>,
 ): Promise<void> =>
-	patchWithRetry("patchRoom", roomId, fields, given, (expectedRevision) => ({
+	patchWithRetry("patchRoom", room, fields, given, (expectedRevision) => ({
 		type: "patchRoom",
-		roomId,
+		roomId: splitRoomKey(room).roomId,
 		expectedRevision,
 		fields,
 	}));
@@ -51,31 +60,31 @@ export const patchRoom = (
 /** Same contract as `patchRoom`, for one harness's fields. The revision
  *  guarded is the room's. */
 export const patchHarness = (
-	roomId: string,
-	harnessId: string,
+	room: RoomKey,
+	harness: HarnessKey,
 	fields: Record<string, unknown>,
 	given: Pick<PatchDeps, "localRevision"> & Partial<PatchDeps>,
 ): Promise<void> =>
-	patchWithRetry("patchHarness", roomId, fields, given, (expectedRevision) => ({
+	patchWithRetry("patchHarness", room, fields, given, (expectedRevision) => ({
 		type: "patchHarness",
-		roomId,
-		harnessId,
+		roomId: splitRoomKey(room).roomId,
+		harnessId: splitHarnessKey(harness).harnessId,
 		expectedRevision,
 		fields,
 	}));
 
 async function patchWithRetry(
 	label: string,
-	roomId: string,
+	room: RoomKey,
 	fields: Record<string, unknown>,
 	given: Pick<PatchDeps, "localRevision"> & Partial<PatchDeps>,
 	build: (expectedRevision: number) => RoomCommand,
 ): Promise<void> {
 	if (Object.keys(fields).length === 0) return;
 	const deps: PatchDeps = { ...defaultPatchDeps, ...given };
-	let expectedRevision = deps.localRevision(roomId) ?? 0;
+	let expectedRevision = deps.localRevision(room) ?? 0;
 	for (let attempt = 1; ; attempt++) {
-		const outcome = await deps.execute([build(expectedRevision)]);
+		const outcome = await deps.execute(splitRoomKey(room).daemon, [build(expectedRevision)]);
 		const refusal = outcome.refused[0];
 		if (!refusal) return;
 		if (refusal.reason !== "stale_revision") {
@@ -84,7 +93,7 @@ async function patchWithRetry(
 		if (attempt >= MAX_PATCH_ATTEMPTS) {
 			throw new Error(`the daemon refused ${label}: ${refusal.reason} (after ${attempt} attempts)`);
 		}
-		const fresh = await deps.freshRevision(roomId);
+		const fresh = await deps.freshRevision(room);
 		if (fresh === undefined) return;
 		expectedRevision = fresh;
 	}

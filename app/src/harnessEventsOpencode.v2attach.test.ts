@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { hk } from "./phaseTestSupport.ts";
 
 // #677 — `sidecarGeneration` rides the invoke only for v2; v1 args are unchanged.
 
@@ -18,7 +19,7 @@ import { attachOpencodeEvents } from "./harnessEvents.ts";
 
 const attachWith = (id: string, generation?: number): Record<string, unknown> => {
 	attachOpencodeEvents(
-		id,
+		hk(id),
 		"r",
 		"/cwd",
 		0,

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { hk } from "./phaseTestSupport.ts";
 
 const invokeMock = vi.hoisted(() => vi.fn());
 const confirmMock = vi.hoisted(() => vi.fn());
@@ -14,7 +15,7 @@ import { filesRegistry } from "./filesRegistry.ts";
 
 let unregister: (() => void) | undefined;
 const dirty = (...names: string[]) => {
-	unregister = filesRegistry.register("h-files", { dirtyNames: () => names });
+	unregister = filesRegistry.register(hk("h-files"), { dirtyNames: () => names });
 };
 
 beforeEach(() => {

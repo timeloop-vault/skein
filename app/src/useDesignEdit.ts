@@ -6,6 +6,7 @@
 // this hook only talks to it through `post`.
 
 import { useCallback, useState } from "react";
+import type { RoomKey } from "./daemonKeys.ts";
 import { anchorFor } from "./designComments.ts";
 import { applyChange, type Batch, batchToProposal, emptyBatch } from "./designEditBatch.ts";
 import type { HostMessage } from "./designPreview.ts";
@@ -14,12 +15,12 @@ import type { ElementDescriptor } from "./elementAnchor.ts";
 import { addThread } from "./review/api.ts";
 
 export const useDesignEdit = ({
-	roomId,
+	room,
 	cwd,
 	entry,
 	post,
 }: {
-	roomId: string;
+	room: RoomKey;
 	cwd: string;
 	entry: string | undefined;
 	post: (msg: HostMessage) => void;
@@ -83,7 +84,7 @@ export const useDesignEdit = ({
 		setBusy(true);
 		setError(null);
 		try {
-			await addThread(roomId, cwd, {
+			await addThread(room, cwd, {
 				scope: "element",
 				filePath: entry,
 				anchorLines: [],

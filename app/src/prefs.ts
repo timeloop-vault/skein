@@ -9,6 +9,7 @@ import { type Dispatch, type SetStateAction, useEffect, useState } from "react";
 import { DEFAULT_BRANCH_TEMPLATE } from "./branchName.ts";
 import { DEFAULT_VERSION_NOTICE_MODE, type VersionNoticeMode } from "./claudeVersion.ts";
 import { type CustomNudge, parseCustomNudges, serializeCustomNudges } from "./customNudges.ts";
+import { parseRoomKey, type RoomKey } from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import type { NudgeOverrides } from "./nudgeRegistry.ts";
 import type { HarnessKind } from "./types";
@@ -354,20 +355,23 @@ export const saveRemoteLast = (last: { host: string; tool: string }): void => {
 	localStorage.setItem(REMOTE_LAST_KEY, JSON.stringify(last));
 };
 
-// #767: the room that was active when Skein was last used (raw id).
+// #767: the room that was active when Skein was last used, a room key
+// (#986). The value is untrusted: anything that is not `<daemon>/<id>` reads
+// as none (a bare id from before #986 is rewritten by prefsKeyMigration).
 export const LAST_ACTIVE_ROOM_KEY = `${KEY_PREFIX}lastActiveRoom`;
 
-export const loadLastActiveRoom = (): string | null => {
+export const loadLastActiveRoom = (): RoomKey | null => {
 	try {
-		return localStorage.getItem(LAST_ACTIVE_ROOM_KEY) || null;
+		const raw = localStorage.getItem(LAST_ACTIVE_ROOM_KEY);
+		return raw ? parseRoomKey(raw) : null;
 	} catch {
 		return null;
 	}
 };
 
-export const saveLastActiveRoom = (id: string): void => {
+export const saveLastActiveRoom = (room: RoomKey): void => {
 	try {
-		localStorage.setItem(LAST_ACTIVE_ROOM_KEY, id);
+		localStorage.setItem(LAST_ACTIVE_ROOM_KEY, room);
 	} catch {
 		// Best effort: a full or blocked store just means no memory.
 	}

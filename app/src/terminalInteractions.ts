@@ -11,6 +11,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import type { Terminal } from "@xterm/xterm";
+import { daemonOfHarness, type HarnessKey } from "./daemonKeys.ts";
 import { harnessInput } from "./harnessInput.ts";
 import { isAppShortcut, isMac, isWindows } from "./shortcuts.ts";
 import type { ClipboardPlatform } from "./terminalClipboard.ts";
@@ -35,11 +36,11 @@ const HINT_MS_SUCCESS = 1200;
 const HINT_MS_INFO = 4000;
 
 export interface TerminalInteractionsDeps {
-	/// This harness's id — used to note a user-driven paste (#380's
+	/// This harness's key — used to note a user-driven paste (#380's
 	/// `harnessInput.noteUserInput`) and to fold the same events into the
 	/// composer-draft inference (#383's `harnessInput.noteDraftEvent`),
 	/// never for the phase/keys logic below.
-	harnessId: string;
+	harnessKey: HarnessKey;
 	/// Does this harness's CLI read an image from the OS clipboard on
 	/// its own paste-image key (#306)? Names that key in the
 	/// no-readable-text paste hint below.
@@ -69,7 +70,7 @@ export function attachTerminalInteractions(
 	deps: TerminalInteractionsDeps,
 ): () => void {
 	const {
-		harnessId,
+		harnessKey,
 		imagePaste,
 		getPhase,
 		isCancelled,
@@ -233,10 +234,10 @@ export function attachTerminalInteractions(
 					term.paste(text);
 					// #380: a human-driven paste, same as a keystroke —
 					// `sendPrompt`'s gap/retry checks need to see it.
-					harnessInput.noteUserInput(harnessId);
+					harnessInput.noteUserInput(harnessKey);
 					// #383: same paste, folded into the composer-draft
 					// inference.
-					harnessInput.noteDraftEvent(harnessId, { type: "userPaste" });
+					harnessInput.noteDraftEvent(harnessKey, { type: "userPaste" });
 				})
 				.catch((err: unknown) => {
 					console.warn("[skein] clipboard paste failed:", err);
@@ -273,11 +274,14 @@ export function attachTerminalInteractions(
 		if (e.key === "Enter" && (e.shiftKey || e.altKey) && !e.ctrlKey && !e.metaKey) {
 			e.preventDefault();
 			const id = ptyIdRef.current;
-			if (id) void invoke("pty_write", withAttachId({ id, data: "\x1b\r" }, attachIdRef.current));
+			if (id) {
+				const daemon = daemonOfHarness(harnessKey);
+				void invoke("pty_write", withAttachId({ daemon, id, data: "\x1b\r" }, attachIdRef.current));
+			}
 			// #383: this write goes straight to the PTY, never through
 			// `onKey`, so it's the only place this inserted newline is
 			// visible to the composer-draft inference.
-			harnessInput.noteDraftEvent(harnessId, { type: "key", key: "\x1b\r" });
+			harnessInput.noteDraftEvent(harnessKey, { type: "key", key: "\x1b\r" });
 			return false;
 		}
 		return true;

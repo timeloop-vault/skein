@@ -8,13 +8,15 @@
 // which is what makes it deliver. Pure timing logic; the wiring is
 // `useDaemonDelivery.ts`.
 
+import type { HarnessKey } from "./daemonKeys.ts";
+
 export const HELD_RECHECK_MS = 2_000;
 
 export interface HeldRecheckDeps {
 	/// `harnessInput.checkScreen`.
-	check: (harnessId: string) => void;
+	check: (harnessId: HarnessKey) => void;
 	/// `harnessInput.isRegistered`.
-	isRegistered: (harnessId: string) => boolean;
+	isRegistered: (harnessId: HarnessKey) => boolean;
 	setInterval?: (fn: () => void, ms: number) => unknown;
 	clearInterval?: (handle: unknown) => void;
 }
@@ -22,15 +24,15 @@ export interface HeldRecheckDeps {
 export function createHeldRecheck(deps: HeldRecheckDeps) {
 	const start = deps.setInterval ?? ((fn, ms) => setInterval(fn, ms));
 	const stop = deps.clearInterval ?? ((h) => clearInterval(h as ReturnType<typeof setInterval>));
-	const timers = new Map<string, unknown>();
-	const end = (id: string): void => {
+	const timers = new Map<HarnessKey, unknown>();
+	const end = (id: HarnessKey): void => {
 		if (!timers.has(id)) return;
 		stop(timers.get(id));
 		timers.delete(id);
 	};
 	return {
 		/// The harness's held flag changed (true = the daemon holds its mail).
-		setHeld(id: string, held: boolean): void {
+		setHeld(id: HarnessKey, held: boolean): void {
 			if (!held) {
 				end(id);
 				return;
@@ -52,7 +54,7 @@ export function createHeldRecheck(deps: HeldRecheckDeps) {
 			for (const id of [...timers.keys()]) end(id);
 		},
 		/// Harness ids being re-read, for tests.
-		active(): string[] {
+		active(): HarnessKey[] {
 			return [...timers.keys()];
 		},
 	};

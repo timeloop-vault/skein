@@ -8,12 +8,14 @@
 
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import type { PaletteItem } from "./CommandPalette.tsx";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import { harnessActivity } from "./harnessActivity.ts";
 import { harnessInput } from "./harnessInput.ts";
 import { canReattachTelemetry } from "./harnessLaunch.ts";
 import { canRestart } from "./harnessRestart.ts";
 import { mailHold } from "./mailHold.ts";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 import { hints } from "./shortcuts.ts";
 import { canRedraw, redrawTerminal } from "./terminalRedraw.ts";
 import type { Harness, Room, Theme } from "./types.ts";
@@ -23,31 +25,31 @@ export interface BuildPaletteItemsParams {
 	archivedRooms: Room[];
 	room: Room | undefined;
 	activeHarness: Harness | undefined;
-	activeRoomId: string;
+	activeRoomId: ActiveRoomKey;
 	theme: Theme;
 	// #560/#561: user-intent selection, so it also dismisses the temp views.
-	switchRoom: (id: string) => void;
-	selectHarness: (roomId: string, harnessId: string) => void;
+	switchRoom: (key: RoomKey) => void;
+	selectHarness: (room: RoomKey, harness: HarnessKey) => void;
 	setTheme: Dispatch<SetStateAction<Theme>>;
 	setShowReopen: Dispatch<SetStateAction<boolean>>;
 	openNewRoom: () => Promise<void>;
 	toggleFilesRef: MutableRefObject<() => void>;
 	toggleReviewRef: MutableRefObject<() => void>;
 	toggleControlCenter: () => void;
-	addHarness: (roomId: string) => void;
-	startRenameRoom: (roomId: string, host?: "group" | "tab") => void;
-	closeRoom: (id: string) => Promise<void>;
+	addHarness: (room: RoomKey) => void;
+	startRenameRoom: (key: RoomKey, host?: "group" | "tab") => void;
+	closeRoom: (key: RoomKey) => Promise<void>;
 	// #307: the same path as the harness tab ×.
-	closeHarness: (roomId: string, harnessId: string) => void;
+	closeHarness: (room: RoomKey, harness: HarnessKey) => void;
 	cycleAlertedRoom: (delta: number) => void;
 	cycleAlertedHarness: (delta: number) => void;
 	// #410: "Reattach telemetry" — only offered when `activeHarness`
 	// passes `hasClaudeTranscriptTail` below.
-	onReattachTelemetry: (roomId: string, harnessId: string) => void;
+	onReattachTelemetry: (room: RoomKey, harness: HarnessKey) => void;
 	// #490: fire-and-forget; the handler owns surfacing a refusal.
-	onRestartHarness: (roomId: string, harnessId: string) => void;
+	onRestartHarness: (room: RoomKey, harness: HarnessKey) => void;
 	// #938: switch a claude harness between the terminal and the structured view.
-	onSetFrontEnd: (roomId: string, harnessId: string, frontEnd: "pty" | "structured") => void;
+	onSetFrontEnd: (room: RoomKey, harness: HarnessKey, frontEnd: "pty" | "structured") => void;
 	// #615: global env profile quick switch; no items when no profiles.
 	envProfiles: { names: string[]; active: string | null };
 	onSwitchEnvProfile: (name: string | null) => void;
@@ -85,21 +87,21 @@ export function buildPaletteItems(params: BuildPaletteItemsParams): PaletteItem[
 	const paletteItems: PaletteItem[] = [];
 	for (const r of activeRooms) {
 		paletteItems.push({
-			id: `room:${r.id}`,
+			id: `room:${r.key}`,
 			label: `${r.name}`,
 			hint: `room · ${r.branch}`,
-			invoke: () => switchRoom(r.id),
+			invoke: () => switchRoom(r.key),
 		});
 	}
 	for (const r of activeRooms) {
 		for (const h of r.harnesses) {
 			paletteItems.push({
-				id: `harness:${h.id}`,
+				id: `harness:${h.key}`,
 				label: `${HARNESS_KINDS[h.kind].name} · ${h.name}`,
 				hint: `harness in ${r.name}`,
 				invoke: () => {
-					switchRoom(r.id);
-					selectHarness(r.id, h.id);
+					switchRoom(r.key);
+					selectHarness(r.key, h.key);
 				},
 			});
 		}
@@ -153,7 +155,9 @@ export function buildPaletteItems(params: BuildPaletteItemsParams): PaletteItem[
 		paletteItems.push({
 			id: "cmd:rename-room",
 			label: "Rename room",
-			invoke: () => startRenameRoom(activeRoomId, "tab"),
+			invoke: () => {
+				if (room) startRenameRoom(room.key, "tab");
+			},
 		});
 		paletteItems.push({
 			id: "cmd:close-room",
@@ -166,7 +170,7 @@ export function buildPaletteItems(params: BuildPaletteItemsParams): PaletteItem[
 				id: "cmd:close-harness",
 				label: `Close active harness — ${HARNESS_KINDS[activeHarness.kind].name} · ${activeHarness.name}`,
 				hint: hints.closeHarness,
-				invoke: () => closeHarness(activeRoomId, activeHarness.id),
+				invoke: () => closeHarness(activeRoomId, activeHarness.key),
 			});
 		}
 		// #410: only for the active room's active harness, and only when
@@ -180,14 +184,14 @@ export function buildPaletteItems(params: BuildPaletteItemsParams): PaletteItem[
 				const gate = canRestart({
 					kind: activeHarness.kind,
 					capabilities: caps,
-					phase: harnessActivity.get(activeHarness.id)?.phase ?? null,
-					mailHeld: mailHold.get(activeHarness.id).held,
-					draft: harnessInput.draft(activeHarness.id),
+					phase: harnessActivity.get(activeHarness.key)?.phase ?? null,
+					mailHeld: mailHold.get(activeHarness.key).held,
+					draft: harnessInput.draft(activeHarness.key),
 				});
 				const entry: PaletteItem = {
 					id: "cmd:restart-harness",
 					label: `Restart harness: ${activeHarness.name}`,
-					invoke: () => onRestartHarness(activeRoomId, activeHarness.id),
+					invoke: () => onRestartHarness(activeRoomId, activeHarness.key),
 				};
 				if (!gate.ok) entry.hint = `unavailable — ${gate.reason}`;
 				paletteItems.push(entry);
@@ -200,27 +204,27 @@ export function buildPaletteItems(params: BuildPaletteItemsParams): PaletteItem[
 				label:
 					(structured ? "Open in terminal" : "Open in structured view (experimental)") +
 					// No confirm UI here: say it in the label, as the header's warning does.
-					(["running", "permission"].includes(harnessActivity.get(activeHarness.id)?.phase ?? "")
+					(["running", "permission"].includes(harnessActivity.get(activeHarness.key)?.phase ?? "")
 						? " — interrupts the running turn"
 						: ""),
 				invoke: () =>
-					onSetFrontEnd(activeRoomId, activeHarness.id, structured ? "pty" : "structured"),
+					onSetFrontEnd(activeRoomId, activeHarness.key, structured ? "pty" : "structured"),
 			});
 		}
 		// #808: no shortcut, palette-only.
-		if (activeHarness && canRedraw(activeHarness.id)) {
-			const id = activeHarness.id;
+		if (activeHarness && canRedraw(activeHarness.key)) {
+			const key = activeHarness.key;
 			paletteItems.push({
 				id: "cmd:redraw-terminal",
 				label: "Redraw terminal",
-				invoke: () => void redrawTerminal(id),
+				invoke: () => void redrawTerminal(key),
 			});
 		}
 		if (activeHarness && canReattachTelemetry(activeHarness)) {
 			paletteItems.push({
 				id: "cmd:reattach-telemetry",
 				label: `Reattach telemetry · ${activeHarness.name}`,
-				invoke: () => onReattachTelemetry(activeRoomId, activeHarness.id),
+				invoke: () => onReattachTelemetry(activeRoomId, activeHarness.key),
 			});
 		}
 	}
@@ -254,7 +258,7 @@ export function buildPaletteItems(params: BuildPaletteItemsParams): PaletteItem[
 	// pending, so Cmd+K stays uncluttered otherwise.
 	const otherAlertedRooms = activeRooms.filter(
 		(r) =>
-			r.id !== activeRoomId &&
+			r.key !== activeRoomId &&
 			r.harnesses.reduce((a, h) => a + (h.pendingNotifications ?? 0), 0) > 0,
 	);
 	if (otherAlertedRooms.length > 0) {

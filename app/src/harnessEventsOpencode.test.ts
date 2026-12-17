@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { hk } from "./phaseTestSupport.ts";
 
 // #732: the opencode adapter keeps only its non-phase effects (session
 // capture/follow, the observed agent). The daemon tees the same channel into
@@ -23,7 +24,7 @@ vi.mock("./frontendLog.ts", () => ({ logBoth: vi.fn(), logToRust: vi.fn() }));
 import { observedAgents } from "./harnessAgent.ts";
 import { attachOpencodeEvents, type OpencodeEvent } from "./harnessEventsOpencode.ts";
 
-const H = "oc1";
+const H = hk("oc1");
 
 const setup = (current: string | undefined) => {
 	const onSessionCaptured = vi.fn();

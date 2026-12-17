@@ -11,6 +11,7 @@ import {
 	listHarnessAgents,
 } from "./agents.ts";
 import { HChip } from "./components.tsx";
+import type { DaemonId } from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import { HermesProfileStep } from "./HermesProfileStep.tsx";
 import { type DefaultAgents, defaultAgentFor } from "./prefs.ts";
@@ -44,7 +45,12 @@ export const NoReviewToolsBadge = () => (
  *  whole point of asking the CLI is that the answer moves — an agent
  *  file added while Skein was open must show up on the next open of
  *  the picker, not on the next restart. */
-export const useAgentListing = (kind: HarnessKind | null, cwd: string, check?: string) => {
+export const useAgentListing = (
+	kind: HarnessKind | null,
+	cwd: string,
+	check?: string,
+	daemon?: DaemonId,
+) => {
 	const [listing, setListing] = useState<(AgentListing & { verdict?: AgentVerdict }) | null>(null);
 	useEffect(() => {
 		if (!kind || !kindHasAgents(kind)) {
@@ -67,13 +73,13 @@ export const useAgentListing = (kind: HarnessKind | null, cwd: string, check?: s
 		setListing(null);
 		// `check` rides the same call, so the daemon judges the name against
 		// this one enumeration (#730).
-		void listHarnessAgents(kind, cwd, check).then((l) => {
+		void listHarnessAgents(kind, cwd, check, daemon).then((l) => {
 			if (!cancelled) setListing(l);
 		});
 		return () => {
 			cancelled = true;
 		};
-	}, [kind, cwd, check]);
+	}, [kind, cwd, check, daemon]);
 	return listing;
 };
 
@@ -246,6 +252,7 @@ const AgentRow = ({
 // click, so the extra step only appears where it buys something.
 export const HarnessPicker = ({
 	cwd,
+	daemon,
 	defaultAgents,
 	active,
 	onPick,
@@ -253,6 +260,8 @@ export const HarnessPicker = ({
 }: {
 	/** The room's worktree — project agents resolve relative to it. */
 	cwd: string;
+	/** The daemon the room lives on, which lists the agents (#986). */
+	daemon: DaemonId;
 	/** Settings' per-kind defaults (#248), preselected in the agent step. */
 	defaultAgents: DefaultAgents;
 	/** The picker's room is the active one — gates the agent step's Enter. */
@@ -268,6 +277,7 @@ export const HarnessPicker = ({
 		step,
 		cwd,
 		step ? defaultAgentFor(defaultAgents, step) : undefined,
+		daemon,
 	);
 	return (
 		<div className="sk-empty-harness">

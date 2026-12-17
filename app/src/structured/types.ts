@@ -191,6 +191,8 @@ export interface StructuredAttached {
 
 /** Payload of `skein://structured-permissions`. */
 export interface StructuredPermissionsChanged {
+	/** The daemon that emitted it (the event bus tags every payload). */
+	daemon: string;
 	harnessId: string;
 	roomId: string;
 	pending: number;

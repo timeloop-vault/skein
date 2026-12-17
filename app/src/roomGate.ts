@@ -3,22 +3,23 @@
 // two id sets its consumers read are derived from the projected rooms.
 
 import { invoke } from "@tauri-apps/api/core";
+import { type RoomKey, splitRoomKey } from "./daemonKeys.ts";
 import type { Room, RoomGate } from "./roomTypes.ts";
 
 export interface GatedRooms {
-	missing: Set<string>;
-	mismatched: Set<string>;
+	missing: Set<RoomKey>;
+	mismatched: Set<RoomKey>;
 }
 
-/** The ids of the open rooms the daemon gated, by reason. Archived rooms are
+/** The keys of the open rooms the daemon gated, by reason. Archived rooms are
  *  never rendered, so a stale gate on one is ignored. Pure. */
 export function gatedRooms(rooms: readonly Room[]): GatedRooms {
-	const missing = new Set<string>();
-	const mismatched = new Set<string>();
+	const missing = new Set<RoomKey>();
+	const mismatched = new Set<RoomKey>();
 	for (const r of rooms) {
 		if (r.archived) continue;
-		if (r.gate === "missingFolder") missing.add(r.id);
-		else if (r.gate === "repoMismatch") mismatched.add(r.id);
+		if (r.gate === "missingFolder") missing.add(r.key);
+		else if (r.gate === "repoMismatch") mismatched.add(r.key);
 	}
 	return { missing, mismatched };
 }
@@ -37,10 +38,14 @@ export function confirmRefusalNotice(err: unknown): string | null {
 }
 
 /** Ask the daemon to re-judge a room's folder. Resolves to the resulting gate. */
-export const recheckGate = (roomId: string): Promise<RoomGate | null> =>
-	invoke<RoomGate | null>("rooms_recheck_gate", { roomId });
+export const recheckGate = (room: RoomKey): Promise<RoomGate | null> => {
+	const { daemon, roomId } = splitRoomKey(room);
+	return invoke<RoomGate | null>("rooms_recheck_gate", { roomId, daemon });
+};
 
 /** "It's the same repo": the daemon stores the folder's identity and lifts the
  *  gate, or rejects (`not_storable`, `folder_missing`, `unknown_room`). */
-export const confirmSameRepo = (roomId: string): Promise<RoomGate | null> =>
-	invoke<RoomGate | null>("rooms_confirm_same_repo", { roomId });
+export const confirmSameRepo = (room: RoomKey): Promise<RoomGate | null> => {
+	const { daemon, roomId } = splitRoomKey(room);
+	return invoke<RoomGate | null>("rooms_confirm_same_repo", { roomId, daemon });
+};

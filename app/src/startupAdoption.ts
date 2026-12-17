@@ -28,6 +28,8 @@
 //
 // Pure and IO-free, like `shellClaim.ts`: the caller does the probes.
 
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
+
 type Payload = { sessionId?: string | null; source?: string | null };
 
 /// The candidate id worth probing, or null. `current` undefined means no
@@ -48,40 +50,40 @@ export function adoptionDecision(boundExists: boolean, candidateExists: boolean)
 	return "wait";
 }
 
-export type PendingAdoption = { roomId: string; bound: string; candidates: string[] };
+export type PendingAdoption = { room: RoomKey; bound: string; candidates: string[] };
 
-const entries = new Map<string, PendingAdoption>();
+const entries = new Map<HarnessKey, PendingAdoption>();
 
 export const startupAdoption = {
 	/// Record a candidate for a harness. A different `bound` replaces the
 	/// whole entry (the earlier candidates were against a stale binding).
-	note(harnessId: string, roomId: string, bound: string, candidate: string): void {
+	note(harnessId: HarnessKey, room: RoomKey, bound: string, candidate: string): void {
 		const cur = entries.get(harnessId);
 		if (!cur || cur.bound !== bound) {
-			entries.set(harnessId, { roomId, bound, candidates: [candidate] });
+			entries.set(harnessId, { room, bound, candidates: [candidate] });
 			return;
 		}
 		if (!cur.candidates.includes(candidate)) cur.candidates.push(candidate);
 	},
 
-	pending(harnessId: string): PendingAdoption | null {
+	pending(harnessId: HarnessKey): PendingAdoption | null {
 		const cur = entries.get(harnessId);
 		return cur ? { ...cur, candidates: [...cur.candidates] } : null;
 	},
 
 	/// Remove one candidate; the entry goes when it empties.
-	drop(harnessId: string, candidate: string): void {
+	drop(harnessId: HarnessKey, candidate: string): void {
 		const cur = entries.get(harnessId);
 		if (!cur) return;
 		cur.candidates = cur.candidates.filter((c) => c !== candidate);
 		if (cur.candidates.length === 0) entries.delete(harnessId);
 	},
 
-	forget(harnessId: string): void {
+	forget(harnessId: HarnessKey): void {
 		entries.delete(harnessId);
 	},
 
-	harnessIds(): string[] {
+	harnessIds(): HarnessKey[] {
 		return [...entries.keys()];
 	},
 };

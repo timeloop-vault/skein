@@ -13,6 +13,7 @@ import type { PhysicalPosition } from "@tauri-apps/api/dpi";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { Terminal } from "@xterm/xterm";
 import { type RefObject, useEffect, useState } from "react";
+import type { HarnessKey } from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import { checkGate } from "./gateCheck.ts";
 import { harnessActivity } from "./harnessActivity.ts";
@@ -25,7 +26,7 @@ import type { HarnessKind } from "./types.ts";
 /// Returns what the drag overlay shows: null while nothing is dragged over
 /// the pane, else the gate answer (`ok` = "will insert", else the reason).
 export function useTerminalDrop(
-	harnessId: string,
+	harnessKey: HarnessKey,
 	harnessKind: HarnessKind,
 	visible: boolean,
 	containerRef: RefObject<HTMLDivElement | null>,
@@ -42,10 +43,10 @@ export function useTerminalDrop(
 			local: () =>
 				checkRegistered({
 					capabilities: HARNESS_KINDS[harnessKind].capabilities,
-					activity: harnessActivity.get(harnessId),
-					registered: harnessInput.isRegistered(harnessId),
+					activity: harnessActivity.get(harnessKey),
+					registered: harnessInput.isRegistered(harnessKey),
 				}),
-			ask: () => checkGate(harnessId, null, "insert"),
+			ask: () => checkGate(harnessKey, null, "insert"),
 			set: setDropGate,
 		});
 
@@ -76,7 +77,7 @@ export function useTerminalDrop(
 				if (payload.type === "drop") {
 					gate.end();
 					if (insidePane(payload.position) && payload.paths.length > 0) {
-						insertText(harnessId, harnessKind, formatDroppedPaths(payload.paths))
+						insertText(harnessKey, harnessKind, formatDroppedPaths(payload.paths))
 							.then((result) => {
 								if (result.ok) termRef.current?.focus();
 							})
@@ -103,7 +104,7 @@ export function useTerminalDrop(
 			unlisten?.();
 			gate.end();
 		};
-	}, [visible, harnessId, harnessKind, containerRef, termRef]);
+	}, [visible, harnessKey, harnessKind, containerRef, termRef]);
 
 	return dropGate;
 }

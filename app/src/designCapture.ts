@@ -5,8 +5,10 @@
 // are pure; the DOM reads live in useDesignControl.
 
 import { asRecord, type RequestResult } from "./agentRequestsShared.ts";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import type { DesignPaneApi } from "./designControl.ts";
 import { REVEAL_TIMEOUT_MS } from "./designReveal.ts";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 
 export type CaptureRect = { x: number; y: number; width: number; height: number };
 
@@ -57,8 +59,8 @@ export type CaptureTargetResult = {
 /** Why the pane is not painted, or null when it is. Order: the room first
  *  (nothing of an inactive room is on screen), then the tab, then layout. */
 export const notVisibleReason = (
-	activeRoomId: string | null,
-	roomId: string,
+	activeRoomId: ActiveRoomKey | null,
+	roomId: RoomKey,
 	raw: PaneCaptureRaw,
 ): NotVisibleReason | null => {
 	if (activeRoomId !== roomId) return "other_room";
@@ -69,8 +71,8 @@ export const notVisibleReason = (
 };
 
 export function captureTargetResult(
-	activeRoomId: string | null,
-	roomId: string,
+	activeRoomId: ActiveRoomKey | null,
+	roomId: RoomKey,
 	raw: PaneCaptureRaw,
 	entry: string | null,
 ): CaptureTargetResult {
@@ -116,8 +118,8 @@ export type ShowPaneResult = {
  *  is switched to (the agent's MCP permission is the gate); `room` reports
  *  that the room changed, and the harness is still brought forward after. */
 export const showPaneDecision = (
-	activeRoomId: string | null,
-	roomId: string,
+	activeRoomId: ActiveRoomKey | null,
+	roomId: RoomKey,
 	docked: boolean,
 	alreadyVisible: boolean,
 ): { how: ShownHow; switchRoom: boolean; harness: "switch" | "show_docked" | null } => {
@@ -129,17 +131,17 @@ export const showPaneDecision = (
 
 /** What the handler needs from the app to show a pane. */
 export interface ShowPaneActions {
-	activeRoomId(): string | null;
-	switchRoom(roomId: string): void;
-	switchHarness(roomId: string, harnessId: string): void;
-	isDocked(harnessId: string): boolean;
-	showDocked(roomId: string, harnessId: string): void;
+	activeRoomId(): ActiveRoomKey | null;
+	switchRoom(room: RoomKey): void;
+	switchHarness(room: RoomKey, harness: HarnessKey): void;
+	isDocked(harness: HarnessKey): boolean;
+	showDocked(room: RoomKey, harness: HarnessKey): void;
 }
 
 export async function showDesignPane(
 	pane: Pick<DesignPaneApi, "roomId" | "whenVisible">,
 	actions: ShowPaneActions,
-	harnessId: string,
+	harnessId: HarnessKey,
 ): Promise<ShowPaneResult> {
 	const roomId = pane.roomId;
 	const active = actions.activeRoomId();

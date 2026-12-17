@@ -22,9 +22,18 @@ import type { MutableRefObject } from "react";
 import { useEffect, useRef } from "react";
 import { buildFilesDirtyAnswer, isFilesKind } from "./agentRequestsFiles.ts";
 import { completeArgs } from "./agentRequestsShared.ts";
+import {
+	asDaemonId,
+	type DaemonId,
+	type HarnessKey,
+	harnessKey,
+	type RoomKey,
+} from "./daemonKeys.ts";
 import { handleDesignRequest, isDesignKind } from "./designAgentRequests.ts";
 import type { DesignDevice } from "./designDevice.ts";
 import { filesRegistry } from "./filesRegistry.ts";
+import { resolveLocalDaemonId } from "./resolveLocalDaemonId.ts";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 import type { Room } from "./types.ts";
 
 interface AgentRequestPayload {
@@ -41,19 +50,19 @@ export function useAgentRequests(
 	roomsRef: MutableRefObject<Room[]>,
 	// #512: `useHarnessActions.setHarnessDesignEntry` — the toolbar picker's
 	// own persist path, used by `design.open_entry`.
-	setDesignEntry: (roomId: string, harnessId: string, entry: string) => void,
+	setDesignEntry: (room: RoomKey, harness: HarnessKey, entry: string) => void,
 	// #548: `useHarnessActions.setHarnessDesignDevice`, for `design.set_device`.
-	setDesignDevice: (roomId: string, harnessId: string, device: DesignDevice | undefined) => void,
+	setDesignDevice: (room: RoomKey, harness: HarnessKey, device: DesignDevice | undefined) => void,
 	// #549: `reveal` on show_element / invoke_element: the room in front and
 	// `useHarnessActions.switchHarnessInRoom`; never switches rooms.
-	activeRoomIdRef: MutableRefObject<string | null>,
-	switchHarnessInRoom: (roomId: string, harnessId: string) => void,
+	activeRoomIdRef: MutableRefObject<ActiveRoomKey>,
+	switchHarnessInRoom: (room: RoomKey, harness: HarnessKey) => void,
 	// #551: a docked design harness is revealed in the right pane instead.
-	isDocked: (harnessId: string) => boolean,
-	showDocked: (roomId: string, harnessId: string) => void,
+	isDocked: (harness: HarnessKey) => boolean,
+	showDocked: (room: RoomKey, harness: HarnessKey) => void,
 	// #552: `show_design_pane` may switch rooms (the agent's MCP permission is
 	// the gate): `useRoomsStore.switchRoom`, the same call a notification click makes.
-	switchRoom: (roomId: string) => void,
+	switchRoom: (room: RoomKey) => void,
 ): void {
 	// Refs so the listener (mounted once, below) always reads the latest
 	// values without re-subscribing on every settings/memory change —
@@ -89,8 +98,11 @@ export function useAgentRequests(
 			const complete = completeFor(daemon);
 			void (async () => {
 				try {
+					// The ids in `args` are this daemon's own bare ids (#986).
+					const asker: DaemonId = daemon ? asDaemonId(daemon) : await resolveLocalDaemonId();
 					if (isDesignKind(kind)) {
 						await handleDesignRequest(
+							asker,
 							kind,
 							id,
 							args,
@@ -107,7 +119,9 @@ export function useAgentRequests(
 							},
 						);
 					} else if (isFilesKind(kind)) {
-						const r = buildFilesDirtyAnswer(args, (h) => filesRegistry.dirtyNames(h));
+						const r = buildFilesDirtyAnswer(args, (h) =>
+							filesRegistry.dirtyNames(harnessKey(asker, h)),
+						);
 						await (r.ok ? complete(id, r.value) : complete(id, undefined, r.error));
 					} else {
 						await complete(id, undefined, `unknown agent request kind "${kind}"`);

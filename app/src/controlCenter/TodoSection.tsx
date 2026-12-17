@@ -3,6 +3,7 @@
 // change goes out through `actions` rather than touching state here.
 
 import { useState } from "react";
+import type { HarnessKey, RoomKey } from "../daemonKeys.ts";
 import { modLabel } from "../shortcuts.ts";
 import type { VisibleTodo } from "../todos/model.ts";
 import type { TodoActions } from "../todos/useTodos.ts";
@@ -11,22 +12,22 @@ import "./TodoSection.css";
 interface TodoRowProps {
 	item: VisibleTodo;
 	actions: TodoActions;
-	onFocus: (roomId: string, harnessId?: string) => void;
+	onFocus: (room: RoomKey, harness?: HarnessKey) => void;
 }
 
 function TodoRow({ item, actions, onFocus }: TodoRowProps) {
-	const { scope, todo, roomName, harnessGone } = item;
+	const { scope, todo, roomName, harnessGone, roomKey, harnessKey } = item;
 	const [editing, setEditing] = useState(false);
 	const [draft, setDraft] = useState("");
 	const done = todo.doneMs !== undefined;
-	const focusable = roomName !== null && todo.roomId !== undefined;
+	const focusable = roomName !== null && roomKey !== null;
 
 	const startEdit = () => {
 		setDraft(todo.note ?? "");
 		setEditing(true);
 	};
 	const save = () => {
-		actions.setNote(scope, todo.id, draft.trim(), todo.roomId);
+		actions.setNote(scope, todo.id, draft.trim(), roomKey ?? undefined);
 		setEditing(false);
 	};
 
@@ -37,7 +38,7 @@ function TodoRow({ item, actions, onFocus }: TodoRowProps) {
 				className="cc-todo-check"
 				checked={done}
 				aria-label={done ? "Mark as not done" : "Mark as done"}
-				onChange={(e) => actions.setDone(scope, todo.id, e.target.checked, todo.roomId)}
+				onChange={(e) => actions.setDone(scope, todo.id, e.target.checked, roomKey ?? undefined)}
 			/>
 			<div className="cc-todo-body">
 				<div className="cc-todo-line">
@@ -47,10 +48,9 @@ function TodoRow({ item, actions, onFocus }: TodoRowProps) {
 						disabled={!focusable}
 						title={focusable ? "Go to this room" : "The room is closed"}
 						onClick={() => {
-							if (!focusable || todo.roomId === undefined) return;
-							if (todo.harnessId !== undefined && !harnessGone)
-								onFocus(todo.roomId, todo.harnessId);
-							else onFocus(todo.roomId);
+							if (!focusable || roomKey === null) return;
+							if (harnessKey !== null && !harnessGone) onFocus(roomKey, harnessKey);
+							else onFocus(roomKey);
 						}}
 					>
 						{todo.title}
@@ -67,7 +67,7 @@ function TodoRow({ item, actions, onFocus }: TodoRowProps) {
 							type="button"
 							className="cc-todo-btn"
 							aria-label={`Remove todo ${todo.title}`}
-							onClick={() => actions.remove(scope, todo.id, todo.roomId)}
+							onClick={() => actions.remove(scope, todo.id, roomKey ?? undefined)}
 						>
 							remove
 						</button>
@@ -102,7 +102,7 @@ export function TodoSection({
 }: {
 	todos: readonly VisibleTodo[];
 	actions: TodoActions;
-	onFocus: (roomId: string, harnessId?: string) => void;
+	onFocus: (room: RoomKey, harness?: HarnessKey) => void;
 }) {
 	return (
 		<section className="cc-todos" aria-label="Todos">

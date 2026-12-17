@@ -10,54 +10,61 @@
 // moved the active harness meanwhile). Expiry and the state check are lazy,
 // on read, so nothing runs on a timer.
 
+import type { DaemonId, HarnessKey, RoomKey } from "./daemonKeys.ts";
+import { activeHarnessKeyOf } from "./roomKeys.ts";
+
 export const REQUESTED_EXPIRY_MS = 3000;
 
+/** `activeHarnessId` is the record's bare, daemon-owned id (#986). */
 interface RoomLike {
-	id: string;
+	key: RoomKey;
+	daemon: DaemonId;
 	activeHarnessId: string;
 }
 
 interface Entry {
-	harnessId: string;
+	harness: HarnessKey;
 	at: number;
 }
 
-export class RequestedActiveHarness {
-	private readonly entries = new Map<string, Entry>();
+const activeKey = (room: RoomLike): HarnessKey | null => activeHarnessKeyOf(room);
 
-	/** Remember that `harnessId` was just requested as `roomId`'s active harness. */
-	note(roomId: string, harnessId: string, now: number): void {
-		this.entries.set(roomId, { harnessId, at: now });
+export class RequestedActiveHarness {
+	private readonly entries = new Map<RoomKey, Entry>();
+
+	/** Remember that `harness` was just requested as `room`'s active harness. */
+	note(room: RoomKey, harness: HarnessKey, now: number): void {
+		this.entries.set(room, { harness, at: now });
 	}
 
 	/** Forget the room's request. With `harnessId`, only when that is still the
 	 *  one remembered (a refusal of an older request must not end a newer one). */
-	clear(roomId: string, harnessId?: string): void {
-		if (harnessId !== undefined && this.entries.get(roomId)?.harnessId !== harnessId) return;
-		this.entries.delete(roomId);
+	clear(room: RoomKey, harness?: HarnessKey): void {
+		if (harness !== undefined && this.entries.get(room)?.harness !== harness) return;
+		this.entries.delete(room);
 	}
 
 	/** The requested id while it is still pending for `room`, else null. */
-	pending(room: RoomLike, now: number): string | null {
-		const entry = this.entries.get(room.id);
+	pending(room: RoomLike, now: number): HarnessKey | null {
+		const entry = this.entries.get(room.key);
 		if (!entry) return null;
-		if (room.activeHarnessId === entry.harnessId || now - entry.at >= REQUESTED_EXPIRY_MS) {
-			this.entries.delete(room.id);
+		if (activeKey(room) === entry.harness || now - entry.at >= REQUESTED_EXPIRY_MS) {
+			this.entries.delete(room.key);
 			return null;
 		}
-		return entry.harnessId;
+		return entry.harness;
 	}
 
 	/** Ms until the room's pending request expires, or null when none is pending. */
 	expiresIn(room: RoomLike, now: number): number | null {
 		if (this.pending(room, now) === null) return null;
-		const entry = this.entries.get(room.id);
+		const entry = this.entries.get(room.key);
 		return entry ? Math.max(0, REQUESTED_EXPIRY_MS - (now - entry.at)) : null;
 	}
 
 	/** What the user has made active: the pending request, else the state. */
-	effectiveActive(room: RoomLike, now: number): string {
-		return this.pending(room, now) ?? room.activeHarnessId;
+	effectiveActive(room: RoomLike, now: number): HarnessKey | null {
+		return this.pending(room, now) ?? activeKey(room);
 	}
 }
 
@@ -65,18 +72,18 @@ export class RequestedActiveHarness {
  *  active id counts as the first). Null for a room with no harnesses. */
 export function cycleTarget(
 	memory: RequestedActiveHarness,
-	room: RoomLike & { harnesses: readonly { id: string }[] },
+	room: RoomLike & { harnesses: readonly { key: HarnessKey }[] },
 	delta: number,
 	now: number,
-): string | null {
+): HarnessKey | null {
 	const n = room.harnesses.length;
 	if (n === 0) return null;
 	const from = memory.effectiveActive(room, now);
 	const idx = Math.max(
 		0,
-		room.harnesses.findIndex((h) => h.id === from),
+		room.harnesses.findIndex((h) => h.key === from),
 	);
-	return room.harnesses[(idx + delta + n) % n]?.id ?? null;
+	return room.harnesses[(idx + delta + n) % n]?.key ?? null;
 }
 
 /** The webview's one memory. */
@@ -86,21 +93,21 @@ export const requestedActive = new RequestedActiveHarness();
  *  a different harness is pending as requested for that room: the user is about
  *  to land there and has not seen the displayed one. */
 export function shouldClearDisplayedBadge(
-	pendingRequested: string | null,
-	displayedHarnessId: string,
+	pendingRequested: HarnessKey | null,
+	displayedHarness: HarnessKey,
 ): boolean {
-	return pendingRequested === null || pendingRequested === displayedHarnessId;
+	return pendingRequested === null || pendingRequested === displayedHarness;
 }
 
 /** When the clear was skipped because another harness is pending as requested,
  *  the ms after which to re-check (the entry may simply expire: another client
  *  moved the active harness, or the event was lost). Null when not skipped. */
 export function recheckDelay(
-	pendingRequested: string | null,
-	displayedHarnessId: string,
+	pendingRequested: HarnessKey | null,
+	displayedHarness: HarnessKey,
 	expiresInMs: number | null,
 ): number | null {
-	if (shouldClearDisplayedBadge(pendingRequested, displayedHarnessId)) return null;
+	if (shouldClearDisplayedBadge(pendingRequested, displayedHarness)) return null;
 	return expiresInMs;
 }
 
@@ -108,10 +115,10 @@ export function recheckDelay(
  *  the active one and no other harness is pending as requested any more. */
 export function shouldClearOnRecheck(
 	roomStillActive: boolean,
-	pendingRequested: string | null,
-	displayedHarnessId: string,
+	pendingRequested: HarnessKey | null,
+	displayedHarness: HarnessKey,
 ): boolean {
-	return roomStillActive && shouldClearDisplayedBadge(pendingRequested, displayedHarnessId);
+	return roomStillActive && shouldClearDisplayedBadge(pendingRequested, displayedHarness);
 }
 
 /** Schedules the one re-check described above; returns a canceller. `recheck`

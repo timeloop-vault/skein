@@ -4,7 +4,7 @@
 // owns the async/port/state wiring around these.
 
 import { HARNESS_KINDS } from "./data.tsx";
-import type { Harness, HarnessKind, RemoteSpec, Room } from "./types.ts";
+import type { HarnessKind, RemoteSpec, Room, WireHarness, WireRoom } from "./types.ts";
 
 export const newId = (prefix: string): string => prefix + Math.random().toString(36).slice(2, 7);
 
@@ -63,7 +63,7 @@ export interface NewHarnessFields {
 
 // `files` is a surface, not a process: no cmd, and it starts (and
 // stays) idle.
-export function buildHarness(f: NewHarnessFields): Harness {
+export function buildHarness(f: NewHarnessFields): WireHarness {
 	const pty = HARNESS_KINDS[f.kind].capabilities.pty;
 	return {
 		id: f.id,
@@ -84,15 +84,15 @@ export function buildHarness(f: NewHarnessFields): Harness {
 
 export interface NewRoomFields {
 	roomId: string;
-	harness: Harness;
+	harness: WireHarness;
 	cwd: string;
-	task: Room["task"];
+	task: WireRoom["task"];
 	branch?: string | undefined;
 	repoRoot?: string | undefined;
 	folderName: string;
 }
 
-export function buildRoom(f: NewRoomFields): Room {
+export function buildRoom(f: NewRoomFields): WireRoom {
 	const pty = HARNESS_KINDS[f.harness.kind].capabilities.pty;
 	return {
 		id: f.roomId,
@@ -112,7 +112,7 @@ export function buildRoom(f: NewRoomFields): Room {
 }
 
 // All session ids any harness has already captured.
-export const claimedSessionIdsOf = (rooms: Room[]): Set<string> =>
+export const claimedSessionIdsOf = (rooms: readonly Room[]): Set<string> =>
 	new Set(
 		rooms
 			.flatMap((s) => s.harnesses.map((h) => h.sessionId))

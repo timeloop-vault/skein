@@ -6,6 +6,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { type HarnessKey, harnessKeyOfEvent, splitHarnessKey } from "./daemonKeys.ts";
 import { markClaimed, releaseHermesCapture } from "./hermesCapture.ts";
 import {
 	type HermesAdapterState,
@@ -26,7 +27,7 @@ const defaultDeps: HermesBindingDeps = {
 };
 
 export interface HermesBindingParams {
-	harnessId: string;
+	harnessKey: HarnessKey;
 	roomId: string;
 	hermesProfile?: string | null | undefined;
 	/** Session id bound at spawn (a resume), else undefined. */
@@ -51,7 +52,7 @@ export function createHermesBinding(
 	p: HermesBindingParams,
 	deps: HermesBindingDeps = defaultDeps,
 ): HermesBinding {
-	const { harnessId } = p;
+	const { daemon, harnessId } = splitHarnessKey(p.harnessKey);
 	let state: HermesAdapterState = initialHermesState;
 	let attachedFor: string | undefined;
 	let disposed = false;
@@ -62,6 +63,7 @@ export function createHermesBinding(
 		const resumed = attachedFor === undefined && sessionId === p.boundSessionId;
 		attachedFor = sessionId;
 		const args = {
+			daemon,
 			harnessId,
 			roomId: p.roomId,
 			sessionId,
@@ -80,14 +82,14 @@ export function createHermesBinding(
 					// poll so no other pending harness (or a late tick) can
 					// take or overwrite it.
 					markClaimed(e.sessionId);
-					releaseHermesCapture(harnessId);
+					releaseHermesCapture(p.harnessKey);
 					if (e.changed) p.onSessionCaptured?.(e.sessionId);
 				}
 				attachActions(e.sessionId);
 				return;
 			case "turnEnded":
 				void deps
-					.call("hermes_actions_turn_end", { harnessId })
+					.call("hermes_actions_turn_end", { daemon, harnessId })
 					.catch(warn("hermes_actions_turn_end", harnessId));
 				return;
 		}
@@ -104,7 +106,7 @@ export function createHermesBinding(
 			if (disposed) return;
 			disposed = true;
 			void deps
-				.call("hermes_actions_detach", { harnessId })
+				.call("hermes_actions_detach", { daemon, harnessId })
 				.catch(warn("hermes_actions_detach", harnessId));
 		},
 	};
@@ -113,24 +115,25 @@ export function createHermesBinding(
 // One app-level listener dispatching by harness id (the shape of
 // useHarnessHookEvents), installed with the first binding and removed with
 // the last.
-const bindings = new Map<string, HermesBinding>();
+const bindings = new Map<HarnessKey, HermesBinding>();
 let unlisten: Promise<UnlistenFn> | null = null;
 
 export const dispatchHermesHook = (ev: HermesHookEvent): void => {
-	bindings.get(ev.harnessId)?.handle(ev);
+	const key = harnessKeyOfEvent("hermes hook event", ev.daemon, ev.harnessId);
+	if (key !== null) bindings.get(key)?.handle(ev);
 };
 
 /// Attach the Hermes hook adapter for a PTY spawned with working hooks.
 /// Returns the detach (idempotent). A newer attach for the same harness
 /// replaces the older.
 export function attachHermesEvents(p: HermesBindingParams, deps?: HermesBindingDeps): () => void {
-	bindings.get(p.harnessId)?.dispose();
+	bindings.get(p.harnessKey)?.dispose();
 	const binding = createHermesBinding(p, deps);
-	bindings.set(p.harnessId, binding);
+	bindings.set(p.harnessKey, binding);
 	unlisten ??= listen<HermesHookEvent>(HERMES_HOOK_EVENT, (e) => dispatchHermesHook(e.payload));
 	return () => {
 		binding.dispose();
-		if (bindings.get(p.harnessId) === binding) bindings.delete(p.harnessId);
+		if (bindings.get(p.harnessKey) === binding) bindings.delete(p.harnessKey);
 		if (bindings.size === 0 && unlisten) {
 			const u = unlisten;
 			unlisten = null;

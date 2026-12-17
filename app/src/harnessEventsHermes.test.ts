@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { hk } from "./phaseTestSupport.ts";
 
 vi.mock("@tauri-apps/api/core", () => ({
 	invoke: vi.fn(() => Promise.resolve()),
@@ -43,7 +44,7 @@ function setup(bound?: string) {
 	const captured: string[] = [];
 	const b = createHermesBinding(
 		{
-			harnessId: "hh",
+			harnessKey: hk("hh"),
 			roomId: "r",
 			boundSessionId: bound,
 			getSessionId: () => undefined,
@@ -64,7 +65,14 @@ describe("Hermes hook binding", () => {
 		const { calls } = setup("OLD");
 		expect(calls[0]).toEqual([
 			"hermes_actions_attach",
-			{ harnessId: "hh", roomId: "r", sessionId: "OLD", hermesProfile: null, resumed: true },
+			{
+				daemon: "d-test",
+				harnessId: "hh",
+				roomId: "r",
+				sessionId: "OLD",
+				hermesProfile: null,
+				resumed: true,
+			},
 		]);
 	});
 
@@ -74,7 +82,14 @@ describe("Hermes hook binding", () => {
 		expect(captured).toEqual(["S"]);
 		expect(calls[0]).toEqual([
 			"hermes_actions_attach",
-			{ harnessId: "hh", roomId: "r", sessionId: "S", hermesProfile: null, resumed: false },
+			{
+				daemon: "d-test",
+				harnessId: "hh",
+				roomId: "r",
+				sessionId: "S",
+				hermesProfile: null,
+				resumed: false,
+			},
 		]);
 	});
 
@@ -83,7 +98,7 @@ describe("Hermes hook binding", () => {
 		const cleared: unknown[] = [];
 		const claim = vi.fn(async () => "OTHER");
 		startHermesCapture({
-			harnessId: "hh",
+			harnessKey: hk("hh"),
 			cwd: "/w",
 			spawnedAtMs: 0,
 			onCapture: () => {},
@@ -102,7 +117,7 @@ describe("Hermes hook binding", () => {
 		const onOther = vi.fn();
 		const fns: (() => void)[] = [];
 		const other = startHermesCapture({
-			harnessId: "other",
+			harnessKey: hk("other"),
 			cwd: "/w",
 			spawnedAtMs: 0,
 			onCapture: onOther,
@@ -132,7 +147,10 @@ describe("Hermes hook binding", () => {
 		const { b, calls } = setup();
 		b.handle({ ...base, event: "on_session_start" });
 		b.handle({ ...base, event: "on_session_end", completed: true });
-		expect(calls[calls.length - 1]).toEqual(["hermes_actions_turn_end", { harnessId: "hh" }]);
+		expect(calls[calls.length - 1]).toEqual([
+			"hermes_actions_turn_end",
+			{ daemon: "d-test", harnessId: "hh" },
+		]);
 	});
 
 	it("dispose detaches the actions once and silences later hooks", () => {
@@ -140,7 +158,7 @@ describe("Hermes hook binding", () => {
 		b.dispose();
 		b.dispose();
 		expect(calls.filter(([c]) => c === "hermes_actions_detach")).toEqual([
-			["hermes_actions_detach", { harnessId: "hh" }],
+			["hermes_actions_detach", { daemon: "d-test", harnessId: "hh" }],
 		]);
 		b.handle({ ...base, event: "on_session_start" });
 		expect(calls).toHaveLength(1);

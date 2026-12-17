@@ -5,29 +5,31 @@
 // room is already in front: it never switches rooms and never raises the
 // window.
 
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import type { DesignPaneApi } from "./designControl.ts";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 
 export const REVEAL_TIMEOUT_MS = 1500;
 const POLL_MS = 25;
 
 /** What the request handler needs from the app to reveal a pane. */
 export interface DesignReveal {
-	activeRoomId(): string | null;
+	activeRoomId(): ActiveRoomKey | null;
 	/** #552: switch the active room; used only by `show_design_pane`. */
-	switchRoom(roomId: string): void;
-	switchHarness(roomId: string, harnessId: string): void;
+	switchRoom(room: RoomKey): void;
+	switchHarness(room: RoomKey, harness: HarnessKey): void;
 	/** #551: is the design harness docked in its room's right pane? */
-	isDocked(harnessId: string): boolean;
+	isDocked(harness: HarnessKey): boolean;
 	/** #551: show a docked harness in the room's right-pane design tab. */
-	showDocked(roomId: string, harnessId: string): void;
+	showDocked(room: RoomKey, harness: HarnessKey): void;
 }
 
 /** Only a room already in front may be revealed in. A docked harness is
  *  shown in the right pane (the active harness is left alone); otherwise
  *  the room's active harness is switched. Nothing is ever docked. */
 export const revealDecision = (
-	activeRoomId: string | null,
-	roomId: string,
+	activeRoomId: ActiveRoomKey | null,
+	roomId: RoomKey,
 	docked = false,
 ): "switch" | "show_docked" | "other_room" => {
 	if (activeRoomId !== roomId) return "other_room";
@@ -58,8 +60,8 @@ export const makeWhenVisible =
 export async function revealPane(
 	pane: Pick<DesignPaneApi, "whenVisible">,
 	reveal: DesignReveal,
-	roomId: string,
-	harnessId: string,
+	roomId: RoomKey,
+	harnessId: HarnessKey,
 ): Promise<boolean> {
 	const decision = revealDecision(reveal.activeRoomId(), roomId, reveal.isDocked(harnessId));
 	if (decision === "other_room") return false;

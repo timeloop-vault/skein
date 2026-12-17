@@ -3,20 +3,23 @@
 
 import { DesignBody } from "./DesignBody.tsx";
 import type { DesignDock } from "./DesignDockButton.tsx";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import { type DesignDevice, normalizeDevice } from "./designDevice.ts";
 import type { Harness, Room } from "./types.ts";
 
 export type DeviceChangeHandler = (
-	roomId: string,
-	harnessId: string,
+	room: RoomKey,
+	harness: HarnessKey,
 	device: DesignDevice | undefined,
 ) => void;
+
+export type EntryChangeHandler = (room: RoomKey, harness: HarnessKey, entry: string) => void;
 
 interface Props {
 	room: Room;
 	harness: Harness;
 	visible: boolean;
-	onEntryChange: (roomId: string, harnessId: string, entry: string) => void;
+	onEntryChange: EntryChangeHandler;
 	onDeviceChange: DeviceChangeHandler;
 	dock?: DesignDock;
 }
@@ -30,14 +33,14 @@ export const DesignHarnessBody = ({
 	dock,
 }: Props) => (
 	<DesignBody
-		harnessId={h.id}
-		roomId={room.id}
+		harnessKey={h.key}
+		room={room.key}
 		cwd={h.cwd ?? room.cwd ?? ""}
 		visible={visible}
 		entry={h.designEntry}
-		onEntryChange={(entry) => onEntryChange(room.id, h.id, entry)}
+		onEntryChange={(entry) => onEntryChange(room.key, h.key, entry)}
 		device={normalizeDevice(h.designDevice)}
-		onDeviceChange={(d) => onDeviceChange(room.id, h.id, d)}
+		onDeviceChange={(d) => onDeviceChange(room.key, h.key, d)}
 		{...(dock ? { dock } : {})}
 	/>
 );

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { asDaemonId, roomKey } from "./daemonKeys.ts";
 import {
 	type DesignPaneApi,
+	getDesignPane,
 	paneSummaries,
 	parseOpenEntryArgs,
 	parsePanesArgs,
@@ -11,6 +13,8 @@ import {
 	showResultFromPlacement,
 } from "./designControl.ts";
 import type { ElementAnchor, ElementDescriptor } from "./elementAnchor.ts";
+import { hk } from "./phaseTestSupport.ts";
+import { TEST_DAEMON } from "./testDaemon.ts";
 
 const el: ElementDescriptor = {
 	selector: "div > p",
@@ -21,8 +25,8 @@ const el: ElementDescriptor = {
 };
 const anchor: ElementAnchor = { ...el, entry: "index.html" };
 
-const pane = (roomId: string, ready: boolean): DesignPaneApi => ({
-	roomId,
+const pane = (roomId: string, ready: boolean, daemon = TEST_DAEMON): DesignPaneApi => ({
+	roomId: roomKey(daemon, roomId),
 	ready: () => ready,
 	whenVisible: async () => true,
 	captureTarget: () => ({
@@ -48,27 +52,44 @@ const pane = (roomId: string, ready: boolean): DesignPaneApi => ({
 
 describe("registry", () => {
 	it("lists panes per room and disposes", () => {
-		const d1 = registerDesignPane("h1", pane("r1", true));
-		const d2 = registerDesignPane("h2", pane("r1", false));
-		const d3 = registerDesignPane("h3", pane("r2", true));
-		expect(paneSummaries("r1")).toEqual([
-			{ harnessId: "h1", mounted: true, ready: true },
-			{ harnessId: "h2", mounted: true, ready: false },
+		const d1 = registerDesignPane(hk("h1"), pane("r1", true));
+		const d2 = registerDesignPane(hk("h2"), pane("r1", false));
+		const d3 = registerDesignPane(hk("h3"), pane("r2", true));
+		expect(paneSummaries(roomKey(TEST_DAEMON, "r1"))).toEqual([
+			{ harnessId: hk("h1"), mounted: true, ready: true },
+			{ harnessId: hk("h2"), mounted: true, ready: false },
 		]);
 		d1();
-		expect(paneSummaries("r1").map((p) => p.harnessId)).toEqual(["h2"]);
+		expect(paneSummaries(roomKey(TEST_DAEMON, "r1")).map((p) => p.harnessId)).toEqual([hk("h2")]);
 		d2();
 		d3();
-		expect(paneSummaries("r2")).toEqual([]);
+		expect(paneSummaries(roomKey(TEST_DAEMON, "r2"))).toEqual([]);
 	});
 
 	it("a stale disposer does not remove a newer registration", () => {
-		const first = registerDesignPane("h9", pane("r9", true));
-		const second = registerDesignPane("h9", pane("r9", true));
+		const first = registerDesignPane(hk("h9"), pane("r9", true));
+		const second = registerDesignPane(hk("h9"), pane("r9", true));
 		first();
-		expect(paneSummaries("r9")).toHaveLength(1);
+		expect(paneSummaries(roomKey(TEST_DAEMON, "r9"))).toHaveLength(1);
 		second();
-		expect(paneSummaries("r9")).toHaveLength(0);
+		expect(paneSummaries(roomKey(TEST_DAEMON, "r9"))).toHaveLength(0);
+	});
+});
+
+describe("registry with two daemons (#986)", () => {
+	const other = asDaemonId("d-other");
+
+	it("the same harness id on two daemons is two panes", () => {
+		const a = registerDesignPane(hk("h1"), pane("r1", true));
+		const b = registerDesignPane(hk("h1", other), pane("r1", false, other));
+		expect(getDesignPane(hk("h1"))?.ready()).toBe(true);
+		expect(getDesignPane(hk("h1", other))?.ready()).toBe(false);
+		// A room key names its daemon: one daemon's room lists only its panes.
+		expect(paneSummaries(roomKey(TEST_DAEMON, "r1")).map((p) => p.harnessId)).toEqual([hk("h1")]);
+		expect(paneSummaries(roomKey(other, "r1")).map((p) => p.harnessId)).toEqual([hk("h1", other)]);
+		a();
+		expect(getDesignPane(hk("h1", other))).toBeDefined();
+		b();
 	});
 });
 

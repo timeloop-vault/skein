@@ -26,6 +26,14 @@ import {
 	reportRoomCommandFailure,
 } from "./argvFailure.ts";
 import { type CreationOutcome, runUserCreation } from "./creationOutcome.ts";
+import {
+	daemonOfRoom,
+	type HarnessKey,
+	harnessKey,
+	type RoomKey,
+	roomKey,
+	splitRoomKey,
+} from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import { harnessFreshCmd } from "./harnessArgvApi.ts";
 import {
@@ -39,14 +47,17 @@ import {
 	resolveAgentName,
 } from "./harnessCreation.ts";
 import { requestAddHarness } from "./harnessLifecycleCommands.ts";
+import { localDaemonId } from "./localDaemon.ts";
 import type { CreateRoomArgs } from "./NewRoomDialog.tsx";
 import { captureOpencodeSessionId } from "./opencodeCapture.ts";
 import { buildRemoteSpec, type RemoteInput } from "./remoteCmd.ts";
 import { pendingSessionIds } from "./reportedSessions.ts";
 import { requestedActive } from "./requestedActiveHarness.ts";
+import { createTargetDaemon } from "./roomCreateTarget.ts";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 import { requestCreateRoom } from "./roomLifecycleCommands.ts";
 import { defaultRoomName } from "./roomName.ts";
-import type { HarnessKind, Room } from "./types.ts";
+import type { HarnessKind, Room, WireRoom } from "./types.ts";
 import { useHarnessWriteBacks } from "./useHarnessWriteBacks.ts";
 import { waitForHarness } from "./waitForHarness.ts";
 
@@ -54,28 +65,28 @@ export type { CreateHarnessResult, CreateRoomResult };
 
 export function useHarnessCreation(
 	roomsRef: MutableRefObject<Room[]>,
-	setActiveRoomId: Dispatch<SetStateAction<string>>,
-	activeRoomIdRef: MutableRefObject<string>,
+	setActiveRoomId: Dispatch<SetStateAction<ActiveRoomKey>>,
+	activeRoomIdRef: MutableRefObject<ActiveRoomKey>,
 	defaultCwd: string,
-	showPicker: string | null,
-	setShowPicker: Dispatch<SetStateAction<string | null>>,
+	showPicker: RoomKey | null,
+	setShowPicker: Dispatch<SetStateAction<RoomKey | null>>,
 	setShowNewRoom: Dispatch<SetStateAction<boolean>>,
-	switchHarnessInRoom: (roomId: string, harnessId: string) => void,
+	switchHarnessInRoom: (room: RoomKey, harness: HarnessKey) => void,
 ) {
 	const writeBacks = useHarnessWriteBacks();
 	const { setHarnessSessionId } = writeBacks;
 	// #49 phase A: per room, the last PTY harness the user was on
 	// before Mod+E jumped to a Files harness — so Mod+E toggles back
 	// to where they came from, not just "the first terminal".
-	const lastPtyHarnessRef = useRef(new Map<string, string>());
-	// Harness creations in flight, keyed `kind:roomId` (Mod+E latch, #873/#875).
-	const creatingByKindRef = useRef(new Map<string, Promise<string | undefined>>());
+	const lastPtyHarnessRef = useRef(new Map<RoomKey, HarnessKey>());
+	// Harness creations in flight, keyed `kind:roomKey` (Mod+E latch, #873/#875).
+	const creatingByKindRef = useRef(new Map<string, Promise<HarnessKey | undefined>>());
 
 	// A rejected daemon argv call on a user-driven creation: a toast, and
 	// nothing was created (the throw comes before any state change). Agent
 	// callers use the throwing versions and answer their request with it.
-	const reportCreationFailure = (action: string, err: unknown, roomId?: string) => {
-		const owner = roomsRef.current.find((r) => r.id === (roomId ?? activeRoomIdRef.current));
+	const reportCreationFailure = (action: string, err: unknown, room?: RoomKey) => {
+		const owner = roomsRef.current.find((r) => r.key === (room ?? activeRoomIdRef.current));
 		if (!(err instanceof ArgvPrepareError)) {
 			console.warn("[skein] add harness refused:", err);
 			reportRoomCommandFailure(action, err, owner);
@@ -96,7 +107,7 @@ export function useHarnessCreation(
 	// branches on capabilities — `files` is a surface, not a process:
 	// no session id, no cmd, and it starts (and stays) idle.
 	const createHarnessInRoom = async (
-		targetRoomId: string,
+		targetRoom: RoomKey,
 		kind: HarnessKind,
 		agent?: string,
 		opts?: {
@@ -104,8 +115,9 @@ export function useHarnessCreation(
 			hermesProfile?: string;
 		},
 	): Promise<CreateHarnessResult | undefined> => {
-		const targetRoom = roomsRef.current.find((r) => r.id === targetRoomId);
-		if (!targetRoom) return undefined;
+		const targetRecord = roomsRef.current.find((r) => r.key === targetRoom);
+		if (!targetRecord) return undefined;
+		const { daemon, roomId: targetRoomId } = splitRoomKey(targetRoom);
 		const caps = HARNESS_KINDS[kind].capabilities;
 		const agentName = resolveAgentName(kind, agent);
 		const id = newId("h");
@@ -114,11 +126,11 @@ export function useHarnessCreation(
 		// refused rather than spawned with an empty argv.
 		if (kind === "remote" && !opts?.remote) return undefined;
 		const remote = opts?.remote ? buildRemoteSpec(targetRoomId, id, opts.remote) : undefined;
-		const cwd = targetRoom.cwd ?? defaultCwd;
+		const cwd = targetRecord.cwd ?? defaultCwd;
 		// Computed here (off the pre-await snapshot above) rather than
 		// inside the `setRooms` updater below, so the same value can be
 		// returned to the caller — `open_harness` reports it back.
-		const name = harnessDisplayName(kind, targetRoom.harnesses.length);
+		const name = harnessDisplayName(kind, targetRecord.harnesses.length);
 		// #730: the daemon builds the argv. It mints Claude's conversation id
 		// (so the harness resumes to *this* conversation on restart),
 		// resolves the Hermes profile (new Hermes harnesses run in Skein's
@@ -129,13 +141,16 @@ export function useHarnessCreation(
 		let hermesProfile: string | undefined;
 		if (caps.pty) {
 			const fresh = await prepareOrThrow("harness_fresh_cmd", () =>
-				harnessFreshCmd({
-					kind,
-					newHarness: true,
-					...(agentName ? { agent: agentName } : {}),
-					...(remote ? { remote } : {}),
-					...(opts?.hermesProfile ? { hermesProfile: opts.hermesProfile } : {}),
-				}),
+				harnessFreshCmd(
+					{
+						kind,
+						newHarness: true,
+						...(agentName ? { agent: agentName } : {}),
+						...(remote ? { remote } : {}),
+						...(opts?.hermesProfile ? { hermesProfile: opts.hermesProfile } : {}),
+					},
+					daemon,
+				),
 			);
 			if (kind === "remote" && fresh.cmd.length === 0) return undefined;
 			cmd = fresh.cmd;
@@ -157,7 +172,7 @@ export function useHarnessCreation(
 		// reaches state on rooms-changed, with no local write. A refusal
 		// rejects. rooms-changed is not ordered against the reply, so wait
 		// (bounded) for the record before callers use the id.
-		await requestAddHarness(targetRoomId, newH, true);
+		await requestAddHarness(targetRoom, newH, true);
 		// Phase 2b: kick off async capture for opencode harnesses. The
 		// snapshot has to happen *before* opencode writes its session
 		// row, which it doesn't do until LiveTerminal mounts and spawns
@@ -171,16 +186,16 @@ export function useHarnessCreation(
 		// `sessionId` already populated and the diff lookup in
 		// `captureOpencodeSessionId` excludes it via `claimedSessionIds`.
 		if (kind === "opencode") {
-			void captureOpencodeSessionId(cwd, claimedSessionIds, (captured) => {
-				setHarnessSessionId(targetRoomId, id, captured);
+			void captureOpencodeSessionId(daemon, cwd, claimedSessionIds, (captured) => {
+				setHarnessSessionId(targetRoom, harnessKey(daemon, id), captured);
 			});
 		}
-		if (!(await waitForHarness(() => roomsRef.current, targetRoomId, id))) {
+		if (!(await waitForHarness(() => roomsRef.current, targetRoom, harnessKey(daemon, id)))) {
 			console.warn("[skein] added harness never reached state:", id);
 			reportActionFailure(
 				"add the harness",
 				"the new harness did not appear in time",
-				roomsRef.current.find((r) => r.id === targetRoomId),
+				roomsRef.current.find((r) => r.key === targetRoom),
 			);
 			return undefined;
 		}
@@ -193,25 +208,28 @@ export function useHarnessCreation(
 		remote?: RemoteInput,
 		hermesProfile?: string,
 	) => {
-		const targetRoomId = showPicker;
+		const targetRoom = showPicker;
 		setShowPicker(null);
-		if (!targetRoomId) return;
-		void createHarnessInRoom(targetRoomId, kind, agent, {
+		if (!targetRoom) return;
+		void createHarnessInRoom(targetRoom, kind, agent, {
 			...(remote ? { remote } : {}),
 			...(hermesProfile ? { hermesProfile } : {}),
-		}).catch((err: unknown) => reportCreationFailure("add the harness", err, targetRoomId));
+		}).catch((err: unknown) => reportCreationFailure("add the harness", err, targetRoom));
 	};
 
 	// Creates the room's Files harness, one at a time per room. The
 	// synchronous latch matters: Mod+E key-repeats faster than a React
 	// commit under load — without it a held key creates duplicates. A
 	// second caller (#873's open-in-files) shares the in-flight creation.
-	const ensureHarnessOfKind = (rid: string, kind: HarnessKind): Promise<string | undefined> => {
+	const ensureHarnessOfKind = (
+		rid: RoomKey,
+		kind: HarnessKind,
+	): Promise<HarnessKey | undefined> => {
 		const key = `${kind}:${rid}`;
 		const inFlight = creatingByKindRef.current.get(key);
 		if (inFlight) return inFlight;
 		const p = createHarnessInRoom(rid, kind)
-			.then((res) => res?.harnessId)
+			.then((res) => (res ? harnessKey(daemonOfRoom(rid), res.harnessId) : undefined))
 			.catch((err: unknown) => {
 				reportCreationFailure("add the harness", err, rid);
 				return undefined;
@@ -222,9 +240,9 @@ export function useHarnessCreation(
 		creatingByKindRef.current.set(key, p);
 		return p;
 	};
-	const ensureFilesHarness = (rid: string) => ensureHarnessOfKind(rid, "files");
+	const ensureFilesHarness = (rid: RoomKey) => ensureHarnessOfKind(rid, "files");
 	// #875: the design harness a terminal path click opens an .html file in.
-	const ensureDesignHarness = (rid: string) => ensureHarnessOfKind(rid, "design");
+	const ensureDesignHarness = (rid: RoomKey) => ensureHarnessOfKind(rid, "design");
 
 	// #49 phase A: Mod+E = jump to the room's Files harness (creating
 	// one if none exists — decided on the epic) ⇄ back to the PTY
@@ -233,13 +251,13 @@ export function useHarnessCreation(
 	const toggleFilesHarness = () => {
 		const rid = activeRoomIdRef.current;
 		if (!rid) return;
-		const r = roomsRef.current.find((x) => x.id === rid);
+		const r = roomsRef.current.find((x) => x.key === rid);
 		if (!r) return;
 		// The picker pane hides every body — a jump would succeed
 		// invisibly behind it. Dismiss it so the result is seen.
 		setShowPicker(null);
 		const activeH = r.harnesses.find(
-			(h) => h.id === requestedActive.effectiveActive(r, Date.now()),
+			(h) => h.key === requestedActive.effectiveActive(r, Date.now()),
 		);
 		if (activeH && !HARNESS_KINDS[activeH.kind].capabilities.pty) {
 			// On a Files harness: bounce back to where the user came
@@ -248,16 +266,16 @@ export function useHarnessCreation(
 			// Deliberately not gated on cwd — bouncing out never needs one.
 			const backId = lastPtyHarnessRef.current.get(rid);
 			const back =
-				(backId ? r.harnesses.find((h) => h.id === backId) : undefined) ??
+				(backId ? r.harnesses.find((h) => h.key === backId) : undefined) ??
 				r.harnesses.find((h) => HARNESS_KINDS[h.kind].capabilities.pty);
-			if (back) switchHarnessInRoom(rid, back.id);
+			if (back) switchHarnessInRoom(rid, back.key);
 			return;
 		}
 		if (!r.cwd) return; // creating/jumping to Files needs a folder
-		if (activeH) lastPtyHarnessRef.current.set(rid, activeH.id);
+		if (activeH) lastPtyHarnessRef.current.set(rid, activeH.key);
 		const files = r.harnesses.find((h) => !HARNESS_KINDS[h.kind].capabilities.pty);
 		if (files) {
-			switchHarnessInRoom(rid, files.id);
+			switchHarnessInRoom(rid, files.key);
 			return;
 		}
 		void ensureFilesHarness(rid);
@@ -277,6 +295,8 @@ export function useHarnessCreation(
 	}: CreateRoomArgs): Promise<CreateRoomResult> => {
 		const sid = newId("s");
 		const hid = newId("h");
+		// #986: the target daemon is the active room's, else the local one.
+		const daemon = createTargetDaemon(activeRoomIdRef.current, localDaemonId());
 		// Display name from the trailing path component — `D:\code\skein`
 		// → `skein`. Cosmetic; the actual cwd is what spawns use. #241:
 		// also the room's initial `name` (no "local · " prefix) — the user
@@ -293,17 +313,20 @@ export function useHarnessCreation(
 		// profile all come from the daemon, before the record exists.
 		const fresh = startCaps.pty
 			? await prepareOrThrow("harness_fresh_cmd", () =>
-					harnessFreshCmd({
-						kind: harness,
-						newHarness: true,
-						...(agentName ? { agent: agentName } : {}),
-						...(profileArg ? { hermesProfile: profileArg } : {}),
-					}),
+					harnessFreshCmd(
+						{
+							kind: harness,
+							newHarness: true,
+							...(agentName ? { agent: agentName } : {}),
+							...(profileArg ? { hermesProfile: profileArg } : {}),
+						},
+						daemon,
+					),
 				)
 			: undefined;
 		const sessionId = fresh?.sessionId ?? undefined;
 		const hermesProfile = fresh?.hermesProfile ?? undefined;
-		const newRoom: Room = buildRoom({
+		const newRoom: WireRoom = buildRoom({
 			roomId: sid,
 			harness: buildHarness({
 				id: hid,
@@ -323,14 +346,14 @@ export function useHarnessCreation(
 		});
 		// #758 batch 2: the daemon creates the room; it reaches state on
 		// rooms-changed. A refusal rejects like a failed prepare above.
-		await requestCreateRoom(newRoom);
-		setActiveRoomId(sid);
+		await requestCreateRoom(daemon, newRoom);
+		setActiveRoomId(roomKey(daemon, sid));
 		setShowNewRoom(false);
 		// Phase 2b sqlite-poll fallback (see pickHarness comment for
 		// the relationship with L2c-2's SSE capture).
 		if (harness === "opencode") {
-			void captureOpencodeSessionId(cwd, claimedSessionIds, (captured) => {
-				setHarnessSessionId(sid, hid, captured);
+			void captureOpencodeSessionId(daemon, cwd, claimedSessionIds, (captured) => {
+				setHarnessSessionId(roomKey(daemon, sid), harnessKey(daemon, hid), captured);
 			});
 		}
 		return {

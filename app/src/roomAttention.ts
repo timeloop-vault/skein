@@ -3,10 +3,11 @@
 // rather than any harness). Pure module — no React — so the "clear on
 // view" rule is testable without a DOM.
 
+import type { RoomKey } from "./daemonKeys.ts";
 import type { Room } from "./types";
 
 export interface AttentionPatch {
-	roomId: string;
+	room: RoomKey;
 	fields: { attention: null };
 }
 
@@ -14,9 +15,12 @@ export interface AttentionPatch {
 /// when there is nothing to clear — no active id, the room not found, or
 /// already unmarked. The daemon writes it (a JSON null removes the key);
 /// the state follows `rooms-changed`, so nothing is echoed locally.
-export function attentionClearPatch(rooms: Room[], activeId: string | null): AttentionPatch | null {
-	if (!activeId) return null;
-	const target = rooms.find((r) => r.id === activeId);
+export function attentionClearPatch(
+	rooms: Room[],
+	activeKey: RoomKey | "" | null,
+): AttentionPatch | null {
+	if (!activeKey) return null;
+	const target = rooms.find((r) => r.key === activeKey);
 	if (!target?.attention) return null;
-	return { roomId: activeId, fields: { attention: null } };
+	return { room: activeKey, fields: { attention: null } };
 }

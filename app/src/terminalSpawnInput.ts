@@ -5,6 +5,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type { Terminal } from "@xterm/xterm";
+import { daemonOfHarness, type HarnessKey } from "./daemonKeys.ts";
 import { harnessActivity } from "./harnessActivity.ts";
 import { harnessInput } from "./harnessInput.ts";
 import { recordSpan } from "./perfTelemetry.ts";
@@ -54,7 +55,7 @@ export function readVisibleScreen(
  *  so there is no submit. Returns the unregister function. */
 export function registerInputTarget(
 	term: Terminal,
-	harnessId: string,
+	harnessKey: HarnessKey,
 	harnessKind: HarnessKind,
 	gate: OutputGate,
 ): () => void {
@@ -69,10 +70,10 @@ export function registerInputTarget(
 		recheckPending = true;
 		gate.whenDrained(() => {
 			recheckPending = false;
-			harnessInput.checkScreen(harnessId);
+			harnessInput.checkScreen(harnessKey);
 		});
 	};
-	return harnessInput.register(harnessId, {
+	return harnessInput.register(harnessKey, {
 		// #592: `waiting` comes from the transcript, not PTY quiet, so output may
 		// still sit in the gate. Until it settles, report "can't tell" (null /
 		// false both refuse) and flush so a retry reads fresh state.
@@ -96,10 +97,11 @@ export function registerInputTarget(
  *  exit); the `onKey` hook lives for the terminal's lifetime. */
 export function attachPtyInput(
 	term: Terminal,
-	harnessId: string,
+	harnessKey: HarnessKey,
 	id: string,
 	attachIdRef: { current: number | null },
 ): { dispose(): void } {
+	const daemon = daemonOfHarness(harnessKey);
 	const dataDisposable = term.onData((data) => {
 		// Focus-in / focus-out escapes are sent by xterm
 		// when the child enabled DECSET 1004 (Claude Code,
@@ -114,7 +116,7 @@ export function attachPtyInput(
 		// modal-close focus return, click into pane. Epic
 		// #50.
 		if (data === "\x1b[I" || data === "\x1b[O") {
-			harnessActivity.muteInducedOutput(harnessId);
+			harnessActivity.muteInducedOutput(harnessKey);
 		}
 		// #383: a bracketed paste (middle-click, a right-click/
 		// menu paste) never reaches `onKey` below, so it's the
@@ -123,7 +125,7 @@ export function attachPtyInput(
 		// PTY directly and never lands here; the webview hears it
 		// via `skein://delivery-seam` (`deliverySeam.ts`).
 		if (data.startsWith("\x1b[200~")) {
-			harnessInput.noteDraftEvent(harnessId, { type: "userPaste" });
+			harnessInput.noteDraftEvent(harnessKey, { type: "userPaste" });
 		}
 		// #639: time the write IPC and arm the echo timer, except for
 		// focus escapes and pastes (not keystrokes).
@@ -133,15 +135,15 @@ export function attachPtyInput(
 			data.startsWith("\x1b[200~") ||
 			isTerminalReply(data)
 		) {
-			void invoke("pty_write", withAttachId({ id, data }, attachIdRef.current));
+			void invoke("pty_write", withAttachId({ daemon, id, data }, attachIdRef.current));
 			return;
 		}
 		const t0 = performance.now();
-		noteInput(id, t0, classifyInput(data), echoPhase(harnessActivity.get(harnessId)?.phase));
+		noteInput(id, t0, classifyInput(data), echoPhase(harnessActivity.get(harnessKey)?.phase));
 		// No rejection handler: the command returns null and daemon errors are
 		// logged at debug in Rust. Since #907 the pty.writeIpc span measures only
 		// the webview-to-Rust IPC plus queueing, not the daemon round trip.
-		void invoke("pty_write", withAttachId({ id, data }, attachIdRef.current)).then(() =>
+		void invoke("pty_write", withAttachId({ daemon, id, data }, attachIdRef.current)).then(() =>
 			recordSpan("pty.writeIpc", performance.now() - t0, "wall"),
 		);
 	});
@@ -176,16 +178,16 @@ export function attachPtyInput(
 		// since the last submit marks the composer as possibly non-empty.
 		// An uncertain read must arm: a false-clean loses #259 detection.
 		const emptyComposer =
-			key === "\r" && !keyedSinceSubmit && harnessInput.draft(harnessId).kind === "clean";
-		harnessActivity.recordInput(harnessId, key, { emptyComposer });
+			key === "\r" && !keyedSinceSubmit && harnessInput.draft(harnessKey).kind === "clean";
+		harnessActivity.recordInput(harnessKey, key, { emptyComposer });
 		keyedSinceSubmit = key !== "\r";
 		// #380: a human is typing — `sendPrompt`'s gap/retry
 		// checks need to tell that apart from its own
 		// machine-written "\r".
-		harnessInput.noteUserInput(harnessId);
+		harnessInput.noteUserInput(harnessKey);
 		// #383: fold the same keystroke into the composer-draft
 		// inference.
-		harnessInput.noteDraftEvent(harnessId, { type: "key", key });
+		harnessInput.noteDraftEvent(harnessKey, { type: "key", key });
 	});
 	return dataDisposable;
 }
@@ -210,8 +212,8 @@ export function observeResize(host: HTMLDivElement, frameView: FrameView): Resiz
  *  never `onKey` — the only place the draft store sees it. Start and end fold
  *  to `userPaste` (→ `unknown`), not a guess at what was composed: fails
  *  safe. Returns the detach. */
-export function attachCompositionNote(term: Terminal, harnessId: string): () => void {
-	const note = () => harnessInput.noteDraftEvent(harnessId, { type: "userPaste" });
+export function attachCompositionNote(term: Terminal, harnessKey: HarnessKey): () => void {
+	const note = () => harnessInput.noteDraftEvent(harnessKey, { type: "userPaste" });
 	term.textarea?.addEventListener("compositionstart", note);
 	term.textarea?.addEventListener("compositionend", note);
 	return () => {

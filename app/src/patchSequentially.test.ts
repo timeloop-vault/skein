@@ -1,7 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { harnessKey, roomKey, splitHarnessKey } from "./daemonKeys.ts";
 import { type HarnessPatchJob, patchSequentially } from "./patchSequentially.ts";
+import { TEST_DAEMON } from "./testDaemon.ts";
 
-const job = (harnessId: string): HarnessPatchJob => ({ roomId: "r", harnessId, envProfile: "p" });
+const job = (harnessId: string): HarnessPatchJob => ({
+	room: roomKey(TEST_DAEMON, "r"),
+	harness: harnessKey(TEST_DAEMON, harnessId),
+	envProfile: "p",
+});
+const bare = (j: HarnessPatchJob) => splitHarnessKey(j.harness).harnessId;
 
 describe("patchSequentially (#758)", () => {
 	it("runs one patch after another, in order", async () => {
@@ -9,9 +16,9 @@ describe("patchSequentially (#758)", () => {
 		await patchSequentially(
 			[job("a"), job("b"), job("c")],
 			async (j) => {
-				log.push(`start ${j.harnessId}`);
+				log.push(`start ${bare(j)}`);
 				await Promise.resolve();
-				log.push(`end ${j.harnessId}`);
+				log.push(`end ${bare(j)}`);
 			},
 			() => {},
 		);
@@ -24,8 +31,8 @@ describe("patchSequentially (#758)", () => {
 		await patchSequentially(
 			[job("a"), job("b"), job("c")],
 			async (j) => {
-				if (j.harnessId === "b") throw new Error("refused");
-				done.push(j.harnessId);
+				if (bare(j) === "b") throw new Error("refused");
+				done.push(bare(j));
 			},
 			(e) => warned.push(e),
 		);

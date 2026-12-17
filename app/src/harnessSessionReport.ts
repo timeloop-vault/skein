@@ -4,6 +4,7 @@
 // writing the field locally.
 
 import { invoke } from "@tauri-apps/api/core";
+import { type HarnessKey, type RoomKey, splitHarnessKey, splitRoomKey } from "./daemonKeys.ts";
 
 export type SessionReport =
 	| { mode: "capture"; sessionId: string }
@@ -13,7 +14,11 @@ export type SessionReport =
 /** Resolves true when the stored record changed; false for an unknown harness
  *  or nothing to change. */
 export const reportHarnessSession = (
-	roomId: string,
-	harnessId: string,
+	room: RoomKey,
+	harness: HarnessKey,
 	report: SessionReport,
-): Promise<boolean> => invoke<boolean>("harness_session_report", { roomId, harnessId, report });
+): Promise<boolean> => {
+	const { daemon, roomId } = splitRoomKey(room);
+	const { harnessId } = splitHarnessKey(harness);
+	return invoke<boolean>("harness_session_report", { roomId, harnessId, report, daemon });
+};

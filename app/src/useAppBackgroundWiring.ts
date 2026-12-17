@@ -3,6 +3,7 @@ import { useGlobalControlCenterShortcut } from "./controlCenter/useGlobalShortcu
 import { startPhaseMirror } from "./phaseMirror.ts";
 import { startPlanUsageMirror } from "./planUsageMirror.ts";
 import { versionNoticeModeFor } from "./prefs.ts";
+import { useReportedDaemons } from "./reportedStatus/useReportedStatus.ts";
 import type { NewToast } from "./toastStack.ts";
 import { useAgentRequests } from "./useAgentRequests.ts";
 import { useAgentRoomCreated } from "./useAgentRoomCreated.ts";
@@ -33,15 +34,16 @@ export function useAppBackgroundWiring(a: {
 	const { store, nav, actions, settings } = a;
 	const { roomsRef, activeRoomIdRef, unarchiveRoomRef, loaded, loadedRef } = store;
 	// #19: OS-notification click handling — see useOsNotificationClicks.ts.
-	const switchRoomRef = useRef(store.switchRoom);
-	switchRoomRef.current = store.switchRoom;
-	const selectHarnessRef = useRef(actions.selectHarness);
-	selectHarnessRef.current = actions.selectHarness;
+	// #986: both name rooms and harnesses by key, so they get the keyed handlers.
+	const keyedSwitchRef = useRef(store.switchRoom);
+	keyedSwitchRef.current = store.switchRoom;
+	const keyedSelectRef = useRef(actions.selectHarness);
+	keyedSelectRef.current = actions.selectHarness;
 	useOsNotificationClicks(
 		roomsRef,
 		unarchiveRoomRef,
-		switchRoomRef,
-		selectHarnessRef,
+		keyedSwitchRef,
+		keyedSelectRef,
 		loaded,
 		loadedRef,
 	);
@@ -56,7 +58,12 @@ export function useAppBackgroundWiring(a: {
 		nav.openNewRoomAt,
 		loaded,
 		loadedRef,
-		{ roomsRef, unarchiveRoomRef, switchRoomRef, selectHarnessRef },
+		{
+			roomsRef,
+			unarchiveRoomRef,
+			switchRoomRef: keyedSwitchRef,
+			selectHarnessRef: keyedSelectRef,
+		},
 		a.pushToast,
 	);
 
@@ -64,6 +71,7 @@ export function useAppBackgroundWiring(a: {
 	// The daemon delivers; `useDaemonDelivery` reports the client-only facts
 	// it needs. Scoped to active rooms only.
 	useMailDisplay(store.activeRooms);
+	useReportedDaemons(store.activeRooms); // #913
 	useDaemonDelivery();
 	useHarnessContextSizes(store.activeRooms); // #368
 
@@ -90,8 +98,8 @@ export function useAppBackgroundWiring(a: {
 		actions.setHarnessDesignDevice,
 		activeRoomIdRef,
 		actions.switchHarnessInRoom,
-		(harnessId) => settings.dockedDesign[harnessId] === true,
-		settings.showDockedDesign,
+		(harness) => settings.dockedDesign[harness] === true,
+		(room, harness) => settings.showDockedDesign(room, harness),
 		store.switchRoom,
 	);
 

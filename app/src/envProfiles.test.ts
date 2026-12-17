@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { asDaemonId, type DaemonId, harnessKey, roomKey } from "./daemonKeys.ts";
 import {
 	activeOnSave,
 	addProfile,
@@ -125,17 +126,21 @@ describe("profile renames (#619)", () => {
 		expect(activeOnSave("A2", "A", "B", { A: "A2" })).toBe("B");
 	});
 
-	it("lists the harnesses to patch for a rename", () => {
+	it("lists the harnesses to patch for a rename, per daemon", () => {
+		const A = asDaemonId("da");
+		const B = asDaemonId("db");
+		// Both daemons hold a room r1 with a harness h1 on the renamed profile.
+		const room = (daemon: DaemonId, id: string, hs: { id: string; envProfile?: string }[]) => ({
+			key: roomKey(daemon, id),
+			harnesses: hs.map((h) => ({ key: harnessKey(daemon, h.id), envProfile: h.envProfile })),
+		});
 		const rooms = [
-			{
-				id: "r1",
-				harnesses: [{ id: "h1", envProfile: "A" }, { id: "h2", envProfile: "B" }, { id: "h3" }],
-			},
-			{ id: "r2", harnesses: [{ id: "h4", envProfile: "A" }] },
+			room(A, "r1", [{ id: "h1", envProfile: "A" }, { id: "h2", envProfile: "B" }, { id: "h3" }]),
+			room(B, "r1", [{ id: "h1", envProfile: "A" }]),
 		];
 		expect(harnessProfileRenames(rooms, { A: "A2" })).toEqual([
-			{ roomId: "r1", harnessId: "h1", envProfile: "A2" },
-			{ roomId: "r2", harnessId: "h4", envProfile: "A2" },
+			{ room: roomKey(A, "r1"), harness: harnessKey(A, "h1"), envProfile: "A2" },
+			{ room: roomKey(B, "r1"), harness: harnessKey(B, "h1"), envProfile: "A2" },
 		]);
 		expect(harnessProfileRenames(rooms, {})).toEqual([]);
 	});

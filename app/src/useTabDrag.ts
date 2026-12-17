@@ -23,6 +23,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { parseRoomKey, type RoomKey } from "./daemonKeys.ts";
 import {
 	cancel as cancelDrag,
 	type DropSide,
@@ -43,7 +44,7 @@ export type { DropSide };
 
 export type TabDropTarget =
 	| { kind: "room"; id: string; side: DropSide }
-	| { kind: "harness"; roomId: string; id: string; side: DropSide }
+	| { kind: "harness"; room: RoomKey; id: string; side: DropSide }
 	| null;
 
 export const DRAG_KIND_ATTR = "data-drag-kind";
@@ -94,9 +95,9 @@ function hitOnTab(clientX: number, clientY: number): TabDragHit | null {
 		return { kind: "room", id, side, segId, role };
 	}
 	if (kind === "harness") {
-		const roomId = target.getAttribute(DRAG_ROOM_ATTR);
-		if (!roomId) return null;
-		return { kind: "harness", roomId, id, side };
+		const room = parseRoomKey(target.getAttribute(DRAG_ROOM_ATTR) ?? "");
+		if (!room) return null;
+		return { kind: "harness", room, id, side };
 	}
 	return null;
 }
@@ -114,8 +115,8 @@ function hitOnStripEnd(clientX: number, clientY: number): TabDragHit | null {
 	if (!strip) return null;
 	const kind = strip.getAttribute(DRAG_STRIP_ATTR);
 	if (kind !== "room" && kind !== "harness") return null;
-	const roomId = strip.getAttribute(DRAG_ROOM_ATTR) ?? undefined;
-	const tabs = stripTabElements(kind, roomId);
+	const roomAttr = strip.getAttribute(DRAG_ROOM_ATTR) ?? undefined;
+	const tabs = stripTabElements(kind, roomAttr);
 	if (tabs.length === 0) return null;
 	const order = tabs
 		.map((t) => t.getAttribute(DRAG_ID_ATTR))
@@ -131,7 +132,9 @@ function hitOnStripEnd(clientX: number, clientY: number): TabDragHit | null {
 			tabEl?.getAttribute(DRAG_ROLE_ATTR) === "member" ? "member" : "segment";
 		return { kind: "room", id: target.id, side: target.side, segId, role };
 	}
-	return { kind: "harness", roomId: roomId ?? "", id: target.id, side: target.side };
+	const room = parseRoomKey(roomAttr ?? "");
+	if (!room) return null;
+	return { kind: "harness", room, id: target.id, side: target.side };
 }
 
 function hitTest(clientX: number, clientY: number): TabDragHit | null {
@@ -141,14 +144,14 @@ function hitTest(clientX: number, clientY: number): TabDragHit | null {
 const sameTarget = (a: TabDropTarget, b: TabDropTarget): boolean => {
 	if (a === null || b === null) return a === b;
 	if (a.kind !== b.kind || a.id !== b.id || a.side !== b.side) return false;
-	return a.kind === "harness" && b.kind === "harness" ? a.roomId === b.roomId : true;
+	return a.kind === "harness" && b.kind === "harness" ? a.room === b.room : true;
 };
 
 const toDropTarget = (state: TabDragState): TabDropTarget => {
 	if (state.status !== "dragging" || !state.target) return null;
 	return state.info.kind === "room"
 		? { kind: "room", id: state.target.id, side: state.target.side }
-		: { kind: "harness", roomId: state.info.roomId, id: state.target.id, side: state.target.side };
+		: { kind: "harness", room: state.info.room, id: state.target.id, side: state.target.side };
 };
 
 // Forces the cursor everywhere during a drag — without it, hovering a
@@ -177,7 +180,7 @@ interface GhostGrab {
 
 export function useTabDrag(
 	reorderRoom: (fromId: string, targetId: string, side: DropSide) => void,
-	reorderHarness: (roomId: string, fromId: string, targetId: string, side: DropSide) => void,
+	reorderHarness: (room: RoomKey, fromId: string, targetId: string, side: DropSide) => void,
 ) {
 	const stateRef = useRef<TabDragState>(idleState);
 	const [drag, setDrag] = useState<TabDragInfo | null>(null);
@@ -265,7 +268,7 @@ export function useTabDrag(
 		if (closeHit) return;
 		draggedRef.current = false;
 		e.currentTarget.setPointerCapture(e.pointerId);
-		const order = info.kind === "room" ? stripOrder("room") : stripOrder("harness", info.roomId);
+		const order = info.kind === "room" ? stripOrder("room") : stripOrder("harness", info.room);
 		stateRef.current = pressDrag(info, e.pointerId, e.clientX, e.clientY, order);
 		const rect = e.currentTarget.getBoundingClientRect();
 		sourceElRef.current = e.currentTarget;
@@ -313,7 +316,7 @@ export function useTabDrag(
 			if (reorder.info.kind === "room") {
 				reorderRoom(reorder.info.id, reorder.targetId, reorder.side);
 			} else {
-				reorderHarness(reorder.info.roomId, reorder.info.id, reorder.targetId, reorder.side);
+				reorderHarness(reorder.info.room, reorder.info.id, reorder.targetId, reorder.side);
 			}
 		},
 		[applyVisual, removeGhost, reorderRoom, reorderHarness],

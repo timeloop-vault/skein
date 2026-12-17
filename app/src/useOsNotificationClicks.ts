@@ -13,16 +13,23 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { MutableRefObject } from "react";
 import { useCallback, useEffect } from "react";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
+import { localDaemonId } from "./localDaemon.ts";
 import { osNotifyTargets } from "./notifications.tsx";
-import { type ClickTarget, jumpToRoom, shouldDrainOnClickEvent } from "./osNotifyClick.ts";
+import {
+	type ClickTarget,
+	clickTargetKeys,
+	jumpToKeys,
+	shouldDrainOnClickEvent,
+} from "./osNotifyClick.ts";
 import { isWindows } from "./shortcuts.ts";
 import type { Room } from "./types.ts";
 
 export function useOsNotificationClicks(
 	roomsRef: MutableRefObject<Room[]>,
-	unarchiveRoomRef: MutableRefObject<(id: string) => Promise<void>>,
-	switchRoomRef: MutableRefObject<(id: string) => void>,
-	selectHarnessRef: MutableRefObject<(roomId: string, harnessId: string) => void>,
+	unarchiveRoomRef: MutableRefObject<(room: RoomKey) => Promise<void>>,
+	switchRoomRef: MutableRefObject<(room: RoomKey) => void>,
+	selectHarnessRef: MutableRefObject<(room: RoomKey, harness: HarnessKey) => void>,
 	loaded: boolean,
 	loadedRef: MutableRefObject<boolean>,
 ) {
@@ -35,8 +42,15 @@ export function useOsNotificationClicks(
 	// never forces a re-registration.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: roomsRef/unarchiveRoomRef/switchRoomRef/selectHarnessRef are refs, stable across renders, but biome can't prove that through a destructured custom-hook return.
 	const jumpToTarget = useCallback((target: ClickTarget) => {
-		// Closed-and-deleted since the banner fired: jumpToRoom does nothing.
-		jumpToRoom({ roomsRef, unarchiveRoomRef, switchRoomRef, selectHarnessRef }, target);
+		// #986: the target names its daemon; one from a build before that
+		// (a toast still in Action Center) names none and is the local daemon's.
+		const keys = clickTargetKeys(target, localDaemonId());
+		if (!keys) {
+			console.warn("[skein] notification click names no usable daemon/room/harness");
+			return;
+		}
+		// Closed-and-deleted since the banner fired: jumpToKeys does nothing.
+		jumpToKeys({ roomsRef, unarchiveRoomRef, switchRoomRef, selectHarnessRef }, keys);
 	}, []);
 
 	// #294: Windows only — the click target for a toast clicked while

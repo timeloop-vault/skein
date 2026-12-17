@@ -3,6 +3,7 @@
 // only asks. Results are the daemon's; nothing is merged back client-side.
 
 import { invoke } from "@tauri-apps/api/core";
+import type { DaemonId } from "./daemonKeys.ts";
 import type { HarnessKind, RemoteSpec } from "./types.ts";
 
 export interface FreshCmdInput {
@@ -24,7 +25,9 @@ export interface FreshCmdResult {
 	hermesProfile: string | null;
 }
 
-export type FreshCmdFn = (input: FreshCmdInput) => Promise<FreshCmdResult>;
+export type FreshCmdFn = (input: FreshCmdInput, daemon: DaemonId) => Promise<FreshCmdResult>;
 
-export const harnessFreshCmd: FreshCmdFn = (input) =>
-	invoke<FreshCmdResult>("harness_fresh_cmd", { input });
+/** The argv is built by the daemon the harness will run on (#986): its
+ *  CLIs, its home, its settings. */
+export const harnessFreshCmd: FreshCmdFn = (input, daemon) =>
+	invoke<FreshCmdResult>("harness_fresh_cmd", { daemon, input });

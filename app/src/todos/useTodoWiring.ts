@@ -3,6 +3,7 @@
 // Center overlay that renders the list (#492).
 
 import { useControlCenter } from "../controlCenter/useControlCenter.ts";
+import type { HarnessKey, RoomKey } from "../daemonKeys.ts";
 import type { StripSegment } from "../roomGroups.ts";
 import type { NewToast } from "../toastStack.ts";
 import type { useRoomsStore } from "../useRoomsStore.ts";
@@ -16,15 +17,16 @@ export function useTodoWiring(
 	>,
 	pushToast: (entry: NewToast) => void,
 	segments: StripSegment[],
-	selectHarness: (roomId: string, harnessId: string) => void,
+	selectHarness: (room: RoomKey, harness: HarnessKey) => void,
 ) {
 	const todos = useTodos(store.rooms);
 	const addTodo = makeAddTodoWithFeedback(store.roomsRef, todos.add, pushToast);
+	const { activeRooms, activeRoomId, setActiveRoomId } = store;
 	const cc = useControlCenter(
-		store.activeRooms,
+		activeRooms,
 		segments,
-		store.activeRoomId,
-		store.setActiveRoomId,
+		activeRoomId,
+		setActiveRoomId,
 		store.roomSelectSeq,
 		selectHarness,
 		todos,

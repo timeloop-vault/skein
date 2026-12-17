@@ -1099,8 +1099,8 @@ a clickable link for every room and harness, in the field `url`
 build's own deep-link scheme (`skein`, `skein-dev` or `skein-local`),
 so a link from a dev build opens the dev build:
 
-- room: `<scheme>://room/<roomId>`
-- harness: `<scheme>://room/<roomId>?harness=<harnessId>`
+- room: `<scheme>://room/<roomId>?daemon=<daemonId>`
+- harness: `<scheme>://room/<roomId>?daemon=<daemonId>&harness=<harnessId>`
 
 Ids are percent-encoded. A build with no configured scheme omits the
 field rather than guessing one.

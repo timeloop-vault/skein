@@ -5,6 +5,7 @@
 // else unknown (null). Never a guess: "byoh" made departed harnesses read
 // as a shell.
 
+import type { HarnessKey } from "./daemonKeys.ts";
 import { HARNESS_ORDER } from "./data.tsx";
 import type { HarnessKind } from "./types.ts";
 
@@ -14,17 +15,17 @@ export function isHarnessKind(s: string | null | undefined): s is HarnessKind {
 
 export function resolveHarnessKind(
 	storedKind: string | null | undefined,
-	harnessId: string,
-	current: ReadonlyMap<string, HarnessKind> | readonly { id: string; kind: HarnessKind }[],
+	harness: HarnessKey,
+	current: ReadonlyMap<HarnessKey, HarnessKind> | readonly { key: HarnessKey; kind: HarnessKind }[],
 ): HarnessKind | null {
 	if (isHarnessKind(storedKind)) return storedKind;
 	if (Array.isArray(current)) {
 		return (
-			(current as readonly { id: string; kind: HarnessKind }[]).find((h) => h.id === harnessId)
+			(current as readonly { key: HarnessKey; kind: HarnessKind }[]).find((h) => h.key === harness)
 				?.kind ?? null
 		);
 	}
-	return (current as ReadonlyMap<string, HarnessKind>).get(harnessId) ?? null;
+	return (current as ReadonlyMap<HarnessKey, HarnessKind>).get(harness) ?? null;
 }
 
 /** The prop type every chip-rendering component takes. */

@@ -47,6 +47,9 @@ pub const OS_NOTIFICATION_CLICKED_EVENT: &str = "skein://os-notification-clicked
 #[derive(Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PendingActivation {
+    /// The daemon the room belongs to (#986); `None` for a toast shown by
+    /// an older build, which the frontend resolves against the local daemon.
+    daemon: Option<String>,
     room_id: String,
     harness_id: String,
 }
@@ -55,6 +58,7 @@ pub struct PendingActivation {
 impl From<skein_winnotify::LaunchTarget> for PendingActivation {
     fn from(target: skein_winnotify::LaunchTarget) -> Self {
         Self {
+            daemon: target.daemon,
             room_id: target.room_id,
             harness_id: target.harness_id,
         }
@@ -90,6 +94,20 @@ fn take_pending() -> Option<skein_winnotify::LaunchTarget> {
     match PENDING_ACTIVATION.lock() {
         Ok(mut guard) => guard.take(),
         Err(poisoned) => poisoned.into_inner().take(),
+    }
+}
+
+/// The toast's launch target (#986): with the daemon when one is given.
+#[cfg(windows)]
+fn launch_target(
+    daemon: Option<String>,
+    room_id: String,
+    harness_id: String,
+) -> Option<skein_winnotify::LaunchTarget> {
+    let target = skein_winnotify::LaunchTarget::new(room_id, harness_id)?;
+    match daemon {
+        Some(daemon) => target.with_daemon(daemon),
+        None => Some(target),
     }
 }
 
@@ -225,14 +243,15 @@ pub(crate) fn init(_app: &AppHandle) {}
 #[tauri::command]
 pub async fn os_notify_show(
     app: AppHandle,
+    daemon: Option<String>,
     room_id: String,
     harness_id: String,
     title: String,
     body: String,
 ) -> Result<(), String> {
     let identifier = app.config().identifier.clone();
-    let target = skein_winnotify::LaunchTarget::new(room_id, harness_id)
-        .ok_or_else(|| "invalid room/harness id for a notification target".to_owned())?;
+    let target = launch_target(daemon, room_id, harness_id)
+        .ok_or_else(|| "invalid daemon/room/harness id for a notification target".to_owned())?;
 
     tauri::async_runtime::spawn_blocking(move || {
         let click_app = app;
@@ -254,6 +273,7 @@ pub async fn os_notify_show(
 #[allow(clippy::unused_async)]
 pub async fn os_notify_show(
     _app: AppHandle,
+    _daemon: Option<String>,
     _room_id: String,
     _harness_id: String,
     _title: String,
@@ -289,7 +309,7 @@ mod pending_tests {
 
     use skein_winnotify::LaunchTarget;
 
-    use super::{set_pending, take_pending};
+    use super::{PendingActivation, launch_target, set_pending, take_pending};
 
     static TEST_LOCK: Mutex<()> = Mutex::new(());
 
@@ -320,6 +340,37 @@ mod pending_tests {
         set_pending(target("room2", "harness2"));
         assert_eq!(take_pending(), Some(target("room2", "harness2")));
         assert_eq!(take_pending(), None);
+    }
+
+    #[test]
+    fn pending_round_trips_with_and_without_a_daemon() {
+        let _guard = TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _ = take_pending();
+
+        let with = launch_target(Some("d-1".into()), "room1".into(), "harness1".into()).unwrap();
+        set_pending(with);
+        let got = PendingActivation::from(take_pending().unwrap());
+        assert_eq!(
+            serde_json::to_value(&got).unwrap(),
+            serde_json::json!({"daemon": "d-1", "roomId": "room1", "harnessId": "harness1"})
+        );
+
+        // A toast from an older build names no daemon.
+        let parsed = skein_winnotify::parse_launch("skein-notify:room2:harness2").unwrap();
+        set_pending(parsed);
+        let got = PendingActivation::from(take_pending().unwrap());
+        assert_eq!(
+            serde_json::to_value(&got).unwrap(),
+            serde_json::json!({"daemon": null, "roomId": "room2", "harnessId": "harness2"})
+        );
+    }
+
+    #[test]
+    fn launch_target_rejects_a_bad_daemon() {
+        assert!(launch_target(Some("d:1".into()), "r".into(), "h".into()).is_none());
+        assert!(launch_target(None, "r".into(), "h".into()).is_some());
     }
 
     #[test]

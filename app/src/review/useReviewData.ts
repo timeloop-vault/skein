@@ -16,6 +16,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { type DaemonId, type RoomKey, splitRoomKey } from "../daemonKeys.ts";
 import { pageGenArg } from "../pageBoot.ts";
 import {
 	fetchFile,
@@ -24,6 +25,7 @@ import {
 	type ReviewScope,
 	type ReviewScopeData,
 } from "./api.ts";
+import { type ReviewChangedPayload, reviewChangedFor } from "./changeEvent.ts";
 import { createCoalescer, sameJson } from "./coalesce.ts";
 import { fetchSignoff, type SignoffStatus, setSignoff } from "./signoff.ts";
 
@@ -39,7 +41,12 @@ const message = (err: unknown): string => (err instanceof Error ? err.message : 
 /// Only ever started for the visible room: every room's right pane
 /// stays mounted, so watching them all would fan one filesystem change
 /// out into N review_scope calls.
-export function useWorktreeWatcher(cwd: string, enabled: boolean, onTick: () => void) {
+export function useWorktreeWatcher(
+	daemon: DaemonId,
+	cwd: string,
+	enabled: boolean,
+	onTick: () => void,
+) {
 	const cb = useRef(onTick);
 	cb.current = onTick;
 
@@ -50,6 +57,7 @@ export function useWorktreeWatcher(cwd: string, enabled: boolean, onTick: () => 
 		const channel = new Channel<null>();
 		channel.onmessage = () => cb.current();
 		invoke<string>("git_watch_start", {
+			daemon,
 			path: cwd,
 			onChange: channel,
 			skipIgnored: true,
@@ -57,7 +65,7 @@ export function useWorktreeWatcher(cwd: string, enabled: boolean, onTick: () => 
 		})
 			.then((id) => {
 				if (cancelled) {
-					void invoke("git_watch_stop", { id });
+					void invoke("git_watch_stop", { daemon, id });
 					return;
 				}
 				watchId = id;
@@ -68,9 +76,9 @@ export function useWorktreeWatcher(cwd: string, enabled: boolean, onTick: () => 
 			});
 		return () => {
 			cancelled = true;
-			if (watchId) void invoke("git_watch_stop", { id: watchId });
+			if (watchId) void invoke("git_watch_stop", { daemon, id: watchId });
 		};
-	}, [cwd, enabled]);
+	}, [daemon, cwd, enabled]);
 }
 
 /// Start review discovery (#221) for `cwd`: a filesystem watcher that
@@ -81,17 +89,18 @@ export function useWorktreeWatcher(cwd: string, enabled: boolean, onTick: () => 
 /// active room, not only the one whose Review tab is currently open, so
 /// a file someone edited while looking at Live Context is still
 /// pending by the time they switch tabs.
-export function useReviewDiscovery(roomId: string, cwd: string | undefined, gated: boolean) {
+export function useReviewDiscovery(room: RoomKey, cwd: string | undefined, gated: boolean) {
+	const { daemon } = splitRoomKey(room);
 	useEffect(() => {
 		// A gated room (missing folder / repo mismatch, #418) must not
 		// baseline whatever repo now sits at its path.
-		if (!roomId || !cwd || gated) return;
+		if (!cwd || gated) return;
 		let cancelled = false;
 		let watchId: string | null = null;
-		invoke<string>("review_discovery_start", { roomId, cwd })
+		invoke<string>("review_discovery_start", { ...splitRoomKey(room), cwd })
 			.then((id) => {
 				if (cancelled) {
-					void invoke("git_watch_stop", { id });
+					void invoke("git_watch_stop", { daemon, id });
 					return;
 				}
 				watchId = id;
@@ -102,9 +111,9 @@ export function useReviewDiscovery(roomId: string, cwd: string | undefined, gate
 			});
 		return () => {
 			cancelled = true;
-			if (watchId) void invoke("git_watch_stop", { id: watchId });
+			if (watchId) void invoke("git_watch_stop", { daemon, id: watchId });
 		};
-	}, [roomId, cwd, gated]);
+	}, [room, daemon, cwd, gated]);
 }
 
 /// Re-fetch when an agent writes to this room's review (#213).
@@ -113,15 +122,15 @@ export function useReviewDiscovery(roomId: string, cwd: string | undefined, gate
 /// `refresh()` is: an agent replying through the MCP endpoint touches
 /// sqlite and nothing else, so no filesystem event fires and the pane
 /// would sit there quietly out of date while the user watched it.
-export function useAgentWrites(roomId: string, enabled: boolean, onChange: () => void) {
+export function useAgentWrites(room: RoomKey, enabled: boolean, onChange: () => void) {
 	const cb = useRef(onChange);
 	cb.current = onChange;
 
 	useEffect(() => {
-		if (!enabled || !roomId) return;
+		if (!enabled) return;
 		let cancelled = false;
-		const unlisten = listen<{ roomId: string }>("skein://review-changed", (event) => {
-			if (event.payload.roomId === roomId) cb.current();
+		const unlisten = listen<ReviewChangedPayload>("skein://review-changed", (event) => {
+			if (reviewChangedFor(event.payload, room)) cb.current();
 		});
 		return () => {
 			cancelled = true;
@@ -129,11 +138,11 @@ export function useAgentWrites(roomId: string, enabled: boolean, onChange: () =>
 				if (cancelled) off();
 			});
 		};
-	}, [roomId, enabled]);
+	}, [room, enabled]);
 }
 
 export function useReviewScope(
-	roomId: string,
+	room: RoomKey,
 	cwd: string,
 	scope: ReviewScope,
 	commitSha: string | undefined,
@@ -153,7 +162,7 @@ export function useReviewScope(
 	const refresh = useCallback(() => runRef.current(), []);
 
 	useEffect(() => {
-		if (!enabled || !roomId || !cwd) return;
+		if (!enabled || !cwd) return;
 		let cancelled = false;
 		setLoading(true);
 
@@ -164,7 +173,7 @@ export function useReviewScope(
 		// which arrive far faster than the backend's own worktree diff —
 		// collapses into at most one trailing run per in-flight fetch.
 		const coalescer = createCoalescer(
-			() => fetchScope(roomId, cwd, scope, commitSha),
+			() => fetchScope(room, cwd, scope, commitSha),
 			(result) => {
 				if (cancelled) return;
 				if (result.ok) {
@@ -186,13 +195,13 @@ export function useReviewScope(
 			coalescer.dispose();
 			runRef.current = () => {};
 		};
-	}, [roomId, cwd, scope, commitSha, enabled]);
+	}, [room, cwd, scope, commitSha, enabled]);
 
 	return { data, error, loading, refresh, setData };
 }
 
 export function useReviewFile(
-	roomId: string,
+	room: RoomKey,
 	cwd: string,
 	path: string | undefined,
 	scope: ReviewScope,
@@ -210,7 +219,7 @@ export function useReviewFile(
 	// whatever the old key's coalescer still has in flight, so it gets a
 	// fresh coalescer rather than sharing one across keys.
 	useEffect(() => {
-		if (!enabled || !path || !roomId || !cwd) {
+		if (!enabled || !path || !cwd) {
 			setFile(undefined);
 			runRef.current = () => {};
 			return;
@@ -219,7 +228,7 @@ export function useReviewFile(
 		setLoading(true);
 
 		const coalescer = createCoalescer(
-			() => fetchFile(roomId, cwd, path, scope, commitSha),
+			() => fetchFile(room, cwd, path, scope, commitSha),
 			(result) => {
 				if (cancelled) return;
 				if (result.ok) {
@@ -238,7 +247,7 @@ export function useReviewFile(
 			coalescer.dispose();
 			runRef.current = () => {};
 		};
-	}, [roomId, cwd, path, scope, commitSha, enabled]);
+	}, [room, cwd, path, scope, commitSha, enabled]);
 
 	// `nonce` is a refresh signal, not a key: writing a comment changes
 	// only sqlite, so nothing above moves and nothing would re-anchor
@@ -274,7 +283,7 @@ export function useReviewFile(
 /// no watched file, so the nonce may not move (#563); a changed HEAD
 /// refetches on its own.
 export function useSignoff(
-	roomId: string,
+	room: RoomKey,
 	cwd: string,
 	enabled: boolean,
 	nonce: number,
@@ -291,9 +300,9 @@ export function useSignoff(
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: nonce and headSha are triggers only — a commit is what makes a sign-off lapse, and neither is read in the body
 	useEffect(() => {
-		if (!enabled || !roomId || !cwd) return;
+		if (!enabled || !cwd) return;
 		let cancelled = false;
-		fetchSignoff(roomId, cwd)
+		fetchSignoff(room, cwd)
 			.then((next) => {
 				if (cancelled) return;
 				setStatus(next);
@@ -305,18 +314,18 @@ export function useSignoff(
 		return () => {
 			cancelled = true;
 		};
-	}, [roomId, cwd, enabled, nonce, headSha]);
+	}, [room, cwd, enabled, nonce, headSha]);
 
 	const set = useCallback(
 		(approved: boolean, note?: string) => {
 			setBusy(true);
 			setError(undefined);
-			setSignoff(roomId, cwd, approved, note)
+			setSignoff(room, cwd, approved, note)
 				.then(setStatus)
 				.catch((err: unknown) => setError(message(err)))
 				.finally(() => setBusy(false));
 		},
-		[roomId, cwd],
+		[room, cwd],
 	);
 
 	return { status, error, busy, set };

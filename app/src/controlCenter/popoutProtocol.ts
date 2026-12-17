@@ -27,6 +27,8 @@
 // so it survives JSON; `undefined` fields simply disappear, which every
 // consumer already treats as absent. Timestamps are epoch ms.
 
+import type { HarnessKey, RoomKey } from "../daemonKeys.ts";
+import type { ActiveRoomKey } from "../roomKeys.ts";
 import type { TodoScope, VisibleTodo } from "../todos/model.ts";
 import type { CCSection } from "./model.ts";
 
@@ -43,7 +45,8 @@ export const EV_TODO_REMOVE = "cc-popout:todo-remove";
 
 export interface CcSnapshotPayload {
 	sections: CCSection[];
-	activeRoomId: string | null;
+	/** The active room's key, "" when none. */
+	activeRoomKey: ActiveRoomKey;
 	/** The instant every relative time in `sections` is measured from. */
 	now: number;
 	/** The manual todo list (#335), already pruned and resolved by main. */
@@ -51,15 +54,18 @@ export interface CcSnapshotPayload {
 }
 
 export interface CcFocusPayload {
-	roomId: string;
-	harnessId?: string;
+	/** Keys are strings on the wire; main validates them (popoutPayloads.ts). */
+	roomKey: RoomKey;
+	harnessKey?: HarnessKey;
 }
 
-/** Identifies one todo; `roomId` locates a room-scope one. */
+/** Identifies one todo; `roomKey` locates a room-scope one. The todo's own
+ *  `id` is its bare todo id; the room and harness ids inside the stored item
+ *  stay bare (the daemon's record). */
 export interface CcTodoRefPayload {
 	scope: TodoScope;
 	id: string;
-	roomId?: string;
+	roomKey?: RoomKey;
 }
 
 export interface CcTodoDonePayload extends CcTodoRefPayload {

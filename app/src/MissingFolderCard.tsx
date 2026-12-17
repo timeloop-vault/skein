@@ -40,7 +40,10 @@ export const MissingFolderCard = ({
 		setRepoInfo(undefined);
 		if (!room.repoRoot) return;
 		let cancelled = false;
-		void invoke<RepoRootInfo>("git_inspect_folder", { path: room.repoRoot })
+		void invoke<RepoRootInfo>("git_inspect_folder", {
+			daemon: room.daemon,
+			path: room.repoRoot,
+		})
 			.then((info) => {
 				if (!cancelled) setRepoInfo(info);
 			})
@@ -50,7 +53,7 @@ export const MissingFolderCard = ({
 		return () => {
 			cancelled = true;
 		};
-	}, [room.id, room.repoRoot]);
+	}, [room.id, room.daemon, room.repoRoot]);
 
 	const recovery = recoveryOptions(room, repoInfo);
 

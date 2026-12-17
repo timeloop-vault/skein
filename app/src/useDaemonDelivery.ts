@@ -8,15 +8,18 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect } from "react";
 import { clientFacts, createFactsDiffer, createReportCounter } from "./clientFacts.ts";
+import { type HarnessKey, harnessKeyOfEvent, splitHarnessKey } from "./daemonKeys.ts";
 import { type DeliverySeamPayload, seamDraftEvent } from "./deliverySeam.ts";
 import { harnessInput } from "./harnessInput.ts";
 import { createHeldRecheck } from "./heldRecheck.ts";
 import { mailHold } from "./mailHold.ts";
 
 /// Fire-and-forget, errors swallowed, like `phaseInput.ts`.
-function sendFacts(harnessId: string, facts: ReturnType<typeof clientFacts>, report: number): void {
+function sendFacts(key: HarnessKey, facts: ReturnType<typeof clientFacts>, report: number): void {
 	try {
+		const { daemon, harnessId } = splitHarnessKey(key);
 		void invoke("harness_client_facts", {
+			daemon,
 			harnessId,
 			draft: facts.draft,
 			userInputSeq: facts.userInputSeq,
@@ -35,8 +38,8 @@ export function useDaemonDelivery(): void {
 		const nextReport = createReportCounter();
 		// A keystroke bumps the counter and moves the draft in the same tick;
 		// one report per harness per tick, forced if any request was.
-		const pending = new Map<string, boolean>();
-		const report = (id: string, force: boolean): void => {
+		const pending = new Map<HarnessKey, boolean>();
+		const report = (id: HarnessKey, force: boolean): void => {
 			const queued = pending.has(id);
 			pending.set(id, (pending.get(id) ?? false) || force);
 			if (queued) return;
@@ -64,7 +67,10 @@ export function useDaemonDelivery(): void {
 		const offHeld = mailHold.subscribeHeld((id, held) => recheck.setHeld(id, held));
 		const seam = listen<DeliverySeamPayload>("skein://delivery-seam", (event) => {
 			const ev = seamDraftEvent(event.payload);
-			if (ev !== null) harnessInput.noteDraftEvent(event.payload.harnessId, ev);
+			if (ev === null) return;
+			const { daemon, harnessId } = event.payload;
+			const key = harnessKeyOfEvent("delivery-seam event", daemon, harnessId);
+			if (key !== null) harnessInput.noteDraftEvent(key, ev);
 		});
 		return () => {
 			offFacts();

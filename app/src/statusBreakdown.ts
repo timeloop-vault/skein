@@ -7,6 +7,7 @@
 // `aggregateRoomStatus` uses for `lookup` — see harnessActivityLabels.ts.
 
 import type { BackgroundTaskEntry } from "./backgroundTasks.ts";
+import type { HarnessKey } from "./daemonKeys.ts";
 import {
 	aggregateRoomStatus,
 	effectiveStatus,
@@ -26,6 +27,7 @@ import type { HarnessKind, Status } from "./types.ts";
 /// `exactOptionalPropertyTypes`.
 export interface BreakdownHarnessInput {
 	id: string;
+	key: HarnessKey;
 	kind: HarnessKind;
 	name: string;
 	pendingNotifications?: number | undefined;
@@ -44,18 +46,18 @@ export interface BreakdownRoomInput {
 /// into `harnessActivity` itself: this module stays testable without a
 /// store, React, or a Tauri runtime.
 export interface BreakdownDeps {
-	activity(id: string): HarnessActivity | null | undefined;
-	subagents(id: string): readonly SubagentEntry[];
-	workingCount(id: string): number;
+	activity(key: HarnessKey): HarnessActivity | null | undefined;
+	subagents(key: HarnessKey): readonly SubagentEntry[];
+	workingCount(key: HarnessKey): number;
 	/// #447: live background tasks and how many of them count as working.
-	backgroundTasks(id: string): readonly BackgroundTaskEntry[];
-	workingTaskCount(id: string): number;
+	backgroundTasks(key: HarnessKey): readonly BackgroundTaskEntry[];
+	workingTaskCount(key: HarnessKey): number;
 	/// #368: a harness's latest context size in tokens; absent = unknown.
 	/// Optional so a caller without the store simply shows no context.
 	contextSize?(id: string): number | undefined;
 	/// #913: the state a room reported for this harness, if it carries one.
 	/// Only ever appended to the label, never to the status.
-	reportedState?(roomId: string, harnessId: string): ReportedState | null;
+	reportedState?(harness: HarnessKey): ReportedState | null;
 }
 
 /// One background task as shown in the breakdown. The entry itself:
@@ -155,7 +157,7 @@ export function buildBreakdown(
 	const maxTasks = opts?.maxTasks ?? BREAKDOWN_MAX_TASKS;
 
 	const allRefs = rooms.flatMap((r) =>
-		r.harnesses.map((h) => ({ id: h.id, pendingNotifications: h.pendingNotifications })),
+		r.harnesses.map((h) => ({ key: h.key, pendingNotifications: h.pendingNotifications })),
 	);
 	const status = aggregateRoomStatus(allRefs, deps.activity);
 
@@ -166,7 +168,7 @@ export function buildBreakdown(
 	for (const room of rooms) {
 		const quietKinds: HarnessKind[] = [];
 		for (const h of room.harnesses) {
-			const a = deps.activity(h.id);
+			const a = deps.activity(h.key);
 			if (!a) {
 				// No activity record at all — same case `aggregateRoomStatus`
 				// skips outright rather than letting `activityToStatus(null)`'s
@@ -181,7 +183,7 @@ export function buildBreakdown(
 				quietKinds.push(h.kind);
 				continue;
 			}
-			const liveSubagents = deps.subagents(h.id);
+			const liveSubagents = deps.subagents(h.key);
 			const shown = liveSubagents.slice(0, maxSubagents).map(
 				(e): BreakdownSubagent => ({
 					agentId: e.agentId,
@@ -190,7 +192,7 @@ export function buildBreakdown(
 					preRestart: e.fromAttach,
 				}),
 			);
-			const liveTasks = deps.backgroundTasks(h.id);
+			const liveTasks = deps.backgroundTasks(h.key);
 			const context = deps.contextSize?.(h.id);
 			rows.push({
 				...(context !== undefined && { context }),
@@ -204,11 +206,11 @@ export function buildBreakdown(
 					statusLabel(s, {
 						permissionTool: a.permissionTool,
 						permissionAgentType: a.permissionAgentType,
-						workingSubagentCount: deps.workingCount(h.id),
-						workingTaskCount: deps.workingTaskCount(h.id),
+						workingSubagentCount: deps.workingCount(h.key),
+						workingTaskCount: deps.workingTaskCount(h.key),
 						question: a.question,
 					}),
-					deps.reportedState?.(room.id, h.id) ?? null,
+					deps.reportedState?.(h.key) ?? null,
 				),
 				subagents: shown,
 				hiddenSubagents: Math.max(0, liveSubagents.length - maxSubagents),

@@ -18,6 +18,7 @@
 // thing that needs a stable identity per pane is this list.
 
 import { memo, useCallback } from "react";
+import { daemonOfRoom, type HarnessKey, harnessKey, type RoomKey } from "./daemonKeys.ts";
 import { effectiveRightPaneTab, shownDesignHarness } from "./designDock.ts";
 import { pickDesignHarness } from "./designFocus.ts";
 import { type HarnessKindOf, resolveHarnessKind } from "./harnessAttribution.ts";
@@ -41,7 +42,7 @@ const TABS: Array<{ id: RightPaneTab; label: string; title: string }> = [
 
 const RightPaneImpl = ({
 	design,
-	roomId,
+	room,
 	cwd,
 	harnesses,
 	activeHarness,
@@ -55,15 +56,15 @@ const RightPaneImpl = ({
 	onShowInDesign,
 }: {
 	/** #551: the room's docked design harnesses and their handlers. */
-	design: Omit<RightPaneDesignProps, "visible" | "shown"> & { pick: string | undefined };
+	design: Omit<RightPaneDesignProps, "visible" | "shown"> & { pick: HarnessKey | undefined };
 	/** #434: point a design harness at `entry` (when `setEntry`), switch
 	 *  to it and focus the element thread. */
 	onShowInDesign: (
-		pick: { harnessId: string; setEntry: boolean },
+		pick: { harnessId: HarnessKey; setEntry: boolean },
 		entry: string,
 		threadId: string,
 	) => void;
-	roomId: string;
+	room: RoomKey;
 	cwd: string;
 	harnesses: Harness[];
 	// The room's currently active/focused harness — the #238 nudge
@@ -74,7 +75,7 @@ const RightPaneImpl = ({
 	gated: boolean;
 	showTurnCosts: boolean;
 	onToggleTurnCosts: () => void;
-	onBranchChange?: ((roomId: string, branch: string | null) => void) | undefined;
+	onBranchChange?: ((room: RoomKey, branch: string | null) => void) | undefined;
 	tab: RightPaneTab;
 	onTabChange: (tab: RightPaneTab) => void;
 }) => {
@@ -82,11 +83,12 @@ const RightPaneImpl = ({
 	// attribution (D4). This is a second, independent subscription (its own
 	// listener and backfill query, not shared with LiveContext's); `derive:
 	// false` keeps it fold-less, so it only merges rows.
-	const { actions } = useRoomActions(roomId, visible, { derive: false });
+	const { actions } = useRoomActions(room, visible, { derive: false });
 
 	const harnessKindOf = useCallback<HarnessKindOf>(
-		(harnessId, storedKind) => resolveHarnessKind(storedKind, harnessId, harnesses),
-		[harnesses],
+		(harnessId, storedKind) =>
+			resolveHarnessKind(storedKind, harnessKey(daemonOfRoom(room), harnessId), harnesses),
+		[harnesses, room],
 	);
 
 	const designLinkFor = useCallback(
@@ -128,7 +130,7 @@ const RightPaneImpl = ({
 
 			<div className="sk-rp-body" style={{ display: tab === "context" ? "flex" : "none" }}>
 				<LiveContext
-					roomId={roomId}
+					room={room}
 					cwd={cwd}
 					harnesses={harnesses}
 					visible={visible && tab === "context"}
@@ -144,7 +146,7 @@ const RightPaneImpl = ({
 				    worktree watcher and a merge-base walk, and a room whose
 				    review tab is not on screen should pay for neither. */}
 				<ReviewPane
-					roomId={roomId}
+					room={room}
 					cwd={cwd}
 					actions={actions}
 					harnessKindOf={harnessKindOf}

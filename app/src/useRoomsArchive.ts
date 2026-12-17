@@ -12,10 +12,13 @@ import {
 import { reportRoomCommandFailure } from "./argvFailure.ts";
 import { claudeVersionStore } from "./claudeVersionStore.ts";
 import { confirmDialog } from "./confirmDialog.ts";
+import type { RoomKey } from "./daemonKeys.ts";
 import { filesRegistry } from "./filesRegistry.ts";
 import type { RenameTarget } from "./RoomStrip.tsx";
 import { forgetReported } from "./reportedSessions.ts";
-import { nextActiveAfterClose } from "./roomGroups.ts";
+import { groupByDaemon } from "./roomCommands.ts";
+import { type LastUsedByGroup, nextActiveAfterClose } from "./roomGroups.ts";
+import { type ActiveRoomKey, toWireRoom } from "./roomKeys.ts";
 import {
 	requestArchiveRoom,
 	requestCreateRooms,
@@ -26,11 +29,11 @@ import {
 import type { Room } from "./types.ts";
 
 export interface RoomsArchiveDeps {
-	activeRoomIdRef: MutableRefObject<string>;
+	activeRoomIdRef: MutableRefObject<ActiveRoomKey>;
 	activeRooms: Room[];
 	roomsRef: MutableRefObject<Room[]>;
-	lastUsedByGroupRef: MutableRefObject<Map<string, string>>;
-	setActiveRoomId: Dispatch<SetStateAction<string>>;
+	lastUsedByGroupRef: MutableRefObject<LastUsedByGroup>;
+	setActiveRoomId: Dispatch<SetStateAction<ActiveRoomKey>>;
 	setRenaming: Dispatch<SetStateAction<RenameTarget | null>>;
 }
 
@@ -44,7 +47,7 @@ export function useRoomsArchive(d: RoomsArchiveDeps) {
 		setRenaming,
 	} = d;
 
-	const closeRoom = async (id: string) => {
+	const closeRoom = async (key: RoomKey) => {
 		// Confirm before close — rooms can hold a lot of state and the
 		// prototype has no undo (well, now there's the reopen modal —
 		// but the user shouldn't have to discover that). #242: an
@@ -54,8 +57,8 @@ export function useRoomsArchive(d: RoomsArchiveDeps) {
 		// WebKit without a host-side handler.
 		// #185: name unsaved editor buffers — archived rooms come back,
 		// unsaved buffer text doesn't.
-		const target = roomsRef.current.find((r) => r.id === id);
-		const dirty = filesRegistry.anyDirty(target?.harnesses.map((h) => h.id) ?? []);
+		const target = roomsRef.current.find((r) => r.key === key);
+		const dirty = filesRegistry.anyDirty(target?.harnesses.map((h) => h.key) ?? []);
 		const msg =
 			dirty.length > 0
 				? `Close this room? Any running harnesses will be killed and ${dirty.length} unsaved file${dirty.length === 1 ? "" : "s"} (${dirty.join(", ")}) discarded.`
@@ -77,18 +80,18 @@ export function useRoomsArchive(d: RoomsArchiveDeps) {
 		// Chapter 6 phase 2: archive instead of delete. Tab strip filters
 		// archived out; reopen modal lists them.
 		try {
-			await requestArchiveRoom(id);
+			await requestArchiveRoom(key);
 		} catch (err) {
 			console.warn("[skein] archive room refused:", err);
 			return;
 		}
 		for (const h of target?.harnesses ?? []) {
-			claudeVersionStore.forget(h.id);
-			forgetReported(h.id);
+			claudeVersionStore.forget(h.key);
+			forgetReported(h.key);
 		}
-		if (id === activeRoomIdRef.current) {
-			const nextActive = nextActiveAfterClose(activeRooms, id, lastUsedByGroupRef.current);
-			setActiveRoomId(nextActive?.id ?? "");
+		if (key === activeRoomIdRef.current) {
+			const nextActive = nextActiveAfterClose(activeRooms, key, lastUsedByGroupRef.current);
+			setActiveRoomId(nextActive?.key ?? "");
 		}
 		// #241: archiving is the only path that can remove a room out from
 		// under an in-progress rename (the tab strip only ever renders
@@ -96,7 +99,7 @@ export function useRoomsArchive(d: RoomsArchiveDeps) {
 		// explicitly rather than relying on the input's own blur-on-unmount
 		// commit, which would otherwise write the room's name right back
 		// onto an archived room no tab shows any more.
-		setRenaming((cur) => (cur?.roomId === id ? null : cur));
+		setRenaming((cur) => (cur?.key === key ? null : cur));
 	};
 
 	// The single un-archive path (reopen modal, OS-notification click, group
@@ -111,17 +114,17 @@ export function useRoomsArchive(d: RoomsArchiveDeps) {
 	// reached the daemon anyway, and `UnarchiveRoom` itself returns a harness
 	// left in a post-exit shell to its tool.
 	const unarchiveRoom = useCallback(
-		async (id: string) => {
-			const room = roomsRef.current.find((r) => r.id === id);
+		async (key: RoomKey) => {
+			const room = roomsRef.current.find((r) => r.key === key);
 			// Already active: it's mounted and running. Just focus it.
 			if (!room?.archived) {
-				setActiveRoomId(id);
+				setActiveRoomId(key);
 				return;
 			}
 			// #842: the daemon judges the folder as part of the unarchive; a
 			// missing folder or another repo shows as `room.gate` once it lands.
 			try {
-				await requestUnarchiveRoom(id);
+				await requestUnarchiveRoom(key);
 			} catch (err) {
 				// A second unarchive (double-click, notification click) that
 				// already landed: the room is open, just focus it.
@@ -130,7 +133,7 @@ export function useRoomsArchive(d: RoomsArchiveDeps) {
 					return;
 				}
 			}
-			setActiveRoomId(id);
+			setActiveRoomId(key);
 		},
 		[roomsRef, setActiveRoomId],
 	);
@@ -145,8 +148,8 @@ export function useRoomsArchive(d: RoomsArchiveDeps) {
 	const warn = (what: string) => (err: unknown) => console.warn(`[skein] ${what} refused:`, err);
 
 	// #89: permanently drop an archived room.
-	const deleteRoomForever = (id: string) => {
-		void requestDeleteRooms([id]).catch(warn("delete room"));
+	const deleteRoomForever = (key: RoomKey) => {
+		void requestDeleteRooms([key]).catch(warn("delete room"));
 	};
 
 	// #89: undo a just-deleted room - re-create it with its `archived`
@@ -154,8 +157,8 @@ export function useRoomsArchive(d: RoomsArchiveDeps) {
 	const restoreRoom = (room: Room) => restoreRooms([room]);
 
 	// #417: batch forms for Reopen's multi-select.
-	const deleteRoomsForever = (ids: readonly string[]) => {
-		void requestDeleteRooms([...ids]).catch(warn("delete rooms"));
+	const deleteRoomsForever = (keys: readonly RoomKey[]) => {
+		void requestDeleteRooms([...keys]).catch(warn("delete rooms"));
 	};
 
 	function restoreRooms(restored: Room[]) {
@@ -163,15 +166,18 @@ export function useRoomsArchive(d: RoomsArchiveDeps) {
 		// event, and commands are serialised so the delete reaches the daemon first.
 		// An `exists` refusal rejects the whole helper though the other creates ran: warn only.
 		if (restored.length === 0) return;
-		void requestCreateRooms(restored).catch(warn("restore rooms"));
+		// One create call per daemon: a room goes back to the daemon it came from.
+		for (const [daemon, group] of groupByDaemon(restored, (r) => r.daemon)) {
+			void requestCreateRooms(daemon, group.map(toWireRoom)).catch(warn("restore rooms"));
+		}
 	}
 
-	const retireRooms = (ids: readonly string[]) => {
-		void requestSetRoomsRetired([...ids], true).catch(warn("retire rooms"));
+	const retireRooms = (keys: readonly RoomKey[]) => {
+		void requestSetRoomsRetired([...keys], true).catch(warn("retire rooms"));
 	};
 
-	const unretireRooms = (ids: readonly string[]) => {
-		void requestSetRoomsRetired([...ids], false).catch(warn("unretire rooms"));
+	const unretireRooms = (keys: readonly RoomKey[]) => {
+		void requestSetRoomsRetired([...keys], false).catch(warn("unretire rooms"));
 	};
 
 	return {

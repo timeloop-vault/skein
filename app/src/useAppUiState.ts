@@ -1,5 +1,7 @@
 import { useRef, useState } from "react";
+import type { RoomKey } from "./daemonKeys.ts";
 import type { RenameTarget } from "./RoomStrip.tsx";
+import type { LastUsedByGroup } from "./roomGroups.ts";
 import type { Room } from "./types.ts";
 import { useAppWindowEffects } from "./useAppWindowEffects.ts";
 import { useSpawnEnv } from "./useSpawnEnv.ts";
@@ -10,7 +12,7 @@ import { useSpawnEnv } from "./useSpawnEnv.ts";
 // six standalone window effects (#19) and the spawn-env mirror ride along —
 // none of them interacts with anything else in App.
 export function useAppUiState() {
-	const [showPicker, setShowPicker] = useState<string | null>(null);
+	const [showPicker, setShowPicker] = useState<RoomKey | null>(null);
 	const [showPalette, setShowPalette] = useState(false);
 	const [showSettings, setShowSettings] = useState(false);
 	const [showReopen, setShowReopen] = useState(false);
@@ -30,7 +32,7 @@ export function useAppUiState() {
 	// #76: the room last used in each group — created before
 	// useRoomsStore so #334's closeRoom can read it; useRoomStripNav owns
 	// writing to it.
-	const lastUsedByGroupRef = useRef<Map<string, string>>(new Map());
+	const lastUsedByGroupRef = useRef<LastUsedByGroup>(new Map());
 	// Esc-closes-picker, quit confirmation, open-settings listener, #132
 	// status popover, #120 stray-file-drop swallow, the default shell/cwd
 	// probe — see useAppWindowEffects.ts.

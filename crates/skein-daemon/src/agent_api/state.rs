@@ -122,6 +122,9 @@ pub struct AgentApiState {
     /// used to build the `url` the room verbs hand out (#812). `None` =
     /// no links are emitted.
     pub link_scheme: Option<String>,
+    /// This daemon's persistent id, put in every link as `?daemon=` (D19,
+    /// #986).
+    pub daemon_id: String,
     /// The live spawn settings (#327, #534). `None` in a unit test.
     pub spawn_env: Option<Arc<crate::spawn_env::state::SpawnEnvState>>,
     /// The clients a request only they can answer is routed to, and the
@@ -256,6 +259,8 @@ pub struct AgentApiStateArgs {
     pub identifier: String,
     /// The running build's deep-link scheme, for room links (#812).
     pub link_scheme: Option<String>,
+    /// The daemon's persistent id, for room links (#986).
+    pub daemon_id: String,
     pub events: crate::event_sink::SharedEventSink,
     pub spawn_env: Arc<crate::spawn_env::state::SpawnEnvState>,
     pub clients: Arc<ClientRouter>,
@@ -269,6 +274,7 @@ impl AgentApiState {
             db: args.db,
             identifier: args.identifier,
             link_scheme: args.link_scheme,
+            daemon_id: args.daemon_id,
             events: Some(args.events),
             spawn_env: Some(args.spawn_env),
             clients: Some(args.clients),
@@ -296,6 +302,7 @@ impl AgentApiState {
             db,
             identifier: "com.timeloop-vault.skein.dev".to_owned(),
             link_scheme: None,
+            daemon_id: "test-daemon".to_owned(),
             events: None,
             spawn_env: None,
             clients: None,

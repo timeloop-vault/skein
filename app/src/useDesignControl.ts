@@ -4,6 +4,7 @@
 // only asks the frame to scroll to and outline an element.
 
 import { useCallback, useEffect, useRef } from "react";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import { type CaptureRect, intersectClips } from "./designCapture.ts";
 import type { ElementThread } from "./designComments.ts";
 import {
@@ -29,8 +30,8 @@ type Shown = Extract<Beacon, { type: "shownElement" }>;
 const RESHOW_ID = "agent-reshow";
 
 export const useDesignControl = ({
-	harnessId,
-	roomId,
+	harnessKey,
+	room,
 	entry,
 	device,
 	ready,
@@ -43,8 +44,8 @@ export const useDesignControl = ({
 	frame,
 	post,
 }: {
-	harnessId: string;
-	roomId: string;
+	harnessKey: HarnessKey;
+	room: RoomKey;
 	entry: string | undefined;
 	device: DesignDevice | undefined;
 	ready: boolean;
@@ -176,8 +177,8 @@ export const useDesignControl = ({
 	showChangesRef.current = changes.showChanges;
 
 	useEffect(() => {
-		const dispose = registerDesignPane(harnessId, {
-			roomId,
+		const dispose = registerDesignPane(harnessKey, {
+			roomId: room,
 			ready: () => liveRef.current.ready,
 			getState: () => {
 				const l = liveRef.current;
@@ -236,7 +237,7 @@ export const useDesignControl = ({
 			shows.rejectAll("the design pane closed");
 			invokes.rejectAll("the design pane closed");
 		};
-	}, [harnessId, roomId, locates, shows, invokes, rejectChanges]);
+	}, [harnessKey, room, locates, shows, invokes, rejectChanges]);
 
 	// A hidden iframe has no layout, so a show while hidden cannot scroll:
 	// repeat the last successful one when the pane is seen again.

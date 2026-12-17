@@ -6,6 +6,7 @@
 // harness or room that is already gone needs no mark and is a quiet no-op.
 
 import type { MutableRefObject } from "react";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import { type PendingPatch, pendingPatch } from "./harnessNotifyLogic.ts";
 import { REQUESTED_EXPIRY_MS } from "./requestedActiveHarness.ts";
 import { type AttentionPatch, attentionClearPatch } from "./roomAttention.ts";
@@ -24,7 +25,7 @@ function swallow(what: string, err: unknown): void {
 }
 
 function localRevisionOf(roomsRef: MutableRefObject<Room[]>) {
-	return (id: string) => roomsRef.current.find((r) => r.id === id)?.revision;
+	return (key: RoomKey) => roomsRef.current.find((r) => r.key === key)?.revision;
 }
 
 export function sendPendingPatch(
@@ -33,7 +34,7 @@ export function sendPendingPatch(
 	deps: Deps = {},
 ): Promise<void> {
 	if (!patch) return Promise.resolve();
-	return patchHarness(patch.roomId, patch.harnessId, patch.fields, {
+	return patchHarness(patch.room, patch.harness, patch.fields, {
 		localRevision: localRevisionOf(roomsRef),
 		...deps,
 	}).catch((err: unknown) => swallow("pendingNotifications patch", err));
@@ -45,13 +46,13 @@ export function sendAttentionPatch(
 	deps: Deps = {},
 ): Promise<void> {
 	if (!patch) return Promise.resolve();
-	return patchRoom(patch.roomId, patch.fields, {
+	return patchRoom(patch.room, patch.fields, {
 		localRevision: localRevisionOf(roomsRef),
 		...deps,
 	}).catch((err: unknown) => swallow("attention patch", err));
 }
 
-// Badge SETs in flight, by harness id. The state shows a set only on the
+// Badge SETs in flight, by harness key (the same harness id can exist on two daemons). The state shows a set only on the
 // event, so decisions read this beside it. An entry is live from the send until
 // the state shows the badge (>= 1), the patch fails, or LIVE_MS have passed
 // (checked lazily on read, so a patch that never settles cannot block forever).
@@ -59,13 +60,13 @@ interface SetEntry {
 	promise: Promise<void>;
 	startedAt: number;
 }
-const setsInFlight = new Map<string, SetEntry>();
+const setsInFlight = new Map<HarnessKey, SetEntry>();
 
 type WriteDeps = Deps & { now?: () => number };
 
-function stateBadge(roomsRef: MutableRefObject<Room[]>, harnessId: string): number {
+function stateBadge(roomsRef: MutableRefObject<Room[]>, harness: HarnessKey): number {
 	for (const r of roomsRef.current) {
-		const h = r.harnesses.find((x) => x.id === harnessId);
+		const h = r.harnesses.find((x) => x.key === harness);
 		if (h) return h.pendingNotifications ?? 0;
 	}
 	return 0;
@@ -73,25 +74,25 @@ function stateBadge(roomsRef: MutableRefObject<Room[]>, harnessId: string): numb
 
 function liveEntry(
 	roomsRef: MutableRefObject<Room[]>,
-	harnessId: string,
+	harness: HarnessKey,
 	now: number,
 ): SetEntry | null {
-	const e = setsInFlight.get(harnessId);
+	const e = setsInFlight.get(harness);
 	if (!e) return null;
-	if (now - e.startedAt >= REQUESTED_EXPIRY_MS || stateBadge(roomsRef, harnessId) >= 1) {
-		setsInFlight.delete(harnessId);
+	if (now - e.startedAt >= REQUESTED_EXPIRY_MS || stateBadge(roomsRef, harness) >= 1) {
+		setsInFlight.delete(harness);
 		return null;
 	}
 	return e;
 }
 
-/** True while a badge set for `harnessId` is live (see above). */
+/** True while a badge set for `harness` is live (see above). */
 export function pendingSetInFlight(
 	roomsRef: MutableRefObject<Room[]>,
-	harnessId: string,
+	harness: HarnessKey,
 	now: number = Date.now(),
 ): boolean {
-	return liveEntry(roomsRef, harnessId, now) !== null;
+	return liveEntry(roomsRef, harness, now) !== null;
 }
 
 /** Set (1) or clear (0) a harness's badge, deciding from the current state.
@@ -101,28 +102,28 @@ export function pendingSetInFlight(
  *  badge would stick. */
 export function writePending(
 	roomsRef: MutableRefObject<Room[]>,
-	harnessId: string,
+	harness: HarnessKey,
 	target: 0 | 1,
-	roomId?: string,
+	room?: RoomKey,
 	writeDeps: WriteDeps = {},
 ): Promise<void> {
 	const { now: nowFn = Date.now, ...deps } = writeDeps;
 	const now = nowFn();
-	const live = liveEntry(roomsRef, harnessId, now);
+	const live = liveEntry(roomsRef, harness, now);
 	if (target === 1) {
 		if (live) return live.promise;
-		const patch = pendingPatch(roomsRef.current, harnessId, 1, roomId);
+		const patch = pendingPatch(roomsRef.current, harness, 1, room);
 		if (!patch) return Promise.resolve();
 		const entry: SetEntry = { promise: Promise.resolve(), startedAt: now };
-		entry.promise = patchHarness(patch.roomId, patch.harnessId, patch.fields, {
+		entry.promise = patchHarness(patch.room, patch.harness, patch.fields, {
 			localRevision: localRevisionOf(roomsRef),
 			...deps,
 		}).catch((err: unknown) => {
 			// A failed or refused set ends the entry at once.
-			if (setsInFlight.get(harnessId) === entry) setsInFlight.delete(harnessId);
+			if (setsInFlight.get(harness) === entry) setsInFlight.delete(harness);
 			swallow("pendingNotifications patch", err);
 		});
-		setsInFlight.set(harnessId, entry);
+		setsInFlight.set(harness, entry);
 		return entry.promise;
 	}
 	if (live) {
@@ -133,22 +134,22 @@ export function writePending(
 		});
 		return Promise.race([live.promise, timeout]).then(() => {
 			clearTimeout(timer);
-			if (setsInFlight.get(harnessId) === live) setsInFlight.delete(harnessId);
+			if (setsInFlight.get(harness) === live) setsInFlight.delete(harness);
 			return sendPendingPatch(
 				roomsRef,
-				pendingPatch(roomsRef.current, harnessId, 0, roomId, true),
+				pendingPatch(roomsRef.current, harness, 0, room, true),
 				deps,
 			);
 		});
 	}
-	return sendPendingPatch(roomsRef, pendingPatch(roomsRef.current, harnessId, 0, roomId), deps);
+	return sendPendingPatch(roomsRef, pendingPatch(roomsRef.current, harness, 0, room), deps);
 }
 
 /** Clear the active room's attention mark when it has one. */
 export function writeAttentionClear(
 	roomsRef: MutableRefObject<Room[]>,
-	activeRoomId: string | null,
+	activeRoom: RoomKey | "" | null,
 	deps: Deps = {},
 ): Promise<void> {
-	return sendAttentionPatch(roomsRef, attentionClearPatch(roomsRef.current, activeRoomId), deps);
+	return sendAttentionPatch(roomsRef, attentionClearPatch(roomsRef.current, activeRoom), deps);
 }

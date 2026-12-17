@@ -3,18 +3,20 @@
 // always sees the latest closures. Mirrors useOpenInFiles.
 
 import { type MutableRefObject, useEffect, useRef } from "react";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import { pickDesignHarness } from "./designFocus.ts";
 import { setOpenInDesignHandler } from "./designOpen.ts";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 import type { Room } from "./types.ts";
 
 /** The slices of useAppSettings / useHarnessActions this needs. */
 interface DesignOpenSettings {
-	dockedDesign: Record<string, boolean | undefined>;
-	showDockedDesign: (roomId: string, harnessId: string) => void;
+	dockedDesign: Record<HarnessKey, boolean | undefined>;
+	showDockedDesign: (room: RoomKey, harness: HarnessKey) => void;
 }
 interface DesignOpenActions {
-	setHarnessDesignEntry: (roomId: string, harnessId: string, entry: string) => void;
-	switchHarnessInRoom: (roomId: string, harnessId: string) => void;
+	setHarnessDesignEntry: (room: RoomKey, harness: HarnessKey, entry: string) => void;
+	switchHarnessInRoom: (room: RoomKey, harness: HarnessKey) => void;
 }
 
 /** The root a design entry resolves against: the first design harness's
@@ -25,9 +27,9 @@ function designRoot(room: Room): string | undefined {
 
 export function useOpenInDesign(
 	roomsRef: MutableRefObject<Room[]>,
-	activeRoomIdRef: MutableRefObject<string>,
-	switchRoom: (roomId: string) => void,
-	creation: { ensureDesignHarness: (roomId: string) => Promise<string | undefined> },
+	activeRoomIdRef: MutableRefObject<ActiveRoomKey>,
+	switchRoom: (room: RoomKey) => void,
+	creation: { ensureDesignHarness: (room: RoomKey) => Promise<HarnessKey | undefined> },
 	settings: DesignOpenSettings,
 	actions: DesignOpenActions,
 ) {
@@ -39,11 +41,11 @@ export function useOpenInDesign(
 		setOpenInDesignHandler({
 			// DesignHarnessBody resolves the entry against `h.cwd ?? room.cwd`.
 			rootOf: (roomId) => {
-				const room = roomsRef.current.find((r) => r.id === roomId);
+				const room = roomsRef.current.find((r) => r.key === roomId);
 				return room ? designRoot(room) : undefined;
 			},
 			open: async (roomId, rel) => {
-				const room = roomsRef.current.find((r) => r.id === roomId);
+				const room = roomsRef.current.find((r) => r.key === roomId);
 				// An archived room has no live bodies to show the file in.
 				if (!room || room.archived) return false;
 				// Only harnesses on the root `rootOf` resolved `rel` against.
@@ -54,15 +56,16 @@ export function useOpenInDesign(
 					),
 				};
 				const pick = pickDesignHarness(sameRoot, rel);
-				const harnessId =
-					pick?.harnessId ?? (await latest.current.creation.ensureDesignHarness(roomId));
-				if (!harnessId) return false;
+				const harness = pick
+					? pick.harnessId
+					: await latest.current.creation.ensureDesignHarness(room.key);
+				if (!harness) return false;
 				const { settings: s, actions: a } = latest.current;
-				if (!pick || pick.setEntry) a.setHarnessDesignEntry(roomId, harnessId, rel);
-				if (activeRoomIdRef.current !== roomId) latest.current.switchRoom(roomId);
+				if (!pick || pick.setEntry) a.setHarnessDesignEntry(room.key, harness, rel);
+				if (activeRoomIdRef.current !== room.key) latest.current.switchRoom(room.key);
 				// Dock-aware, like showInDesign in RoomWorkspace (#551).
-				if (s.dockedDesign[harnessId]) s.showDockedDesign(roomId, harnessId);
-				else a.switchHarnessInRoom(roomId, harnessId);
+				if (s.dockedDesign[harness]) s.showDockedDesign(room.key, harness);
+				else a.switchHarnessInRoom(room.key, harness);
 				return true;
 			},
 		});

@@ -1,13 +1,16 @@
 import { describe, expect, it, vi } from "vitest";
+import { harnessKey, roomKey } from "./daemonKeys.ts";
 import { decideOpen, type OpenTarget } from "./openRequest.ts";
-import { type JumpDeps, jumpToRoom } from "./osNotifyClick.ts";
+import { jumpToKeys, type KeyedJumpDeps } from "./osNotifyClick.ts";
 import { linkOpener, type OwnLinkDeps, openOwnLink } from "./ownLinkOpen.ts";
+import { harnessKeys, roomKeys, TEST_DAEMON } from "./testDaemon.ts";
 import type { Room } from "./types.ts";
 
 const room = (id: string, harnessIds: string[], archived = false): Room =>
 	({
 		id,
-		harnesses: harnessIds.map((h) => ({ id: h })),
+		...roomKeys(id),
+		harnesses: harnessIds.map((h) => ({ id: h, ...harnessKeys(h) })),
 		...(archived ? { archived: 1 } : {}),
 	}) as unknown as Room;
 
@@ -38,14 +41,14 @@ describe("linkOpener", () => {
 
 describe("openOwnLink", () => {
 	it("hands a room link to the handler as a jump", async () => {
-		const jump: OpenTarget = { kind: "jump", roomId: "r1", harnessId: null };
+		const jump: OpenTarget = { kind: "jump", roomId: "r1", harnessId: null, daemon: "d-b" };
 		const { d, handler } = deps(jump);
 		await openOwnLink("skein-dev://room/r1", d);
 		expect(handler).toHaveBeenCalledWith(jump);
 	});
 
 	it("hands a room+harness link through unchanged", async () => {
-		const jump: OpenTarget = { kind: "jump", roomId: "r1", harnessId: "h1" };
+		const jump: OpenTarget = { kind: "jump", roomId: "r1", harnessId: "h1", daemon: null };
 		const { d, handler } = deps(jump);
 		await openOwnLink("skein-dev://room/r1/harness/h1", d);
 		expect(handler).toHaveBeenCalledWith(jump);
@@ -59,7 +62,7 @@ describe("openOwnLink", () => {
 
 	it("warns and does nothing with no handler registered", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-		const { d } = deps({ kind: "jump", roomId: "r1", harnessId: null }, false);
+		const { d } = deps({ kind: "jump", roomId: "r1", harnessId: null, daemon: null }, false);
 		await openOwnLink("skein-dev://room/r1", d);
 		expect(d.resolve).not.toHaveBeenCalled();
 		expect(warn).toHaveBeenCalled();
@@ -81,14 +84,16 @@ describe("what the shared action does with a resolved link", () => {
 		kind: "jump",
 		roomId,
 		harnessId,
+		daemon: null,
 	});
+	const decide = (t: OpenTarget, rooms: Room[]) => decideOpen(t, rooms, null, TEST_DAEMON);
 
-	it("an archived room is a plain jump; jumpToRoom reopens it", async () => {
+	it("an archived room is a plain jump; jumpToKeys reopens it", async () => {
 		const rooms = [room("r1", ["h1"], true)];
-		const action = decideOpen(jump("r1", "h1"), rooms, null);
+		const action = decide(jump("r1", "h1"), rooms);
 		expect(action).toMatchObject({ kind: "jump", notice: null });
 
-		const unarchive = vi.fn(async (_id: string) => {});
+		const unarchive = vi.fn(async (_room: unknown) => {});
 		const switchRoom = vi.fn();
 		const select = vi.fn();
 		const jd = {
@@ -96,24 +101,25 @@ describe("what the shared action does with a resolved link", () => {
 			unarchiveRoomRef: { current: unarchive },
 			switchRoomRef: { current: switchRoom },
 			selectHarnessRef: { current: select },
-		} as unknown as JumpDeps;
-		jumpToRoom(jd, { roomId: "r1", harnessId: "h1" });
-		expect(unarchive).toHaveBeenCalledWith("r1");
+		} as unknown as KeyedJumpDeps;
+		const r = roomKey(TEST_DAEMON, "r1");
+		jumpToKeys(jd, { room: r, harness: harnessKey(TEST_DAEMON, "h1") });
+		expect(unarchive).toHaveBeenCalledWith(r);
 		await Promise.resolve();
 		await Promise.resolve();
-		expect(switchRoom).toHaveBeenCalledWith("r1");
-		expect(select).toHaveBeenCalledWith("r1", "h1");
+		expect(switchRoom).toHaveBeenCalledWith(r);
+		expect(select).toHaveBeenCalledWith(r, harnessKey(TEST_DAEMON, "h1"));
 	});
 
 	it("an unknown room reads roomGone", () => {
-		expect(decideOpen(jump("nope", null), [room("r1", [])], null)).toMatchObject({
+		expect(decide(jump("nope", null), [room("r1", [])])).toMatchObject({
 			kind: "jump",
 			notice: "roomGone",
 		});
 	});
 
 	it("an unknown harness reads harnessGone", () => {
-		expect(decideOpen(jump("r1", "zz"), [room("r1", ["h1"])], null)).toMatchObject({
+		expect(decide(jump("r1", "zz"), [room("r1", ["h1"])])).toMatchObject({
 			notice: "harnessGone",
 		});
 	});

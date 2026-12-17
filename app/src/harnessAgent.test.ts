@@ -5,6 +5,7 @@ import {
 	opencodeVersionLabel,
 	TOOL_DEFAULT_AGENT,
 } from "./harnessAgent.ts";
+import { hk } from "./phaseTestSupport.ts";
 
 describe("agentLabel", () => {
 	it("is null for kinds that take no --agent", () => {
@@ -71,22 +72,22 @@ describe("agentLabel", () => {
 describe("observedAgents", () => {
 	it("notifies on change, not on a repeat, and forgets", () => {
 		let calls = 0;
-		const off = observedAgents.subscribe("h-obs", () => {
+		const off = observedAgents.subscribe(hk("h-obs"), () => {
 			calls += 1;
 		});
-		observedAgents.record("h-obs", "s", "plan");
-		observedAgents.record("h-obs", "s", "plan");
+		observedAgents.record(hk("h-obs"), "s", "plan");
+		observedAgents.record(hk("h-obs"), "s", "plan");
 		expect(calls).toBe(1);
-		observedAgents.record("h-obs", "s", "build");
+		observedAgents.record(hk("h-obs"), "s", "build");
 		expect(calls).toBe(2);
-		expect(observedAgents.get("h-obs")).toEqual({ sessionId: "s", agent: "build" });
-		observedAgents.forget("h-obs");
-		expect(observedAgents.get("h-obs")).toBeUndefined();
+		expect(observedAgents.get(hk("h-obs"))).toEqual({ sessionId: "s", agent: "build" });
+		observedAgents.forget(hk("h-obs"));
+		expect(observedAgents.get(hk("h-obs"))).toBeUndefined();
 		expect(calls).toBe(3);
 		off();
-		observedAgents.record("h-obs", "s", "plan");
+		observedAgents.record(hk("h-obs"), "s", "plan");
 		expect(calls).toBe(3);
-		observedAgents.forget("h-obs");
+		observedAgents.forget(hk("h-obs"));
 	});
 });
 

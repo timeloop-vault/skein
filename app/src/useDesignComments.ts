@@ -6,6 +6,7 @@
 
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import {
 	anchorFor,
 	buildLocateAnchors,
@@ -23,6 +24,7 @@ import { subscribeDesignFocus, takeDesignFocus } from "./designFocus.ts";
 import type { Beacon, HostMessage } from "./designPreview.ts";
 import type { ElementDescriptor, Placement } from "./elementAnchor.ts";
 import { addThread, fetchElementThreads, reportElementSeen } from "./review/api.ts";
+import { type ReviewChangedPayload, reviewChangedFor } from "./review/changeEvent.ts";
 
 /** Re-asks for an unanswered thread: 400 ms doubling, 5 tries. */
 const LOCATE_RETRY_MS = 400;
@@ -31,8 +33,8 @@ const LOCATE_RETRIES = 5;
 type Located = Extract<Beacon, { type: "located" }>;
 
 export const useDesignComments = ({
-	harnessId,
-	roomId,
+	harnessKey,
+	room,
 	cwd,
 	visible,
 	entry,
@@ -41,8 +43,8 @@ export const useDesignComments = ({
 	ready,
 	readyCount,
 }: {
-	harnessId: string;
-	roomId: string;
+	harnessKey: HarnessKey;
+	room: RoomKey;
 	cwd: string;
 	visible: boolean;
 	entry: string | undefined;
@@ -71,11 +73,11 @@ export const useDesignComments = ({
 			return;
 		}
 		try {
-			setThreads(await fetchElementThreads(roomId, entry));
+			setThreads(await fetchElementThreads(room, entry));
 		} catch (e) {
 			setCommentError(String(e));
 		}
-	}, [roomId, entry]);
+	}, [room, entry]);
 
 	// Threads for this entry: on mount / entry change, and whenever the
 	// review changes (an agent reply, the review pane, our own writes).
@@ -84,8 +86,8 @@ export const useDesignComments = ({
 	}, [fetchThreads]);
 	useEffect(() => {
 		let cancelled = false;
-		const unlisten = listen<{ roomId: string }>("skein://review-changed", (event) => {
-			if (event.payload.roomId === roomId) void fetchThreads();
+		const unlisten = listen<ReviewChangedPayload>("skein://review-changed", (event) => {
+			if (reviewChangedFor(event.payload, room)) void fetchThreads();
 		});
 		return () => {
 			cancelled = true;
@@ -93,7 +95,7 @@ export const useDesignComments = ({
 				if (cancelled) off();
 			});
 		};
-	}, [roomId, fetchThreads]);
+	}, [room, fetchThreads]);
 
 	// Placement: ask the page where the open threads' elements are — on
 	// every load (`ready`) and when the set of threads to locate changes.
@@ -168,12 +170,12 @@ export const useDesignComments = ({
 		},
 		[entry, onEntryChange],
 	);
-	useEffect(() => subscribeDesignFocus(harnessId, focusThread), [harnessId, focusThread]);
+	useEffect(() => subscribeDesignFocus(harnessKey, focusThread), [harnessKey, focusThread]);
 	useEffect(() => {
 		if (!visible) return;
-		const f = takeDesignFocus(harnessId);
+		const f = takeDesignFocus(harnessKey);
 		if (f) focusThread(f);
-	}, [visible, harnessId, focusThread]);
+	}, [visible, harnessKey, focusThread]);
 
 	// The api.ts write wrappers emit skein://review-changed themselves.
 	const act = async (fn: () => Promise<unknown>) => {
@@ -193,7 +195,7 @@ export const useDesignComments = ({
 		if (!draft || entry === undefined) return;
 		const element = anchorFor(draft, entry);
 		void act(async () => {
-			await addThread(roomId, cwd, {
+			await addThread(room, cwd, {
 				scope: "element",
 				filePath: entry,
 				anchorLines: [],
@@ -216,7 +218,7 @@ export const useDesignComments = ({
 		const writes = seenWrites(current, next, b.files, writtenRef.current, load);
 		if (writes.length === 0) return;
 		for (const w of writes) writtenRef.current.set(w.threadId, { ...w.seen, load });
-		void Promise.all(writes.map((w) => reportElementSeen(roomId, w.threadId, w.seen)))
+		void Promise.all(writes.map((w) => reportElementSeen(room, w.threadId, w.seen)))
 			.catch((e) => setCommentError(String(e)))
 			.then(() => fetchThreads());
 	};

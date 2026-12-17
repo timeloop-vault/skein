@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { asDaemonId, harnessKey } from "../daemonKeys.ts";
+import { harnessKeys, roomKeys, TEST_DAEMON } from "../testDaemon.ts";
 import type { Harness, Room } from "../types.ts";
 import {
 	addTodo,
@@ -15,6 +17,7 @@ import {
 
 const harness = (id: string, name = id): Harness => ({
 	id,
+	...harnessKeys(id),
 	kind: "claude",
 	name,
 	status: "idle",
@@ -23,6 +26,7 @@ const harness = (id: string, name = id): Harness => ({
 });
 const room = (id: string, extra: Partial<Room> = {}): Room => ({
 	id,
+	...roomKeys(id),
 	name: `room-${id}`,
 	task: "",
 	status: "idle",
@@ -108,11 +112,11 @@ describe("visibleTodos", () => {
 			room("r1", { todos: [todo("a", { roomId: "r1" })] }),
 			room("r2", { archived: 5, todos: [todo("b", { roomId: "r2" })] }),
 		];
-		expect(visibleTodos(rooms, [], now).map((v) => v.todo.id)).toEqual(["a"]);
+		expect(visibleTodos(rooms, [], now, TEST_DAEMON).map((v) => v.todo.id)).toEqual(["a"]);
 	});
 	it("flags harnessGone but keeps the room", () => {
 		const rooms = [room("r1", { todos: [todo("a", { roomId: "r1", harnessId: "zz" })] })];
-		const [v] = visibleTodos(rooms, [], now);
+		const [v] = visibleTodos(rooms, [], now, TEST_DAEMON);
 		expect(v).toMatchObject({ scope: "room", roomName: "room-r1", harnessGone: true });
 	});
 	it("shows a global todo with a missing or archived room, flagged", () => {
@@ -122,7 +126,7 @@ describe("visibleTodos", () => {
 			todo("n", { roomId: "r2", harnessId: "h1" }),
 			todo("free"),
 		];
-		const vs = visibleTodos(rooms, g, now);
+		const vs = visibleTodos(rooms, g, now, TEST_DAEMON);
 		expect(vs).toHaveLength(3);
 		for (const v of vs) {
 			expect(v.scope).toBe("global");
@@ -137,11 +141,16 @@ describe("visibleTodos", () => {
 			}),
 		];
 		const g = [todo("new", { createdMs: 5 }), todo("d2", { createdMs: 2, doneMs: now - 10 })];
-		expect(visibleTodos(rooms, g, now).map((v) => v.todo.id)).toEqual(["new", "old", "d2", "d1"]);
+		expect(visibleTodos(rooms, g, now, TEST_DAEMON).map((v) => v.todo.id)).toEqual([
+			"new",
+			"old",
+			"d2",
+			"d1",
+		]);
 	});
 	it("drops long-done todos", () => {
 		const g = [todo("x", { doneMs: now - DONE_RETENTION_MS - 1 })];
-		expect(visibleTodos([], g, now)).toEqual([]);
+		expect(visibleTodos([], g, now, TEST_DAEMON)).toEqual([]);
 	});
 });
 
@@ -152,5 +161,35 @@ describe("mergeLoaded", () => {
 	});
 	it("does not duplicate a todo present in both", () => {
 		expect(mergeLoaded([t("a")], [t("a"), t("b")]).map((x) => x.id)).toEqual(["a", "b"]);
+	});
+});
+
+describe("two daemons holding the same room id", () => {
+	const dB = asDaemonId("d-b");
+	const roomB = (extra: Partial<Room> = {}): Room => ({
+		...room("r1", extra),
+		...roomKeys("r1", dB),
+		harnesses: [{ ...harness("h1"), ...harnessKeys("h1", dB) }],
+	});
+
+	it("a todo on B's room stores bare ids and shows only under B", () => {
+		const b = roomB();
+		const stored = makeTodo({ room: b, harness: b.harnesses[0], now: 5, id: "t" });
+		expect(stored.roomId).toBe("r1");
+		expect(stored.harnessId).toBe("h1");
+		const a = room("r1");
+		const vs = visibleTodos([a, { ...b, todos: [stored] }], [], 10, TEST_DAEMON);
+		expect(vs).toHaveLength(1);
+		expect(vs[0]?.roomKey).toBe(b.key);
+		expect(vs[0]?.harnessKey).toBe(harnessKey(dB, "h1"));
+		expect(vs[0]?.roomKey).not.toBe(a.key);
+	});
+
+	it("a global todo resolves against the local daemon's room only", () => {
+		const g = [todo("g", { roomId: "r1", harnessId: "h1" })];
+		const vs = visibleTodos([roomB(), room("r1")], g, 10, TEST_DAEMON);
+		expect(vs[0]?.roomKey).toBe(room("r1").key);
+		expect(visibleTodos([roomB()], g, 10, TEST_DAEMON)[0]?.roomKey).toBeNull();
+		expect(visibleTodos([room("r1")], g, 10, null)[0]?.roomKey).toBeNull();
 	});
 });

@@ -5,6 +5,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { type HarnessKey, type RoomKey, splitHarnessKey, splitRoomKey } from "../daemonKeys.ts";
 import { pageGenArg } from "../pageBoot.ts";
 import { type CommandDeps, executeRoomCommands, type RoomCommand } from "../roomCommands.ts";
 import type {
@@ -57,10 +58,11 @@ export const defaultStructuredDeps: StructuredDeps = {
  * detaches once. A detach failure rejects the first call only.
  */
 export async function subscribeStructured(
-	harnessId: string,
+	harness: HarnessKey,
 	onItem: (item: StructuredStreamItem) => void,
 	deps: StructuredDeps = defaultStructuredDeps,
 ): Promise<() => Promise<void>> {
+	const { daemon, harnessId } = splitHarnessKey(harness);
 	let closed = false;
 	const channel = deps.newChannel();
 	channel.onmessage = (item) => {
@@ -68,6 +70,7 @@ export async function subscribeStructured(
 	};
 	const { attachId } = await deps.invoke<StructuredAttached>("structured_attach", {
 		harnessId,
+		daemon,
 		onItem: channel,
 		...deps.pageGen(),
 	});
@@ -75,7 +78,7 @@ export async function subscribeStructured(
 	const unsubscribe = (): Promise<void> => {
 		closed = true;
 		detached ??= deps
-			.invoke<null>("structured_detach", { harnessId, attachId })
+			.invoke<null>("structured_detach", { harnessId, attachId, daemon })
 			.then(() => undefined);
 		return detached;
 	};
@@ -83,35 +86,45 @@ export async function subscribeStructured(
 }
 
 export const listStructuredPermissions = (
-	harnessId: string,
+	harness: HarnessKey,
 	deps: StructuredDeps = defaultStructuredDeps,
-): Promise<PendingDialog[]> =>
-	deps.invoke<PendingDialog[]>("structured_permissions", { harnessId });
+): Promise<PendingDialog[]> => {
+	const { daemon, harnessId } = splitHarnessKey(harness);
+	return deps.invoke<PendingDialog[]>("structured_permissions", { harnessId, daemon });
+};
 
 export const answerStructuredPermission = async (
-	harnessId: string,
+	harness: HarnessKey,
 	requestId: string | number,
 	outcome: PermissionAnswer,
 	deps: StructuredDeps = defaultStructuredDeps,
 ): Promise<void> => {
-	await deps.invoke<null>("structured_permission_answer", { harnessId, requestId, outcome });
+	const { daemon, harnessId } = splitHarnessKey(harness);
+	await deps.invoke<null>("structured_permission_answer", {
+		harnessId,
+		requestId,
+		outcome,
+		daemon,
+	});
 };
 
 export const cancelStructuredTurn = async (
-	harnessId: string,
+	harness: HarnessKey,
 	deps: StructuredDeps = defaultStructuredDeps,
 ): Promise<void> => {
-	await deps.invoke<null>("structured_cancel_turn", { harnessId });
+	const { daemon, harnessId } = splitHarnessKey(harness);
+	await deps.invoke<null>("structured_cancel_turn", { harnessId, daemon });
 };
 
 /** Set one session config option (mode, model, ...). Rejects with the daemon's error. */
 export const setStructuredConfigOption = async (
-	harnessId: string,
+	harness: HarnessKey,
 	configId: string,
 	value: string,
 	deps: StructuredDeps = defaultStructuredDeps,
 ): Promise<void> => {
-	await deps.invoke<null>("structured_set_config_option", { harnessId, configId, value });
+	const { daemon, harnessId } = splitHarnessKey(harness);
+	await deps.invoke<null>("structured_set_config_option", { harnessId, configId, value, daemon });
 };
 
 /** Listen for a harness's dialogs changing (open or answered). Re-read with
@@ -121,6 +134,7 @@ export const onStructuredPermissionsChanged = (
 	deps: StructuredDeps = defaultStructuredDeps,
 ): Promise<UnlistenFn> => deps.listen(STRUCTURED_PERMISSIONS_EVENT, cb);
 
+/** The command's ids are bare: the daemon that gets it is named by the call. */
 export const setHarnessFrontEndCommand = (
 	roomId: string,
 	harnessId: string,
@@ -130,9 +144,16 @@ export const setHarnessFrontEndCommand = (
 /** Switch a harness between the PTY and the structured front-end. Throws when
  *  the daemon refuses (e.g. `invalid_front_end` for a kind other than claude). */
 export const setHarnessFrontEnd = (
-	roomId: string,
-	harnessId: string,
+	room: RoomKey,
+	harness: HarnessKey,
 	frontEnd: "pty" | "structured",
 	deps?: CommandDeps,
-): Promise<void> =>
-	executeRoomCommands([setHarnessFrontEndCommand(roomId, harnessId, frontEnd)], deps);
+): Promise<void> => {
+	const { daemon, roomId } = splitRoomKey(room);
+	const { harnessId } = splitHarnessKey(harness);
+	return executeRoomCommands(
+		daemon,
+		[setHarnessFrontEndCommand(roomId, harnessId, frontEnd)],
+		deps,
+	);
+};

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { hk } from "./phaseTestSupport.ts";
 
 const attachHermesEvents = vi.hoisted(() => vi.fn(() => () => {}));
 vi.mock("./harnessEventsHermes.ts", () => ({ attachHermesEvents }));
@@ -19,7 +20,7 @@ import { spawnOutcome } from "./ptySpawnOutcome.ts";
 import { type AdapterAttach, attachAdapters } from "./terminalSpawnAdapters.ts";
 
 const attach = (over: Partial<AdapterAttach>): AdapterAttach => ({
-	harnessId: "h",
+	harnessKey: hk("h"),
 	roomId: "r",
 	cwd: "/w",
 	harnessKind: "hermes",
@@ -70,7 +71,7 @@ describe("attachAdapters for Hermes", () => {
 		attachAdapters(attach({ hermesHooks: true, hermesProfile: "p" }));
 		expect(attachHermesEvents).toHaveBeenCalledOnce();
 		expect(attachHermesEvents).toHaveBeenCalledWith(
-			expect.objectContaining({ harnessId: "h", roomId: "r", hermesProfile: "p" }),
+			expect.objectContaining({ harnessKey: hk("h"), roomId: "r", hermesProfile: "p" }),
 		);
 	});
 

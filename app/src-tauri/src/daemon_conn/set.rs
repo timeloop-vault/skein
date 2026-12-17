@@ -31,10 +31,6 @@ impl DaemonSet {
         }))
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "nothing outside the set asks for it yet")
-    )]
     pub(crate) fn local(&self) -> &Supervisor {
         &self.0.local
     }

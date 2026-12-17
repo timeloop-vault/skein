@@ -1,6 +1,7 @@
 import type { VersionNoticeMode } from "./claudeVersion.ts";
 import { claudeVersionStore, useVersionNotice } from "./claudeVersionStore.ts";
 import { HarnessTab } from "./components.tsx";
+import type { HarnessKey } from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import { harnessDisplayStatus, useHarnessActivity } from "./harnessActivity.ts";
 import { agentLabel, useObservedAgent } from "./harnessAgent.ts";
@@ -16,11 +17,11 @@ export const LiveHarnessTab = ({
 }: Parameters<typeof HarnessTab>[0] & {
 	// #491: this kind's update-notice mode, and the in-place restart (#490).
 	versionMode: VersionNoticeMode;
-	onVersionRestart: (harnessId: string) => Promise<GateResult>;
+	onVersionRestart: (harnessId: HarnessKey) => Promise<GateResult>;
 }) => {
-	const activity = useHarnessActivity(props.h.id);
-	const agent = agentLabel(props.h, useObservedAgent(props.h.id));
-	const { notice, refusal } = useVersionNotice(props.h.id);
+	const activity = useHarnessActivity(props.h.key);
+	const agent = agentLabel(props.h, useObservedAgent(props.h.key));
+	const { notice, refusal } = useVersionNotice(props.h.key);
 	const update =
 		versionMode !== "off" && notice
 			? {
@@ -28,8 +29,8 @@ export const LiveHarnessTab = ({
 					refusal,
 					onRestart: () => {
 						// Keep a refusal's reason for the tooltip and popover.
-						void onVersionRestart(props.h.id).then((res) =>
-							claudeVersionStore.setRefusal(props.h.id, res.ok ? null : res.reason),
+						void onVersionRestart(props.h.key).then((res) =>
+							claudeVersionStore.setRefusal(props.h.key, res.ok ? null : res.reason),
 						);
 					},
 				}

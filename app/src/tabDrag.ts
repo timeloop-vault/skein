@@ -9,6 +9,8 @@
 // `elementFromPoint` hit-testing, and turning the result back into
 // React state for `.dragging` / `.drop-before` / `.drop-after` styling.
 
+import type { RoomKey } from "./daemonKeys.ts";
+
 /** `segId`/`role` (#76) are room-drag-only, and optional so every
  *  existing plain-room/harness press() call keeps working unchanged: a
  *  press with no `role` behaves as `"segment"` and no `segId` falls
@@ -19,7 +21,7 @@
  *  renders on the tab (see useTabDrag's `hitOnTab`/`hitOnStripEnd`). */
 export type TabDragInfo =
 	| { kind: "room"; id: string; segId?: string; role?: "segment" | "member" }
-	| { kind: "harness"; roomId: string; id: string };
+	| { kind: "harness"; room: RoomKey; id: string };
 
 export type DropSide = "before" | "after";
 
@@ -31,7 +33,7 @@ export type DropSide = "before" | "after";
  *  mostly panes and other chrome outside either tab strip. */
 export type TabDragHit =
 	| { kind: "room"; id: string; side: DropSide; segId?: string; role?: "segment" | "member" }
-	| { kind: "harness"; roomId: string; id: string; side: DropSide };
+	| { kind: "harness"; room: RoomKey; id: string; side: DropSide };
 
 export interface TabDragTarget {
 	id: string;
@@ -187,7 +189,7 @@ function resolveHit(
 		return resolveGap(info.id, order, hit);
 	}
 	if (hit.kind !== "harness") return { target: null, refused: false };
-	if (hit.roomId !== info.roomId) return { target: null, refused: true };
+	if (hit.room !== info.room) return { target: null, refused: true };
 	return resolveGap(info.id, order, hit);
 }
 

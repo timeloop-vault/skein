@@ -2,6 +2,7 @@
 // it forgets on unmount (#731). Split out of useTerminalSpawn.ts (400-line cap).
 
 import { claudeVersionStore } from "./claudeVersionStore.ts";
+import type { HarnessKey } from "./daemonKeys.ts";
 import type { EnsureResult } from "./harnessEnsure.ts";
 import { isNewProcess } from "./processFreshness.ts";
 import { spawnOutcome } from "./ptySpawnOutcome.ts";
@@ -11,7 +12,7 @@ import { startupAdoption } from "./startupAdoption.ts";
 
 export interface ApplyEnsure {
 	result: EnsureResult;
-	harnessId: string;
+	harnessKey: HarnessKey;
 	/** Taken before the call: rows older than this are not the new process's. */
 	spawnStartedAt: number;
 }
@@ -32,17 +33,17 @@ export function applyEnsureResult(a: ApplyEnsure): {
 	freshProcess: boolean;
 	spawnedAtMs: number;
 } {
-	const { result, harnessId } = a;
-	const freshProcess = isNewProcess(harnessId, result);
+	const { result, harnessKey } = a;
+	const freshProcess = isNewProcess(harnessKey, result);
 	const fallback = result.started ? a.spawnStartedAt : 0;
-	claudeVersionStore.markSpawned(harnessId, result.spawnedAtMs ?? fallback); // #491, #848
+	claudeVersionStore.markSpawned(harnessKey, result.spawnedAtMs ?? fallback); // #491, #848
 	if (result.started) {
-		startupAdoption.forget(harnessId); // #539: a new process voids the old one's candidates
+		startupAdoption.forget(harnessKey); // #539: a new process voids the old one's candidates
 	}
 	// #755: the daemon already wrote the session id and the opencode version
 	// into the record at spawn, so nothing is written back from the result.
 	const outcome = spawnOutcome(result);
-	recordSpawnedProfile(harnessId, result.envProfile ?? null);
+	recordSpawnedProfile(harnessKey, result.envProfile ?? null);
 	// #677: v2 attaches by sidecar generation, so `port` is undefined there.
 	return {
 		sidecarGeneration: outcome.sidecarGeneration,
@@ -53,8 +54,8 @@ export function applyEnsureResult(a: ApplyEnsure): {
 }
 
 /** The per-harness view state dropped on every unmount; a mount re-records it. */
-export function forgetViewState(harnessId: string): void {
-	shellClaim.forget(harnessId);
-	startupAdoption.forget(harnessId); // #539
-	forgetSpawnedProfile(harnessId); // #615
+export function forgetViewState(harnessKey: HarnessKey): void {
+	shellClaim.forget(harnessKey);
+	startupAdoption.forget(harnessKey); // #539
+	forgetSpawnedProfile(harnessKey); // #615
 }

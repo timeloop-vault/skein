@@ -14,9 +14,10 @@
 
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useEffect } from "react";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import { cycleTarget, requestedActive } from "./requestedActiveHarness.ts";
-import type { StripSegment } from "./roomGroups.ts";
-import { topLevelTarget } from "./roomGroups.ts";
+import { type LastUsedByGroup, type StripSegment, topLevelTarget } from "./roomGroups.ts";
+import { type ActiveRoomKey, activeHarnessKeyOf } from "./roomKeys.ts";
 import { matchShortcut } from "./shortcuts.ts";
 import type { Room } from "./types.ts";
 import { FONT_MAX, FONT_MIN } from "./useAppSettings.ts";
@@ -24,24 +25,24 @@ import { FONT_MAX, FONT_MIN } from "./useAppSettings.ts";
 export function useKeyboardShortcuts(
 	visibleOrderRef: MutableRefObject<Room[]>,
 	stripSegmentsRef: MutableRefObject<StripSegment[]>,
-	activeRoomIdRef: MutableRefObject<string>,
+	activeRoomIdRef: MutableRefObject<ActiveRoomKey>,
 	activeRoomsRef: MutableRefObject<Room[]>,
-	selectHarnessRef: MutableRefObject<(roomId: string, harnessId: string) => void>,
-	addHarnessRef: MutableRefObject<(roomId: string) => void>,
-	closeRoomRef: MutableRefObject<(id: string) => Promise<void>>,
+	selectHarnessRef: MutableRefObject<(room: RoomKey, harness: HarnessKey) => void>,
+	addHarnessRef: MutableRefObject<(room: RoomKey) => void>,
+	closeRoomRef: MutableRefObject<(key: RoomKey) => Promise<void>>,
 	cycleAlertedRoomRef: MutableRefObject<(delta: number) => void>,
 	cycleAlertedHarnessRef: MutableRefObject<(delta: number) => void>,
 	toggleFilesRef: MutableRefObject<() => void>,
 	toggleReviewRef: MutableRefObject<() => void>,
 	toggleControlCenterRef: MutableRefObject<() => void>,
-	lastUsedByGroupRef: MutableRefObject<Map<string, string>>,
-	switchRoomRef: MutableRefObject<(id: string) => void>,
+	lastUsedByGroupRef: MutableRefObject<LastUsedByGroup>,
+	switchRoomRef: MutableRefObject<(key: RoomKey) => void>,
 	setShowPalette: Dispatch<SetStateAction<boolean>>,
 	setShowSettings: Dispatch<SetStateAction<boolean>>,
 	setFontSize: Dispatch<SetStateAction<number>>,
 	openNewRoom: () => Promise<void>,
 	addTodoForActiveRef: MutableRefObject<(scope: "room" | "global") => void>,
-	closeHarnessRef: MutableRefObject<(roomId: string, harnessId: string) => void>,
+	closeHarnessRef: MutableRefObject<(room: RoomKey, harness: HarnessKey) => void>,
 ) {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: activeRoomIdRef/setActiveRoomId come from useRoomsStore (#19) — a ref/a setState setter, stable across renders, but biome can't prove that through a destructured custom-hook return.
 	useEffect(() => {
@@ -51,26 +52,26 @@ export function useKeyboardShortcuts(
 			const list = visibleOrderRef.current;
 			if (list.length === 0) return;
 			const active = activeRoomIdRef.current;
-			const idx = list.findIndex((r) => r.id === active);
+			const idx = list.findIndex((r) => r.key === active);
 			if (idx === -1) {
 				const first = list[0];
-				if (first) switchRoomRef.current(first.id);
+				if (first) switchRoomRef.current(first.key);
 				return;
 			}
 			const nextIdx = (idx + delta + list.length) % list.length;
 			const next = list[nextIdx];
-			if (next) switchRoomRef.current(next.id);
+			if (next) switchRoomRef.current(next.key);
 		};
 
 		const cycleHarness = (delta: number) => {
 			const list = activeRoomsRef.current;
 			const active = activeRoomIdRef.current;
-			const room = list.find((r) => r.id === active);
+			const room = list.find((r) => r.key === active);
 			if (!room) return;
 			// From the harness last asked for, so two quick presses advance twice
 			// although the state follows the daemon's event a beat later.
 			const next = cycleTarget(requestedActive, room, delta, Date.now());
-			if (next) selectHarnessRef.current(room.id, next);
+			if (next) selectHarnessRef.current(room.key, next);
 		};
 
 		const onKey = (e: KeyboardEvent) => {
@@ -95,8 +96,9 @@ export function useKeyboardShortcuts(
 				case "closeHarness": {
 					// #307: the same path as the tab ×, so the confirm prompt
 					// and the filesRegistry dirty-buffer check apply.
-					const room = activeRoomsRef.current.find((r) => r.id === active);
-					if (room?.activeHarnessId) closeHarnessRef.current(room.id, room.activeHarnessId);
+					const room = activeRoomsRef.current.find((r) => r.key === active);
+					const shown = room ? activeHarnessKeyOf(room) : null;
+					if (room && shown) closeHarnessRef.current(room.key, shown);
 					break;
 				}
 				case "palette":
@@ -171,7 +173,7 @@ export function useKeyboardShortcuts(
 					const seg = stripSegmentsRef.current[match.roomIndex ?? 0];
 					if (seg) {
 						const target = topLevelTarget(seg, lastUsedByGroupRef.current, activeRoomsRef.current);
-						if (target) switchRoomRef.current(target.id);
+						if (target) switchRoomRef.current(target.key);
 					}
 					break;
 				}
