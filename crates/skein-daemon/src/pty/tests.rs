@@ -472,3 +472,25 @@ fn path_additions_survive_a_failed_probe() {
         vec!["/home/tester/.local/bin", "/usr/bin", "/bin"]
     );
 }
+
+#[test]
+fn probe_captures_with_no_tty_on_stdio() {
+    // A daemon started by systemd or launchd has no TTY (#984). The probe
+    // must capture with none of stdin/stdout/stderr a TTY. It does not
+    // detach a controlling terminal; run under `setsid` to check that too.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let shell = fake_shell(
+        dir.path(),
+        "bash",
+        &format!("if [ -t 0 ] || [ -t 1 ] || [ -t 2 ]; then exit 3; fi\n{PAYLOAD}"),
+    );
+
+    let outcome = run_probe(
+        shell.to_str().expect("utf-8 path"),
+        CaptureMode::LoginInteractive,
+        Duration::from_secs(5),
+        dir.path(),
+    );
+
+    assert_eq!(outcome.path(), Some("/probe/bin:/usr/bin"));
+}

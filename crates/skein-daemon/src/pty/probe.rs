@@ -308,21 +308,18 @@ fn sweep_spool_files(data_dir: &Path) {
 /// right on macOS (the OS default since Catalina). Falling back to
 /// `/bin/bash` there — which is what this used to do — reads bash rc
 /// files that a zsh user has never written.
+///
+/// A daemon started by systemd or launchd (#984, D8 / "Host-bound state" in
+/// docs/skeind-p3-design.md) has no `$SHELL` at all, so the order is: the
+/// configured shell, a non-empty `$SHELL`, the login shell in the account
+/// database, then that hard-coded fallback.
 #[cfg(not(target_os = "windows"))]
 pub fn probe_shell(settings: &SpawnSettings) -> String {
-    if let Some(configured) = settings.valid_shell() {
-        return configured.to_owned();
-    }
-    std::env::var("SHELL")
-        .ok()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| {
-            if cfg!(target_os = "macos") {
-                "/bin/zsh".into()
-            } else {
-                "/bin/bash".into()
-            }
-        })
+    super::login_shell::resolve_probe_shell(
+        settings.valid_shell(),
+        std::env::var("SHELL").ok(),
+        super::login_shell::account_login_shell,
+    )
 }
 
 /// Ask a login + interactive shell what `PATH` it ends up with.
