@@ -5,7 +5,7 @@
 use skein_proto::Request;
 use skein_proto::request::HermesActionsRequest;
 
-use crate::commands::link::{Link, call_json};
+use crate::commands::link::{DaemonArg, call_json};
 
 fn hermes(request: HermesActionsRequest) -> Request {
     Request::HermesActions(request)
@@ -22,7 +22,7 @@ pub(crate) async fn hermes_actions_attach(
     session_id: String,
     hermes_profile: Option<String>,
     resumed: Option<bool>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = HermesActionsRequest::Attach {
         harness_id,
@@ -31,7 +31,7 @@ pub(crate) async fn hermes_actions_attach(
         hermes_profile,
         resumed,
     };
-    call_json(&link, hermes(request)).await
+    call_json(&daemon, hermes(request)).await
 }
 
 /// Stop the tail for `harness_id`. No-op if unknown, and while the runner
@@ -40,9 +40,9 @@ pub(crate) async fn hermes_actions_attach(
 #[tauri::command]
 pub(crate) async fn hermes_actions_detach(
     harness_id: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
-    call_json(&link, hermes(HermesActionsRequest::Detach { harness_id })).await
+    call_json(&daemon, hermes(HermesActionsRequest::Detach { harness_id })).await
 }
 
 /// A real end of turn: record the turn's cost. `true` when a `turn_cost`
@@ -50,7 +50,11 @@ pub(crate) async fn hermes_actions_detach(
 #[tauri::command]
 pub(crate) async fn hermes_actions_turn_end(
     harness_id: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
-    call_json(&link, hermes(HermesActionsRequest::TurnEnd { harness_id })).await
+    call_json(
+        &daemon,
+        hermes(HermesActionsRequest::TurnEnd { harness_id }),
+    )
+    .await
 }

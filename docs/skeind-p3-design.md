@@ -916,6 +916,73 @@ to the daemon that asked. The frontend's event seq watermarks
 (`roomsProjection.ts` and the phase mirror) are per daemon. Reconnect per daemon is today's logic: subscribe with `since`,
 and on a gap re-read rooms, phase and the mail-held snapshots.
 
+**Slice 10 as built (#985).** The Rust side above exists in
+`app/src-tauri/src/daemon_conn/`. Only the local daemon is configured.
+
+- `set.rs`: `DaemonSet` is the managed state, with one `Supervisor` per
+  daemon. Each has its own swappable link (`swap_link.rs`), connection
+  state, event subscription, generation and reconnect.
+  `resolve(daemon)` and `link(daemon)` take an optional id. No id is the
+  local daemon. An id is the local daemon if that is the id its hello
+  reported, else a remote entry, else the error "unknown daemon <id>".
+  `add_remote` exists, but nothing in production calls it.
+- `DaemonKind` (`mod.rs`): `Local` needs the exact build string, may
+  start skeind and the tray, and can be stopped and restarted. `Remote {
+  daemon_id }` needs only the protocol to match (D4), is never launched,
+  has no tray, is refused if its hello reports another daemon id, and
+  refuses stop and restart.
+- `commands/link.rs`: every daemon-bound forwarder (110) takes an
+  optional `daemon` argument through the command argument `DaemonArg`.
+  Absent or null means the local daemon, so the webview, which passes
+  none yet, is unchanged. `daemon_state`, `daemon_status`, `daemon_stop`,
+  `daemon_start` and `daemon_restart` take it too.
+- `tagging.rs`: `DaemonTagged` adds a top-level `daemon` field (the
+  daemon id) to every event forwarded from a daemon's subscription.
+- `socket_calls.rs`: daemon-to-client calls are served per connection,
+  with that daemon's id. Pending calls are keyed by (daemon id, call id).
+  The `skein://agent-request` payload carries `daemon`, and the webview
+  echoes it in `agent_request_complete`.
+
+**Naming deviation.** `skein://daemon-state` and the `daemon_state`
+command carry `daemonId` (null until the local daemon's first hello) and
+`isLocal`, not `daemon`, beside the unchanged state fields. The
+`mismatch` state already has a `daemon` field, the daemon's version, and
+a top-level `daemon` would collide with it. Every other event uses
+`daemon` as written above.
+
+**Left to later slices.** #986: the frontend keys `(daemonId, id)`, the
+per-daemon seq watermarks in `roomsProjection.ts` and the phase mirror
+(the webview still has one watermark and passes no `daemon`). #987:
+configuring remote hosts, which is what calls `add_remote`.
+
+```mermaid
+flowchart LR
+  W["Webview"] -->|"command, optional daemon"| F["Forwarder (DaemonArg)"]
+  F --> S["DaemonSet resolve"]
+  S --> L["Supervisor: local"]
+  S --> R["Supervisor: remote"]
+  L --- LS["link, state, subscription, reconnect"]
+  R --- RS["link, state, subscription, reconnect"]
+  L <--> K["local skeind"]
+  R <--> H["remote skeind"]
+  K -->|"events"| T["DaemonTagged adds daemon"]
+  H -->|"events"| T
+  T --> W
+  K -->|"design.*, files.dirty, capture"| C["socket_calls"]
+  H -->|"design.*, files.dirty, capture"| C
+  C -->|"agent-request with daemon"| W
+  W -->|"agent_request_complete, daemon echoed"| C
+```
+
+Figure 4: The app's daemon set. Renders "Slice 10 as built (#985)" and
+the Rust side of "The client with N daemons"; the text is authoritative
+(non-normative). Steps: a command names a daemon (or none, the local one);
+the set resolves it to that daemon's supervisor and link; events come
+back tagged with the daemon id; a daemon's client call goes to the
+webview with its `daemon` and the answer returns to the daemon that
+asked. The remote supervisor is drawn for the design; nothing creates one
+yet.
+
 **Frontend side.** Rooms and harnesses are keyed by `(daemonId, id)`
 everywhere, through branded TypeScript key types (`RoomKey`,
 `HarnessKey`), so the compiler finds every bare-id site. The local

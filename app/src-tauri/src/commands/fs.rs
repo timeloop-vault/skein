@@ -5,28 +5,22 @@
 use skein_proto::Request;
 use skein_proto::request::FsRequest;
 
-use super::link::{Link, call_bytes, call_json};
+use super::link::{DaemonArg, call_bytes, call_json};
 
 /// One-level directory listing. Hidden entries (`.foo`) are included —
 /// the frontend filters by default but can opt-in. Common build /
 /// dependency dirs are *not* skipped here either; that's a UX call,
 /// not a filesystem call.
 #[tauri::command]
-pub async fn list_dir(
-    path: String,
-    link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
-    call_json(&link, Request::Fs(FsRequest::ListDir { path })).await
+pub async fn list_dir(path: String, daemon: DaemonArg) -> Result<serde_json::Value, String> {
+    call_json(&daemon, Request::Fs(FsRequest::ListDir { path })).await
 }
 
 /// Read up to `TEXT_MAX_BYTES` of `path` as text. Returns
 /// `Err("binary")` when the leading sniff window contains a NUL byte.
 #[tauri::command]
-pub async fn read_file_text(
-    path: String,
-    link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
-    call_json(&link, Request::Fs(FsRequest::ReadFileText { path })).await
+pub async fn read_file_text(path: String, daemon: DaemonArg) -> Result<serde_json::Value, String> {
+    call_json(&daemon, Request::Fs(FsRequest::ReadFileText { path })).await
 }
 
 /// Read `path`'s raw bytes for the Files editor / review pane image
@@ -41,9 +35,9 @@ pub async fn read_file_text(
 #[tauri::command]
 pub async fn read_image_bytes(
     path: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<tauri::ipc::Response, String> {
-    call_bytes(&link, Request::Fs(FsRequest::ReadImageBytes { path })).await
+    call_bytes(&daemon, Request::Fs(FsRequest::ReadImageBytes { path })).await
 }
 
 /// Write `content` to `path` — the Files editor's save (#185). Same
@@ -56,12 +50,12 @@ pub async fn write_file_text(
     path: String,
     content: String,
     expected_mtime_ms: i64,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = FsRequest::WriteFileText {
         path,
         content,
         expected_mtime_ms,
     };
-    call_json(&link, Request::Fs(request)).await
+    call_json(&daemon, Request::Fs(request)).await
 }

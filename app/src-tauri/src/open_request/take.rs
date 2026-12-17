@@ -9,7 +9,8 @@ use super::resolve::{OpenTarget, resolve};
 #[cfg(test)]
 use super::slot::take_pending;
 use super::slot::{Pending, restore_pending};
-use crate::commands::link::{Link, call_json};
+use crate::commands::link::call_json;
+use crate::daemon_conn::DaemonSet;
 use crate::db::Room;
 
 /// Take the pending request, if any, and resolve it via `load_rooms`.
@@ -68,8 +69,10 @@ pub(super) fn resolve_taken(
 /// the link (read-only `rooms list`, #800). A link that answers an error
 /// (daemon not connected) is logged and returned, so the callers' own
 /// failure handling runs.
-pub(super) async fn fetch_rooms(link: &Link) -> Result<Vec<Room>, String> {
-    let value = call_json(link, Request::Rooms(RoomsRequest::List))
+pub(super) async fn fetch_rooms(set: &DaemonSet) -> Result<Vec<Room>, String> {
+    // Always the local daemon: an open request names a folder on this machine.
+    let link = set.link(None)?;
+    let value = call_json(&link, Request::Rooms(RoomsRequest::List))
         .await
         .inspect_err(|e| tracing::warn!(error = %e, "open request: could not list the rooms"))?;
     serde_json::from_value(value).map_err(|e| {

@@ -5,6 +5,7 @@
 //! The app is a socket client of skeind (#797, #800): `socket_calls::serve_calls`
 //! drives these two impls for the daemon's calls.
 
+use serde::Serialize;
 use tauri::{AppHandle, Manager as _};
 
 use crate::agent_api::client::{ClientRequests, Rect, Shot, WebviewCapture};
@@ -20,6 +21,26 @@ impl TauriClientRequests {
             crate::tauri_event_sink::TauriEventSink::new(app.clone()),
             app,
         )
+    }
+}
+
+/// What the webview gets on [`AGENT_REQUEST_EVENT`]: the request, and the
+/// daemon that asked, so the answer goes back to it (#985).
+#[derive(Serialize)]
+struct DaemonAgentRequest<'a> {
+    daemon: &'a str,
+    #[serde(flatten)]
+    request: &'a AgentRequest,
+}
+
+impl TauriClientRequests {
+    /// Emits `request` as asked by `daemon`.
+    ///
+    /// # Errors
+    /// The event could not be emitted.
+    pub(crate) fn send_for(&self, daemon: &str, request: &AgentRequest) -> Result<(), String> {
+        let event = DaemonAgentRequest { daemon, request };
+        crate::event_sink::emit(&self.0, AGENT_REQUEST_EVENT, &event)
     }
 }
 

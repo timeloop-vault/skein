@@ -11,7 +11,7 @@ use skein_daemon::resume::PendingDto;
 use skein_proto::Request;
 use skein_proto::request::ResumeRequest;
 
-use crate::commands::link::{Link, call_json};
+use crate::commands::link::{DaemonArg, call_json};
 
 fn resume(request: ResumeRequest) -> Request {
     Request::Resume(request)
@@ -26,9 +26,9 @@ fn resume(request: ResumeRequest) -> Request {
 #[tauri::command]
 pub async fn opencode_list_sessions(
     cwd: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
-    call_json(&link, resume(ResumeRequest::OpencodeListSessions { cwd })).await
+    call_json(&daemon, resume(ResumeRequest::OpencodeListSessions { cwd })).await
 }
 
 /// Phase 4: does the opencode session row for `id` still exist (and
@@ -43,10 +43,10 @@ pub async fn opencode_list_sessions(
 pub async fn opencode_session_exists(
     id: String,
     v2: Option<bool>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     call_json(
-        &link,
+        &daemon,
         resume(ResumeRequest::OpencodeSessionExists { id, v2 }),
     )
     .await
@@ -61,9 +61,9 @@ pub async fn opencode_session_exists(
 #[tauri::command]
 pub async fn claude_session_exists(
     id: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
-    call_json(&link, resume(ResumeRequest::ClaudeSessionExists { id })).await
+    call_json(&daemon, resume(ResumeRequest::ClaudeSessionExists { id })).await
 }
 
 /// #624: does Hermes' `state.db` still hold a live session `id`? A
@@ -77,10 +77,10 @@ pub async fn claude_session_exists(
 pub async fn hermes_session_exists(
     id: String,
     profile: Option<String>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = ResumeRequest::HermesSessionExists { id, profile };
-    call_json(&link, resume(request)).await
+    call_json(&daemon, resume(request)).await
 }
 
 /// #624: which Hermes session (if any) belongs to `harness_id`? See
@@ -95,7 +95,7 @@ pub async fn hermes_claim_session(
     claimed: Vec<String>,
     local_minus_utc_minutes: i32,
     profile: Option<String>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = ResumeRequest::HermesClaimSession {
         cwd,
@@ -105,7 +105,7 @@ pub async fn hermes_claim_session(
         local_minus_utc_minutes,
         profile,
     };
-    call_json(&link, resume(request)).await
+    call_json(&daemon, resume(request)).await
 }
 
 /// Stat the main transcript for `session_id` at the COMPUTED path only.
@@ -117,11 +117,11 @@ pub async fn hermes_claim_session(
 pub async fn claude_transcript_stat(
     session_id: &str,
     cwd: &str,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = ResumeRequest::ClaudeTranscriptStat {
         session_id: session_id.to_owned(),
         cwd: cwd.to_owned(),
     };
-    call_json(&link, resume(request)).await
+    call_json(&daemon, resume(request)).await
 }

@@ -6,7 +6,7 @@
 use skein_proto::Request;
 use skein_proto::request::PtyRequest;
 
-use super::link::{Link, call_json, send_ordered};
+use super::link::{DaemonArg, call_json, send_ordered};
 
 fn pty(request: PtyRequest) -> Request {
     Request::Pty(request)
@@ -21,19 +21,14 @@ fn pty(request: PtyRequest) -> Request {
 /// deadlock the main thread on macOS.
 #[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
-pub(crate) fn pty_write(
-    id: String,
-    data: String,
-    attach_id: Option<u64>,
-    link: tauri::State<'_, Link>,
-) {
+pub(crate) fn pty_write(id: String, data: String, attach_id: Option<u64>, daemon: DaemonArg) {
     let request = PtyRequest::Write {
         id,
         data,
         attach_id,
     };
     let t0 = std::time::Instant::now();
-    send_ordered(&link, pty(request), "pty_write");
+    send_ordered(&daemon, pty(request), "pty_write");
     crate::perf_spans::PTY_WRITE.record(t0.elapsed());
 }
 
@@ -46,7 +41,7 @@ pub(crate) fn pty_resize(
     rows: u16,
     cols: u16,
     attach_id: Option<u64>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) {
     let request = PtyRequest::Resize {
         id,
@@ -54,7 +49,7 @@ pub(crate) fn pty_resize(
         cols,
         attach_id,
     };
-    send_ordered(&link, pty(request), "pty_resize");
+    send_ordered(&daemon, pty(request), "pty_resize");
 }
 
 /// Ask the daemon for a full redraw frame for one viewer (#808). Returns
@@ -65,9 +60,9 @@ pub(crate) fn pty_resize(
 /// reasoning as `pty_write`.
 #[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
-pub(crate) fn pty_request_redraw(id: String, attach_id: u64, link: tauri::State<'_, Link>) {
+pub(crate) fn pty_request_redraw(id: String, attach_id: u64, daemon: DaemonArg) {
     send_ordered(
-        &link,
+        &daemon,
         pty(PtyRequest::RequestRedraw { id, attach_id }),
         "pty_request_redraw",
     );
@@ -80,7 +75,7 @@ pub(crate) fn pty_request_redraw(id: String, attach_id: u64, link: tauri::State<
 #[tauri::command]
 pub(crate) async fn pty_scan_opencode(
     id: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
-    call_json(&link, pty(PtyRequest::ScanOpencode { id })).await
+    call_json(&daemon, pty(PtyRequest::ScanOpencode { id })).await
 }

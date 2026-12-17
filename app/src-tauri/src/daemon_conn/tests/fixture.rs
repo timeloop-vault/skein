@@ -8,22 +8,30 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use serde_json::json;
+use skein_daemon::agent_api::client::{ClientRequests, WebviewCapture};
+use skein_daemon::agent_api::state::AgentRequest;
+use skein_daemon::client_router::{ClientRouter, first_success};
 use skein_daemon::dispatch::ClientStream;
 use skein_daemon::event_seq::SeqEventSink;
 use skein_daemon::event_sink::EventSink;
 use skein_daemon::lifecycle::DAEMON_STOPPING_EVENT;
 use skein_daemon::transport::{DaemonLink, HelloInfo, SocketServer};
 use skein_proto::request::DaemonRequest;
-use skein_proto::wire::Endpoint;
+use skein_proto::wire::{Capability, Endpoint};
 use skein_proto::{Reply, Request, Response};
 
+use crate::daemon_conn::{CallServer, DaemonStateEvent};
 use crate::daemon_conn::{
-    ChildWatch, DaemonProcess, DaemonState, Launcher, Seams, Supervisor, Timings,
+    ChildWatch, Config, DaemonKind, DaemonProcess, DaemonState, Launcher, Seams, Supervisor,
+    Timings,
 };
 use crate::socket_test_support::{NoEvents, wait_until};
 
 /// The build string the supervisor under test expects.
 pub(super) const APP_BUILD: &str = "app-build";
+
+/// The persistent id every fake daemon answers its hello with.
+pub(super) const DAEMON_ID: &str = "test-daemon";
 
 #[cfg(windows)]
 fn new_endpoint() -> (Endpoint, ()) {
@@ -44,8 +52,52 @@ fn new_endpoint() -> (Endpoint, tempfile::TempDir) {
     (Endpoint::Socket(dir.path().join("run").join("s.sock")), dir)
 }
 
-/// Answers `daemon` requests like skeind does and everything else `"pong"`.
+/// What a test may swap in for the Rig's defaults.
+pub(super) struct Hooks {
+    /// Where the app forwards a daemon's events.
+    pub(super) events: skein_daemon::event_sink::SharedEventSink,
+    /// Takes the daemon-to-client calls; `None` = count and drain them.
+    pub(super) serve_calls: Option<CallServer>,
+}
+
+impl Default for Hooks {
+    fn default() -> Self {
+        Self {
+            events: Arc::new(NoEvents),
+            serve_calls: None,
+        }
+    }
+}
+
+/// No in-process client: only socket peers answer the fake's calls.
+struct NoLocalClient;
+
+impl ClientRequests for NoLocalClient {
+    fn is_attached(&self) -> bool {
+        false
+    }
+
+    fn send(&self, _: &AgentRequest) -> Result<(), String> {
+        Err("no in-process client".to_owned())
+    }
+}
+
+impl WebviewCapture for NoLocalClient {
+    fn capture(
+        &self,
+        _: skein_daemon::agent_api::client::Rect,
+        _: f64,
+        _: Box<dyn FnOnce(Result<skein_daemon::agent_api::client::Shot, String>) + Send>,
+    ) -> Result<(), String> {
+        Err("no in-process client".to_owned())
+    }
+}
+
+/// Answers `daemon` requests like skeind does and everything else with
+/// `answer`: `"pong"`, or the daemon's own id for a daemon started by name,
+/// so a test can tell who served a request.
 struct FakeLink {
+    answer: String,
     stops: Arc<AtomicUsize>,
     /// Counts a `Stop` but never answers it: the reply is lost.
     hang_stop: Arc<AtomicBool>,
@@ -76,7 +128,7 @@ impl DaemonLink for FakeLink {
             Request::Daemon(DaemonRequest::Status) => {
                 Ok(Reply::Json(json!({"pid": 4242, "running": []})))
             }
-            _ => Ok(Reply::Json(json!("pong"))),
+            _ => Ok(Reply::Json(json!(self.answer))),
         }
     }
 }
@@ -86,14 +138,25 @@ pub(super) struct FakeDaemon {
     pub(super) stops: Arc<AtomicUsize>,
     pub(super) hang_stop: Arc<AtomicBool>,
     events: Arc<SeqEventSink>,
+    router: Arc<ClientRouter>,
     runtime: Option<tokio::runtime::Runtime>,
 }
 
 impl FakeDaemon {
     pub(super) fn start(endpoint: &Endpoint, build: &str) -> Self {
+        Self::start_with(endpoint, build, DAEMON_ID, "pong")
+    }
+
+    /// A daemon that answers its requests with its own id.
+    pub(super) fn start_named(endpoint: &Endpoint, build: &str, daemon_id: &str) -> Self {
+        Self::start_with(endpoint, build, daemon_id, daemon_id)
+    }
+
+    fn start_with(endpoint: &Endpoint, build: &str, daemon_id: &str, answer: &str) -> Self {
         let stops = Arc::new(AtomicUsize::new(0));
         let hang_stop = Arc::new(AtomicBool::new(false));
         let link: Arc<dyn DaemonLink> = Arc::new(FakeLink {
+            answer: answer.to_owned(),
             stops: Arc::clone(&stops),
             hang_stop: Arc::clone(&hang_stop),
         });
@@ -104,25 +167,52 @@ impl FakeDaemon {
             .unwrap();
         let guard = runtime.enter();
         let events = SeqEventSink::new(Arc::new(NoEvents));
+        let router = Arc::new(ClientRouter::new(
+            Arc::new(NoLocalClient),
+            Arc::new(NoLocalClient),
+        ));
         let server = SocketServer::bind(
             endpoint,
             link,
             HelloInfo {
                 build: build.to_owned(),
-                daemon_id: "test-daemon".to_owned(),
-                host_name: "test-host".to_owned(),
+                daemon_id: daemon_id.to_owned(),
+                host_name: format!("host-of-{daemon_id}"),
             },
             Arc::clone(&events),
         )
-        .unwrap();
+        .unwrap()
+        .with_clients(Arc::clone(&router));
         runtime.spawn(server.serve());
         drop(guard);
         Self {
             stops,
             hang_stop,
             events,
+            router,
             runtime: Some(runtime),
         }
+    }
+
+    /// Broadcasts any event to the subscribers, as skeind does.
+    pub(super) fn emit(&self, event: &str, payload: &serde_json::Value) {
+        self.events.emit_json(event, payload.to_string()).unwrap();
+    }
+
+    /// Calls every connected client that can answer `kind` (a `files.dirty`
+    /// agent call) and waits for the first answer, on the daemon's runtime.
+    pub(super) fn ask(
+        &self,
+        kind: &str,
+        args: &serde_json::Value,
+    ) -> tokio::task::JoinHandle<Result<serde_json::Value, String>> {
+        let legs =
+            self.router
+                .peer_legs(Capability::FilesDirty, kind, args, Duration::from_secs(5));
+        self.runtime
+            .as_ref()
+            .expect("the fake daemon is running")
+            .spawn(first_success(legs))
     }
 
     /// Broadcasts `skein://daemon-stopping` to the subscribers, as skeind
@@ -210,6 +300,8 @@ pub(super) struct Rig {
     pub(super) sup: Supervisor,
     pub(super) link: Arc<crate::daemon_conn::swap_link::SwapLink>,
     pub(super) states: Arc<Mutex<Vec<DaemonState>>>,
+    /// The same emissions with the daemon they are about.
+    pub(super) state_events: Arc<Mutex<Vec<DaemonStateEvent>>>,
     pub(super) slot: Slot,
     /// How many connections handed their daemon-to-client calls to the app.
     pub(super) served: Arc<AtomicUsize>,
@@ -239,12 +331,106 @@ impl Rig {
         rig
     }
 
+    /// A supervisor for a remote daemon configured as `daemon_id`; the
+    /// launcher would start a daemon, which a remote one must never ask for.
+    pub(super) fn remote(daemon_id: &str) -> Self {
+        Self::remote_with(daemon_id, Hooks::default())
+    }
+
+    /// [`Rig::remote`] with the app's event and call seams replaced.
+    pub(super) fn remote_with(daemon_id: &str, hooks: Hooks) -> Self {
+        let kind = DaemonKind::Remote {
+            daemon_id: daemon_id.to_owned(),
+        };
+        Self::build_full(
+            kind,
+            Some(APP_BUILD),
+            Duration::from_secs(5),
+            vec![20, 40],
+            hooks,
+        )
+    }
+
+    /// [`Rig::new`] with the app's event and call seams replaced.
+    pub(super) fn local_with(hooks: Hooks) -> Self {
+        Self::build_full(
+            DaemonKind::Local,
+            Some(APP_BUILD),
+            Duration::from_secs(5),
+            vec![20, 40],
+            hooks,
+        )
+    }
+
+    /// Starts a fresh fake daemon of `APP_BUILD` answering as `daemon_id`.
+    pub(super) fn bring_daemon_up_named(&self, daemon_id: &str) {
+        self.bring_daemon_up_named_as(APP_BUILD, daemon_id);
+    }
+
+    /// [`Rig::bring_daemon_up_named`] reporting `build`.
+    pub(super) fn bring_daemon_up_named_as(&self, build: &str, daemon_id: &str) {
+        *self.slot.lock() = Some(FakeDaemon::start_named(&self.endpoint, build, daemon_id));
+    }
+
+    /// Emits an event from the running fake daemon.
+    pub(super) fn daemon_emit(&self, event: &str, payload: &serde_json::Value) {
+        self.slot
+            .lock()
+            .as_ref()
+            .expect("a daemon is running")
+            .emit(event, payload);
+    }
+
+    /// Has the running fake daemon call its connected client.
+    pub(super) fn daemon_ask(
+        &self,
+        kind: &str,
+        args: &serde_json::Value,
+    ) -> tokio::task::JoinHandle<Result<serde_json::Value, String>> {
+        self.slot
+            .lock()
+            .as_ref()
+            .expect("a daemon is running")
+            .ask(kind, args)
+    }
+
     /// Starts a fresh fake daemon of `APP_BUILD` at the endpoint.
     pub(super) fn bring_daemon_up(&self) {
-        *self.slot.lock() = Some(FakeDaemon::start(&self.endpoint, APP_BUILD));
+        self.bring_daemon_up_as(APP_BUILD);
+    }
+
+    /// Starts a fresh fake daemon reporting `build` (its daemon id is
+    /// [`DAEMON_ID`]).
+    pub(super) fn bring_daemon_up_as(&self, build: &str) {
+        *self.slot.lock() = Some(FakeDaemon::start(&self.endpoint, build));
     }
 
     fn build(starts_with: Option<&str>, start_timeout: Duration, backoff_ms: Vec<u64>) -> Self {
+        Self::build_kind(DaemonKind::Local, starts_with, start_timeout, backoff_ms)
+    }
+
+    fn build_kind(
+        kind: DaemonKind,
+        starts_with: Option<&str>,
+        start_timeout: Duration,
+        backoff_ms: Vec<u64>,
+    ) -> Self {
+        Self::build_full(
+            kind,
+            starts_with,
+            start_timeout,
+            backoff_ms,
+            Hooks::default(),
+        )
+    }
+
+    fn build_full(
+        kind: DaemonKind,
+        starts_with: Option<&str>,
+        start_timeout: Duration,
+        backoff_ms: Vec<u64>,
+        hooks: Hooks,
+    ) -> Self {
         let (endpoint, keep) = new_endpoint();
         let slot: Slot = Arc::new(Mutex::new(None));
         let launcher = Arc::new(TestLauncher {
@@ -257,6 +443,8 @@ impl Rig {
         });
         let states = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&states);
+        let state_events = Arc::new(Mutex::new(Vec::new()));
+        let event_log = Arc::clone(&state_events);
         let process = Arc::new(TestProcess {
             verified: AtomicBool::new(true),
             ended: AtomicUsize::new(0),
@@ -268,15 +456,20 @@ impl Rig {
         let seams = Seams {
             launcher: Arc::clone(&launcher) as Arc<dyn Launcher>,
             process: Arc::clone(&process) as Arc<dyn DaemonProcess>,
-            emit: Arc::new(move |s| log.lock().push(s.clone())),
-            events: Arc::new(NoEvents),
-            serve_calls: Arc::new(move |mut receiver| {
-                started.fetch_add(1, Ordering::SeqCst);
-                let ended = Arc::clone(&ended);
-                tokio::spawn(async move {
-                    while receiver.recv().await.is_some() {}
-                    ended.fetch_add(1, Ordering::SeqCst);
-                });
+            emit: Arc::new(move |s| {
+                log.lock().push(s.state.clone());
+                event_log.lock().push(s.clone());
+            }),
+            events: hooks.events,
+            serve_calls: hooks.serve_calls.unwrap_or_else(|| {
+                Arc::new(move |_daemon, mut receiver| {
+                    started.fetch_add(1, Ordering::SeqCst);
+                    let ended = Arc::clone(&ended);
+                    tokio::spawn(async move {
+                        while receiver.recv().await.is_some() {}
+                        ended.fetch_add(1, Ordering::SeqCst);
+                    });
+                })
             }),
         };
         let timings = Timings {
@@ -285,18 +478,24 @@ impl Rig {
             backoff: backoff_ms.into_iter().map(Duration::from_millis).collect(),
             stop_timeout: Duration::from_secs(5),
         };
+        let config = Config {
+            kind,
+            endpoint: endpoint.clone(),
+            app_build: APP_BUILD.to_owned(),
+            timings,
+        };
         let (sup, link) = Supervisor::new(
-            endpoint.clone(),
-            APP_BUILD.to_owned(),
+            config,
             tokio::runtime::Handle::current(),
             seams,
-            timings,
+            Arc::default(),
         );
         Self {
             process,
             sup,
             link,
             states,
+            state_events,
             slot,
             served,
             served_ended,

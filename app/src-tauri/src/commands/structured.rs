@@ -8,7 +8,7 @@ use skein_proto::request::StructuredRequest;
 use skein_proto::structured::{PermissionAnswer, StructuredStreamItem};
 use tauri::ipc::Channel;
 
-use super::link::{Link, call_json, call_json_stream};
+use super::link::{DaemonArg, call_json, call_json_stream};
 use crate::tauri_stream_sink::TauriChannelSink;
 
 fn structured(request: StructuredRequest) -> Request {
@@ -22,11 +22,11 @@ pub(crate) async fn structured_attach(
     harness_id: String,
     on_item: Channel<StructuredStreamItem>,
     page_gen: Option<u64>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let stream = ClientStream::Structured(Box::new(TauriChannelSink::new(on_item)));
     call_json_stream(
-        &link,
+        &daemon,
         structured(StructuredRequest::Attach { harness_id }),
         stream,
         page_gen,
@@ -39,10 +39,10 @@ pub(crate) async fn structured_attach(
 pub(crate) async fn structured_detach(
     harness_id: String,
     attach_id: u64,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     call_json(
-        &link,
+        &daemon,
         structured(StructuredRequest::Detach {
             harness_id,
             attach_id,
@@ -55,10 +55,10 @@ pub(crate) async fn structured_detach(
 #[tauri::command]
 pub(crate) async fn structured_permissions(
     harness_id: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     call_json(
-        &link,
+        &daemon,
         structured(StructuredRequest::Permissions { harness_id }),
     )
     .await
@@ -71,10 +71,10 @@ pub(crate) async fn structured_permission_answer(
     harness_id: String,
     request_id: serde_json::Value,
     outcome: PermissionAnswer,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     call_json(
-        &link,
+        &daemon,
         structured(StructuredRequest::PermissionAnswer {
             harness_id,
             request_id,
@@ -91,10 +91,10 @@ pub(crate) async fn structured_set_config_option(
     harness_id: String,
     config_id: String,
     value: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     call_json(
-        &link,
+        &daemon,
         structured(StructuredRequest::SetConfigOption {
             harness_id,
             config_id,
@@ -108,10 +108,10 @@ pub(crate) async fn structured_set_config_option(
 #[tauri::command]
 pub(crate) async fn structured_cancel_turn(
     harness_id: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     call_json(
-        &link,
+        &daemon,
         structured(StructuredRequest::CancelTurn { harness_id }),
     )
     .await

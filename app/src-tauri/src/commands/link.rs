@@ -1,16 +1,52 @@
 //! Shared by the command forwarders (#794): a daemon-bound command builds a
-//! `Request`, sends it over the managed `DaemonLink` and unwraps the reply.
+//! `Request`, sends it over a `DaemonLink` and unwraps the reply.
+//!
+//! Which daemon (#985): a forwarder takes `daemon: DaemonArg`, a command
+//! argument Tauri fills from the optional `daemon` key of the invoke (a daemon
+//! id; absent or null is the local daemon). It resolves through the managed
+//! `DaemonSet`, and an unknown id rejects the invoke with the set's error. The
+//! parameter must be named `daemon`: the name is the JS argument key.
 
+use std::ops::Deref;
 use std::sync::Arc;
 
+use serde::Deserialize;
 use skein_daemon::dispatch::ClientStream;
 use skein_daemon::transport::DaemonLink;
 use skein_proto::{Reply, Request, Response};
+use tauri::ipc::{CommandArg, CommandItem, InvokeError};
+use tauri::{Manager, Runtime};
 
+use crate::daemon_conn::DaemonSet;
 use crate::socket_link::page_streams::with_page_gen;
 
-/// The managed link, as a command takes it: `link: State<'_, Link>`.
+/// A daemon's link, as the helpers below take it.
 pub(crate) type Link = Arc<dyn DaemonLink>;
+
+/// The link of the daemon a command was asked to talk to: `daemon: DaemonArg`.
+pub(crate) struct DaemonArg(Link);
+
+impl Deref for DaemonArg {
+    type Target = Link;
+
+    fn deref(&self) -> &Link {
+        &self.0
+    }
+}
+
+impl<'de, R: Runtime> CommandArg<'de, R> for DaemonArg {
+    fn from_command(command: CommandItem<'de, R>) -> Result<Self, InvokeError> {
+        let message = command.message;
+        let set = message
+            .webview_ref()
+            .try_state::<DaemonSet>()
+            .ok_or_else(|| InvokeError::from("the daemon set is not managed"))?;
+        // `Option` reads a missing key as none, like any optional argument.
+        let id = Option::<String>::deserialize(command)
+            .map_err(|e| InvokeError::from(format!("invalid `daemon` argument: {e}")))?;
+        set.link(id.as_deref()).map(Self).map_err(InvokeError::from)
+    }
+}
 
 /// The JSON a command returns to the webview.
 pub(crate) fn json_reply(response: Response) -> Result<serde_json::Value, String> {
@@ -63,3 +99,6 @@ pub(crate) async fn call_bytes(
         Reply::Json(_) => Err("the daemon answered with json, expected bytes".to_owned()),
     }
 }
+
+#[cfg(test)]
+mod tests;

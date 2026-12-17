@@ -5,7 +5,7 @@
 use skein_proto::Request;
 use skein_proto::request::PhaseRequest;
 
-use super::link::{Link, call_json};
+use super::link::{DaemonArg, call_json};
 
 /// One input only the webview can observe (keystrokes, the rendered Hermes
 /// screen, a seam-submitted prompt). Fire-and-forget: a short mutex section.
@@ -18,18 +18,16 @@ use super::link::{Link, call_json};
 pub(crate) async fn harness_phase_input(
     harness_id: String,
     input: serde_json::Value,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = PhaseRequest::Input { harness_id, input };
-    call_json(&link, Request::Phase(request)).await
+    call_json(&daemon, Request::Phase(request)).await
 }
 
 /// Every known harness's current phase state, each at the stream's current
 /// seq. A client listens to `skein://harness-phase` first, then reads this,
 /// and drops stream updates whose `seq` is not above the snapshot's.
 #[tauri::command]
-pub(crate) async fn harness_phase_snapshot(
-    link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
-    call_json(&link, Request::Phase(PhaseRequest::Snapshot)).await
+pub(crate) async fn harness_phase_snapshot(daemon: DaemonArg) -> Result<serde_json::Value, String> {
+    call_json(&daemon, Request::Phase(PhaseRequest::Snapshot)).await
 }

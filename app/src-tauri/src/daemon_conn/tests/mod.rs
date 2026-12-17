@@ -4,7 +4,11 @@
 mod fixture;
 mod lifecycle;
 mod link;
+mod remote;
+mod reply_path;
 mod restart;
+mod set;
 mod single_connection;
 mod stopping;
 mod supervisor;
+mod two_daemons;

@@ -9,10 +9,15 @@
 //! finds the socket call waiting in [`SocketAgentCalls`] and answers it,
 //! otherwise it forwards over the link as before.
 //!
+//! Since #985 there is one call stream per connected daemon: calls are keyed
+//! by the daemon's id as well as the call id (two daemons may use the same
+//! one), and the event names the daemon so the answer finds its way back.
+//!
 //! The app is a socket client of skeind (#800), so this is the only path the
 //! daemon's calls take to the webview.
 
 use std::collections::HashMap;
+use std::hash::Hash;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -50,13 +55,13 @@ pub(crate) fn app_hello() -> Hello {
     )
 }
 
-/// Entries by id, each with the instant it expires.
-struct Pending<T> {
+/// Entries by key, each with the instant it expires.
+struct Pending<K, T> {
     ttl: Duration,
-    entries: HashMap<String, (T, Instant)>,
+    entries: HashMap<K, (T, Instant)>,
 }
 
-impl<T> Pending<T> {
+impl<K: Eq + Hash, T> Pending<K, T> {
     fn new(ttl: Duration) -> Self {
         Self {
             ttl,
@@ -70,35 +75,40 @@ impl<T> Pending<T> {
         self.entries.retain(|_, (_, deadline)| *deadline > now);
     }
 
-    fn insert(&mut self, id: String, value: T, now: Instant) {
+    fn insert(&mut self, key: K, value: T, now: Instant) {
         self.sweep(now);
-        self.entries.insert(id, (value, now + self.ttl));
+        self.entries.insert(key, (value, now + self.ttl));
     }
 
-    fn take(&mut self, id: &str, now: Instant) -> Option<T> {
+    fn take(&mut self, key: &K, now: Instant) -> Option<T> {
         self.sweep(now);
-        self.entries.remove(id).map(|(value, _)| value)
+        self.entries.remove(key).map(|(value, _)| value)
     }
 }
 
 /// The agent calls the webview has been asked and has not answered yet,
-/// by agent-request id. Managed in `setup/embed.rs`.
+/// by the asking daemon's id and the agent-request id. Managed in
+/// `setup/connect.rs`.
 #[derive(Clone)]
-pub(crate) struct SocketAgentCalls(Arc<Mutex<Pending<IncomingCall>>>);
+pub(crate) struct SocketAgentCalls(Arc<Mutex<Pending<(String, String), IncomingCall>>>);
 
 impl SocketAgentCalls {
     pub(crate) fn new() -> Self {
         Self(Arc::new(Mutex::new(Pending::new(CALL_TTL))))
     }
 
-    fn insert(&self, id: String, call: IncomingCall) {
-        self.0.lock().insert(id, call, Instant::now());
+    pub(crate) fn insert(&self, daemon: &str, id: String, call: IncomingCall) {
+        self.0
+            .lock()
+            .insert((daemon.to_owned(), id), call, Instant::now());
     }
 
-    /// The waiting call for `id`, if this client got that request over the
-    /// socket (and it has not expired).
-    pub(crate) fn take(&self, id: &str) -> Option<IncomingCall> {
-        self.0.lock().take(id, Instant::now())
+    /// The waiting call for `id` from `daemon`, if this client got that
+    /// request over the socket (and it has not expired).
+    pub(crate) fn take(&self, daemon: &str, id: &str) -> Option<IncomingCall> {
+        self.0
+            .lock()
+            .take(&(daemon.to_owned(), id.to_owned()), Instant::now())
     }
 
     fn sweep(&self) {
@@ -150,8 +160,9 @@ fn rect_of(r: CaptureRect) -> Rect {
     }
 }
 
-/// Answers the daemon's calls until the connection closes.
+/// Answers the calls of `daemon` until the connection closes.
 pub(crate) async fn serve_calls(
+    daemon: String,
     mut receiver: CallReceiver,
     requests: Arc<TauriClientRequests>,
     capture: Arc<TauriWebviewCapture>,
@@ -162,7 +173,7 @@ pub(crate) async fn serve_calls(
         tokio::select! {
             incoming = receiver.recv() => {
                 let Some(incoming) = incoming else { break };
-                handle(incoming, &*requests, &*capture, &calls);
+                handle(&daemon, incoming, &requests, &*capture, &calls);
             }
             _ = sweep.tick() => calls.sweep(),
         }
@@ -170,8 +181,9 @@ pub(crate) async fn serve_calls(
 }
 
 fn handle(
+    daemon: &str,
     incoming: IncomingCall,
-    requests: &dyn ClientRequests,
+    requests: &TauriClientRequests,
     capture: &dyn WebviewCapture,
     calls: &SocketAgentCalls,
 ) {
@@ -179,9 +191,9 @@ fn handle(
         Plan::Refuse(why) => incoming.reply(Err(why.to_owned())),
         Plan::Emit(request) => {
             let id = request.id.clone();
-            calls.insert(id.clone(), incoming);
-            if let Err(e) = requests.send(&request)
-                && let Some(call) = calls.take(&id)
+            calls.insert(daemon, id.clone(), incoming);
+            if let Err(e) = requests.send_for(daemon, &request)
+                && let Some(call) = calls.take(daemon, &id)
             {
                 call.reply(Err(e));
             }
@@ -225,24 +237,36 @@ mod tests {
     fn registry_takes_once_and_expires() {
         let mut p = Pending::new(Duration::from_secs(30));
         let t0 = Instant::now();
-        p.insert("a".into(), 1, t0);
-        p.insert("b".into(), 2, t0 + Duration::from_secs(20));
-        assert_eq!(p.take("a", t0 + Duration::from_secs(10)), Some(1));
-        assert_eq!(p.take("a", t0 + Duration::from_secs(11)), None);
+        p.insert("a", 1, t0);
+        p.insert("b", 2, t0 + Duration::from_secs(20));
+        assert_eq!(p.take(&"a", t0 + Duration::from_secs(10)), Some(1));
+        assert_eq!(p.take(&"a", t0 + Duration::from_secs(11)), None);
         // b is due at t0 + 50 s: alive at +49, gone at +50.
         let mut q = Pending::new(Duration::from_secs(30));
-        q.insert("b".into(), 2, t0 + Duration::from_secs(20));
-        assert_eq!(q.take("b", t0 + Duration::from_secs(49)), Some(2));
-        q.insert("b".into(), 2, t0 + Duration::from_secs(20));
-        assert_eq!(q.take("b", t0 + Duration::from_secs(50)), None);
+        q.insert("b", 2, t0 + Duration::from_secs(20));
+        assert_eq!(q.take(&"b", t0 + Duration::from_secs(49)), Some(2));
+        q.insert("b", 2, t0 + Duration::from_secs(20));
+        assert_eq!(q.take(&"b", t0 + Duration::from_secs(50)), None);
+    }
+
+    #[test]
+    fn the_same_call_id_of_two_daemons_does_not_collide() {
+        let mut p = Pending::new(Duration::from_secs(30));
+        let t0 = Instant::now();
+        let key = |daemon: &str| (daemon.to_owned(), "c1".to_owned());
+        p.insert(key("d1"), 1, t0);
+        p.insert(key("d2"), 2, t0);
+        assert_eq!(p.take(&key("d2"), t0), Some(2));
+        assert_eq!(p.take(&key("d2"), t0), None);
+        assert_eq!(p.take(&key("d1"), t0), Some(1));
     }
 
     #[test]
     fn sweep_drops_only_the_due_entries() {
         let mut p = Pending::new(Duration::from_secs(30));
         let t0 = Instant::now();
-        p.insert("old".into(), 1, t0);
-        p.insert("new".into(), 2, t0 + Duration::from_secs(25));
+        p.insert("old", 1, t0);
+        p.insert("new", 2, t0 + Duration::from_secs(25));
         p.sweep(t0 + Duration::from_secs(31));
         assert_eq!(p.entries.len(), 1);
         assert!(p.entries.contains_key("new"));

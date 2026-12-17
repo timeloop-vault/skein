@@ -8,7 +8,7 @@ use skein_proto::Request;
 use skein_proto::request::GitRequest;
 use tauri::ipc::Channel;
 
-use super::link::{Link, call_json, call_json_stream};
+use super::link::{DaemonArg, call_json, call_json_stream};
 use crate::tauri_stream_sink::TauriChannelSink;
 
 fn git(request: GitRequest) -> Request {
@@ -17,11 +17,8 @@ fn git(request: GitRequest) -> Request {
 
 /// Returns true iff `path` is a git repository (per libgit2).
 #[tauri::command]
-pub async fn git_is_repo(
-    path: String,
-    link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
-    call_json(&link, git(GitRequest::IsRepo { path })).await
+pub async fn git_is_repo(path: String, daemon: DaemonArg) -> Result<serde_json::Value, String> {
+    call_json(&daemon, git(GitRequest::IsRepo { path })).await
 }
 
 /// Inspect a folder for the New Room dialog: existence, repo-ness,
@@ -29,9 +26,9 @@ pub async fn git_is_repo(
 #[tauri::command]
 pub async fn git_inspect_folder(
     path: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
-    call_json(&link, git(GitRequest::InspectFolder { path })).await
+    call_json(&daemon, git(GitRequest::InspectFolder { path })).await
 }
 
 /// The repository identity of `path` (root commit ids + origin URL);
@@ -39,20 +36,17 @@ pub async fn git_inspect_folder(
 #[tauri::command]
 pub async fn git_repo_identity(
     path: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
-    call_json(&link, git(GitRequest::RepoIdentity { path })).await
+    call_json(&daemon, git(GitRequest::RepoIdentity { path })).await
 }
 
 /// Current HEAD branch name, or `null` for detached HEAD / unborn branch /
 /// non-repo path. `room.branch` is captured at room creation and doesn't
 /// follow `git checkout`, so the status bar asks on every watcher tick.
 #[tauri::command]
-pub async fn git_head_branch(
-    path: String,
-    link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
-    call_json(&link, git(GitRequest::HeadBranch { path })).await
+pub async fn git_head_branch(path: String, daemon: DaemonArg) -> Result<serde_json::Value, String> {
+    call_json(&daemon, git(GitRequest::HeadBranch { path })).await
 }
 
 /// Default path proposal for a worktree under `repo_path` named after
@@ -61,13 +55,13 @@ pub async fn git_head_branch(
 pub async fn git_propose_worktree_path(
     repo_path: String,
     task_slug: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = GitRequest::ProposeWorktreePath {
         repo_path,
         task_slug,
     };
-    call_json(&link, git(request)).await
+    call_json(&daemon, git(request)).await
 }
 
 /// Create a new worktree on a fresh branch. Returns the worktree path
@@ -79,7 +73,7 @@ pub async fn git_add_worktree(
     branch: String,
     base_branch: String,
     worktree_path: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = GitRequest::AddWorktree {
         repo_path,
@@ -87,7 +81,7 @@ pub async fn git_add_worktree(
         base_branch,
         worktree_path,
     };
-    call_json(&link, git(request)).await
+    call_json(&daemon, git(request)).await
 }
 
 /// Re-attach an existing branch as a worktree at `worktree_path` (#164):
@@ -98,24 +92,21 @@ pub async fn git_restore_worktree(
     repo_path: String,
     branch: String,
     worktree_path: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = GitRequest::RestoreWorktree {
         repo_path,
         branch,
         worktree_path,
     };
-    call_json(&link, git(request)).await
+    call_json(&daemon, git(request)).await
 }
 
 /// Snapshot of the worktree's status — every changed file relative to
 /// HEAD, sorted by path.
 #[tauri::command]
-pub async fn git_status(
-    path: String,
-    link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
-    call_json(&link, git(GitRequest::Status { path })).await
+pub async fn git_status(path: String, daemon: DaemonArg) -> Result<serde_json::Value, String> {
+    call_json(&daemon, git(GitRequest::Status { path })).await
 }
 
 /// Start a recursive filesystem watcher rooted at `path`. `on_change`
@@ -130,11 +121,11 @@ pub async fn git_watch_start(
     on_change: Channel<()>,
     skip_ignored: Option<bool>,
     page_gen: Option<u64>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let sink = ClientStream::Unit(Box::new(TauriChannelSink::new(on_change)));
     let request = GitRequest::WatchStart { path, skip_ignored };
-    call_json_stream(&link, git(request), sink, page_gen).await
+    call_json_stream(&daemon, git(request), sink, page_gen).await
 }
 
 /// Watch only the git dir that holds `path`'s `HEAD` (non-recursive) and
@@ -145,11 +136,11 @@ pub async fn git_head_watch_start(
     path: String,
     on_change: Channel<()>,
     page_gen: Option<u64>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let sink = ClientStream::Unit(Box::new(TauriChannelSink::new(on_change)));
     call_json_stream(
-        &link,
+        &daemon,
         git(GitRequest::HeadWatchStart { path }),
         sink,
         page_gen,
@@ -158,19 +149,13 @@ pub async fn git_head_watch_start(
 }
 
 #[tauri::command]
-pub async fn git_watch_stop(
-    id: String,
-    link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
-    call_json(&link, git(GitRequest::WatchStop { id })).await
+pub async fn git_watch_stop(id: String, daemon: DaemonArg) -> Result<serde_json::Value, String> {
+    call_json(&daemon, git(GitRequest::WatchStop { id })).await
 }
 
 /// Structured diff of every changed file in the worktree against HEAD.
 /// One entry per file; binary files have `binary: true` and empty hunks.
 #[tauri::command]
-pub async fn git_diff(
-    path: String,
-    link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
-    call_json(&link, git(GitRequest::Diff { path })).await
+pub async fn git_diff(path: String, daemon: DaemonArg) -> Result<serde_json::Value, String> {
+    call_json(&daemon, git(GitRequest::Diff { path })).await
 }

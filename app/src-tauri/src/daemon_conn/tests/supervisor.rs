@@ -167,14 +167,15 @@ async fn an_unavailable_supervisor_reports_failed_and_answers_not_connected() {
     let seams = Seams {
         launcher: Arc::new(NeverStarts),
         process: Arc::new(NeverEnds),
-        emit: Arc::new(move |s| sink.lock().push(s.clone())),
+        emit: Arc::new(move |s| sink.lock().push(s.state.clone())),
         events: Arc::new(NoEvents),
-        serve_calls: Arc::new(|_receiver| {}),
+        serve_calls: Arc::new(|_daemon, _receiver| {}),
     };
     let (sup, link) = Supervisor::unavailable(
         "no skeind entry".to_owned(),
         tokio::runtime::Handle::current(),
         seams,
+        Arc::default(),
     );
     let failed = DaemonState::Failed {
         message: "no skeind entry".to_owned(),
@@ -194,7 +195,9 @@ mod start_failure {
 
     use skein_proto::wire::Endpoint;
 
-    use crate::daemon_conn::{ChildWatch, DaemonState, Launcher, Seams, Supervisor, Timings};
+    use crate::daemon_conn::{
+        ChildWatch, Config, DaemonKind, DaemonState, Launcher, Seams, Supervisor, Timings,
+    };
     use crate::socket_test_support::NoEvents;
 
     /// "Starts" a skeind that is already dead (or still alive) and has said
@@ -227,7 +230,7 @@ mod start_failure {
             process: Arc::new(NoEnd),
             emit: Arc::new(|_| {}),
             events: Arc::new(NoEvents),
-            serve_calls: Arc::new(|_receiver| {}),
+            serve_calls: Arc::new(|_daemon, _receiver| {}),
         };
         let timings = Timings {
             poll_every: Duration::from_millis(5),
@@ -235,12 +238,17 @@ mod start_failure {
             backoff: vec![Duration::from_millis(5)],
             stop_timeout: Duration::from_millis(50),
         };
-        let (sup, _link) = Supervisor::new(
+        let config = Config {
+            kind: DaemonKind::Local,
             endpoint,
-            "build".to_owned(),
+            app_build: "build".to_owned(),
+            timings,
+        };
+        let (sup, _link) = Supervisor::new(
+            config,
             tokio::runtime::Handle::current(),
             seams,
-            timings,
+            Arc::default(),
         );
         match sup.connect_or_start().await {
             DaemonState::Failed { message } => message,

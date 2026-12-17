@@ -748,9 +748,19 @@ will tell you:
     │       │                        #   killed skeind is replaced by a new one), restart.rs, lifecycle.rs, state.rs
     │       │                        #   (`DaemonState`, `skein://daemon-state`), stopping.rs
     │       │                        #   (`skein://daemon-stopping` sets `Stopped`: no reconnect
-    │       │                        #   until an explicit start), swap_link.rs (the managed link
-    │       │                        #   commands forward through), process.rs (ends a daemon by
-    │       │                        #   pid from `<data_dir>/skeind.pid`)
+    │       │                        #   until an explicit start), swap_link.rs (one daemon's
+    │       │                        #   swappable link slot), process.rs (ends a daemon by
+    │       │                        #   pid from `<data_dir>/skeind.pid`). Since #985 the managed
+    │       │                        #   state is set.rs's `DaemonSet`: one `Supervisor` per daemon
+    │       │                        #   (own link, state, subscription, generation, reconnect);
+    │       │                        #   `resolve(daemon)`: none = local, an id = local if its hello
+    │       │                        #   said so, else a remote entry, else "unknown daemon <id>".
+    │       │                        #   `DaemonKind` (mod.rs): `Local` (exact build string, may
+    │       │                        #   start skeind and the tray, stop/restart) or `Remote
+    │       │                        #   { daemon_id }` (protocol match only, never launched, no
+    │       │                        #   tray, stop/restart refused). `add_remote` has no caller yet
+    │       │                        #   (#987). tagging.rs `DaemonTagged`: every forwarded event
+    │       │                        #   gets a top-level `daemon` (the id)
     │       ├── src/daemon_proc.rs   # Finds the helpers beside the app exe (the
     │       │                        #   `bundle.externalBin` names), builds argv, spawns them
     │       │                        #   detached (`std::process::Command`, not Tauri's sidecar
@@ -765,8 +775,13 @@ will tell you:
     │       │                        #   ones are forwarders with the same name and params:
     │       │                        #   build a `Request`, send it over the managed `Link`
     │       │                        #   (commands/link.rs; since #800 the socket link);
+    │       │                        #   since #985 each takes an optional `daemon` through
+    │       │                        #   `DaemonArg` (absent/null = local; the webview passes none
+    │       │                        #   yet, #986);
     │       │                        #   commands/daemon.rs: `daemon_state`, `daemon_status`,
-    │       │                        #   `daemon_stop`, `daemon_start`; commands/structured.rs
+    │       │                        #   `daemon_stop`, `daemon_start`, `daemon_restart` (also
+    │       │                        #   `daemon`; the state event and command carry `daemonId` and
+    │       │                        #   `isLocal`); commands/structured.rs
     │       │                        #   (#938): structured_attach (the stream), _detach,
     │       │                        #   _permissions, _permission_answer, _cancel_turn
     │       ├── (pty/)               # Moved to crates/skein-daemon (#581), re-exported here at
@@ -920,7 +935,10 @@ will tell you:
     │       │                                   #   request_now, blocking up to 10 s) and a daemon
     │       │                                   #   event subscription forwarded into the app's
     │       │                                   #   EventSink; socket_calls.rs answers the daemon's
-    │       │                                   #   `design.*`, `files.dirty` and screenshot client calls.
+    │       │                                   #   `design.*`, `files.dirty` and screenshot client calls
+    │       │                                   #   (#985: per connection, with that daemon's id; pending
+    │       │                                   #   calls keyed by (daemon id, call id); `agent-request`
+    │       │                                   #   carries `daemon`, echoed in `agent_request_complete`).
     │       │                                   #   socket_link/page_streams.rs (#902) registers every forwarder;
     │       │                                   #   the main page's boot calls `page_streams_reset`, which aborts
     │       │                                   #   them so StreamClose reaches the daemon

@@ -1,5 +1,6 @@
-//! The managed `Link`: forwards to whichever `SocketLink` is current, and
-//! answers at once with an error when there is none.
+//! One daemon's link slot: forwards to whichever `SocketLink` is current, and
+//! answers at once with an error when there is none. Each supervisor owns
+//! one; the `DaemonSet` is what the app manages and picks by daemon id.
 
 use std::future::Future;
 use std::pin::Pin;

@@ -9,7 +9,7 @@ use skein_proto::Request;
 use skein_proto::request::HarnessEventsRequest;
 use tauri::ipc::Channel;
 
-use super::link::{Link, call_json, call_json_stream};
+use super::link::{DaemonArg, call_json, call_json_stream};
 use crate::tauri_stream_sink::TauriChannelSink;
 
 fn events(request: HarnessEventsRequest) -> Request {
@@ -39,7 +39,7 @@ pub(crate) async fn claude_events_attach(
     fresh_process: bool,
     on_event: Channel<ClaudeEvent>,
     page_gen: Option<u64>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = HarnessEventsRequest::ClaudeAttach {
         harness_id,
@@ -49,7 +49,7 @@ pub(crate) async fn claude_events_attach(
         fresh_process,
     };
     let stream = ClientStream::Claude(Box::new(TauriChannelSink::new(on_event)));
-    call_json_stream(&link, events(request), stream, page_gen).await
+    call_json_stream(&daemon, events(request), stream, page_gen).await
 }
 
 /// The client's tail channel is going away. The runner swaps in its own
@@ -58,10 +58,10 @@ pub(crate) async fn claude_events_attach(
 #[tauri::command]
 pub(crate) async fn claude_events_detach(
     harness_id: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     call_json(
-        &link,
+        &daemon,
         events(HarnessEventsRequest::ClaudeDetach { harness_id }),
     )
     .await
@@ -80,10 +80,10 @@ pub(crate) async fn claude_events_detach(
 #[tauri::command]
 pub(crate) async fn claude_events_reattach(
     harness_id: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     call_json(
-        &link,
+        &daemon,
         events(HarnessEventsRequest::ClaudeReattach { harness_id }),
     )
     .await
@@ -114,7 +114,7 @@ pub(crate) async fn opencode_events_attach(
     sidecar_generation: Option<u64>,
     on_event: Channel<OpencodeEvent>,
     page_gen: Option<u64>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = HarnessEventsRequest::OpencodeAttach {
         harness_id,
@@ -125,7 +125,7 @@ pub(crate) async fn opencode_events_attach(
         sidecar_generation,
     };
     let stream = ClientStream::Opencode(Box::new(TauriChannelSink::new(on_event)));
-    call_json_stream(&link, events(request), stream, page_gen).await
+    call_json_stream(&daemon, events(request), stream, page_gen).await
 }
 
 /// The client's SSE channel is going away; same handling as
@@ -133,10 +133,10 @@ pub(crate) async fn opencode_events_attach(
 #[tauri::command]
 pub(crate) async fn opencode_events_detach(
     harness_id: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     call_json(
-        &link,
+        &daemon,
         events(HarnessEventsRequest::OpencodeDetach { harness_id }),
     )
     .await

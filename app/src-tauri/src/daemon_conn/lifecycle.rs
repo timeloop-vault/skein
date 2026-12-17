@@ -51,6 +51,7 @@ impl Supervisor {
     /// Not connected (state unchanged), the daemon refused (state restored),
     /// or it was still there after the stop timeout (state stays stopped).
     pub(crate) async fn stop(&self, reason: &str) -> Result<DaemonStatus, String> {
+        self.require_local()?;
         let stopped = DaemonState::Stopped {
             reason: reason.to_owned(),
         };
@@ -69,6 +70,7 @@ impl Supervisor {
     /// it is set before `Stop` is sent, so the close that follows is not taken
     /// for a crash. `None` is a daemon that closed without answering.
     pub(super) async fn end(&self, during: DaemonState) -> Result<Option<DaemonStatus>, String> {
+        self.require_local()?;
         let inner = &self.0;
         let link = inner.link.get().ok_or(NOT_CONNECTED)?;
         let client = inner.client.lock().clone().ok_or(NOT_CONNECTED)?;
@@ -119,8 +121,9 @@ impl Supervisor {
         }
     }
 
-    /// Connects (starting skeind) from `stopped`, `failed` or `mismatch`;
-    /// in any other state it does nothing and returns the current one.
+    /// Connects (starting skeind, for the local daemon) from `stopped`,
+    /// `failed` or `mismatch`; in any other state it does nothing and returns
+    /// the current one. For a remote daemon it is only a new connect attempt.
     pub(crate) async fn start(&self) -> DaemonState {
         match self.state() {
             DaemonState::Stopped { .. }
