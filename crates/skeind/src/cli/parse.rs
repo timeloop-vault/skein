@@ -1,4 +1,4 @@
-//! Parsing of the host subcommands `pair` and `devices`, pure like
+//! Parsing of the host subcommands `pair`, `devices` and `update`, pure like
 //! `args.rs`. Flags may come in any order after the subcommand; a repeated
 //! flag, an unknown flag or a stray positional is an error.
 
@@ -14,7 +14,7 @@ pub const DATA_DIR_ENV: &str = "SKEIND_DATA_DIR";
 
 /// Whether `arg` names a host subcommand.
 pub fn is_subcommand(arg: &str) -> bool {
-    matches!(arg, "pair" | "devices")
+    matches!(arg, "pair" | "devices" | "update")
 }
 
 /// `30d`, `12h`, `5m` or `90s` as seconds: a positive integer and one unit.
@@ -44,7 +44,7 @@ pub fn parse_expiry(text: &str) -> Result<u64, String> {
         .ok_or_else(|| format!("`--expires` is too large: `{text}`"))
 }
 
-/// Parses the arguments after the subcommand `sub` (`pair` or `devices`).
+/// Parses the arguments after the subcommand `sub` (`pair`, `devices` or `update`).
 ///
 /// # Errors
 /// A message naming the unknown, repeated, valueless or missing argument.
@@ -54,10 +54,12 @@ pub fn parse<I: IntoIterator<Item = String>>(
     env: impl Fn(&str) -> Option<String>,
 ) -> Result<Command, String> {
     let pair = sub == "pair";
+    let update = sub == "update";
     let mut identifier = None;
     let mut data_dir = None;
     let mut name = None;
     let mut expires = None;
+    let mut version = None;
     let mut positionals = Vec::new();
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
@@ -67,6 +69,7 @@ pub fn parse<I: IntoIterator<Item = String>>(
             "--data-dir" => &mut data_dir,
             "--name" if pair => &mut name,
             "--expires" if pair => &mut expires,
+            "--version" if update => &mut version,
             other if other.starts_with('-') => return Err(format!("unknown argument `{other}`")),
             _ => {
                 positionals.push(arg);
@@ -81,7 +84,12 @@ pub fn parse<I: IntoIterator<Item = String>>(
             return Err(format!("`{arg}` given twice"));
         }
     }
-    let action = if pair {
+    let action = if update {
+        if let Some(extra) = positionals.first() {
+            return Err(format!("unexpected argument `{extra}`"));
+        }
+        Action::Update { version }
+    } else if pair {
         if let Some(extra) = positionals.first() {
             return Err(format!("unexpected argument `{extra}`"));
         }

@@ -45,6 +45,7 @@ pub const USAGE: &str =
        skeind pair [--name <device>] [--expires <duration>] [HOST OPTIONS]
        skeind devices [HOST OPTIONS]
        skeind devices revoke <device-id> [HOST OPTIONS]
+       skeind update [--version <version>] [HOST OPTIONS]
        skeind --help | --version
 
 The Skein daemon: serves the local socket until it is asked to stop (a
@@ -70,8 +71,8 @@ All four are required and none has a default.
 The daemon holds an exclusive lock on <data-dir>/skeind.lock and refuses to
 start when a running Skein app or another skeind owns the data dir.
 
-Host commands talk to the running daemon over its local socket; they take no
-lock and start nothing:
+Host commands talk to the running daemon over its local socket and start
+nothing; they take no instance lock (update locks its install directory):
 
   pair      open a pairing and print the pairing string alone on stdout (the
             note goes to stderr). Valid for 5 minutes, works once. A new
@@ -82,6 +83,12 @@ lock and start nothing:
                                    no expiry
   devices   list the paired devices
   devices revoke <device-id>   revoke one
+  update    replace this host's skeind with the newest signed host package
+            (or --version <version>), then stop the daemon so the service
+            manager restarts it: running harnesses stop and conversations
+            resume. Needs a host package install (docs/skeind-host.md).
+            Exits 3 when installed but no daemon came back within 60 s.
+              SKEIND_UPDATE_URL    release base URL (https; http on loopback)
 
 HOST OPTIONS (must match the running daemon):
   --identifier <id>   falls back to SKEIND_IDENTIFIER

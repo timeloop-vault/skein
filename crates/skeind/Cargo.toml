@@ -16,14 +16,36 @@ skein-proto = { path = "../skein-proto" }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "time"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+# HTTPS client for `skeind update`; rustls on the ring provider the process installs, OS trust roots (#994).
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender = "0.2"
+# Verifies the signature of a downloaded host package (#994).
+minisign-verify = "0.3"
+# Decodes the base64 wrapping of the public key and of the .sig file (#994).
+base64 = "0.22"
+# Parses and orders the versions of host packages (#994).
+semver = "1"
+# Reads the host package archive (#994).
+tar = "0.4"
+# Gunzips the host package archive (#994).
+flate2 = "1"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", default-features = false, features = ["process", "std"] }
 
+[build-dependencies]
+# Reads the updater public key out of tauri.conf.json at build time (#994).
+serde_json = "1"
+
 [dev-dependencies]
+# Signs the throwaway packages the verification tests use (#994).
+minisign = "0.10"
 skein-tray = { path = "../skein-tray" }
 tempfile = "3"
 tokio = { version = "1", features = ["rt", "macros", "time"] }
+# Local HTTP server for the download tests (#994).
+axum = "0.8"
+# Streams a body without a Content-Length in the download tests (#994).
+futures-util = "0.3"

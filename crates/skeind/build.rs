@@ -3,9 +3,36 @@
 //! the same build: `SKEIN_BUILD_VERSION` / `SKEIN_BUILD_COMMIT` when CI sets
 //! them (release.yml), else git (`<nearest tag>-dev+<sha>`), else `0.0.0-dev`
 //! with no commit. Keep the two files in step.
+//!
+//! Also emits `SKEIN_UPDATE_PUBKEY` (#994), the public key `skeind update`
+//! verifies a host package against: `SKEIN_BUILD_UPDATE_PUBKEY` when set (a
+//! test build embedding a throwaway key), else the app's
+//! `plugins.updater.pubkey` from `app/src-tauri/tauri.conf.json`, else empty.
+//! There is no run-time override.
 
 fn main() {
     emit_build_info();
+    emit_update_pubkey();
+}
+
+/// Never fails the build: a missing or unreadable config embeds an empty key,
+/// which `skeind update` reports as "no key" rather than trusting anything.
+fn emit_update_pubkey() {
+    let key = non_empty_env("SKEIN_BUILD_UPDATE_PUBKEY").unwrap_or_else(|| {
+        let base = std::env::var("CARGO_MANIFEST_DIR").unwrap_or_default();
+        let conf = std::path::Path::new(&base).join("../../app/src-tauri/tauri.conf.json");
+        println!("cargo:rerun-if-changed={}", conf.display());
+        std::fs::read_to_string(&conf)
+            .ok()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+            .and_then(|v| {
+                v["plugins"]["updater"]["pubkey"]
+                    .as_str()
+                    .map(str::to_string)
+            })
+            .unwrap_or_default()
+    });
+    println!("cargo:rustc-env=SKEIN_UPDATE_PUBKEY={key}");
 }
 
 /// Run git from the manifest dir with every repo-redirecting variable
