@@ -2,8 +2,7 @@
 
 Status: design, decided by Stefan on 2026-12-17 (D1 to D20 below). One
 detail, the keepalive numbers, is parked in "Proposed decisions not put
-to the user". Nothing is built. The child issues in "Proposed child issues" are
-not filed yet.
+to the user". The slices are filed as #976 to #995; nothing is built.
 
 Epic: #575. Design: [skeind-design.md](skeind-design.md). P2a:
 [skeind-p2-design.md](skeind-p2-design.md) (#583). P2b:
@@ -1206,7 +1205,7 @@ slice changes the wire.
 only slice 1. After slice 12 (hosts), slices 13 to 17 are independent of
 each other except where a dependency says otherwise.
 
-1. **Persistent daemon id in the hello (PROTO_VERSION 13).**
+1. **Persistent daemon id in the hello (PROTO_VERSION 13) (#976).**
    Scope: create a `daemonId` (UUID v4) once in the data dir, return it
    in `HelloReply::Ok` next to `instanceId` with a display `hostName`,
    show it in the daemon status, bump `PROTO_VERSION` to 13.
@@ -1214,7 +1213,7 @@ each other except where a dependency says otherwise.
    Acceptance:
    - the id survives a restart and `instanceId` still changes per run;
    - the golden wire tests are updated.
-2. **Device store and pairing, daemon side.**
+2. **Device store and pairing, daemon side (#977).**
    Scope: the `devices` table (id, name, token hash, created, last used,
    optional expiry, revoked-at); the token mint (256 random bits, stored
    as a SHA-256 hash) and lookup by hash; the pairing code lifecycle
@@ -1233,7 +1232,7 @@ each other except where a dependency says otherwise.
    code, a new pairing voiding the old one, and `devices.openPairing`
    refused for a non-local origin (origin injected in the test); the key survives a restart; the
    pairing string carries its hash.
-3. **Network listener.**
+3. **Network listener (#978).**
    Scope: `--listen <addr:port>` (off by default; a warning for an
    unspecified address); loading the key and certificate from slice 2 for
    the TLS listener; the `/ws`
@@ -1250,7 +1249,7 @@ each other except where a dependency says otherwise.
    Acceptance: integration tests with a raw WebSocket test client; a bad
    token gets 401; the version mismatch refusal over `wss`; a frame
    larger than one message round-trips.
-4. **Pairing over the network and live revocation.**
+4. **Pairing over the network and live revocation (#979).**
    Scope: `POST /pair` on the same port; the per-device connection
    registry; revoke and the expiry sweep closing live connections; the
    rate limit on failed `/pair` calls and failed upgrades per source
@@ -1260,7 +1259,7 @@ each other except where a dependency says otherwise.
    Acceptance: a revoked token is refused on the next connect and its
    open connection is closed; an expired token's live connection is
    closed by the sweep; a rate limit test.
-5. **skein-client remote endpoint.**
+5. **skein-client remote endpoint (#980).**
    Scope: `Endpoint::Remote` (`Client::connect` matches on `Endpoint`
    today, so it changes); the pinned-key TLS connect with a custom
    rustls verifier (public key only, no name or date checks); the
@@ -1268,7 +1267,7 @@ each other except where a dependency says otherwise.
    Depends on: 4.
    Acceptance: client-to-daemon tests over loopback `wss`; a wrong key
    is refused.
-6. **Workspace root and `workspaces` requests.**
+6. **Workspace root and `workspaces` requests (#981).**
    Scope: `--workspace-root` and `SKEIND_WORKSPACE_ROOT` (the flag wins);
    the `workspaces` request group with `list` (main checkouts, 3 levels,
    500 results, hidden and build-output directories skipped) and
@@ -1279,7 +1278,7 @@ each other except where a dependency says otherwise.
    Depends on: none.
    Acceptance: list and browse tests, including refusal outside the
    root; list on a host with no root reports no root.
-7. **Remote path rules (D12) and the traversal tests.**
+7. **Remote path rules (D12) and the traversal tests (#982).**
    Scope: rules 1 to 3 of "Files and path scope", for a remote origin
    only: the shared canonicalizing check over every request family of
    rule 1; the root check on the `cwd` and `repoRoot` of `CreateRoom` and
@@ -1291,7 +1290,7 @@ each other except where a dependency says otherwise.
    Acceptance: the test list in "Files and path scope", including the
    symlink under the root refused for `CreateRoom` and a local origin
    still accepting a folder outside every room.
-8. **Phase inputs from several clients (D15).**
+8. **Phase inputs from several clients (D15) (#983).**
    Scope: in the daemon's `harness_phase` inputs, a keystroke from any
    client counts as user input for that harness, and the focus mute holds
    while any attached client reports that harness focused; a client's
@@ -1299,13 +1298,13 @@ each other except where a dependency says otherwise.
    Depends on: none.
    Acceptance: tests with two attached clients for both rules, and for
    the mute ending when the focused client disconnects.
-9. **Login-shell capture for a service-started daemon.**
+9. **Login-shell capture for a service-started daemon (#984).**
    Scope: when `$SHELL` is unset, read the user's login shell from the
    account database before the hard-coded fallback
    (`crates/skein-daemon/src/pty/probe.rs`, `spawn_env.rs`).
    Depends on: none.
    Acceptance: tests for an unset `$SHELL` and for a start with no TTY.
-10. **App daemon set (Rust).**
+10. **App daemon set (Rust) (#985).**
     Scope: N links keyed by `daemonId` replace the single `SwapLink`; a
     `daemon` argument on every forwarder; a top-level `daemon` field on
     forwarded events; per-daemon connection state, event subscription,
@@ -1318,7 +1317,7 @@ each other except where a dependency says otherwise.
     daemons routes requests, events and client-call replies by daemon; a
     remote daemon with a different build string and the same protocol is
     adopted; the local daemon keeps the exact build rule.
-11. **Frontend keys by (daemon, id).**
+11. **Frontend keys by (daemon, id) (#986).**
     Scope: branded key types (`RoomKey`, `HarnessKey`) across the stores,
     per-daemon event seq watermarks (`roomsProjection.ts`, the phase
     mirror), notifications produced per daemon from the mirrored phase,
@@ -1329,7 +1328,7 @@ each other except where a dependency says otherwise.
     Depends on: 10.
     Acceptance: vitest with two daemons holding the same room and harness
     ids: shown, opened and routed separately.
-12. **Hosts: list, pairing and connection.**
+12. **Hosts: list, pairing and connection (#987).**
     Scope: Settings, Hosts: add by address and port, the pairing UI (paste
     the string, device name), the host entry in the app's settings,
     keychain storage under the `daemonId` (`keyring`, refusing with a
@@ -1339,7 +1338,7 @@ each other except where a dependency says otherwise.
     Depends on: 5, 11.
     Acceptance: pair and connect end to end against a real second
     daemon; the token is in the keychain and in no file.
-13. **Remote rooms in the strip and the devices UI.**
+13. **Remote rooms in the strip and the devices UI (#988).**
     Scope: the strip grouped by host (D13): local rooms first, then each
     host in host-list order, each keeping its daemon's own order, drag
     within one host only; the repo group key `(daemonId, repoRoot)`; the
@@ -1348,7 +1347,7 @@ each other except where a dependency says otherwise.
     Depends on: 12.
     Acceptance: rooms of two hosts show in the documented order; list and
     revoke work end to end, and a revoked device's connection closes.
-14. **Host states and offline rooms.**
+14. **Host states and offline rooms (#989).**
     Scope: the states of Figure 3, including disabled and the user retry
     out of refused-version; the D6 room-list cache and the dimmed rooms
     with cards (offline, revoked, needs update, newer than this app,
@@ -1359,7 +1358,7 @@ each other except where a dependency says otherwise.
     Acceptance: each state is reached and shown in a test; an incompatible
     `proto_version` shows the documented card; sign-off is never shown
     from the cache.
-15. **Host picker and folder browser.**
+15. **Host picker and folder browser (#990).**
     Scope: the New room host picker (a host with no workspace root listed
     but disabled), `HostFolderPicker` at the three call sites (remote
     only, D14), the probes and the one worktree write sent to the chosen
@@ -1368,7 +1367,7 @@ each other except where a dependency says otherwise.
     Depends on: 6, 12.
     Acceptance: a room is created against a workspace on another host;
     terminal, feed, review and files work in it.
-16. **Remote gating of client-local path features.**
+16. **Remote gating of client-local path features (#991).**
     Scope: file drop refused with a notice for a remote room; terminal
     path links resolved by a new daemon request (PROTO_VERSION bump with
     golden tests) and opened in the room's Files harness;
@@ -1377,7 +1376,7 @@ each other except where a dependency says otherwise.
     Depends on: 12.
     Acceptance: tests for each refusal and for the resolve request; local
     rooms behave as before.
-17. **Design preview tunnel.**
+17. **Design preview tunnel (#992).**
     Scope: `design.fetch {roomId, path, query, offset}` (PROTO_VERSION
     bump with golden tests), the same path normalization as the loopback
     route with a `..` test, the reply of at most 1 MiB; the app
@@ -1386,7 +1385,7 @@ each other except where a dependency says otherwise.
     Depends on: 12.
     Acceptance: a remote room's design preview renders in the iframe;
     an asset larger than one chunk loads; a path with `..` is refused.
-18. **Standalone host package and service start.**
+18. **Standalone host package and service start (#993).**
     Scope: the `skeind-<version>-<os>-<arch>.tar.gz` artifact from
     `release.yml` for Linux and macOS, signed with the updater's key,
     holding `skeind`, the `harness-config/` bundle and the unit
@@ -1396,7 +1395,8 @@ each other except where a dependency says otherwise.
     Acceptance: a daemon started by systemd and by launchd finds
     `claude` and `opencode` (live check of environment capture under
     both service managers).
-19. **`skeind update` with the signature check and the manual fallback.**
+19. **`skeind update` with the signature check and the manual fallback
+    (#994).**
     Scope: `skeind update [--version X]` downloads the artifact, verifies
     the signature against the embedded public key, replaces the binary
     and the bundle and exits so the service manager restarts it; the
@@ -1407,7 +1407,7 @@ each other except where a dependency says otherwise.
     Depends on: 18.
     Acceptance: a host one version behind is updated by the command and
     returns to connected; a bad signature is refused.
-20. **Acceptance pass and docs.**
+20. **Acceptance pass and docs (#995).**
     Scope: the live checklist over two hosts for every #585 acceptance
     line, including one-hop resize; the user doc `docs/remote-mode.md`
     with the release notes rule for protocol bumps; the CLAUDE.md sync;
@@ -1479,27 +1479,27 @@ Each Scope bullet of #585 maps to a section of this doc and to slices:
 | Client-local things stay client-local | What stays client-local | 16 |
 | Files harness and `fs.rs` reachable by a remote client | Files and path scope, D1 | 7 |
 
-## Proposed child issues
+## Child issues
 
-Not filed yet. One per slice:
+One per slice, filed on 2026-12-17 as children of #585:
 
-- skeind P3: persistent daemon id in the hello (PROTO_VERSION 13).
-- skeind P3: device store and pairing, daemon side.
-- skeind P3: network listener, TLS and device-token upgrade.
-- skeind P3: pairing over the network and live revocation.
-- skeind P3: skein-client remote endpoint with pinned TLS.
-- skeind P3: workspace root and `workspaces` requests.
-- skeind P3: remote path rules and traversal tests.
-- skeind P3: phase inputs from several clients.
-- skeind P3: login-shell capture for a service-started daemon.
-- skeind P3: app daemon set, N links in Rust.
-- skeind P3: frontend keys by `(daemonId, id)`.
-- skeind P3: hosts, pairing UI and keychain.
-- skeind P3: remote rooms in the strip and the devices UI.
-- skeind P3: host connection states and offline rooms.
-- skeind P3: host picker and daemon-side folder browser.
-- skeind P3: remote gating of client-local path features.
-- skeind P3: design preview tunnel (paged `design.fetch`).
-- skeind P3: standalone host package and service start.
-- skeind P3: `skeind update` with signature check and manual fallback.
-- skeind P3: acceptance pass and docs.
+- #976 skeind P3: persistent daemon id in the hello (PROTO_VERSION 13).
+- #977 skeind P3: device store and pairing, daemon side.
+- #978 skeind P3: network listener, TLS and device-token upgrade.
+- #979 skeind P3: pairing over the network and live revocation.
+- #980 skeind P3: skein-client remote endpoint with pinned TLS.
+- #981 skeind P3: workspace root and `workspaces` requests.
+- #982 skeind P3: remote path rules and traversal tests.
+- #983 skeind P3: phase inputs from several clients.
+- #984 skeind P3: login-shell capture for a service-started daemon.
+- #985 skeind P3: app daemon set, N links in Rust.
+- #986 skeind P3: frontend keys by `(daemonId, id)`.
+- #987 skeind P3: hosts, pairing UI and keychain.
+- #988 skeind P3: remote rooms in the strip and the devices UI.
+- #989 skeind P3: host connection states and offline rooms.
+- #990 skeind P3: host picker and daemon-side folder browser.
+- #991 skeind P3: remote gating of client-local path features.
+- #992 skeind P3: design preview tunnel (paged `design.fetch`).
+- #993 skeind P3: standalone host package and service start.
+- #994 skeind P3: `skeind update` with signature check and manual fallback.
+- #995 skeind P3: acceptance pass and docs.
