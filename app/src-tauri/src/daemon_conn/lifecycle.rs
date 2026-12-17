@@ -59,6 +59,8 @@ impl Supervisor {
         let status = self.end(stopped).await?;
         Ok(status.unwrap_or(DaemonStatus {
             pid: 0,
+            daemon_id: String::new(),
+            host_name: String::new(),
             running: Vec::new(),
         }))
     }

@@ -24,11 +24,17 @@ pub struct Args {
     pub resource_dir: PathBuf,
     /// Where the daily-rotating `skeind.log.*` goes.
     pub log_dir: PathBuf,
+    /// The optional workspace root (#981): `--workspace-root`, else
+    /// `SKEIND_WORKSPACE_ROOT`; none when both are absent or empty.
+    pub workspace_root: Option<PathBuf>,
 }
+
+/// The environment variable `--workspace-root` falls back to.
+pub const WORKSPACE_ROOT_ENV: &str = "SKEIND_WORKSPACE_ROOT";
 
 pub const USAGE: &str =
     "Usage: skeind --identifier <bundle identifier> --data-dir <path> --resource-dir <path>
-              --log-dir <path>
+              --log-dir <path> [--workspace-root <path>]
        skeind --help | --version
 
 The Skein daemon: serves the local socket until it is asked to stop (a
@@ -42,6 +48,9 @@ then stops its harnesses, flushes the rooms and exits 0.
 
 All four are required and none has a default.
 
+  --workspace-root  optional folder holding the checkouts clients may list and
+                    browse; falls back to SKEIND_WORKSPACE_ROOT. It must exist.
+
 The daemon holds an exclusive lock on <data-dir>/skeind.lock and refuses to
 start when a running Skein app or another skeind owns the data dir.";
 
@@ -50,10 +59,23 @@ start when a running Skein app or another skeind owns the data dir.";
 /// # Errors
 /// A message naming the unknown, repeated, valueless or missing argument.
 pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String> {
+    parse_with_env(args, |name| std::env::var(name).ok())
+}
+
+/// [`parse`] with the environment injected, so tests do not touch the
+/// process's own.
+///
+/// # Errors
+/// As [`parse`].
+pub fn parse_with_env<I: IntoIterator<Item = String>>(
+    args: I,
+    env: impl Fn(&str) -> Option<String>,
+) -> Result<Command, String> {
     let mut identifier = None;
     let mut data_dir = None;
     let mut resource_dir = None;
     let mut log_dir = None;
+    let mut workspace_root = None;
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         let slot = match arg.as_str() {
@@ -63,6 +85,7 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String>
             "--data-dir" => &mut data_dir,
             "--resource-dir" => &mut resource_dir,
             "--log-dir" => &mut log_dir,
+            "--workspace-root" => &mut workspace_root,
             other => return Err(format!("unknown argument `{other}`")),
         };
         let value = it
@@ -79,6 +102,9 @@ pub fn parse<I: IntoIterator<Item = String>>(args: I) -> Result<Command, String>
         data_dir: need(data_dir, "--data-dir")?.into(),
         resource_dir: need(resource_dir, "--resource-dir")?.into(),
         log_dir: need(log_dir, "--log-dir")?.into(),
+        workspace_root: workspace_root
+            .or_else(|| env(WORKSPACE_ROOT_ENV).filter(|v| !v.is_empty()))
+            .map(PathBuf::from),
     }))
 }
 
@@ -87,7 +113,43 @@ mod tests {
     use super::*;
 
     fn p(a: &[&str]) -> Result<Command, String> {
-        parse(a.iter().map(ToString::to_string))
+        parse_with_env(a.iter().map(ToString::to_string), |_| None)
+    }
+
+    const REQUIRED: [&str; 8] = [
+        "--identifier",
+        "x.y",
+        "--data-dir",
+        "d",
+        "--resource-dir",
+        "r",
+        "--log-dir",
+        "l",
+    ];
+
+    fn root_of(extra: &[&str], env: Option<&str>) -> Option<PathBuf> {
+        let a: Vec<String> = REQUIRED
+            .iter()
+            .chain(extra)
+            .map(ToString::to_string)
+            .collect();
+        let env = env.map(str::to_owned);
+        match parse_with_env(a, |_| env.clone()).unwrap() {
+            Command::Run(a) => a.workspace_root,
+            _ => panic!("not a run"),
+        }
+    }
+
+    #[test]
+    fn workspace_root_flag_beats_env_and_empty_env_is_unset() {
+        assert_eq!(root_of(&[], None), None);
+        assert_eq!(root_of(&[], Some("")), None);
+        assert_eq!(root_of(&[], Some("/env")), Some("/env".into()));
+        assert_eq!(
+            root_of(&["--workspace-root", "/flag"], Some("/env")),
+            Some("/flag".into())
+        );
+        assert!(p(&["--workspace-root"]).is_err());
     }
 
     #[test]
@@ -109,7 +171,8 @@ mod tests {
                 identifier: "x.y".into(),
                 data_dir: "d".into(),
                 resource_dir: "r".into(),
-                log_dir: "l".into()
+                log_dir: "l".into(),
+                workspace_root: None,
             })
         );
     }

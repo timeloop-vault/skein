@@ -292,6 +292,7 @@ fn insert_or_attribute(
 // ── discovery (#221) ─────────────────────────────────────────────
 
 mod discovery;
+pub(crate) use discovery::DEFAULT_IGNORED_DIRS;
 use discovery::Discovery;
 
 /// Feed a batch of watcher-reported paths (absolute or relative)

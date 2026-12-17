@@ -211,9 +211,20 @@ pub struct Daemon {
     pub preview_server: Option<ServerFuture>,
     /// The stop signal and stopping state (#798); shared with the dispatcher.
     pub lifecycle: Arc<Lifecycle>,
+    /// The persistent daemon id and host name (#976).
+    pub identity: crate::daemon_id::DaemonIdentity,
+    /// The optional workspace root (#981); none until `with_workspaces`.
+    pub workspaces: crate::workspaces::Workspaces,
 }
 
 impl Daemon {
+    /// Sets the workspace root (#981). Call before `Dispatcher::from_daemon`.
+    #[must_use]
+    pub fn with_workspaces(mut self, workspaces: crate::workspaces::Workspaces) -> Self {
+        self.workspaces = workspaces;
+        self
+    }
+
     /// Start with no client (#759): load the stored rooms
     /// (what a client's `db_load_rooms` does), after which the runner's worker
     /// starts every PTY harness of every open room. Blocking (sqlite): run it
@@ -410,6 +421,7 @@ impl Daemon {
             capture,
         } = transport;
         let clients = Arc::new(ClientRouter::new(client, capture));
+        let identity = crate::daemon_id::DaemonIdentity::load(&paths.data_dir)?;
         // #757: every broadcast event is stamped by this one sink; nothing
         // below holds the raw transport sink.
         let event_seq = SeqEventSink::new(raw_events);
@@ -593,6 +605,8 @@ impl Daemon {
             agent_api_server,
             preview_server,
             lifecycle: Arc::new(Lifecycle::new()),
+            identity,
+            workspaces: crate::workspaces::Workspaces::none(),
         })
     }
 }

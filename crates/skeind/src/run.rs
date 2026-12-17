@@ -15,6 +15,7 @@ use skein_daemon::paths::Paths;
 use skein_daemon::transport::{
     DaemonLink, HelloInfo, InProcessLink, InProcessTransport, SocketServer,
 };
+use skein_daemon::workspaces::Workspaces;
 use skein_proto::wire::Endpoint;
 
 use crate::args::Args;
@@ -36,6 +37,13 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     // succeeds. Held until `run` returns, after the exit flush.
     let _instance_lock = skein_daemon::instance_lock::acquire(&args.data_dir)?;
 
+    // A configured workspace root that is not a folder is a refusal to start
+    // (#981), checked before anything is opened or claimed.
+    let workspaces = match &args.workspace_root {
+        Some(root) => Workspaces::configure(root)?,
+        None => Workspaces::none(),
+    };
+
     // Logging only now: a refused second daemon never opens the running
     // daemon's log. Declared after the lock so it drops first, flushing the
     // last lines while the data dir is still owned.
@@ -46,6 +54,7 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         identifier = %args.identifier,
         data_dir = %args.data_dir.display(),
         log_dir = %args.log_dir.display(),
+        workspace_root = ?workspaces.root(),
         endpoint = %Endpoint::for_profile(&args.identifier, &args.data_dir),
         "skeind starting"
     );
@@ -78,7 +87,8 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         None,
         transport,
         tokio::runtime::Handle::current(),
-    )?;
+    )?
+    .with_workspaces(workspaces);
 
     // Before anything serves: a stop request must never be refused.
     let mut stop_requests = d.lifecycle.listen();
@@ -90,6 +100,8 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
             link,
             HelloInfo {
                 build: build_info::version().to_string(),
+                daemon_id: d.identity.daemon_id.clone(),
+                host_name: d.identity.host_name.clone(),
             },
             Arc::clone(&d.event_seq),
         )

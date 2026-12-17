@@ -10,6 +10,8 @@ use crate::lifecycle::running_harnesses;
 fn snapshot(d: &Dispatcher) -> DaemonStatus {
     DaemonStatus {
         pid: std::process::id(),
+        daemon_id: d.identity.daemon_id.clone(),
+        host_name: d.identity.host_name.clone(),
         running: running_harnesses(&d.rooms, &d.harness_runner),
     }
 }

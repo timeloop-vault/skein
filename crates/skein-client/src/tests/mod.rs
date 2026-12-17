@@ -56,6 +56,8 @@ pub fn setup() -> (Client, Fake) {
     let info = DaemonInfo {
         build: "test".into(),
         instance_id: "inst-1".into(),
+        daemon_id: "daemon-1".into(),
+        host_name: "host-1".into(),
     };
     let client = Client::from_stream(a, info);
     let (r, w) = tokio::io::split(b);

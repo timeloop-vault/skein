@@ -23,6 +23,7 @@ pub mod spawn_env;
 pub mod streams;
 pub mod structured;
 pub mod wire;
+pub mod workspaces;
 
 pub use events::{LoggedEvent, Replay, Sequenced};
 pub use lifecycle::{DaemonStatus, RunningHarness};
@@ -40,5 +41,6 @@ pub use wire::{Endpoint, FrameHeader, FrameKind, WireError};
 /// `structured` request `SetConfigOption` and the `ConfigOptionUpdate`
 /// harness update. 12 since #842: `Harness.last_size` (`TermSize`); it also removed the
 /// `rooms` `apply` request (and its mutation types) and the ensure request's
-/// `run_shell` field (#970).
-pub const PROTO_VERSION: u32 = 12;
+/// `run_shell` field (#970). 13 since #976: `HelloReply::Ok` `daemonId` and `hostName`,
+/// and the same two on `DaemonStatus`.
+pub const PROTO_VERSION: u32 = 13;

@@ -274,6 +274,22 @@ fn plan_usage_requests_round_trip() {
 }
 
 #[test]
+fn workspaces_requests_round_trip() {
+    let req = Request::Workspaces(WorkspacesRequest::List);
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "workspaces", "request": {"type": "list"}})
+    );
+    assert_eq!(req.name(), "workspaces.list");
+    let req = Request::Workspaces(WorkspacesRequest::Browse { path: "/ws".into() });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "workspaces", "request": {"type": "browse", "path": "/ws"}})
+    );
+    assert_eq!(req.name(), "workspaces.browse");
+}
+
+#[test]
 fn delivery_requests_round_trip_with_camel_case_fields() {
     let req = Request::Delivery(DeliveryRequest::GateCheck {
         harness_id: "h".into(),

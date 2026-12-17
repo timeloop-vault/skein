@@ -51,6 +51,12 @@ pub enum HelloReply {
         proto_version: u32,
         build: String,
         instance_id: String,
+        /// Persistent across daemon restarts (#976), unlike `instance_id`.
+        #[serde(default)]
+        daemon_id: String,
+        /// Display only (#976).
+        #[serde(default)]
+        host_name: String,
     },
     #[serde(rename_all = "camelCase")]
     Refused {

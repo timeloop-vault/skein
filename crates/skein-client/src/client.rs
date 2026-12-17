@@ -145,6 +145,18 @@ impl Client {
         &self.inner.info.instance_id
     }
 
+    /// The daemon's persistent id: the same across daemon restarts.
+    #[must_use]
+    pub fn daemon_id(&self) -> &str {
+        &self.inner.info.daemon_id
+    }
+
+    /// The daemon's host name, for display only.
+    #[must_use]
+    pub fn host_name(&self) -> &str {
+        &self.inner.info.host_name
+    }
+
     pub(crate) fn downgrade(&self) -> Weak<Inner> {
         Arc::downgrade(&self.inner)
     }

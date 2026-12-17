@@ -32,6 +32,7 @@ pub mod runner;
 pub mod spawn_env;
 pub mod structured;
 pub mod todos;
+pub mod workspaces;
 
 pub use agent_api::AgentApiRequest;
 pub use daemon::DaemonRequest;
@@ -55,6 +56,7 @@ pub use runner::RunnerRequest;
 pub use spawn_env::SpawnEnvRequest;
 pub use structured::StructuredRequest;
 pub use todos::TodosRequest;
+pub use workspaces::WorkspacesRequest;
 
 /// One call from a client to the daemon.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -82,6 +84,7 @@ pub enum Request {
     Daemon(DaemonRequest),
     PlanUsage(PlanUsageRequest),
     Structured(StructuredRequest),
+    Workspaces(WorkspacesRequest),
 }
 
 /// A request's group and command, displayed as `group.command`. It is `Copy`
@@ -133,6 +136,7 @@ impl Request {
             Self::Daemon(r) => RequestName::new("daemon", r.name()),
             Self::PlanUsage(r) => RequestName::new("planUsage", r.name()),
             Self::Structured(r) => RequestName::new("structured", r.name()),
+            Self::Workspaces(r) => RequestName::new("workspaces", r.name()),
         }
     }
 

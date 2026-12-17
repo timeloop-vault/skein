@@ -62,7 +62,7 @@ impl FakeDaemon {
         assert_eq!(header.kind, FrameKind::Hello);
         let reply = json!({
             "status": "ok", "protoVersion": PROTO_VERSION,
-            "build": "fake", "instanceId": "fake-1"
+            "build": "fake", "instanceId": "fake-1", "daemonId": "fake-d", "hostName": "fake-host"
         });
         write_frame(
             &mut stream,

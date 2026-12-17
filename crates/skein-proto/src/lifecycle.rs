@@ -22,6 +22,12 @@ pub struct RunningHarness {
 #[serde(rename_all = "camelCase")]
 pub struct DaemonStatus {
     pub pid: u32,
+    /// The persistent daemon id (#976).
+    #[serde(default)]
+    pub daemon_id: String,
+    /// Display only (#976).
+    #[serde(default)]
+    pub host_name: String,
     pub running: Vec<RunningHarness>,
 }
 
@@ -56,6 +62,8 @@ mod tests {
     fn the_status_is_camel_case_on_the_wire() {
         let status = DaemonStatus {
             pid: 4242,
+            daemon_id: "d1".to_owned(),
+            host_name: "box".to_owned(),
             running: vec![RunningHarness {
                 harness_id: "h1".to_owned(),
                 room_id: "r1".to_owned(),
@@ -69,6 +77,8 @@ mod tests {
             wire,
             json!({
                 "pid": 4242,
+                "daemonId": "d1",
+                "hostName": "box",
                 "running": [{
                     "harnessId": "h1",
                     "roomId": "r1",
@@ -108,9 +118,14 @@ mod tests {
     fn an_empty_status_lists_nothing() {
         let wire = serde_json::to_value(DaemonStatus {
             pid: 1,
+            daemon_id: String::new(),
+            host_name: String::new(),
             running: Vec::new(),
         })
         .unwrap();
-        assert_eq!(wire, json!({"pid": 1, "running": []}));
+        assert_eq!(
+            wire,
+            json!({"pid": 1, "daemonId": "", "hostName": "", "running": []})
+        );
     }
 }
