@@ -1705,8 +1705,8 @@ an earlier one is not voided. A failed write also exits 1.
 
 ### Redeeming
 
-`Devices::redeem` is not reachable from the wire yet; slice 4 (#979)
-calls it from `/pair`. Its rules:
+`Devices::redeem` is not reachable from the wire yet (done in slice 4,
+below: `/pair` calls it). Its rules:
 
 - A wrong code does not consume the pairing.
 - An expired pairing is cleared and refused.
@@ -1725,9 +1725,11 @@ can be yet. `revoke` is allowed from any origin (D11).
 
 ### Left for later
 
-- The network listener and the `/pair` endpoint (#978, #979).
+- The network listener and the `/pair` endpoint (#978, #979) (done in
+  slices 3 and 4).
 - Closing live connections on revoke and expiry. `connections` in a
-  `DeviceEntry` is always 0 until the per-device registry exists (#979).
+  `DeviceEntry` is always 0 until the per-device registry exists (#979)
+  (done in slice 4, below).
 - The `skeind pair` error when the daemon runs without `--listen`. No
   `--listen` exists yet, so the command opens a pairing regardless.
 - Any UI.
@@ -1792,7 +1794,7 @@ offers ALPN `http/1.1` only. The certificate and key are the slice 2
 
 Only `GET /ws` is served. Any other path gets 404 with no authentication
 step, and so does any method but GET on `/ws`. `POST /pair` is therefore 404
-until #979. Each connection serves one HTTP request (`keep_alive(false)`),
+until #979 (served since slice 4, below). Each connection serves one HTTP request (`keep_alive(false)`),
 so an unauthenticated peer cannot keep a connection by collecting 401s.
 
 The order on `/ws`:
@@ -1908,18 +1910,326 @@ pairing" and exits 1 like the other refusals.
   4 MiB incoming cap), is both the pipe size and the largest outgoing
   message, and the server accepts 4 MiB messages, not tungstenite's default.
 - The 401 body and the 400, 404 and 500 answers were not named there.
-- "Pre-auth limits" lists the `/pair` rate limit; it is slice 4.
+- "Pre-auth limits" lists the `/pair` rate limit; it is slice 4 (built, below).
 
 ### Left for later
 
-- `POST /pair` and the pairing rate limit (#979).
+- `POST /pair` and the pairing rate limit (#979) (done in slice 4, below).
 - The per-device connection registry, closing live connections on revoke
   and expiry, the rate limit on failed upgrades and the per-device
   connection cap (#979). An open connection of a device revoked afterwards
-  stays open until it ends.
+  stays open until it ends (done in slice 4: it is now closed).
 - The client side and key-only pinning (#980).
 - The app never passes `--listen` when it starts skeind, so only a skeind
   started by hand or by a service listens.
+
+## Slice 4 as built (#979)
+
+A device can now pair over the network, and a revoke or an expiry closes
+the device's live connections. A failure limiter and a per-device cap bound
+what a peer can do before and after it has a token. `PROTO_VERSION` is still
+14: `POST /pair` is an HTTP body, not a frame, request or reply of the socket
+protocol, so no type of the socket protocol changed shape.
+
+### Where it lives
+
+- `skein-proto` `devices.rs`: `PairRequest {code, deviceName?}` and
+  `PairResponse {deviceId, token, daemonId, hostName}`, the two JSON bodies of
+  `POST /pair`. Both print the code or token as redacted in `Debug`.
+- `skein-daemon` `devices/connections.rs`: the connection registry
+  (`ConnectionRegistry`, `ConnectionGuard`, `CloseReason`, `RegisterRefusal`).
+  `devices/mod.rs` exposes it as `Devices::register_connection`,
+  `connection_count` and `close_expired`, and `revoke` fires it.
+- `skein-daemon` `dispatch/devices.rs`: `list` fills `connections` from
+  `connection_count`.
+- `skein-daemon` `transport/net/`:
+  - `pair.rs`: `POST /pair`.
+  - `rate_limit.rs`: `RateLimiter`, the per-address failure limiter.
+  - `refusal.rs`: the 401, the rate limit 429 and the cap 429.
+  - `upgrade.rs`: the router (`/ws` and `/pair`), the limiter check, the
+    registration and the stop signal of an upgraded connection.
+  - `listener.rs`: one limiter per listener, the expiry sweep inside
+    `serve_until`, and the per-address share of the unauthenticated slots
+    (`Unauth`, the counts; `Slot`, one place taken from both counts).
+  - `ws_stream.rs`: `pump` takes a stop future and closes with 1008.
+  - `mod.rs`: the new `NetLimits` fields: `rate_base_delay`,
+    `rate_max_delay`, `rate_forget_after`, `rate_max_tracked`,
+    `max_connections_per_device`, `expiry_sweep_interval` and
+    `max_unauthenticated_per_address`.
+
+### The connection registry
+
+One mutex guards the whole state: the live connections of each device, and
+the set of device ids revoked in this process. `register_connection` makes a
+`ConnectionGuard` for one connection. Dropping the guard removes the
+connection. The guard holds a watch channel; `closed()` resolves with
+`Revoked` or `Expired` when the connection must close, and at once if it
+already must. The first reason stays.
+
+The upgrade drops the guard only after `serve_connection` and the pump have
+both ended. `devices.list` therefore counts a connection until it has fully
+ended, not until the close was sent. `connections` in a `DeviceEntry` is real
+now.
+
+### Revoke
+
+`Devices::revoke` writes the db row first. Only then does it set the revoked
+marker and fire every live connection of the device, in one critical section
+of the registry lock. `register_connection` checks the marker under the same
+lock. The race to close is a connection that has looked its token up and has
+not registered yet. Every interleaving ends the same way:
+
+- Registered before the critical section: fired by it.
+- Registered after: finds the marker and is refused (401, as a revoked token).
+- Looked up after the db write: the lookup says revoked (401).
+
+The marker lives for the process and is never cleared; it holds one id per
+revoked device. After a restart no marker exists and the db row answers, so a
+revoked token is still refused at the lookup. Revoking an unknown device
+changes nothing. Revoking a revoked device fires its connections again, which
+is harmless: the first reason stays.
+
+### Expiry
+
+A token's expiry is fixed at pairing. The upgrade passes it from the lookup
+(`TokenCheck::Active.expires_ms`) to the registration, so the registry knows
+it. `serve_until` runs a sweep every `expiry_sweep_interval` (5 s, and never
+less than 10 ms): it fires every live connection whose expiry has passed. The
+sweep is all in memory and touches no db. A token with no expiry is never
+fired. A connection can therefore outlive its token by up to one interval
+plus the close. The sweep logs the count when it closed any.
+
+### How a connection is closed
+
+The stop signal makes the pump send a WebSocket Close with code 1008 (policy
+violation) and the reason `revoked` or `expired`. Sending it is bounded by
+the 2 s close grace. Then the pump drops its pipe end, so `serve_connection`
+sees EOF and runs its ordinary cleanup, as for any other end of a
+connection. A client that reconnects with the same token gets the uniform 401
+(revoked or expired token) from the lookup.
+
+### The per-device cap
+
+`max_connections_per_device` is 8. A ninth live connection of one device is
+refused after the token was accepted and before the upgrade: 429, an empty
+body and no `Retry-After`, because no clock ends it. It is logged as a
+warning with the device id. It is neither a failure nor a success for the
+limiter: the address is not forgotten. The registration is the last
+step before the upgrade, so a request that holds a good token but is no
+upgrade registers, is answered 400 by axum and drops its guard at once.
+
+### The failure limiter
+
+One `RateLimiter` per listener, shared by `/ws` and `/pair`.
+
+- The key is the source address without the port. An IPv6 address is keyed by
+  its /64 prefix, since one peer rotates freely inside its /64. An IPv4-mapped
+  IPv6 address is keyed as the IPv4 address.
+- Each consecutive failure locks the address out for
+  `rate_base_delay * 2^(failures - 1)`, up to `rate_max_delay`.
+- A request from a locked-out address is answered 429 with `Retry-After` (the
+  remaining lockout in whole seconds, rounded up, at least 1) and an empty
+  body. The check is the first step, before the token is read, before the
+  body is parsed and before any db access. A blocked request is not itself a
+  failure and does not extend the lockout, so a client's retry loop cannot
+  lock itself out for good, and an attacker gets one real attempt per window.
+- A success forgets the address. An address quiet for `rate_forget_after` is
+  forgotten too, pruned by the next failure that needs room; no task runs for
+  it.
+- The map holds at most `rate_max_tracked` addresses. When a new address
+  needs room, forgettable entries go first, then the entry whose lockout ends
+  soonest.
+- Nothing is kept on disk: a restart forgets every lockout.
+
+What counts as a failure:
+
+| Endpoint | Counts as a failure | Does not count |
+|---|---|---|
+| `/ws` | no `Authorization` header or a malformed one; an unknown, revoked or expired token (401); a revoke that won the race after the lookup (401) | the blocked request itself (429); the cap (429); an internal error (500); a wrong method (404) |
+| `/pair` | a body that is not a `PairRequest` or is over 4 KiB (400); no open pairing, a wrong code or an expired pairing (403) | the blocked request itself (429); `invalid_name` (400); an internal error (500); a wrong method (404) |
+
+A success is a registered connection on `/ws` (recorded after the
+registration, so a cap refusal records nothing and a registration refused for
+a revoke records only its failure) and a paired device on `/pair`.
+
+| Limit | Value |
+|---|---|
+| `rate_base_delay` | 1 s |
+| `rate_max_delay` | 60 s |
+| `rate_forget_after` | 10 min |
+| `rate_max_tracked` | 4096 |
+| `max_connections_per_device` | 8 |
+| `expiry_sweep_interval` | 5 s |
+| `max_unauthenticated_per_address` | 8 |
+
+These are starting values (`NetLimits::default`). Stefan confirmed them on
+2026-12-17 as the values to ship, still subject to measurement: a lockout from
+1 s doubling to 60 s with no free attempts, forgetting after 10 min, 8 live
+connections per device, the 5 s sweep and 8 unauthenticated connections per
+address. He also decided that a connect over the per-device cap is refused
+(the new connection gets 429; the oldest is not closed), and that a locked-out
+address is answered 429 with `Retry-After` after the TLS handshake rather than
+dropped at accept. The 4 KiB `/pair` body limit is a constant in `pair.rs`.
+
+**Per-address share of the unauthenticated slots.** Besides the total
+(`max_unauthenticated`, 64), one source address may hold at most
+`max_unauthenticated_per_address` (8) of them, so it cannot take them all by
+trickling requests. It lives in `listener.rs`: `Slot::take` checks both limits
+and takes both counts under one lock (`Unauth`), and `Slot`'s drop gives both
+back; an address at 0 is removed from the map, so the map holds at most 64
+entries. "One address" is the limiter's `key_of` (an IPv4 address, an IPv6
+/64, an IPv4-mapped one as IPv4). The check is at TCP accept, before the TLS
+handshake, where the total is checked. The total is checked first, then the address; a
+connection over either is closed at once and logged at `debug` (the total's drop stays `warn`). It records
+nothing in the limiter. A connection no longer counts once its token is
+accepted, so authenticated connections do not use the share.
+
+### `POST /pair`
+
+The body is `{"code": "...", "deviceName": "..."}`; `deviceName` is optional.
+The order, and every answer:
+
+1. The method must be POST, else 404.
+2. The limiter: a locked-out address gets 429.
+3. The body is read, at most 4 KiB, and parsed. Else 400, an empty body, and
+   a failure.
+4. `Devices::redeem` runs on a blocking thread (sqlite), inside a detached
+   task. It hashes the code
+   before it looks at the pairing, so "no pairing" costs the same as "wrong
+   code".
+
+| Case | Status | Headers | Body | Limiter |
+|---|---|---|---|---|
+| wrong method | 404 | | empty | none |
+| address locked out | 429 | `Retry-After` | empty | none |
+| body unreadable or over 4 KiB | 400 | `Cache-Control: no-store` | empty | failure |
+| no open pairing, wrong code or expired pairing | 403 | `Content-Type: application/json`, `Cache-Control: no-store` | `{"error":"pairing_refused"}` | failure |
+| correct code, invalid client name | 400 | `Content-Type: application/json`, `Cache-Control: no-store` | `{"error":"invalid_name"}` | none |
+| paired | 200 | `Content-Type: application/json`, `Cache-Control: no-store` | `PairResponse` | success |
+| internal error, or the redeem task did not finish | 500 | `Cache-Control: no-store` | empty | none |
+
+The refusal for no open pairing, a wrong code and an expired pairing is one
+answer, so a peer cannot tell whether a pairing is open or how close it is.
+The cause goes to the log only, as a warning. `invalid_name` can be told apart
+because it is reached only with the correct code: it tells a peer without the
+code nothing, the pairing is not spent, and the client can retry with a
+better name. It applies only when the host gave no name at `openPairing`; the
+host's name wins otherwise. `/pair` never frees the unauthenticated slot; the
+connection ends with its one request.
+
+The redeem, the limiter's record and the log line run in a task detached from
+the connection; the handler only awaits that task to build the answer. Once the
+request body has been read, a connection that drops (the peer closes) still
+spends the pairing and stores the device. A drop before the body has been read
+spends nothing. The success is still recorded and logged. The token is then
+lost: the host has to open a new pairing and revoke the orphan device. Every
+answer after the limiter check carries `Cache-Control: no-store`, the bare 400
+and 500 too.
+
+### Order of checks on `/ws`
+
+This replaces the five steps of slice 3.
+
+1. The method must be GET, else 404.
+2. The limiter: a locked-out address gets 429, before the token is read and
+   before any db access.
+3. `Authorization: Bearer <token>` is read. Missing or malformed is 401, a
+   failure.
+4. `Devices::authenticate` runs on a blocking thread. Unknown, revoked and
+   expired are 401, each a failure. An internal error is 500.
+5. The token is good: the unauthenticated slot is freed.
+6. The connection is registered. A revoke that won the race is 401 and a
+   failure; over the cap is 429 with no `Retry-After` and records nothing.
+7. The address is forgotten (the limiter's success), only now that the
+   registration succeeded.
+8. A request that is no upgrade gets axum's own rejection.
+9. The upgrade is accepted, with the message and frame limit set.
+
+### Logging
+
+Never a token, a code, a hash of either, a request body or the
+`Authorization` header. The handler state has no `Debug`.
+
+| Level | What |
+|---|---|
+| error | an internal failure in `/ws`, `/pair` or the reply encoding, with the peer |
+| warn | a 401 (peer, cause); a pairing refusal (peer, cause); an unreadable `/pair` body; the cap (peer, device id) |
+| info | a device paired (peer, device id); a connection accepted, closed by device state (with `revoked` or `expired`) and ended; the sweep's count |
+| debug | a rate limited request (so a flood does not fill the log); a connection dropped at accept for being over its address's share of the unauthenticated slots (peer only) |
+
+### Known limits
+
+- The limiter keys by address. Devices behind one shared address (a NAT, a
+  subnet router or one IPv6 /64) share a lockout, so a peer on that address
+  can keep the others locked out, and a pairing from that address waits with
+  them. A correct code is blocked too while the address is locked.
+- A registered connection on `/ws` forgets the address, so a peer that holds
+  one valid token clears its own lockout, and that of everyone behind the
+  same address. A request with a good token that is no upgrade registers too
+  (and so clears the count) before axum rejects it; one refused by the
+  per-device cap does not.
+- Failures of requests that were already in flight when a lockout began still
+  count, so one burst of concurrent bad requests (at most
+  `max_unauthenticated`, 64) reaches the maximum lockout at once.
+- One address (an IPv4 address, or an IPv6 /64) holds at most 8 of the 64
+  unauthenticated slots, for the header timeout each when it trickles request
+  heads or bodies; such unfinished requests are never counted as failures.
+  A peer with many addresses can still fill the 64, and devices behind one
+  shared address share the 8.
+- The redeem task of `POST /pair` is not tied to the listener's shutdown, so
+  a redeem already running when the daemon stops can finish after the
+  listener has closed. The write is one sqlite insert, so the store stays
+  consistent; the token is lost, as for any dropped connection.
+- A device at its connection cap that keeps connecting with its valid token
+  is answered 429 each time. Each attempt costs one token lookup and is not
+  rate limited, since it is neither a failure nor a success. It needs a valid
+  token, which is already a full login on the host (D1), so it is left
+  unmetered.
+- A `POST /pair` request that declares a body it never sends gets no answer.
+  The header timeout (10 s) cuts the connection, and until then it holds one
+  of its address's unauthenticated places. It is not counted as a failure.
+- A revoked client that keeps reconnecting sees 401 and then 429.
+- The cap answer and the lockout answer are both 429 and differ only in
+  `Retry-After`.
+- Lockouts are in memory and a restart forgets them. Past 4096 addresses the
+  soonest-ending lockout is evicted, so many addresses can push one out.
+- An expired connection closes up to one sweep interval after its expiry.
+- `/pair` is served at once and needs a pairing to be open; without one every
+  call is a failure for its address.
+- The 4 KiB limit and the limiter's numbers are starting values.
+
+### Notes for #980
+
+- Post `{"code", "deviceName"}` to `/pair`. 200 is a `PairResponse`; 403
+  `pairing_refused` is final for that code; 400 `invalid_name` can be retried
+  with another name; 400 with no body is a bug in the client; 429 means wait
+  for `Retry-After`.
+- 401 on `/ws` means stop reconnecting: the token is unknown, revoked or
+  expired. This is the D6 "revoked" card.
+- 429 on `/ws` with `Retry-After` means wait; without it the device holds its
+  most connections already.
+- An open connection that closes with 1008 and the reason `revoked` or
+  `expired` is not a network fault: do not reconnect with the same token.
+- After a `devices.revoke` of the caller's own device, the reply may lose the
+  race with the 1008 close. A connection closed with 1008 `revoked` after it
+  sent that request means the revoke succeeded.
+- A `/pair` that is cut off mid-answer may still have paired the device (see
+  `POST /pair`): the token is lost, so the host opens a new pairing and
+  revokes the orphan device.
+
+### Differences from the sections above
+
+- "Device tokens and pairing" says failed upgrades are rate limited. Every
+  401 on `/ws` counts, and the one limiter is shared with `/pair`.
+- "Routing and the upgrade" (slice 3) served only `/ws`. `/pair` is served too
+  and other paths are still 404.
+- The 429 answers and the 400 and 403 bodies of `/pair` were not named there.
+
+### Left for later
+
+- The client's `/pair` call and key-only pinning (#980).
+- The revoke UI (slice 13) and the "revoked" card (slice 14).
+- Remote path rules (#982).
 
 ## Slice 7 as built (#982)
 

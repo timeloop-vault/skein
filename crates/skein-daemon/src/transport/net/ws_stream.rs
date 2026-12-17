@@ -26,6 +26,9 @@ pub(super) const CLOSE_GRACE: Duration = Duration::from_secs(2);
 /// WebSocket close code: a data type the endpoint cannot accept.
 const CLOSE_UNSUPPORTED_DATA: u16 = 1003;
 
+/// WebSocket close code: policy violation (the device was revoked or expired).
+const CLOSE_POLICY: u16 = 1008;
+
 /// Why the receiving side stopped.
 enum Ended {
     /// A Close message or the stream's end.
@@ -38,11 +41,19 @@ enum Ended {
     Error,
     /// `serve_connection` dropped its end.
     AppGone,
+    /// The device was revoked or expired; the text is the close reason.
+    Policy(&'static str),
 }
 
-/// Runs until either side ends, then sends a Close and returns, dropping the
-/// pipe end so `serve_connection` sees EOF and runs its own cleanup.
-pub(super) async fn pump(ws: WebSocket, pipe: DuplexStream, limits: &NetLimits) {
+/// Runs until either side ends or `stop` resolves, then sends a Close and
+/// returns, dropping the pipe end so `serve_connection` sees EOF and runs its
+/// own cleanup. `stop` yields the reason text of a policy close (1008).
+pub(super) async fn pump(
+    ws: WebSocket,
+    pipe: DuplexStream,
+    limits: &NetLimits,
+    stop: impl Future<Output = &'static str>,
+) {
     let (mut sink, mut stream) = ws.split();
     let (from_app, to_app) = tokio::io::split(pipe);
     let chunk = limits.chunk();
@@ -54,8 +65,13 @@ pub(super) async fn pump(ws: WebSocket, pipe: DuplexStream, limits: &NetLimits) 
             }
             None
         }
+        reason = stop => Some(Ended::Policy(reason)),
     };
     let close = match ended {
+        Some(Ended::Policy(reason)) => Some(CloseFrame {
+            code: CLOSE_POLICY,
+            reason: reason.into(),
+        }),
         Some(Ended::Text) => Some(CloseFrame {
             code: CLOSE_UNSUPPORTED_DATA,
             reason: "binary only".into(),

@@ -44,7 +44,8 @@ fn authenticate_active_records_last_used() {
     assert_eq!(
         got,
         TokenCheck::Active {
-            device_id: p.device_id.clone()
+            device_id: p.device_id.clone(),
+            expires_ms: None,
         }
     );
     assert_eq!(db.list_devices().unwrap()[0].last_used_ms, Some(T0 + 50));
@@ -299,7 +300,7 @@ fn debug_output_never_contains_a_secret() {
 #[test]
 fn concurrent_redeems_of_one_code_have_exactly_one_winner() {
     use std::sync::Barrier;
-    const N: usize = 8;
+    const N: usize = 16;
     let (_dir, db, d) = setup();
     let o = d.open_pairing(None, None, T0).unwrap();
     let code = o.code.expose().to_string();
@@ -320,6 +321,7 @@ fn concurrent_redeems_of_one_code_have_exactly_one_winner() {
         assert_eq!(*r, RedeemRefusal::NoOpenPairing);
     }
     assert_eq!(db.list_devices().unwrap().len(), 1);
+    assert_eq!(d.list().unwrap().len(), 1);
 }
 
 #[test]

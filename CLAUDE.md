@@ -140,7 +140,8 @@ will tell you:
     │                                #   and the ensure request's `run_shell`),
     │                                #   13 since #976/#981: `HelloReply::Ok.daemonId`/`hostName` (persistent id in `<data_dir>/daemon-id`), and the `workspaces` group (list, browse),
     │                                #   14 since #977: the `devices` group (openPairing, list, revoke); devices.rs holds its replies (`PairingOpened`,
-    │                                #   `DeviceList`) and `format_pairing_string` / `parse_pairing_string` (`skeinpair1.<code>.<key hash>`),
+    │                                #   `DeviceList`) and `format_pairing_string` / `parse_pairing_string` (`skeinpair1.<code>.<key hash>`);
+    │                                #   #979 added `PairRequest` / `PairResponse` there, the HTTP bodies of `POST /pair` (no PROTO_VERSION change),
     │                                #   #900 added plan_usage.rs (PlanUsage, PlanUsageWindow)
     │                                #   #937 added `FrontEnd` on the Harness record (rooms.rs),
     │                                #   the `SetHarnessFrontEnd` room command, structured.rs
@@ -395,6 +396,10 @@ will tell you:
     │                                #   a duplex-pipe pump feeds `serve_connection` with origin Remote; `NetLimits` pre-auth bounds) and
     │                                #   `DaemonLink::request_with` (fail closed `remote_unsupported`); deps hyper, hyper-util, tokio-rustls,
     │                                #   axum `ws`. See docs/skeind-p3-design.md, "Slice 3 as built (#978)"
+    │                                #   #979 added devices/connections.rs (live connections per device; revoke and the 5 s expiry sweep close
+    │                                #   them, `devices.list` counts them) and transport/net/{pair,rate_limit,refusal}.rs (`POST /pair`, the
+    │                                #   per-address failure limiter shared with `/ws`, the 401/429 answers, a per-device connection cap, a per-address share of the unauthenticated slots).
+    │                                #   See docs/skeind-p3-design.md, "Slice 4 as built (#979)"
     │                                #   #982 added dispatch/remote_scope/ (`RemoteScope`: the workspace root and the stored room folders;
     │                                #   claims.rs = the exhaustive request-to-paths-and-ids table (`invalid_id` for ids that become file names; review paths go
     │                                #   through the handlers' own `relative_key`/`abs_path`; a room folder that is a filesystem root is skipped), gate.rs = the check) called once in

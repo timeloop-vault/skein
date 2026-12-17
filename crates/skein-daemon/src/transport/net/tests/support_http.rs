@@ -98,6 +98,16 @@ pub async fn exchange_raw(net: &Net, bytes: &[u8]) -> (HttpAnswer, Vec<u8>) {
     (parse_answer(&raw), raw)
 }
 
+/// [`exchange`] for a request the server may answer and close before it has
+/// read everything: a failed write or flush is ignored and the read is
+/// tolerant, so the answer is judged by what arrived, not by a reset race.
+pub async fn exchange_early_close(net: &Net, bytes: &[u8]) -> HttpAnswer {
+    let mut tls = net.tls().await;
+    let _ = tls.write_all(bytes).await;
+    let _ = tls.flush().await;
+    parse_answer(&read_to_end_lenient(&mut tls).await)
+}
+
 /// Upgrades by hand over TLS and returns the stream, positioned after the
 /// `101` head (bytes of a first server frame that came with it are dropped).
 pub async fn raw_upgrade(

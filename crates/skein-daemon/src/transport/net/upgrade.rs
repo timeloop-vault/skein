@@ -1,24 +1,37 @@
-//! The HTTP side of the network listener (#978): `GET /ws` and nothing else,
-//! the device token checked BEFORE the upgrade (D10). The token and the
-//! `Authorization` header are never logged and nothing here prints them.
+//! The HTTP side of the network listener (#978): `GET /ws` and, since #979,
+//! `POST /pair` (in `pair`); nothing else. The device token is checked BEFORE
+//! the upgrade (D10). The token and the `Authorization` header are never
+//! logged and nothing here prints them.
+//!
+//! Order of checks in `/ws` (#979): method, the per-address failure limiter
+//! (429 before any db lookup), the bearer token (every 401 counts as a
+//! failure), a registered connection for the device (revoke and expiry close
+//! it; a revoke that wins the race counts as a failure, over the per-device
+//! cap is 429 and counts as neither), the limiter's success (clears the
+//! address's count), then the upgrade. The refusal answers
+//! live in `refusal`.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use axum::Router;
 use axum::extract::State;
 use axum::extract::ws::{WebSocketUpgrade, rejection::WebSocketUpgradeRejection};
-use axum::http::header::{AUTHORIZATION, WWW_AUTHENTICATE};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+use axum::http::header::AUTHORIZATION;
+use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::any;
 use parking_lot::Mutex;
 use tokio::sync::mpsc;
 
 use super::listener::Slot;
+use super::pair::pair_route;
+use super::rate_limit::RateLimiter;
+use super::refusal::{Cause, rate_limited, refused, too_many};
 use super::{MAX_WS_MESSAGE, NetLimits, ws_stream};
-use crate::devices::{Devices, TokenCheck};
+use crate::devices::{CloseReason, Devices, RegisterRefusal, TokenCheck};
 use crate::dispatch::ConnectionOrigin;
 use crate::transport::connection::{Shared, serve_connection};
 
@@ -28,6 +41,8 @@ pub(super) struct UpgradeCtx {
     pub(super) shared: Arc<Shared>,
     pub(super) devices: Devices,
     pub(super) limits: Arc<NetLimits>,
+    /// One per listener: the failure limiter, asked before any db lookup.
+    pub(super) limiter: Arc<RateLimiter>,
     pub(super) peer: SocketAddr,
     /// The unauthenticated slot; taken (freed) once the token is accepted.
     pub(super) slot: Arc<Mutex<Option<Slot>>>,
@@ -36,10 +51,11 @@ pub(super) struct UpgradeCtx {
     pub(super) alive: mpsc::Sender<()>,
 }
 
-/// The router of one connection: `/ws` only, everything else 404.
+/// The router of one connection: `/ws` and `/pair`, everything else 404.
 pub(super) fn router(ctx: Arc<UpgradeCtx>) -> Router {
     Router::new()
         .route("/ws", any(ws_route))
+        .route("/pair", any(pair_route))
         .fallback(not_found)
         .with_state(ctx)
 }
@@ -49,24 +65,10 @@ async fn not_found(State(ctx): State<Arc<UpgradeCtx>>) -> StatusCode {
     StatusCode::NOT_FOUND
 }
 
-/// Why a request was refused; for the log only, never the response.
-#[derive(Clone, Copy)]
-enum Cause {
-    Missing,
-    Unknown,
-    Revoked,
-    Expired,
-}
-
-impl Cause {
-    fn word(self) -> &'static str {
-        match self {
-            Self::Missing => "missing",
-            Self::Unknown => "unknown",
-            Self::Revoked => "revoked",
-            Self::Expired => "expired",
-        }
-    }
+/// A 401 that also counts against the peer's address.
+fn failed(ctx: &UpgradeCtx, cause: Cause) -> Response {
+    ctx.limiter.record_failure(ctx.peer.ip(), Instant::now());
+    refused(ctx.peer, cause)
 }
 
 async fn ws_route(
@@ -80,8 +82,13 @@ async fn ws_route(
         return StatusCode::NOT_FOUND.into_response();
     }
     let peer = ctx.peer;
+    // Before the token is read and before any db lookup; a blocked request
+    // is not itself a failure.
+    if let Err(remaining) = ctx.limiter.check(peer.ip(), Instant::now()) {
+        return rate_limited(peer, remaining);
+    }
     let Some(token) = bearer_token(&headers) else {
-        return refused(peer, Cause::Missing);
+        return failed(&ctx, Cause::Missing);
     };
     let devices = ctx.devices.clone();
     let token = token.to_owned();
@@ -89,11 +96,14 @@ async fn ws_route(
     let checked =
         tokio::task::spawn_blocking(move || devices.authenticate(&token, crate::review::now_ms()))
             .await;
-    let device_id = match checked {
-        Ok(Ok(TokenCheck::Active { device_id })) => device_id,
-        Ok(Ok(TokenCheck::Unknown)) => return refused(peer, Cause::Unknown),
-        Ok(Ok(TokenCheck::Revoked)) => return refused(peer, Cause::Revoked),
-        Ok(Ok(TokenCheck::Expired)) => return refused(peer, Cause::Expired),
+    let (device_id, expires_ms) = match checked {
+        Ok(Ok(TokenCheck::Active {
+            device_id,
+            expires_ms,
+        })) => (device_id, expires_ms),
+        Ok(Ok(TokenCheck::Unknown)) => return failed(&ctx, Cause::Unknown),
+        Ok(Ok(TokenCheck::Revoked)) => return failed(&ctx, Cause::Revoked),
+        Ok(Ok(TokenCheck::Expired)) => return failed(&ctx, Cause::Expired),
         Ok(Err(e)) => {
             tracing::error!(%peer, error = %e, "device token check failed");
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
@@ -105,6 +115,19 @@ async fn ws_route(
     };
     // Authenticated: the slot is free from here.
     ctx.slot.lock().take();
+    let guard = match ctx.devices.register_connection(
+        &device_id,
+        expires_ms,
+        ctx.limits.max_connections_per_device,
+    ) {
+        Ok(guard) => guard,
+        // A revoke won the race after the lookup: a revoked token.
+        Err(RegisterRefusal::Revoked) => return failed(&ctx, Cause::Revoked),
+        // Neither a success nor a failure for the limiter: the token was good.
+        Err(RegisterRefusal::TooMany) => return too_many(peer, &device_id),
+    };
+    // Only a registered connection clears the address's count.
+    ctx.limiter.record_success(peer.ip());
     let upgrade = match upgrade {
         Ok(upgrade) => upgrade,
         // A good token on a request that is no upgrade: axum's own answer.
@@ -122,35 +145,38 @@ async fn ws_route(
             let origin = ConnectionOrigin::Remote {
                 device_id: device_id.clone(),
             };
-            let serve = serve_connection(app_end, shared, origin);
-            let pump = ws_stream::pump(ws, pump_end, &limits);
-            tokio::pin!(serve, pump);
-            tokio::select! {
-                // The pump ended first: the pipe end it dropped is EOF for
-                // `serve_connection`, which runs its cleanup.
-                () = &mut pump => {
-                    serve.await;
-                }
-                // The connection ended first (a backlog overrun, say): the
-                // pump may be stuck on a peer that reads nothing, so it gets
-                // the close grace and is then dropped, closing the socket.
-                () = &mut serve => {
-                    let _ = tokio::time::timeout(ws_stream::CLOSE_GRACE, &mut pump).await;
+            {
+                let serve = serve_connection(app_end, shared, origin);
+                // The signal of a revoke or an expiry; the pump closes on it.
+                let stop = async {
+                    let reason = match guard.closed().await {
+                        CloseReason::Revoked => "revoked",
+                        CloseReason::Expired => "expired",
+                    };
+                    tracing::info!(%peer, %device_id, reason, "network connection closed by device state");
+                    reason
+                };
+                let pump = ws_stream::pump(ws, pump_end, &limits, stop);
+                tokio::pin!(serve, pump);
+                tokio::select! {
+                    // The pump ended first: the pipe end it dropped is EOF for
+                    // `serve_connection`, which runs its cleanup.
+                    () = &mut pump => {
+                        serve.await;
+                    }
+                    // The connection ended first (a backlog overrun, say): the
+                    // pump may be stuck on a peer that reads nothing, so it gets
+                    // the close grace and is then dropped, closing the socket.
+                    () = &mut serve => {
+                        let _ = tokio::time::timeout(ws_stream::CLOSE_GRACE, &mut pump).await;
+                    }
                 }
             }
             tracing::info!(%peer, %device_id, "network connection ended");
+            // Only now, so `devices.list` counts the connection until its end.
+            drop(guard);
             drop(alive);
         })
-}
-
-/// The one answer to every failed authentication: no body, no cause.
-fn refused(peer: SocketAddr, cause: Cause) -> Response {
-    tracing::warn!(%peer, cause = cause.word(), "network upgrade refused");
-    let mut response = StatusCode::UNAUTHORIZED.into_response();
-    response
-        .headers_mut()
-        .insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
-    response
 }
 
 /// The token of `Authorization: Bearer <token>`: scheme compared without

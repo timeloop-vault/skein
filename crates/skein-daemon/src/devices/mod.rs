@@ -5,6 +5,10 @@
 //! Deliberately NO failed-attempt rule: a wrong code neither voids nor
 //! consumes the open pairing, or any network peer could burn it. Only the
 //! correct code consumes it.
+//!
+//! The connection registry (`connections`) tracks each device's live
+//! connections in memory, so revoke and expiry can close them; it too has no
+//! network and no clock.
 
 use std::sync::Arc;
 
@@ -13,8 +17,11 @@ use subtle::ConstantTimeEq;
 
 use crate::db::{Database, DeviceRow};
 
+mod connections;
 mod secrets;
 
+use connections::ConnectionRegistry;
+pub use connections::{CloseReason, ConnectionGuard, RegisterRefusal};
 pub use secrets::{DeviceToken, PairingCode};
 
 /// How long a pairing code works.
@@ -84,7 +91,10 @@ impl RedeemRefusal {
 /// What a presented device token resolved to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TokenCheck {
-    Active { device_id: String },
+    Active {
+        device_id: String,
+        expires_ms: Option<i64>,
+    },
     Unknown,
     Revoked,
     Expired,
@@ -103,6 +113,7 @@ struct OpenPairing {
 pub struct Devices {
     db: Arc<Database>,
     pairing: Arc<Mutex<Option<OpenPairing>>>,
+    connections: Arc<ConnectionRegistry>,
 }
 
 /// Bidirectional and invisible format characters: not `is_control`, but they
@@ -129,6 +140,7 @@ impl Devices {
         Self {
             db,
             pairing: Arc::new(Mutex::new(None)),
+            connections: Arc::new(ConnectionRegistry::default()),
         }
     }
 
@@ -181,6 +193,9 @@ impl Devices {
         device_name: Option<&str>,
         now_ms: i64,
     ) -> Result<PairedDevice, RedeemRefusal> {
+        // Hashed first, before the lock and before looking at whether a
+        // pairing is open: "no pairing" costs the same hashing as "wrong code".
+        let presented = secrets::sha256(code.as_bytes());
         let open = {
             let mut slot = self.pairing.lock();
             let Some(p) = slot.as_ref() else {
@@ -190,7 +205,6 @@ impl Devices {
                 *slot = None;
                 return Err(RedeemRefusal::Expired);
             }
-            let presented = secrets::sha256(code.as_bytes());
             if !bool::from(presented.ct_eq(&p.code_hash)) {
                 return Err(RedeemRefusal::WrongCode);
             }
@@ -244,7 +258,10 @@ impl Devices {
             return Ok(TokenCheck::Expired);
         }
         self.db.set_device_last_used(&row.id, now_ms)?;
-        Ok(TokenCheck::Active { device_id: row.id })
+        Ok(TokenCheck::Active {
+            device_id: row.id,
+            expires_ms: row.expires_ms,
+        })
     }
 
     /// Every device, oldest first.
@@ -253,14 +270,48 @@ impl Devices {
     }
 
     /// Revoke a device. Idempotent: the first `revoked_ms` stays.
+    ///
+    /// Order is the point: the db write comes first, then the revoked marker
+    /// and the fire of every live connection in ONE critical section of the
+    /// registry lock, and `register_connection` checks the marker under that
+    /// same lock. A connection that authenticated before the db write and
+    /// registers before the lock section is fired by it; one that registers
+    /// after finds the marker and is refused. So every interleaving of
+    /// "authenticate, then register" against "revoke" ends refused or fired.
     pub fn revoke(&self, device_id: &str, now_ms: i64) -> Result<(), String> {
         if self.db.revoke_device(device_id, now_ms)? {
+            self.connections.revoke(device_id);
             Ok(())
         } else {
             Err("unknown_device".into())
         }
     }
+
+    /// Register a live connection of an authenticated device. Refused when the
+    /// device was revoked in this process or already has `max_per_device`.
+    pub fn register_connection(
+        &self,
+        device_id: &str,
+        expires_ms: Option<i64>,
+        max_per_device: usize,
+    ) -> Result<ConnectionGuard, RegisterRefusal> {
+        self.connections
+            .register(device_id, expires_ms, max_per_device)
+    }
+
+    /// How many live connections the device has.
+    pub fn connection_count(&self, device_id: &str) -> usize {
+        self.connections.count(device_id)
+    }
+
+    /// Fire every live connection whose token has expired; returns how many
+    /// this call fired. The guards' drops remove them.
+    pub fn close_expired(&self, now_ms: i64) -> usize {
+        self.connections.close_expired(now_ms)
+    }
 }
 
+#[cfg(test)]
+mod connections_tests;
 #[cfg(test)]
 mod tests;

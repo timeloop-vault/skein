@@ -8,6 +8,7 @@ use skein_proto::request::FsRequest;
 use skein_proto::{Reply, Request};
 
 use super::super::NetLimits;
+use super::support::no_lockout;
 use super::support::{RemoteLink, refused_status, start};
 use crate::dispatch::ConnectionOrigin;
 use crate::transport::tests::support::{
@@ -43,7 +44,7 @@ async fn a_good_token_upgrades_and_a_request_round_trips_as_remote() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bad_or_missing_token_gets_401_and_never_reaches_the_handler() {
-    let net = start(link(), NetLimits::default()).await;
+    let net = start(link(), no_lockout()).await;
     let (_, token) = net.pair();
     let wrong = format!("{token}x");
     for presented in [Some(wrong.as_str()), None, Some("")] {
