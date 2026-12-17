@@ -999,6 +999,7 @@ will tell you:
     │   ├── backlog.md               # Parked ideas (read before adding to any plan)
     │   ├── remote-harness.md        # The `remote` harness kind (#568): ssh + tmux, no daemon;
     │   │                            #   what works, what is lost. Argv builder: harness_argv/remote.rs in skein-daemon (#730)
+    │   ├── skeind-host.md           # Host setup for a headless skeind (#993): package, login, systemd/launchd
     │   ├── structured-harness-recon.md # Recon (#935): ACP as a structured harness front-end per kind,
     │   │                            #   and A2A as an opt-in gateway on skeind. Research; #937 built the claude part (see docs/structured-mode.md)
     │   ├── structured-mode.md       # Structured mode for claude (#937): prerequisites, switching, how it
@@ -1014,6 +1015,10 @@ will tell you:
     │   └── design/                  # Design handoff bundles (read-only reference)
     ├── scripts/local-bundle.sh      # macOS bundled-.app smoke test (NOTE: uses the RELEASE
     │                                #   identifier, unlike tauri:build:local)
+    ├── scripts/package-host.sh      # Builds the skeind host tarball (#993); release.yml runs it
+    │                                #   for Linux and macOS and signs it with the updater key
+    ├── packaging/skeind-host/       # The systemd user unit and launchd plist templates shipped
+    │                                #   in that tarball
     ├── .claude/skills/              # git-workflow (branches + commits),
     │                                #   pr-workflow (PRs, stacks, gh traps)
     ├── .githooks/pre-commit         # The de facto gate (CI is manual-trigger only)

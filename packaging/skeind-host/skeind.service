@@ -1,0 +1,46 @@
+# skeind as a systemd USER service (standalone host package, #993).
+#
+# Install: unpack the package so that ~/.local/share/skeind/ holds the
+# `skeind` binary and `harness-config/`, then copy this file to
+# ~/.config/systemd/user/skeind.service.
+#
+# Fill the two placeholders below (for example with sed) before enabling:
+#   @WORKSPACE_ROOT@  the directory whose checkouts the host offers. Its path
+#                     must contain no spaces and no % (systemd splits
+#                     ExecStart on spaces and reads % as a specifier).
+#   @LISTEN@          the address:port skeind listens on (--listen)
+#
+#   systemctl --user daemon-reload && systemctl --user enable --now skeind
+#
+# For start at boot without a login: loginctl enable-linger "$USER"
+#
+# PATH and SHELL are deliberately not set: skeind captures the login-shell
+# environment itself (#984).
+#
+# The package is described in docs/skeind-host.md.
+
+[Unit]
+Description=Skein daemon (skeind)
+
+[Service]
+Type=simple
+Environment=SKEIND_IDENTIFIER=com.timeloop-vault.skein.host
+Environment=SKEIND_DATA_DIR=%h/.local/state/skeind
+ExecStart=%h/.local/share/skeind/skeind \
+	--identifier com.timeloop-vault.skein.host \
+	--data-dir %h/.local/state/skeind \
+	--resource-dir %h/.local/share/skeind \
+	--log-dir %h/.local/state/skeind/logs \
+	--workspace-root @WORKSPACE_ROOT@ \
+	--listen @LISTEN@
+# A --listen address that is not up yet at boot (e.g. Tailscale) fails the
+# bind; the restart retries it.
+Restart=always
+RestartSec=2
+# SIGTERM goes to skeind only; it stops its own harness process trees in its
+# shutdown, then exits 0.
+KillMode=mixed
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target
