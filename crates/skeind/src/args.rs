@@ -11,6 +11,8 @@ pub enum Command {
     Help,
     Version,
     Run(Args),
+    /// A host command (`pair`, `devices`): talks to a running daemon.
+    Cli(crate::cli::Invocation),
 }
 
 /// The four required settings.
@@ -35,6 +37,9 @@ pub const WORKSPACE_ROOT_ENV: &str = "SKEIND_WORKSPACE_ROOT";
 pub const USAGE: &str =
     "Usage: skeind --identifier <bundle identifier> --data-dir <path> --resource-dir <path>
               --log-dir <path> [--workspace-root <path>]
+       skeind pair [--name <device>] [--expires <duration>] [HOST OPTIONS]
+       skeind devices [HOST OPTIONS]
+       skeind devices revoke <device-id> [HOST OPTIONS]
        skeind --help | --version
 
 The Skein daemon: serves the local socket until it is asked to stop (a
@@ -52,7 +57,24 @@ All four are required and none has a default.
                     browse; falls back to SKEIND_WORKSPACE_ROOT. It must exist.
 
 The daemon holds an exclusive lock on <data-dir>/skeind.lock and refuses to
-start when a running Skein app or another skeind owns the data dir.";
+start when a running Skein app or another skeind owns the data dir.
+
+Host commands talk to the running daemon over its local socket; they take no
+lock and start nothing:
+
+  pair      open a pairing and print the pairing string alone on stdout (the
+            note goes to stderr). Valid for 5 minutes, works once. A new
+            pairing voids the previous one.
+              --name <device>      name for the device (the daemon validates it)
+              --expires <duration> lifetime of the device token: a positive
+                                   number and s, m, h or d (30d, 12h); default
+                                   no expiry
+  devices   list the paired devices
+  devices revoke <device-id>   revoke one
+
+HOST OPTIONS (must match the running daemon):
+  --identifier <id>   falls back to SKEIND_IDENTIFIER
+  --data-dir <path>   falls back to SKEIND_DATA_DIR";
 
 /// Parses the arguments after the program name.
 ///
@@ -71,12 +93,16 @@ pub fn parse_with_env<I: IntoIterator<Item = String>>(
     args: I,
     env: impl Fn(&str) -> Option<String>,
 ) -> Result<Command, String> {
+    let mut args = args.into_iter().peekable();
+    if let Some(sub) = args.next_if(|a| crate::cli::is_subcommand(a)) {
+        return crate::cli::parse(&sub, args, env);
+    }
     let mut identifier = None;
     let mut data_dir = None;
     let mut resource_dir = None;
     let mut log_dir = None;
     let mut workspace_root = None;
-    let mut it = args.into_iter();
+    let mut it = args;
     while let Some(arg) = it.next() {
         let slot = match arg.as_str() {
             "--help" | "-h" => return Ok(Command::Help),
@@ -184,6 +210,48 @@ mod tests {
             p(&["--identifier", "a", "--version"]).unwrap(),
             Command::Version
         );
+    }
+
+    #[test]
+    fn host_variables_do_not_touch_run_mode() {
+        let env = |name: &str| match name {
+            "SKEIND_IDENTIFIER" => Some("env.id".to_owned()),
+            "SKEIND_DATA_DIR" => Some("envdir".to_owned()),
+            _ => None,
+        };
+        let none: [String; 0] = [];
+        assert!(
+            parse_with_env(none, env)
+                .unwrap_err()
+                .contains("--identifier")
+        );
+        let a = REQUIRED.iter().map(ToString::to_string);
+        match parse_with_env(a, env).unwrap() {
+            Command::Run(a) => {
+                assert_eq!(a.identifier, "x.y");
+                assert_eq!(a.data_dir, PathBuf::from("d"));
+            }
+            other => panic!("{other:?}"),
+        }
+        // Run mode without a data dir stays an error whatever the env says.
+        let a = ["--identifier", "x.y"].map(ToString::to_string);
+        assert!(parse_with_env(a, env).is_err());
+    }
+
+    #[test]
+    fn first_argument_pair_or_devices_routes_to_the_cli() {
+        for sub in ["pair", "devices"] {
+            let c = parse_with_env(
+                [sub, "--identifier", "x.y", "--data-dir", "d"].map(ToString::to_string),
+                |_| None,
+            )
+            .unwrap();
+            assert!(matches!(c, Command::Cli(_)), "{sub}: {c:?}");
+        }
+        // Only as the first argument; later it is an unknown run-mode argument.
+        assert!(p(&["--identifier", "x.y", "pair"]).is_err());
+        assert!(matches!(p(&["pair", "--help"]).unwrap(), Command::Help));
+        assert!(p(&["pair"]).unwrap_err().contains("--identifier"));
     }
 
     #[test]

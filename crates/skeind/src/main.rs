@@ -13,6 +13,7 @@
 
 mod args;
 mod build;
+mod cli;
 mod logging;
 mod run;
 mod seams;
@@ -67,6 +68,25 @@ fn main() -> ExitCode {
         Err(e) => {
             say_err(format_args!("skeind: {e}\n\n{USAGE}"));
             ExitCode::from(2)
+        }
+        Ok(Command::Cli(inv)) => {
+            let rt = match tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+            {
+                Ok(rt) => rt,
+                Err(e) => {
+                    say_err(format_args!("skeind: cannot start the runtime: {e}"));
+                    return ExitCode::FAILURE;
+                }
+            };
+            match rt.block_on(cli::run(inv)) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    say_err(format_args!("skeind: {e}"));
+                    ExitCode::FAILURE
+                }
+            }
         }
         Ok(Command::Run(a)) => {
             let rt = match tokio::runtime::Runtime::new() {

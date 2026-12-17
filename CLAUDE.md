@@ -139,6 +139,8 @@ will tell you:
     │                                #   #970 removed in the same bump the `rooms` request `apply`
     │                                #   and the ensure request's `run_shell`),
     │                                #   13 since #976/#981: `HelloReply::Ok.daemonId`/`hostName` (persistent id in `<data_dir>/daemon-id`), and the `workspaces` group (list, browse),
+    │                                #   14 since #977: the `devices` group (openPairing, list, revoke); devices.rs holds its replies (`PairingOpened`,
+    │                                #   `DeviceList`) and `format_pairing_string` / `parse_pairing_string` (`skeinpair1.<code>.<key hash>`),
     │                                #   #900 added plan_usage.rs (PlanUsage, PlanUsageWindow)
     │                                #   #937 added `FrontEnd` on the Harness record (rooms.rs),
     │                                #   the `SetHarnessFrontEnd` room command, structured.rs
@@ -383,6 +385,12 @@ will tell you:
     │                                #   #981 added workspaces/ (`Workspaces`: the optional root, canonical; `list` = main
     │                                #   checkouts (`.git` a dir, 3 levels, cap 500), `browse` = sub-dirs, bare refusal codes) and
     │                                #   dispatch/workspaces.rs; skeind takes `--workspace-root` / `SKEIND_WORKSPACE_ROOT`
+    │                                #   #977 added devices/ (`Devices`: device tokens, only their SHA-256 stored; the one open pairing, a
+    │                                #   5-minute single-use code, hash in memory), db/devices.rs (the `devices` table, left out of the db
+    │                                #   snapshots), tls_identity/ (`TlsIdentity`: key + self-signed cert in `<data_dir>/tls/`, SPKI hash),
+    │                                #   dispatch/context.rs (`ConnectionOrigin` Local|Remote, `RequestContext`, `Dispatcher::dispatch_with`;
+    │                                #   every caller is Local until #978) and dispatch/devices.rs (openPairing refused `local_only` off the
+    │                                #   local socket). Deps ring, subtle, rcgen, rustls-webpki, rustls-pki-types
     │                                #   See docs/skeind-crates.md
     ├── crates/skein-review/         # The review model (#211 D3/D4, #212 D6). Tauri-free, pure.
     │   └── src/{content,hunks,      #   content+hunks: classify what is on disk
@@ -443,7 +451,8 @@ will tell you:
     │                                #   remote clients rejected, first-instance flag, and the
     │                                #   DACL/owner read-back the client checks. Empty on other
     │                                #   OSes. The fifth crate allowed `unsafe`, same terms as
-    │                                #   skein-winnotify, above
+    │                                #   skein-winnotify, above. Since #977 also
+    │                                #   `create_owner_only_file` / `file_is_owner_only` (Windows; the pipe's descriptor, for the TLS key file)
     ├── crates/skein-client/         # The connecting side of skeind's socket (#795): Client::
     │                                #   connect (hello, owner check on Windows), request()
     │                                #   multiplexed by channel id, every pending request fails
@@ -470,7 +479,9 @@ will tell you:
     │                                #   logging.rs (skeind.log.* in --log-dir + stderr; a dead
     │                                #   stderr is ignored, #908). It holds
     │                                #   `<data-dir>/skeind.lock` and refuses to start when
-    │                                #   another skeind has it
+    │                                #   another skeind has it. Since #977 cli/ (parse, render) runs `skeind pair [--name] [--expires]`,
+    │                                #   `skeind devices` and `skeind devices revoke <id>` as a client of the local socket, finding the daemon by
+    │                                #   `--identifier`/`--data-dir` or `SKEIND_IDENTIFIER`/`SKEIND_DATA_DIR`; skein-client is a normal dependency
     ├── crates/skein-tray/           # The tray-icon helper (#799, D4): a `clientKind: tray` client of
     │                                #   skeind with no capabilities, its own binary `skein-tray`.
     │                                #   Pure lib modules (args, link, menu, state) plus session.rs

@@ -215,6 +215,10 @@ pub struct Daemon {
     pub identity: crate::daemon_id::DaemonIdentity,
     /// The optional workspace root (#981); none until `with_workspaces`.
     pub workspaces: crate::workspaces::Workspaces,
+    /// The paired devices and the open pairing (#977).
+    pub devices: crate::devices::Devices,
+    /// Where the daemon keeps its files; the TLS identity is under it.
+    pub data_dir: std::path::PathBuf,
 }
 
 impl Daemon {
@@ -577,6 +581,7 @@ impl Daemon {
                 }
             })
         }));
+        let devices = crate::devices::Devices::new(Arc::clone(&state.db));
         Ok(Self {
             phase,
             plan_usage,
@@ -607,6 +612,8 @@ impl Daemon {
             lifecycle: Arc::new(Lifecycle::new()),
             identity,
             workspaces: crate::workspaces::Workspaces::none(),
+            devices,
+            data_dir: paths.data_dir.clone(),
         })
     }
 }

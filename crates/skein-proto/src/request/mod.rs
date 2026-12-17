@@ -14,6 +14,7 @@ pub mod agent_api;
 pub mod daemon;
 pub mod delivery;
 pub mod design;
+pub mod devices;
 pub mod fs;
 pub mod git;
 pub mod harness_argv;
@@ -38,6 +39,7 @@ pub use agent_api::AgentApiRequest;
 pub use daemon::DaemonRequest;
 pub use delivery::DeliveryRequest;
 pub use design::DesignRequest;
+pub use devices::DevicesRequest;
 pub use fs::FsRequest;
 pub use git::GitRequest;
 pub use harness_argv::HarnessArgvRequest;
@@ -85,6 +87,7 @@ pub enum Request {
     PlanUsage(PlanUsageRequest),
     Structured(StructuredRequest),
     Workspaces(WorkspacesRequest),
+    Devices(DevicesRequest),
 }
 
 /// A request's group and command, displayed as `group.command`. It is `Copy`
@@ -137,6 +140,7 @@ impl Request {
             Self::PlanUsage(r) => RequestName::new("planUsage", r.name()),
             Self::Structured(r) => RequestName::new("structured", r.name()),
             Self::Workspaces(r) => RequestName::new("workspaces", r.name()),
+            Self::Devices(r) => RequestName::new("devices", r.name()),
         }
     }
 

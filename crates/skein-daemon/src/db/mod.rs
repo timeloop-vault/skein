@@ -38,6 +38,7 @@ use rusqlite::Connection;
 
 mod agent_tokens;
 mod context_nudge;
+mod devices;
 mod element_anchors;
 mod element_proposals;
 mod harness_log;
@@ -58,6 +59,7 @@ use timed_lock::TimedMutex;
 
 pub use agent_tokens::TokenLookup;
 pub use context_nudge::ContextNudgeMarkRow;
+pub use devices::DeviceRow;
 pub use element_anchors::ReviewElementAnchorRow;
 pub use harness_log::{HarnessAction, HarnessEvent, LatestTurnCost, NewHarnessAction, action_kind};
 pub use mail::HarnessMessageRow;

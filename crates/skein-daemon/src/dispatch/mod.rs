@@ -5,7 +5,7 @@
 //! Groups: rooms, git, fs, spawn env, resume, hermes profile, harness argv,
 //! review surface, review, phase, delivery, runner, pty, harness events,
 //! hermes actions, harness log, todos, agent API, design, daemon, plan usage,
-//! structured and workspaces.
+//! structured, workspaces and devices.
 //!
 //! Adding a command group: a file in `skein-proto`'s `request/`, a module
 //! here that takes the group's request enum and has a `yields` fn beside its
@@ -45,9 +45,11 @@ use crate::structured::permissions::StructuredPermissions;
 use crate::watcher::WatcherManager;
 
 mod agent_api;
+mod context;
 mod daemon;
 mod delivery;
 mod design;
+mod devices;
 mod fs;
 mod git;
 mod harness_argv;
@@ -75,6 +77,8 @@ mod daemon_tests;
 #[cfg(test)]
 mod design_tests;
 #[cfg(test)]
+mod devices_tests;
+#[cfg(test)]
 mod group_tests;
 #[cfg(test)]
 mod harness_events_tests;
@@ -98,6 +102,8 @@ mod structured_tests;
 pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
+
+pub use context::{ConnectionOrigin, RequestContext};
 
 /// The sink a streaming command passes beside its request.
 pub enum ClientStream {
@@ -158,6 +164,10 @@ pub struct Dispatcher {
     pub(crate) identity: crate::daemon_id::DaemonIdentity,
     /// The optional workspace root (#981).
     pub(crate) workspaces: crate::workspaces::Workspaces,
+    /// The paired devices and the open pairing (#977; the same store).
+    pub(crate) devices: crate::devices::Devices,
+    /// The data dir, where the TLS identity lives (#977); loaded on first need.
+    pub(crate) data_dir: std::path::PathBuf,
 }
 
 impl Dispatcher {
@@ -191,6 +201,8 @@ impl Dispatcher {
             lifecycle: Arc::clone(&d.lifecycle),
             identity: d.identity.clone(),
             workspaces: d.workspaces.clone(),
+            devices: d.devices.clone(),
+            data_dir: d.data_dir.clone(),
         }
     }
 
@@ -224,10 +236,15 @@ impl Dispatcher {
             Request::PlanUsage(r) => plan_usage::yields(r),
             Request::Structured(r) => structured::yields(r),
             Request::Workspaces(r) => workspaces::yields(r),
+            Request::Devices(r) => devices::yields(r),
         }
     }
 
-    /// Runs one request. Commands that do blocking work need a tokio runtime.
+    /// Runs one request with `ConnectionOrigin::Local`. Only the local
+    /// pipe/socket server and in-process callers may use it; a network
+    /// transport (slice 3, #978) must call `dispatch_with` with
+    /// `ConnectionOrigin::Remote`. Commands that do blocking work need a
+    /// tokio runtime.
     pub fn dispatch(
         self: &Arc<Self>,
         request: Request,
@@ -238,11 +255,24 @@ impl Dispatcher {
 
     /// Like `dispatch`, for a request that arrived on socket connection
     /// `client` (`Table::client_id`, the id streams expose as
-    /// `ClientView.client`); `None` = no socket connection. Only the phase
-    /// group reads it (#983: the induced-output mute is per client).
+    /// `ClientView.client`); `None` = no socket connection. Always
+    /// `ConnectionOrigin::Local`: the same restriction as `dispatch`, a
+    /// network transport must call `dispatch_with` with `Remote`.
     pub fn dispatch_from(
         self: &Arc<Self>,
         client: Option<u64>,
+        request: Request,
+        stream: Option<ClientStream>,
+    ) -> BoxFuture<'static, Response> {
+        self.dispatch_with(RequestContext::local(client), request, stream)
+    }
+
+    /// The one exhaustive match. `ctx.client` is read by the phase group
+    /// (#983: the induced-output mute is per client), `ctx.origin` by the
+    /// devices group (#977).
+    pub fn dispatch_with(
+        self: &Arc<Self>,
+        ctx: RequestContext,
         request: Request,
         stream: Option<ClientStream>,
     ) -> BoxFuture<'static, Response> {
@@ -285,7 +315,7 @@ impl Dispatcher {
                 }
                 Request::Phase(r) => {
                     reject_stream(name, stream.as_ref())?;
-                    phase::dispatch(&this, client, r).await
+                    phase::dispatch(&this, ctx.client, r).await
                 }
                 Request::Delivery(r) => {
                     reject_stream(name, stream.as_ref())?;
@@ -326,6 +356,10 @@ impl Dispatcher {
                 Request::Workspaces(r) => {
                     reject_stream(name, stream.as_ref())?;
                     workspaces::dispatch(&this, r).await
+                }
+                Request::Devices(r) => {
+                    reject_stream(name, stream.as_ref())?;
+                    devices::dispatch(&this, &ctx.origin, r).await
                 }
             }
         }

@@ -7,6 +7,7 @@
 //! storage) stays in `skein-daemon`, which re-exports these at their
 //! original paths. The types are versioned as a set by [`PROTO_VERSION`].
 
+pub mod devices;
 pub mod events;
 pub mod harness_kind;
 pub mod harness_log;
@@ -42,5 +43,6 @@ pub use wire::{Endpoint, FrameHeader, FrameKind, WireError};
 /// harness update. 12 since #842: `Harness.last_size` (`TermSize`); it also removed the
 /// `rooms` `apply` request (and its mutation types) and the ensure request's
 /// `run_shell` field (#970). 13 since #976: `HelloReply::Ok` `daemonId` and `hostName`,
-/// and the same two on `DaemonStatus`.
-pub const PROTO_VERSION: u32 = 13;
+/// and the same two on `DaemonStatus`. 14 since #977: the `devices` request group
+/// (`openPairing`, `list`, `revoke`) and its reply types.
+pub const PROTO_VERSION: u32 = 14;
