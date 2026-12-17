@@ -20,6 +20,7 @@
 
 mod browse;
 mod scan;
+pub(crate) mod scope;
 #[cfg(test)]
 mod tests;
 

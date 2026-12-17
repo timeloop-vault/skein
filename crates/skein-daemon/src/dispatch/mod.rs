@@ -60,6 +60,7 @@ mod hermes_profile;
 mod phase;
 mod plan_usage;
 mod pty;
+mod remote_scope;
 mod resume;
 mod review;
 mod review_surface;
@@ -282,6 +283,11 @@ impl Dispatcher {
         let this = Arc::clone(self);
         async move {
             let name = request.name_parts();
+            // A remote origin's paths are checked before any handler runs
+            // (#982); a local origin skips this entirely.
+            if let ConnectionOrigin::Remote { device_id } = &ctx.origin {
+                remote_scope::gate(&this, device_id, name, &request).await?;
+            }
             match request {
                 Request::Rooms(r) => {
                     reject_stream(name, stream.as_ref())?;

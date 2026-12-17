@@ -395,6 +395,13 @@ will tell you:
     │                                #   a duplex-pipe pump feeds `serve_connection` with origin Remote; `NetLimits` pre-auth bounds) and
     │                                #   `DaemonLink::request_with` (fail closed `remote_unsupported`); deps hyper, hyper-util, tokio-rustls,
     │                                #   axum `ws`. See docs/skeind-p3-design.md, "Slice 3 as built (#978)"
+    │                                #   #982 added dispatch/remote_scope/ (`RemoteScope`: the workspace root and the stored room folders;
+    │                                #   claims.rs = the exhaustive request-to-paths-and-ids table (`invalid_id` for ids that become file names; review paths go
+    │                                #   through the handlers' own `relative_key`/`abs_path`; a room folder that is a filesystem root is skipped), gate.rs = the check) called once in
+    │                                #   `dispatch_with` for `Remote` origins only, before any handler; a path that does not exist yet
+    │                                #   resolves through its deepest existing ancestor. workspaces/scope.rs = the canonicalize step it
+    │                                #   shares with `browse`. A remote `daemon.stop` is refused `local_only`. See docs/skeind-p3-design.md,
+    │                                #   "Slice 7 as built (#982)"
     │                                #   See docs/skeind-crates.md
     ├── crates/skein-review/         # The review model (#211 D3/D4, #212 D6). Tauri-free, pure.
     │   └── src/{content,hunks,      #   content+hunks: classify what is on disk

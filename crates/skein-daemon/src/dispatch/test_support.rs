@@ -11,6 +11,7 @@ use crate::daemon::{Daemon, Probe, spawn_env, test_runtime};
 use crate::event_sink::EventSink;
 use crate::paths::Paths;
 use crate::transport::InProcessTransport;
+use crate::workspaces::Workspaces;
 
 /// Swallows every event.
 pub(super) struct NoopSink;
@@ -54,6 +55,21 @@ pub(crate) fn test_dispatcher(data_dir: &Path) -> Arc<Dispatcher> {
 /// [`test_dispatcher`] for a daemon that does (`true`, a made-up bound
 /// address) or does not (`false`) run the network listener (#978).
 pub(crate) fn test_dispatcher_listening(data_dir: &Path, listening: bool) -> Arc<Dispatcher> {
+    test_dispatcher_with(data_dir, listening, Workspaces::none())
+}
+
+/// [`test_dispatcher`] with the workspace root `root` (#981, #982); it must
+/// exist.
+pub(crate) fn test_dispatcher_with_root(data_dir: &Path, root: &Path) -> Arc<Dispatcher> {
+    let workspaces = Workspaces::configure(root).unwrap();
+    test_dispatcher_with(data_dir, true, workspaces)
+}
+
+fn test_dispatcher_with(
+    data_dir: &Path,
+    listening: bool,
+    workspaces: Workspaces,
+) -> Arc<Dispatcher> {
     let paths = Paths {
         data_dir: data_dir.to_path_buf(),
         resource_dir: Err("no bundle in tests".to_owned()),
@@ -73,7 +89,8 @@ pub(crate) fn test_dispatcher_listening(data_dir: &Path, listening: bool) -> Arc
         test_runtime(),
     )
     .unwrap()
-    .with_listen(listening.then(|| std::net::SocketAddr::from(([127, 0, 0, 1], 7443))));
+    .with_listen(listening.then(|| std::net::SocketAddr::from(([127, 0, 0, 1], 7443))))
+    .with_workspaces(workspaces);
     Arc::new(Dispatcher::from_daemon(&daemon))
 }
 
