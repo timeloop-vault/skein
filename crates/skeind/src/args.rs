@@ -71,8 +71,8 @@ All four are required and none has a default.
 The daemon holds an exclusive lock on <data-dir>/skeind.lock and refuses to
 start when a running Skein app or another skeind owns the data dir.
 
-Host commands talk to the running daemon over its local socket; they take no
-lock and start nothing:
+Host commands talk to the running daemon over its local socket and start
+nothing; they take no instance lock (update locks its install directory):
 
   pair      open a pairing and print the pairing string alone on stdout (the
             note goes to stderr). Valid for 5 minutes, works once. A new

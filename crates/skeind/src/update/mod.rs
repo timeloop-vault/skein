@@ -20,6 +20,7 @@ mod run;
 mod unpack;
 mod verify;
 mod version;
+mod wait;
 
 /// The public key packages are verified against: the app's updater key
 /// (standard base64 of the minisign `.pub` text), embedded by `build.rs`.

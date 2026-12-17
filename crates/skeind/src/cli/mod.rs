@@ -29,10 +29,21 @@ pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The connected client, or the one line for a failed connect.
 pub(crate) async fn connect(conn: &Conn) -> Result<Client, String> {
-    let endpoint = Endpoint::for_profile(&conn.identifier, &conn.data_dir);
-    Client::connect(&endpoint, Hello::new(ClientKind::Cli, vec![]))
+    connect_typed(conn)
         .await
-        .map_err(|e| render::connect_error_message(&e, &conn.identifier, &conn.data_dir))
+        .map_err(|e| connect_message(&e, conn))
+}
+
+/// The connected client, or the typed error, for a caller that tells the
+/// failures apart.
+pub(crate) async fn connect_typed(conn: &Conn) -> Result<Client, skein_client::ConnectError> {
+    let endpoint = Endpoint::for_profile(&conn.identifier, &conn.data_dir);
+    Client::connect(&endpoint, Hello::new(ClientKind::Cli, vec![])).await
+}
+
+/// The one line for a failed connect.
+pub(crate) fn connect_message(e: &skein_client::ConnectError, conn: &Conn) -> String {
+    render::connect_error_message(e, &conn.identifier, &conn.data_dir)
 }
 
 /// A refusal as the one line for stderr.

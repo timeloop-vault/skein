@@ -500,7 +500,7 @@ will tell you:
     │                                #   `--identifier`/`--data-dir` or `SKEIND_IDENTIFIER`/`SKEIND_DATA_DIR`; skein-client is a normal dependency
     │                                #   Since #978 optional `--listen <addr:port>` (flag only; net.rs binds it and the TLS key before the
     │                                #   daemon is built); without it `skeind pair` is refused `not_listening`. The app never passes it
-    │                                #   Since #994 `skeind update [--version X]` (update/: key, verify, version, package, fetch, unpack,
+    │                                #   Since #994 `skeind update [--version X]` (update/: mod (PUBKEY), verify, version, package, fetch, unpack,
     │                                #   guard, install, probe, messages, run; a signed download, then binary renamed last, then `stop`; exit 3 = installed, no daemon back); see docs/skeind-p3-design.md,
     │                                #   "Slice 19 as built (#994)"
     ├── crates/skein-tray/           # The tray-icon helper (#799, D4): a `clientKind: tray` client of

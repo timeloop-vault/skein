@@ -59,6 +59,14 @@ pub fn running(target: &semver::Version) -> String {
     format!("skeind {target} is running")
 }
 
+/// The daemon that answers speaks another protocol version than this
+/// (old) skeind; the refusal carries its protocol version, not its build.
+pub fn other_protocol(target: &semver::Version, daemon: u32) -> String {
+    format!(
+        "skeind {target} is installed and a daemon speaking another protocol version (protocol {daemon}) answers"
+    )
+}
+
 pub fn no_daemon_came_back(target: &semver::Version) -> String {
     NO_DAEMON_CAME_BACK.replace("{}", &target.to_string())
 }

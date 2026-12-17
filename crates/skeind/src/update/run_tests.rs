@@ -9,6 +9,7 @@ use axum::routing::get;
 use super::*;
 use crate::update::unpack::tests::package_of;
 use crate::update::verify::tests::{keypair, pub_b64, sign};
+use crate::update::wait::is_target;
 
 const LABEL: &str = "linux-x86_64";
 

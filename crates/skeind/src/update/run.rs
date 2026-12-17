@@ -19,7 +19,10 @@ use super::probe::staged_runs;
 use super::unpack::unpack;
 use super::verify::verify_package;
 use super::version::{Decision, decide, normalize};
-use crate::cli::{CliError, Conn, REQUEST_TIMEOUT, connect, refusal};
+use super::wait::{Probe, Reach, Verdict, classify, judge};
+use crate::cli::{
+    CliError, Conn, REQUEST_TIMEOUT, connect, connect_message, connect_typed, refusal,
+};
 
 /// The environment variable that overrides the release base URL.
 const URL_ENV: &str = "SKEIND_UPDATE_URL";
@@ -106,10 +109,44 @@ async fn probe_daemon(conn: &Conn) -> Result<(String, String), String> {
     Ok((client.build().to_owned(), client.instance_id().to_owned()))
 }
 
-/// Asks the daemon to stop; `false` when it is already gone.
+/// One probe while waiting for the new daemon.
+async fn probe_once(conn: &Conn) -> Probe {
+    let client = match connect_typed(conn).await {
+        Ok(client) => client,
+        Err(e) => {
+            return match classify(&e) {
+                Reach::WentAway => Probe::Nothing,
+                Reach::ProtocolMismatch { daemon } => Probe::Mismatch { daemon },
+                Reach::Other => Probe::Failed,
+            };
+        }
+    };
+    let status = tokio::time::timeout(
+        REQUEST_TIMEOUT,
+        client.request(Request::Daemon(DaemonRequest::Status)),
+    )
+    .await;
+    match status {
+        Ok(Ok(_)) => Probe::Answers {
+            build: client.build().to_owned(),
+            instance: client.instance_id().to_owned(),
+        },
+        _ => Probe::Failed,
+    }
+}
+
+/// Asks the daemon to stop; `false` when nothing listens any more. Any
+/// other failure to reach it is an error.
 async fn stop_daemon(conn: &Conn) -> Result<bool, String> {
-    let Ok(client) = connect(conn).await else {
-        return Ok(false);
+    let client = match connect_typed(conn).await {
+        Ok(client) => client,
+        Err(e) if classify(&e) == Reach::WentAway => return Ok(false),
+        Err(e) => {
+            return Err(format!(
+                "it could not be reached: {}",
+                connect_message(&e, conn)
+            ));
+        }
     };
     tokio::time::timeout(
         REQUEST_TIMEOUT,
@@ -119,14 +156,6 @@ async fn stop_daemon(conn: &Conn) -> Result<bool, String> {
     .map_err(|_| "the daemon did not answer in time".to_owned())?
     .map_err(|e| refusal(&e))?;
     Ok(true)
-}
-
-/// Whether a daemon's build string is `target` (build metadata ignored).
-fn is_target(build: &str, target: &Version) -> bool {
-    Version::parse(build).is_ok_and(|mut v| {
-        v.build = semver::BuildMetadata::EMPTY;
-        v == *target
-    })
 }
 
 /// Runs the command.
@@ -177,17 +206,20 @@ pub async fn run(
     while tokio::time::Instant::now() < deadline {
         tokio::time::sleep(POLL).await;
         // The old daemon may still answer while it shuts down.
-        let Ok((build, instance)) = probe_daemon(conn).await else {
-            continue;
-        };
-        if instance == old_instance {
-            continue;
+        match judge(&probe_once(conn).await, &old_instance, &target) {
+            Verdict::Wait => {}
+            Verdict::Running => {
+                say(&msg::running(&target));
+                return Ok(());
+            }
+            Verdict::OtherProtocol { daemon } => {
+                say(&msg::other_protocol(&target, daemon));
+                return Ok(());
+            }
+            Verdict::WrongVersion(build) => {
+                return Err(msg::wrong_version(&target, &build).into());
+            }
         }
-        if is_target(&build, &target) {
-            say(&msg::running(&target));
-            return Ok(());
-        }
-        return Err(msg::wrong_version(&target, &build).into());
     }
     Err(CliError::NotRunning(msg::no_daemon_came_back(&target)))
 }

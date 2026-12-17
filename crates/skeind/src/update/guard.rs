@@ -26,9 +26,18 @@ pub fn lock(install_dir: &Path) -> Result<File, String> {
     }
 }
 
-/// Locks, repairs what a crashed update left, and checks that the directory
-/// holds the host package's two directories.
+/// Whether `name` or its interrupted-update `.old` copy is a directory.
+fn has_dir(install_dir: &Path, name: &str) -> bool {
+    install_dir.join(name).is_dir() || install_dir.join(format!("{name}.old")).is_dir()
+}
+
+/// Checks, without touching the directory, that it looks like a host package
+/// install or an interrupted one; then locks, repairs what a crashed update
+/// left, and checks that the directory holds the package's two directories.
 pub fn prepare(install_dir: &Path) -> Result<File, String> {
+    if !has_dir(install_dir, "harness-config") || !has_dir(install_dir, "units") {
+        return Err(msg::NOT_INSTALLED.to_owned());
+    }
     let held = lock(install_dir)?;
     recover(install_dir);
     if install_dir.join("harness-config").is_dir() && install_dir.join("units").is_dir() {
@@ -85,6 +94,18 @@ mod tests {
     fn a_directory_without_the_package_layout_is_refused() {
         let d = tempfile::tempdir().unwrap();
         assert_eq!(prepare(d.path()).unwrap_err(), msg::NOT_INSTALLED);
+        assert!(!d.path().join(LOCK_FILE).exists());
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn only_old_directories_pass_the_pre_check_and_are_repaired() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(d.path().join("harness-config.old")).unwrap();
+        std::fs::create_dir_all(d.path().join("units.old")).unwrap();
+        assert!(prepare(d.path()).is_ok());
+        assert!(d.path().join("harness-config").is_dir());
+        assert!(d.path().join("units").is_dir());
     }
 
     #[test]

@@ -243,45 +243,64 @@ data dir ..." and does nothing else.
 
 What it does, in order:
 
-1. Connects to the running daemon.
-2. Finds its install directory and takes an exclusive lock on
-   `.update.lock` there. A second `skeind update` at the same time stops with
-   "another skeind update is running here". The lock file stays on disk.
-3. Repairs an interrupted earlier run (see below), then checks the host:
-   Linux x86_64 or macOS arm64, a build that carries the update key, and a
-   binary inside a host package install (`harness-config` and `units` beside
-   it). The copy bundled with the desktop app refuses.
-4. Picks the version, with the installed binary (the one running the command)
+1. Connects to the running daemon. A daemon with another protocol version
+   than this binary is refused with "the running daemon and this skeind are
+   different versions ...", and nothing else happens.
+2. Checks the host: Linux x86_64 or macOS arm64, and a build that carries the
+   update key. Nothing in the install directory is touched yet.
+3. Finds its install directory and checks, without a lock, that it looks like
+   a host package install or an interrupted one (`harness-config` and `units`,
+   or their `.old` copies, beside the binary). The copy bundled with the
+   desktop app refuses with "this skeind was not installed from the host
+   package; ...", and creates no file.
+4. Takes an exclusive lock on `.update.lock` there. A second `skeind update`
+   at the same time stops with "another skeind update is running here". The
+   lock file stays on disk.
+5. Repairs an interrupted earlier run (see below), then checks that
+   `harness-config` and `units` sit beside the binary.
+6. Picks the version, with the installed binary (the one running the command)
    as the baseline, not the running daemon. The same version without
    `--version` prints "is up to date" and changes nothing. If the daemon runs
    another build than the installed binary, it says so instead: "skeind X is
    installed but the running daemon is Y; restart the service to finish". A
    newest release older than the installed binary is refused unless
    `--version` names it. An explicit `--version` may reinstall or downgrade.
-5. Downloads the `.sig` and the archive from the GitHub release into memory
-   (16 KiB and 256 MiB caps, HTTPS only). Redirects are followed up to 10
-   hops, and a hop to plain http is refused unless it goes to loopback.
-6. Verifies the signature against the key built into `skeind`. The signed
+7. Downloads the `.sig` and the archive from the GitHub release into memory
+   (16 KiB and 256 MiB caps, HTTPS only; the `latest.json` manifest is capped
+   at 1 MiB). Each request has a 30 s connect timeout and a 600 s overall
+   timeout. Redirects are followed up to 10 hops, and a hop to plain http is
+   refused unless it goes to loopback.
+8. Verifies the signature against the key built into `skeind`. The signed
    comment must name this archive and this version, so an older package
    cannot be served in place of a newer one. Nothing is written to the install
    directory before this passes.
-7. Unpacks into `.update-staging/` inside the install directory, and refuses
-   any path outside the package, `..`, absolute paths and links.
-8. Runs the staged binary once as `skeind --version`. Its output must contain
-   the target version as a whole token.
-9. Replaces `harness-config/` and `units/`, then `skeind` last, each by
-   rename. The binary is never missing. A failure puts the directories back.
-   If the rollback itself fails, the error ends with "the install may be
-   inconsistent; run skeind update again".
-10. Sends the daemon `stop`, then waits up to 60 s for a new daemon.
+9. Unpacks into `.update-staging/` inside the install directory (at most
+   512 MiB unpacked), and refuses any path outside the package, `..`,
+   absolute paths and links.
+10. Runs the staged binary once as `skeind --version`. Its output must contain
+    the target version as a whole token.
+11. Replaces `harness-config/` and `units/`, then `skeind` last, each by
+    rename. The binary is never missing. A failure puts the directories back.
+    If the rollback itself fails, the error ends with "the install may be
+    inconsistent; run skeind update again".
+12. Sends the daemon `stop`, then waits up to 60 s for a new daemon.
 
 How the run ends after the stop:
 
 - A daemon comes back at the target version: "skeind X is running", exit 0.
+- A daemon answers but refuses this binary's hello for its protocol version
+  (this running command is the old binary, so this is what an update across a
+  protocol bump looks like): "skeind X is installed and a daemon speaking
+  another protocol version (protocol N) answers", exit 0. The refusal carries
+  the daemon's protocol version, not its build, so the build is not checked.
 - A daemon comes back at another version: an error naming both, exit 1.
   Check the service manager's unit.
 - The stop request fails: an error saying the new version is installed and
-  that restarting the service finishes the update, exit 1.
+  that restarting the service finishes the update, exit 1. The same holds when
+  the daemon cannot be reached for the stop for any reason other than
+  "nothing is listening", a protocol mismatch included.
+- Nothing listens any more when the stop is sent (the daemon went away
+  meanwhile): a line saying to start it, exit 0.
 - No daemon comes back within 60 s: it prints "skeind X is installed, but no
   daemon came back within 60 s; if no service manager runs skeind here, start
   it yourself" and exits with status 3. A script can tell this from a failed
