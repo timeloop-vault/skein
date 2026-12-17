@@ -1,10 +1,11 @@
 //! The network listener's accept loop (#978): bind, the pre-auth limits, one
 //! task per TCP connection, and shutdown mirroring `SocketServer::serve_until`.
 
+use std::collections::HashMap;
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use hyper_util::rt::TokioIo;
@@ -12,9 +13,11 @@ use hyper_util::service::TowerToHyperService;
 use parking_lot::Mutex;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
+use tokio::time::MissedTickBehavior;
 use tokio_rustls::TlsAcceptor;
 
 use super::NetLimits;
+use super::rate_limit::{Key, RateLimiter, key_of};
 use super::upgrade::{self, UpgradeCtx};
 use crate::client_router::ClientRouter;
 use crate::devices::Devices;
@@ -63,6 +66,7 @@ impl ClaimedNet {
             shared: Arc::new(shared),
             devices: config.devices,
             acceptor: TlsAcceptor::from(config.tls),
+            limiter: Arc::new(RateLimiter::new(&config.limits)),
             limits: Arc::new(config.limits),
         }
     }
@@ -75,6 +79,7 @@ pub struct NetListener {
     devices: Devices,
     acceptor: TlsAcceptor,
     limits: Arc<NetLimits>,
+    limiter: Arc<RateLimiter>,
 }
 
 impl NetListener {
@@ -100,25 +105,57 @@ impl NetListener {
     /// live connection to close (connections still before their token are
     /// dropped) and waits, bounded as `SocketServer::serve_until` is.
     pub async fn serve_until(self, shutdown: impl Future<Output = ()> + Send) {
-        let unauth = Arc::new(AtomicUsize::new(0));
+        let unauth = Arc::new(Unauth::default());
         let (alive, mut ended) = mpsc::channel::<()>(1);
         tokio::pin!(shutdown);
+        // Closes the connections of devices whose expiry has passed.
+        let sweep_every = self
+            .limits
+            .expiry_sweep_interval
+            .max(Duration::from_millis(10));
+        let mut sweep =
+            tokio::time::interval_at(tokio::time::Instant::now() + sweep_every, sweep_every);
+        sweep.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             let accepted = tokio::select! {
                 () = &mut shutdown => break,
+                _ = sweep.tick() => {
+                    let closed = self.devices.close_expired(crate::review::now_ms());
+                    if closed > 0 {
+                        tracing::info!(closed, "closed connections of expired devices");
+                    }
+                    continue;
+                }
                 accepted = self.tcp.accept() => accepted,
             };
             match accepted {
                 Ok((tcp, peer)) => {
-                    let Some(slot) = Slot::take(&unauth, self.limits.max_unauthenticated) else {
-                        tracing::warn!(%peer, "too many unauthenticated connections, dropped");
-                        continue;
+                    let slot = match Slot::take(
+                        &unauth,
+                        peer.ip(),
+                        self.limits.max_unauthenticated,
+                        self.limits.max_unauthenticated_per_address,
+                    ) {
+                        Ok(slot) => slot,
+                        Err(Refused::Total) => {
+                            tracing::warn!(%peer, "too many unauthenticated connections, dropped");
+                            continue;
+                        }
+                        Err(Refused::Address) => {
+                            // Debug: one flooding address must not fill the log.
+                            tracing::debug!(
+                                %peer,
+                                "address holds its share of unauthenticated connections, dropped"
+                            );
+                            continue;
+                        }
                     };
                     let conn = Conn {
                         shared: Arc::clone(&self.shared),
                         devices: self.devices.clone(),
                         acceptor: self.acceptor.clone(),
                         limits: Arc::clone(&self.limits),
+                        limiter: Arc::clone(&self.limiter),
                         alive: alive.clone(),
                     };
                     tokio::spawn(conn.run(tcp, peer, slot));
@@ -140,24 +177,76 @@ impl NetListener {
     }
 }
 
-/// One of the `max_unauthenticated` places; freed on drop.
-pub(super) struct Slot(Arc<AtomicUsize>);
+/// The unauthenticated connections now open: the total and the count per
+/// source address (the limiter's key). One lock covers both, so a place is
+/// taken from both or from neither.
+#[derive(Default)]
+pub(super) struct Unauth {
+    inner: Mutex<UnauthCounts>,
+}
+
+#[derive(Default)]
+struct UnauthCounts {
+    total: usize,
+    per_address: HashMap<Key, usize>,
+}
+
+/// Why a connection got no place.
+pub(super) enum Refused {
+    /// All `max_unauthenticated` places are taken.
+    Total,
+    /// This address holds its whole share.
+    Address,
+}
+
+/// One of the `max_unauthenticated` places, counted against its address's
+/// share too; both are given back on drop.
+pub(super) struct Slot {
+    unauth: Arc<Unauth>,
+    key: Key,
+}
 
 impl Slot {
-    fn take(count: &Arc<AtomicUsize>, max: usize) -> Option<Self> {
-        if count.fetch_add(1, Ordering::SeqCst) >= max {
-            count.fetch_sub(1, Ordering::SeqCst);
-            return None;
+    fn take(
+        unauth: &Arc<Unauth>,
+        ip: IpAddr,
+        max: usize,
+        max_per_address: usize,
+    ) -> Result<Self, Refused> {
+        let key = key_of(ip);
+        let mut counts = unauth.inner.lock();
+        if counts.total >= max {
+            return Err(Refused::Total);
         }
-        Some(Self(Arc::clone(count)))
+        let held = counts.per_address.get(&key).copied().unwrap_or(0);
+        if held >= max_per_address.max(1) {
+            return Err(Refused::Address);
+        }
+        counts.total += 1;
+        counts.per_address.insert(key, held + 1);
+        drop(counts);
+        Ok(Self {
+            unauth: Arc::clone(unauth),
+            key,
+        })
     }
 }
 
 impl Drop for Slot {
     fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::SeqCst);
+        let mut counts = self.unauth.inner.lock();
+        counts.total = counts.total.saturating_sub(1);
+        if let Some(n) = counts.per_address.get_mut(&self.key) {
+            *n = n.saturating_sub(1);
+            if *n == 0 {
+                counts.per_address.remove(&self.key);
+            }
+        }
     }
 }
+
+#[cfg(test)]
+mod tests;
 
 /// What one connection task owns.
 struct Conn {
@@ -165,6 +254,7 @@ struct Conn {
     devices: Devices,
     acceptor: TlsAcceptor,
     limits: Arc<NetLimits>,
+    limiter: Arc<RateLimiter>,
     /// Held to the end of the connection, upgraded or not: `serve_until`
     /// waits for every holder.
     alive: mpsc::Sender<()>,
@@ -196,6 +286,7 @@ impl Conn {
             shared: Arc::clone(&self.shared),
             devices: self.devices,
             limits: Arc::clone(&self.limits),
+            limiter: self.limiter,
             peer,
             slot: Arc::clone(&slot),
             head_seen: Arc::clone(&head_seen),

@@ -182,6 +182,38 @@ async fn list_and_revoke_follow_the_origin() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn list_reports_the_live_connection_count() {
+    let data = TempDir::new().unwrap();
+    let d = test_dispatcher(data.path());
+    let busy = d
+        .devices
+        .redeem(&code_of(&open(&d).await), Some("busy"), now())
+        .unwrap();
+    let idle = d
+        .devices
+        .redeem(&code_of(&open(&d).await), Some("idle"), now())
+        .unwrap();
+    let _g1 = d
+        .devices
+        .register_connection(&busy.device_id, None, 5)
+        .unwrap();
+    let g2 = d
+        .devices
+        .register_connection(&busy.device_id, None, 5)
+        .unwrap();
+
+    let count =
+        |l: &DeviceList, id: &str| l.devices.iter().find(|e| e.id == id).unwrap().connections;
+    let list = list_as(&d, ConnectionOrigin::Local).await;
+    assert_eq!(count(&list, &busy.device_id), 2);
+    assert_eq!(count(&list, &idle.device_id), 0);
+
+    drop(g2);
+    let list = list_as(&d, ConnectionOrigin::Local).await;
+    assert_eq!(count(&list, &busy.device_id), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_key_survives_a_restart() {
     let data = TempDir::new().unwrap();
     let first = {

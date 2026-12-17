@@ -9,6 +9,7 @@ use serde_json::json;
 use skein_proto::Reply;
 
 use super::super::NetLimits;
+use super::support::no_lockout;
 use super::support::{RemoteLink, start};
 use super::support_http::{HttpAnswer, exchange, exchange_raw, upgrade_head};
 use super::support_ws::{hello_bytes, request_bytes};
@@ -32,7 +33,7 @@ fn head_then_frames(auth: Option<&str>) -> Vec<u8> {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn every_cause_of_a_refusal_gets_the_same_401_with_no_body_and_reads_nothing() {
-    let net = start(link(), NetLimits::default()).await;
+    let net = start(link(), no_lockout()).await;
     let (revoked_id, revoked) = net.pair();
     net.devices
         .revoke(&revoked_id, crate::review::now_ms())

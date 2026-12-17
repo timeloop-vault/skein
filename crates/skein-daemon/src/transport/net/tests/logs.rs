@@ -7,7 +7,7 @@ use serde_json::json;
 use skein_proto::Reply;
 use tokio::io::AsyncWriteExt;
 
-use super::super::NetLimits;
+use super::support::no_lockout;
 use super::support::{RemoteLink, start};
 use super::support_http::{parse_answer, read_to_end_lenient, upgrade_head};
 use super::support_log::Captured;
@@ -18,7 +18,7 @@ use crate::transport::tests::support::{FakeLink, within};
 async fn neither_a_refused_nor_an_accepted_token_is_logged() {
     let captured = Captured::global();
     let link: Arc<RemoteLink> = RemoteLink::new(FakeLink::answering(Ok(Reply::Json(json!(1)))));
-    let net = start(link, NetLimits::default()).await;
+    let net = start(link, no_lockout()).await;
     let (device_id, good) = net.pair();
     let bad = "an-unknown-token-0123456789abcdef".to_owned();
 

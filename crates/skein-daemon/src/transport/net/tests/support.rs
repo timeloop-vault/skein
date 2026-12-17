@@ -178,6 +178,16 @@ pub struct Net {
     _dir: tempfile::TempDir,
 }
 
+/// Limits with no lockout after a failed attempt, for tests that make several
+/// bad requests from the one loopback address.
+pub fn no_lockout() -> NetLimits {
+    NetLimits {
+        rate_base_delay: std::time::Duration::ZERO,
+        rate_max_delay: std::time::Duration::ZERO,
+        ..NetLimits::default()
+    }
+}
+
 pub async fn start(link: Arc<RemoteLink>, limits: NetLimits) -> Net {
     start_with(link.clone(), link, limits).await
 }
@@ -189,8 +199,19 @@ pub async fn start_with(
     link: Arc<RemoteLink>,
     limits: NetLimits,
 ) -> Net {
+    start_with_devices(handler, link, limits, None).await
+}
+
+/// [`start_with`] over the given device store (the real dispatcher's, so a
+/// `revoke` request reaches the store the listener checks), else a fresh one.
+pub async fn start_with_devices(
+    handler: Arc<dyn DaemonLink>,
+    link: Arc<RemoteLink>,
+    limits: NetLimits,
+    shared: Option<Devices>,
+) -> Net {
     let (dir, db) = fresh_db();
-    let devices = Devices::new(Arc::new(db));
+    let devices = shared.unwrap_or_else(|| Devices::new(Arc::new(db)));
     let identity = TlsIdentity::load_or_create(dir.path()).unwrap();
     let claimed = NetListener::bind("127.0.0.1:0".parse().unwrap())
         .await
@@ -346,6 +367,22 @@ where
 pub fn refused_status(err: &tungstenite::Error) -> u16 {
     match err {
         tungstenite::Error::Http(response) => response.status().as_u16(),
+        other => panic!("not an HTTP refusal: {other}"),
+    }
+}
+
+/// What a refused handshake showed: status, `Retry-After` in seconds and the
+/// body length.
+pub fn refusal_of(err: &tungstenite::Error) -> (u16, Option<u64>, usize) {
+    match err {
+        tungstenite::Error::Http(response) => (
+            response.status().as_u16(),
+            response
+                .headers()
+                .get("retry-after")
+                .map(|v| v.to_str().unwrap().parse().unwrap()),
+            response.body().as_ref().map_or(0, Vec::len),
+        ),
         other => panic!("not an HTTP refusal: {other}"),
     }
 }

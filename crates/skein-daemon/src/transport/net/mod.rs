@@ -5,15 +5,24 @@
 //! `ConnectionOrigin::Remote { device_id }`.
 //!
 //! - `tls`: the rustls `ServerConfig` of a [`TlsIdentity`](crate::tls_identity::TlsIdentity).
-//! - `listener`: bind, the accept loop, the pre-auth limits and shutdown.
-//! - `upgrade`: the HTTP side, routing and the token check before the upgrade.
-//! - `ws_stream`: the WebSocket as a byte stream, with ping and silence rules.
+//! - `listener`: bind, the accept loop, the pre-auth limits (a total and a
+//!   share per source address, both checked at accept) and shutdown.
+//! - `upgrade`: the HTTP side, routing, the failure limiter, the token check
+//!   and the per-device connection registration before the upgrade (#979).
+//! - `pair`: `POST /pair`, the one-time code traded for a device token (#979).
+//! - `refusal`: the 401 and 429 answers.
+//! - `rate_limit`: the per-source-address failure limiter (#979).
+//! - `ws_stream`: the WebSocket as a byte stream, with ping and silence rules;
+//!   it closes with 1008 when the device is revoked or expires (#979).
 //!
 //! Nothing in here ever logs a token or the `Authorization` header.
 
 use std::time::Duration;
 
 mod listener;
+mod pair;
+mod rate_limit;
+mod refusal;
 mod tls;
 mod upgrade;
 mod ws_stream;
@@ -39,6 +48,12 @@ pub struct NetLimits {
     /// until their token is accepted. A connection over the cap is closed at
     /// once (starting value).
     pub max_unauthenticated: usize,
+    /// How many of those one source address may hold (an IPv4 address, or an
+    /// IPv6 /64, as the failure limiter keys it), so one address cannot take
+    /// them all by trickling requests. Checked at TCP accept, before TLS; a
+    /// connection over it is closed at once. 0 is treated as 1; a value above
+    /// `max_unauthenticated` never binds (starting value, 8).
+    pub max_unauthenticated_per_address: usize,
     /// A WebSocket ping this often (design).
     pub ping_interval: Duration,
     /// A peer that sent nothing at all, data, ping or pong, for this long is
@@ -50,6 +65,21 @@ pub struct NetLimits {
     /// `write_chunk.clamp(1, MAX_WS_MESSAGE)`, since a peer running the same limits
     /// refuses a larger message.
     pub write_chunk: usize,
+    /// The lockout after an address's first failed attempt; it doubles per
+    /// consecutive failure (starting value, 1 s).
+    pub rate_base_delay: Duration,
+    /// The longest lockout (starting value, 60 s).
+    pub rate_max_delay: Duration,
+    /// An address quiet this long is forgotten (starting value, 10 min).
+    pub rate_forget_after: Duration,
+    /// The most addresses the failure limiter tracks (starting value, 4096).
+    pub rate_max_tracked: usize,
+    /// The most live connections one device may hold; one more is refused
+    /// with 429 (starting value, 8).
+    pub max_connections_per_device: usize,
+    /// How often connections of expired devices are closed (starting value,
+    /// 5 s). Zero is treated as 10 ms.
+    pub expiry_sweep_interval: Duration,
 }
 
 impl NetLimits {
@@ -65,9 +95,16 @@ impl Default for NetLimits {
             tls_handshake_timeout: Duration::from_secs(10),
             http_header_timeout: Duration::from_secs(10),
             max_unauthenticated: 64,
+            max_unauthenticated_per_address: 8,
             ping_interval: Duration::from_secs(20),
             silence_timeout: Duration::from_secs(60),
             write_chunk: 64 * 1024,
+            rate_base_delay: Duration::from_secs(1),
+            rate_max_delay: Duration::from_secs(60),
+            rate_forget_after: Duration::from_mins(10),
+            rate_max_tracked: 4096,
+            max_connections_per_device: 8,
+            expiry_sweep_interval: Duration::from_secs(5),
         }
     }
 }

@@ -77,6 +77,51 @@ pub fn parse_pairing_string(s: &str) -> Option<ParsedPairing> {
     })
 }
 
+/// The JSON body of `POST /pair` on skeind's network listener (#979). It is an
+/// HTTP body, not a frame, request or reply of the socket protocol, so it does
+/// not change `PROTO_VERSION`. The code is a SECRET one-time code: never log it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairRequest {
+    pub code: String,
+    /// The name the device offers; the host's own name for the pairing wins.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_name: Option<String>,
+}
+
+impl fmt::Debug for PairRequest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PairRequest")
+            .field("code", &"<redacted>")
+            .field("device_name", &self.device_name)
+            .finish()
+    }
+}
+
+/// The 200 answer of `POST /pair` (#979). Like [`PairRequest`] it is an HTTP
+/// body and changes no socket-protocol type. The token is a SECRET.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PairResponse {
+    pub device_id: String,
+    pub token: String,
+    /// The persistent daemon id, as the hello reply carries it.
+    pub daemon_id: String,
+    /// The display host name, as the hello reply carries it.
+    pub host_name: String,
+}
+
+impl fmt::Debug for PairResponse {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PairResponse")
+            .field("device_id", &self.device_id)
+            .field("token", &"<redacted>")
+            .field("daemon_id", &self.daemon_id)
+            .field("host_name", &self.host_name)
+            .finish()
+    }
+}
+
 /// One paired device.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -179,6 +224,50 @@ mod tests {
         for c in cases {
             assert!(parse_pairing_string(&c).is_none(), "accepted {c:?}");
         }
+    }
+
+    #[test]
+    fn pair_request_parses_with_and_without_a_name() {
+        let bare: PairRequest = serde_json::from_str(r#"{"code":"x"}"#).unwrap();
+        assert_eq!(bare.code, "x");
+        assert_eq!(bare.device_name, None);
+        let named: PairRequest = serde_json::from_str(r#"{"code":"x","deviceName":"y"}"#).unwrap();
+        assert_eq!(named.device_name.as_deref(), Some("y"));
+        assert!(serde_json::from_str::<PairRequest>(r#"{"deviceName":"y"}"#).is_err());
+    }
+
+    #[test]
+    fn pair_response_wire_keys() {
+        let r = PairResponse {
+            device_id: "d".into(),
+            token: "t".into(),
+            daemon_id: "a".into(),
+            host_name: "h".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(&r).unwrap(),
+            json!({"deviceId": "d", "token": "t", "daemonId": "a", "hostName": "h"})
+        );
+    }
+
+    #[test]
+    fn pair_types_debug_hide_the_secrets() {
+        let req = PairRequest {
+            code: "secret-code-1".into(),
+            device_name: Some("phone".into()),
+        };
+        let shown = format!("{req:?}");
+        assert!(!shown.contains("secret-code-1"), "{shown}");
+        assert!(shown.contains("<redacted>"), "{shown}");
+        let res = PairResponse {
+            device_id: "d".into(),
+            token: "secret-token-1".into(),
+            daemon_id: "a".into(),
+            host_name: "h".into(),
+        };
+        let shown = format!("{res:?}");
+        assert!(!shown.contains("secret-token-1"), "{shown}");
+        assert!(shown.contains("<redacted>"), "{shown}");
     }
 
     #[test]

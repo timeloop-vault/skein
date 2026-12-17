@@ -56,7 +56,10 @@ pub(super) async fn dispatch(
             let devices = d.devices.clone();
             let rows = blocking(move || devices.list()).await?;
             json(&DeviceList {
-                devices: rows.iter().map(|r| entry(r, origin)).collect(),
+                devices: rows
+                    .iter()
+                    .map(|r| entry(r, origin, d.devices.connection_count(&r.id)))
+                    .collect(),
             })
         }
         DevicesRequest::Revoke { device_id } => {
@@ -76,7 +79,7 @@ fn ms(v: i64) -> u64 {
     u64::try_from(v).unwrap_or(0)
 }
 
-fn entry(row: &DeviceRow, origin: &ConnectionOrigin) -> DeviceEntry {
+fn entry(row: &DeviceRow, origin: &ConnectionOrigin, connections: usize) -> DeviceEntry {
     DeviceEntry {
         id: row.id.clone(),
         name: row.name.clone(),
@@ -85,8 +88,7 @@ fn entry(row: &DeviceRow, origin: &ConnectionOrigin) -> DeviceEntry {
         expires_ms: row.expires_ms.map(ms),
         revoked_ms: row.revoked_ms.map(ms),
         own: matches!(origin, ConnectionOrigin::Remote { device_id } if *device_id == row.id),
-        // Slice 4 (#979) adds the per-device connection registry.
-        connections: 0,
+        connections: u32::try_from(connections).unwrap_or(u32::MAX),
     }
 }
 
