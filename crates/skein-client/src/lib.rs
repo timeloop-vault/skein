@@ -11,15 +11,21 @@ mod client;
 mod connect;
 mod error;
 mod frame_io;
+mod pair;
 mod reader;
+mod remote;
 mod state;
 mod streams;
 mod subscribe;
 #[cfg(test)]
 mod tests;
+mod tls;
+mod ws_stream;
 
 pub use calls::{CallReceiver, IncomingCall};
 pub use client::Client;
 pub use error::ConnectError;
+pub use pair::{PairError, PairResponse, pair};
 pub use streams::StreamReceiver;
 pub use subscribe::EventReceiver;
+pub use ws_stream::CloseReason;

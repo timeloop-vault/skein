@@ -1919,7 +1919,7 @@ pairing" and exits 1 like the other refusals.
   and expiry, the rate limit on failed upgrades and the per-device
   connection cap (#979). An open connection of a device revoked afterwards
   stays open until it ends (done in slice 4: it is now closed).
-- The client side and key-only pinning (#980).
+- The client side and key-only pinning (#980). (done in slice 5, below)
 - The app never passes `--listen` when it starts skeind, so only a skeind
   started by hand or by a service listens.
 
@@ -2227,9 +2227,319 @@ Never a token, a code, a hash of either, a request body or the
 
 ### Left for later
 
-- The client's `/pair` call and key-only pinning (#980).
+- The client's `/pair` call and key-only pinning (#980). (done in slice 5, below)
 - The revoke UI (slice 13) and the "revoked" card (slice 14).
 - Remote path rules (#982).
+
+## Slice 5 as built (#980)
+
+`skein-client` can now connect to a remote skeind and pair with one.
+`Client::connect` takes `Endpoint::Remote`: TCP, TLS pinned to one public
+key, the WebSocket upgrade with the device token, then the ordinary hello.
+Everything after that is the same `Client`: `request`, streams, events,
+`closed`. `pair` redeems a pairing code over the same pinned TLS.
+`PROTO_VERSION` is still 14. `Endpoint` is never serialized, and no
+request, reply, event or frame changed.
+
+### Where it lives
+
+- `skein-proto` `wire/endpoint.rs`: `Endpoint::Remote(RemoteEndpoint)`, and
+  `RemoteEndpoint` (re-exported from `wire`).
+- `skein-client` `tls.rs`: `KeyPin` and the pinned-key rustls config.
+- `skein-client` `remote.rs`: `open` (the connect sequence), `open_tls` (TCP
+  and TLS, shared with `pair`) and the mapping of a failed upgrade.
+- `skein-client` `ws_stream.rs`: `pump` (the WebSocket as a byte stream),
+  `CloseReason`, `Timings`.
+- `skein-client` `pair.rs`: `pair`, `PairError` and the answer mapping.
+  `PairResponse` is re-exported from `skein-proto`.
+- `skein-client` `error.rs`: the new `ConnectError` variants and
+  `status_error`.
+- `skein-client` `client.rs`: `Client::connect` matches `Remote`;
+  `Client::close_reason`.
+- `skein-daemon` `transport/net/tests/client.rs` and `client_pair.rs`: the
+  loopback `wss` tests (see Tests).
+
+### `Endpoint::Remote`
+
+`RemoteEndpoint` has three fields:
+
+| Field | Meaning |
+|---|---|
+| `addr` | `host:port` of the listener, an IP or a host name |
+| `key_hash` | the pinned key: lowercase hex SHA-256 of the certificate's `SubjectPublicKeyInfo`, as in the pairing string |
+| `token` | the device token |
+
+The token is a secret. `Debug` of `RemoteEndpoint` prints it as
+`<redacted>`, and `Display` of the `Endpoint` prints only
+`wss://<addr>/ws`. `Endpoint::for_profile` still returns the local kind.
+A bad endpoint is `InvalidEndpoint` before any socket is opened: a key hash
+that is not exactly 64 lowercase hex characters, an empty address, an
+address that does not make a URL, or a token that cannot be sent as a
+header. The message never contains the token.
+
+### The pin
+
+The verifier (`tls.rs`) hashes the end-entity certificate's DER
+`SubjectPublicKeyInfo` with SHA-256 and compares it with the pin. That is
+the only check on the certificate. It looks at no server name, no validity
+dates, no chain and no revocation data, so a renewed certificate on the
+same key still connects (D2).
+
+The handshake signatures are still verified, for TLS 1.2 and 1.3, against
+the key in the presented certificate. A peer that holds the certificate but
+not its private key therefore fails the handshake: the certificate is public,
+the key is what the pin proves.
+
+- The provider is ring, named explicitly (`ring_provider`), so no process
+  default is needed. rustls marks it deprecated; the `expect` carries the
+  reason (#881).
+- TLS 1.3 and 1.2 are enabled, with no client certificate. ALPN is
+  `http/1.1`.
+- The SNI name is the fixed `skeind`. It only fills the field; the verifier
+  ignores names.
+- A key other than the pin sets a flag in the verifier and fails the
+  handshake. `open_tls` reads the flag after a failed handshake and returns
+  the typed `KeyMismatch`; any other handshake failure is `Tls(message)`. The
+  caller never has to match on text.
+
+Because the pin is checked inside the handshake, nothing is written to a
+connection whose key is wrong: the token (in the upgrade) and the pairing
+code (in `/pair`) have not left the machine.
+
+### The connect sequence
+
+`Client::connect` with `Remote`, in order:
+
+1. Parse the pin and check the address and token (`InvalidEndpoint`).
+2. TCP connect to `addr`, with `TCP_NODELAY`.
+3. The pinned TLS handshake.
+4. `GET /ws` with `Authorization: Bearer <token>`, the upgrade. Steps 2 to
+   4 together must finish within 10 s (`CONNECT_TIMEOUT`), else `Timeout`.
+5. The pump starts over a duplex pipe, and the hello runs on the other end
+   as for a local socket. It has the local connect's 5 s limit, also
+   `Timeout`; a version mismatch is `VersionMismatch` as before.
+
+The WebSocket accepts a message or frame of at most 4 MiB
+(`MAX_WS_MESSAGE`). The server sends at most 64 KiB per message, so the
+limit only bounds what a misbehaving peer can make the client buffer. It
+matches the server's own incoming limit.
+
+### Outcomes of `/ws`
+
+| Outcome | `ConnectError` | What the caller does |
+|---|---|---|
+| nothing connects (refused, unreachable, timed out at the OS) | `Io` | the host is offline; retry later with backoff |
+| the key is not the pinned one | `KeyMismatch` | stop, never retry on its own; the user must pair again |
+| any other TLS failure | `Tls` | report it; a retry may help |
+| 401 | `Unauthorized` | stop: the token is unknown, revoked or expired; this is the "revoked" card |
+| 429 with `Retry-After: <seconds>` | `RateLimited { retry_after }` | wait that long |
+| 429 without a usable `Retry-After` | `DeviceLimit` | the device holds its most connections already; do not hammer |
+| any other status (404, 403, 500, a 400 for a non-upgrade) | `Http(status)` | not a skeind listener, or a fault; report it |
+| the upgrade is answered with something that is not HTTP, or breaks the protocol | `Protocol` | report it |
+| TCP, TLS and upgrade take over 10 s, or the hello over 5 s | `Timeout` | treat as offline |
+| the host closes the WebSocket with 1008 `revoked` or `expired` after the upgrade but before the hello reply | `Closed(reason)` | stop: do not reconnect with the same token (the "revoked" card) |
+| the hello names another protocol version | `VersionMismatch` | update the host (D4) |
+
+A `Retry-After` that is not a plain non-negative integer reads as absent. On
+a remote endpoint a TCP failure is always `Io`, never `NotRunning`.
+`NotRunning` means "nothing listens on the local socket, start the daemon"
+(the supervisor acts on it, #800), and that is wrong advice for a remote
+host: the app must never try to launch skeind for it. `Io` carries the
+cause.
+
+### The byte stream
+
+`pump` is the client's mirror of the daemon's `ws_stream.rs`. The `Client`
+runs on one end of a `tokio::io::duplex` pipe of 64 KiB, and the pump moves
+bytes between the other end and the WebSocket. Outgoing, it reads the pipe in
+pieces of at most 64 KiB (`write_chunk`) and sends each as one Binary
+message. Incoming, a Binary message is written to the pipe whatever its
+boundaries. The pipe is bounded, so backpressure holds both ways.
+
+Keepalive uses the server's numbers:
+
+| Setting | Value |
+|---|---|
+| `ping_interval` | 20 s: the client sends a Ping |
+| `silence_timeout` | 60 s: nothing at all received ends the pump |
+| `write_timeout` | 60 s: the longest one send, ping or flush may take |
+| `close_grace` | 2 s: the closing handshake |
+
+Any message received (data, Ping, Pong) restarts the silence clock. A
+received Ping is answered with a Pong: tungstenite queues the Pong when it
+reads the Ping, and the pump flushes at once, so an idle client still
+answers a server ping. Known limit, as on the server: the clock restarts per
+whole message.
+
+The pump ends, in every case, by dropping its pipe end, so the client's
+reader sees EOF and fails the connection exactly as for a local socket:
+
+- The server's Close (answered), or the stream ends.
+- A Text message: the pump closes with 1003 `binary only`.
+- Silence for 60 s, a send that fails or takes over 60 s, or a WebSocket
+  error. The pump drops the socket without a closing handshake.
+- The client dropped its pipe end.
+
+A dropped `Client` stops its tasks and drops the pipe end; the pump then
+sends a Close (bounded to 2 s) and ends, so the server's connection ends and
+its slot in the per-device cap is freed.
+
+### The close reason
+
+`Client::close_reason()` is `Some` only when the server closed the
+connection with code 1008 and exactly the reason `revoked` or `expired`
+(`CloseReason::Revoked`, `CloseReason::Expired`). It is `None` on a local
+connection, on a network drop, and on any other close. The pump records the
+reason before it drops its pipe end, so it is already set when `closed()`
+resolves: a caller that waits on `closed()` and then reads the reason never
+sees `None` for a close that carried one.
+
+A reason means the token is dead: do not reconnect with it. It is also how a
+caller reads its own revoke. After a client sends `devices.revoke` for its
+own device, the reply can lose the race with the 1008 close. A connection
+closed with `Revoked` after that request was sent means the revoke
+succeeded (see "Notes for #980", above).
+
+### `pair`
+
+```
+pub async fn pair(addr: &str, key_hash: &str, code: &str,
+                  device_name: Option<&str>) -> Result<PairResponse, PairError>
+```
+
+`addr` and `key_hash` come from the user's input and
+`parse_pairing_string`. The call opens TCP and the pinned TLS, so a wrong key
+fails the handshake before the code is sent (`KeyMismatch`, and the pairing
+on the host stays open). It then sends one `POST /pair`
+(`Content-Type: application/json`, `Connection: close`) with the body
+`PairRequest`; the device name key is absent when there is no name. The
+answer body is read up to 16 KiB (`MAX_RESPONSE_BODY`), and the whole call
+has 15 s (`PAIR_TIMEOUT`). One call is one attempt: a failed attempt locks
+the caller's address out on the server (1 s, doubling to 60 s), so the
+client never retries.
+
+| Answer | `PairError` | What the caller does |
+|---|---|---|
+| 200 with a `PairResponse` | `Ok` | store the token under the `daemonId` |
+| 403 `pairing_refused` | `Refused` | final for this code; the user opens a new pairing |
+| 400 `invalid_name` | `InvalidName` | the code is not spent; ask for another name and call again |
+| any other 400 | `BadRequest` | a client bug |
+| 429 | `RateLimited { retry_after }` | wait; `retry_after` is `None` when the header is missing or not an integer |
+| 500, or any other status (also a 403 with another body) | `Server(status)` | report it |
+| the key is not the pinned one | `KeyMismatch` | the code was not sent; the user must check the pairing string |
+| other TLS failure | `Tls` | nothing was sent |
+| TCP failure | `Io` | the host is unreachable; nothing was sent |
+| bad key hash or address | `InvalidEndpoint` | nothing was sent |
+| the timeout fired before the request was handed over | `Timeout` | nothing was paired |
+| the request was, or may have been, sent, and the connection failed or timed out before a complete answer | `Interrupted` | the device may be paired |
+| a 200 whose body is not a `PairResponse`, or a body over 16 KiB | `Protocol` | a 200 here also means the device may be paired |
+
+`Interrupted` is the boundary to know. From the moment the request is handed
+to the connection, a failure may have followed a request the server read. It
+is set before the send, so the narrow case where the connection died before
+any request byte left is also `Interrupted`; that errs in the safe direction
+(the caller is told the device may have been paired).
+The server spends the code once it has the body and finishes the redeem even
+if the peer goes away (see `POST /pair` in slice 4), so the device can exist
+on the host while its token is lost. The host then opens a new pairing and
+revokes the orphan device. An unusable 200 is the same case. Everything
+before that point (`InvalidEndpoint`, `Io`, `KeyMismatch`, `Tls`, `Timeout`)
+paired nothing.
+
+### Secrets
+
+Never logged, printed or put in an error or in `Debug` output: the device
+token, the pairing code, any request or response body of `/pair`, and the
+`Authorization` header. `RemoteEndpoint`'s `Debug` redacts the token. A
+`Protocol` error never quotes a body, because a serde message can quote its
+input, and the 200 body holds the token. The only log lines are at `debug`
+and carry a TLS error text, not an input.
+
+### Tests
+
+The loopback `wss` tests live in `skein-daemon`, under `transport/net/tests/`
+(`client.rs` for connect, `client_pair.rs` for `pair`), next to the listener
+tests and on the real `Net` rig. `skein-daemon` already dev-depends on
+`skein-client`, and `skein-client` must not depend on `skein-daemon`, so the
+test that needs both sits on the daemon side. They cover: a paired token with
+the right key connects and the handler sees the device; a wrong key is
+refused and the server never sees the token; unknown, revoked and expired
+tokens are `Unauthorized`; a failed attempt is followed by `RateLimited`
+with its `Retry-After`; the per-device cap is `DeviceLimit` and frees a slot
+on drop; revoke and expiry close a live client with `Revoked` and `Expired`;
+an idle client answers pings and outlives the silence timeout; requests and
+responses of several MiB round trip; a dropped client ends the server's
+connection; `pair` with the right code, a wrong code, a bad name then a good
+one, a wrong key that leaves the pairing open, and the lockout after a
+refusal.
+
+`skein-client`'s own tests need no daemon:
+
+- `tls/tests.rs`: the pin accepts its key, refuses another and flags it,
+  pins the key and not the certificate, refuses a server without the private
+  key, parses only 64 lowercase hex characters. The pin and the
+  private-key cases run on a TLS 1.3 server and again on one restricted to
+  TLS 1.2 (`tls12_*`), so `verify_tls12_signature` is exercised too.
+- `ws_stream/tests.rs`: the pump on a scripted WebSocket server, with short
+  timings: chunking, reassembly at any boundary, ping and pong, silence,
+  Text, every close reason, dropping the pipe.
+- `pair/tests.rs` (the answer mapping, and that no error carries the code or
+  the token) and `pair/tests/loopback.rs` (`pair` against a scripted HTTPS
+  server: the request shape, every status, interruption, the body cap, a
+  silent server).
+- `tests/remote.rs`: `close_reason` is readable once `closed()` resolves, a
+  network drop has none, a close 1008 before the hello reply is
+  `ConnectError::Closed`, a dropped `Client` closes the WebSocket, and a bad
+  endpoint is `InvalidEndpoint` without the token.
+
+### Dependencies
+
+`skein-client` gains `rustls` (ring, std, tls12), `tokio-rustls` (ring,
+tls12), `rustls-webpki` (std), `rustls-pki-types`, `ring`,
+`tokio-tungstenite` (the `handshake` feature only: the TLS is the client's
+own, so tungstenite brings none), `futures-util` (sink), `hyper` (client,
+http1), `hyper-util` (tokio) and `http-body-util`. The dev-dependency is
+`rcgen` (ring, pem). The versions and features match `skein-daemon`'s. No
+new package entered either lockfile: each was already locked through the
+daemon, so `Cargo.lock` and `app/src-tauri/Cargo.lock` only gain dependency
+edges on `skein-client`. The dependency rule holds: `skein-client` does not
+depend on `skein-daemon`.
+
+### Differences from the sections above
+
+- "Transport" says both sides ping every 20 s and drop a peer silent for
+  60 s. As built the client does exactly that; it uses its own pump, not the
+  daemon's, because the two crates must not depend on each other. The two
+  pumps duplicate a small amount of code and must be kept in step.
+- "Transport" says the client side adds `tokio-tungstenite` with rustls.
+  As built the TLS is the client's own (so a failed key can be told apart),
+  and tungstenite only does the WebSocket on the TLS stream.
+- "Device tokens and pairing" step 10 says the client can confirm it reached
+  the daemon it paired with. `Client::daemon_id()` returns it; `connect`
+  does not compare it with anything, because the endpoint carries no daemon
+  id. The caller compares it.
+- The outcomes of a refused upgrade, the 10 s and 15 s limits and the 16 KiB
+  answer cap were not named there.
+
+### Known limits
+
+- While the client's own reader is not consuming and the 64 KiB pipe is full,
+  the pump is blocked writing to it: it answers no pings and checks no silence
+  clock, so the host drops the connection after its silence timeout. The
+  host's pump has the same coupling.
+- Already stated above and not repeated: `Client::connect` does not check
+  which daemon answered (the caller compares `Client::daemon_id()`), a
+  `Retry-After` on a `/ws` 429 that is not a plain integer reads as
+  `DeviceLimit`, and `KeyPin` accepts lowercase hex only, as the pairing
+  string does.
+
+### Left for later
+
+- Storing the token and the host list (slice 12).
+- The reconnect policy, backoff, and acting on these errors in the app
+  (slice 10). Nothing here reconnects: a closed `Client` stays closed.
+- The "revoked" card (slice 14).
+- `DaemonSet::add_remote` still has no caller (#987).
 
 ## Slice 7 as built (#982)
 

@@ -417,3 +417,18 @@ fn for_profile_picks_the_os_form() {
         )
     );
 }
+
+#[test]
+fn remote_endpoint_never_prints_its_token() {
+    let ep = Endpoint::Remote(crate::wire::RemoteEndpoint {
+        addr: "host.example:7443".into(),
+        key_hash: "ab".repeat(32),
+        token: "s3cret-device-token".into(),
+    });
+    let debug = format!("{ep:?}");
+    assert!(!debug.contains("s3cret"), "{debug}");
+    assert!(debug.contains("host.example:7443") && debug.contains("<redacted>"));
+    let shown = ep.to_string();
+    assert_eq!(shown, "wss://host.example:7443/ws");
+    assert!(!shown.contains("s3cret"));
+}

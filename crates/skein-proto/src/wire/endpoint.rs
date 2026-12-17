@@ -8,6 +8,30 @@ pub enum Endpoint {
     Pipe(String),
     /// A Unix domain socket path.
     Socket(PathBuf),
+    /// A skeind network listener, reached with a device token (#980).
+    Remote(RemoteEndpoint),
+}
+
+/// A skeind network listener (TLS + WebSocket), reached with a device token.
+#[derive(Clone, PartialEq, Eq)]
+pub struct RemoteEndpoint {
+    /// `host:port` of the listener (an IP or a host name).
+    pub addr: String,
+    /// The pinned key: lowercase hex SHA-256 of the daemon certificate's
+    /// `SubjectPublicKeyInfo`, as in the pairing string.
+    pub key_hash: String,
+    /// The device token. Secret: never printed.
+    pub token: String,
+}
+
+impl std::fmt::Debug for RemoteEndpoint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RemoteEndpoint")
+            .field("addr", &self.addr)
+            .field("key_hash", &self.key_hash)
+            .field("token", &"<redacted>")
+            .finish()
+    }
 }
 
 /// FNV-1a 64, hand written so daemon and client always agree.
@@ -55,6 +79,7 @@ impl std::fmt::Display for Endpoint {
         match self {
             Self::Pipe(n) => f.write_str(n),
             Self::Socket(p) => write!(f, "{}", p.display()),
+            Self::Remote(r) => write!(f, "wss://{}/ws", r.addr),
         }
     }
 }

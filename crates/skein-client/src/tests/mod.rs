@@ -4,6 +4,7 @@
 
 mod basics;
 mod calls;
+mod remote;
 mod streams;
 mod subscribe;
 

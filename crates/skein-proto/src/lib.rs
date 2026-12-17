@@ -30,7 +30,7 @@ pub use events::{LoggedEvent, Replay, Sequenced};
 pub use lifecycle::{DaemonStatus, RunningHarness};
 pub use plan_usage::{PlanUsage, PlanUsageWindow};
 pub use request::{Reply, Request, RequestName, Response};
-pub use wire::{Endpoint, FrameHeader, FrameKind, WireError};
+pub use wire::{Endpoint, FrameHeader, FrameKind, RemoteEndpoint, WireError};
 
 /// The protocol version the `hello` handshake carries (#795); exact match.
 ///

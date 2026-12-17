@@ -1,6 +1,6 @@
 use std::future::Future;
 use std::sync::mpsc as std_mpsc;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
 use skein_proto::wire::{Endpoint, FrameKind, Hello, MAX_FRAME_LEN};
@@ -13,6 +13,7 @@ use crate::error::ConnectError;
 use crate::frame_io::{encode_frame, write_raw};
 use crate::reader::read_loop;
 use crate::state::{CLOSED, Completion, Shared, Sink};
+use crate::ws_stream::CloseReason;
 
 pub(crate) struct Inner {
     pub(crate) shared: Arc<Shared>,
@@ -21,6 +22,8 @@ pub(crate) struct Inner {
     /// Tells the reader task to stop when the last handle is dropped.
     stop: Arc<Notify>,
     info: DaemonInfo,
+    /// Set by the WebSocket pump, before the connection reads as closed.
+    close_reason: Arc<OnceLock<CloseReason>>,
 }
 
 impl Drop for Inner {
@@ -81,13 +84,39 @@ impl Client {
     /// # Errors
     /// See [`ConnectError`]; `VersionMismatch` names both versions.
     pub async fn connect(endpoint: &Endpoint, hello: Hello) -> Result<Self, ConnectError> {
+        if let Endpoint::Remote(remote) = endpoint {
+            let r = crate::remote::open(remote, &hello).await?;
+            return Ok(Self::from_stream_with(r.stream, r.info, r.reason));
+        }
         let (stream, info) = connect::open(endpoint, &hello).await?;
         Ok(Self::from_stream(stream, info))
+    }
+
+    /// Why the server ended the connection on purpose, if it did: `Some`
+    /// only for a close with code 1008 and the reason text `revoked` or
+    /// `expired`. `None` for local connections, network drops and any other
+    /// close. Already set when [`closed`](Self::closed) resolves.
+    #[must_use]
+    pub fn close_reason(&self) -> Option<CloseReason> {
+        self.inner.close_reason.get().copied()
     }
 
     /// Starts the reader and writer tasks over a handshaken stream. Must be
     /// called inside a tokio runtime.
     pub(crate) fn from_stream<S>(stream: S, info: DaemonInfo) -> Self
+    where
+        S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    {
+        Self::from_stream_with(stream, info, Arc::new(OnceLock::new()))
+    }
+
+    /// [`from_stream`](Self::from_stream) with the slot a WebSocket pump
+    /// records the server's close reason in.
+    pub(crate) fn from_stream_with<S>(
+        stream: S,
+        info: DaemonInfo,
+        close_reason: Arc<OnceLock<CloseReason>>,
+    ) -> Self
     where
         S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
     {
@@ -129,6 +158,7 @@ impl Client {
                 tx,
                 stop,
                 info,
+                close_reason,
             }),
         }
     }

@@ -21,7 +21,7 @@ pub use client_call::{
     CLIENT_DROPPED_CALL, CLIENT_NO_WINDOW, CLIENT_NOT_ANSWERING, CaptureRect, ClientCall,
     agent_capability, decode_client_reply, encode_client_reply, png_size,
 };
-pub use endpoint::Endpoint;
+pub use endpoint::{Endpoint, RemoteEndpoint};
 pub use error::WireError;
 pub use frame::{FrameHeader, FrameKind, HEADER_LEN, MAX_FRAME_LEN, MAX_HELLO_LEN};
 pub use hello::{
