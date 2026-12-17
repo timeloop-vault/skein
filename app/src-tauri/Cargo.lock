@@ -4306,6 +4306,7 @@ dependencies = [
  "dunce",
  "futures-util",
  "listeners",
+ "nix 0.28.0",
  "notify-debouncer-mini",
  "parking_lot",
  "portable-pty",

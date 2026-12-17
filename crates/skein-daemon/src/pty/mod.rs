@@ -41,6 +41,8 @@ pub mod command;
 pub mod engine;
 pub mod env;
 pub mod frames;
+#[cfg(unix)]
+mod login_shell;
 pub mod observer;
 pub mod opencode;
 pub mod opencode_prepare;
@@ -805,6 +807,9 @@ mod tree_tests;
 
 #[cfg(all(test, unix))]
 mod tests;
+
+#[cfg(all(test, unix))]
+mod login_shell_tests;
 
 // Deliberately not inside the `#[cfg(all(test, unix))]` module above:
 // #207 is a Windows bug, and a Windows bug guarded by Unix-only tests

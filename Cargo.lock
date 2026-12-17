@@ -2464,6 +2464,7 @@ dependencies = [
  "futures-util",
  "git2",
  "listeners",
+ "nix",
  "notify-debouncer-mini",
  "parking_lot",
  "portable-pty",
