@@ -9,7 +9,7 @@ use skein_proto::request::RunnerRequest;
 use skein_proto::rooms::LaunchMode;
 use tauri::ipc::Channel;
 
-use super::link::{Link, call_json, call_json_stream};
+use super::link::{DaemonArg, call_json, call_json_stream};
 use crate::tauri_stream_sink::TauriChannelSink;
 
 fn runner(request: RunnerRequest) -> Request {
@@ -34,7 +34,7 @@ pub(crate) async fn harness_ensure_running(
     expect_launch: Option<LaunchMode>,
     on_event: Channel<crate::pty::PtyEvent>,
     page_gen: Option<u64>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = RunnerRequest::EnsureRunning {
         room_id,
@@ -46,7 +46,7 @@ pub(crate) async fn harness_ensure_running(
         expect_launch,
     };
     let stream = ClientStream::Pty(Box::new(TauriChannelSink::new(on_event)));
-    call_json_stream(&link, runner(request), stream, page_gen).await
+    call_json_stream(&daemon, runner(request), stream, page_gen).await
 }
 
 /// Kill the harness's process and forget it. Idempotent; `true` when the
@@ -54,9 +54,9 @@ pub(crate) async fn harness_ensure_running(
 #[tauri::command]
 pub(crate) async fn harness_stop(
     harness_id: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
-    call_json(&link, runner(RunnerRequest::Stop { harness_id })).await
+    call_json(&daemon, runner(RunnerRequest::Stop { harness_id })).await
 }
 
 /// The client observed a session id for a harness (#755): the daemon owns the
@@ -67,14 +67,14 @@ pub(crate) async fn harness_session_report(
     room_id: String,
     harness_id: String,
     report: serde_json::Value,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = RunnerRequest::SessionReport {
         room_id,
         harness_id,
         report,
     };
-    call_json(&link, runner(request)).await
+    call_json(&daemon, runner(request)).await
 }
 
 /// The view went away: clear the terminal's sink. Never kills. `true` when a
@@ -84,11 +84,11 @@ pub(crate) async fn harness_session_report(
 pub(crate) async fn harness_detach(
     harness_id: String,
     attach_id: Option<u64>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = RunnerRequest::Detach {
         harness_id,
         attach_id,
     };
-    call_json(&link, runner(request)).await
+    call_json(&daemon, runner(request)).await
 }

@@ -21,6 +21,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { MutableRefObject } from "react";
 import { useEffect, useRef } from "react";
 import { buildFilesDirtyAnswer, isFilesKind } from "./agentRequestsFiles.ts";
+import { completeArgs } from "./agentRequestsShared.ts";
 import { handleDesignRequest, isDesignKind } from "./designAgentRequests.ts";
 import type { DesignDevice } from "./designDevice.ts";
 import { filesRegistry } from "./filesRegistry.ts";
@@ -30,6 +31,8 @@ interface AgentRequestPayload {
 	id: string;
 	kind: string;
 	args: unknown;
+	/** The daemon that sent it (#985); absent for the local one. */
+	daemon?: string | null;
 }
 
 export function useAgentRequests(
@@ -71,15 +74,19 @@ export function useAgentRequests(
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: roomsRef comes from useRoomsStore (#19) — a ref, stable across renders, but biome can't prove that through a parameter.
 	useEffect(() => {
-		const complete = (id: string, ok?: unknown, error?: string): Promise<void> =>
-			invoke<void>("agent_request_complete", { id, ok: ok ?? null, error: error ?? null }).catch(
-				(err: unknown) => {
-					console.warn(`[skein] agent_request_complete failed for ${id}:`, err);
-				},
-			);
+		// The answer goes back to the daemon that asked (#985).
+		const completeFor =
+			(daemon: string | null | undefined) =>
+			(id: string, ok?: unknown, error?: string): Promise<void> =>
+				invoke<void>("agent_request_complete", completeArgs(id, ok, error, daemon)).catch(
+					(err: unknown) => {
+						console.warn(`[skein] agent_request_complete failed for ${id}:`, err);
+					},
+				);
 
 		const unlistenPromise = listen<AgentRequestPayload>("skein://agent-request", (event) => {
-			const { id, kind, args } = event.payload;
+			const { id, kind, args, daemon } = event.payload;
+			const complete = completeFor(daemon);
 			void (async () => {
 				try {
 					if (isDesignKind(kind)) {

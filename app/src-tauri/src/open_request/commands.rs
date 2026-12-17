@@ -6,20 +6,22 @@ use super::link::{LinkAction, configured_schemes, link_action};
 use super::resolve::OpenTarget;
 use super::slot::{Pending, take_pending};
 use super::take::{fetch_rooms, resolve_link, resolve_taken};
-use crate::commands::link::Link;
+use crate::daemon_conn::DaemonSet;
 
 /// Take (clearing) the pending request and resolve it against the
 /// stored rooms. `None` when nothing is pending — a second poke for a
 /// request the first one already took.
 #[tauri::command]
-pub async fn open_request_take(link: tauri::State<'_, Link>) -> Result<Option<OpenTarget>, String> {
+pub async fn open_request_take(
+    set: tauri::State<'_, DaemonSet>,
+) -> Result<Option<OpenTarget>, String> {
     // Take first, then fetch only for a path (the room-link and empty
     // cases never look at the rooms): a request arriving between a peek
     // and the take would otherwise meet an empty list. A failed fetch
     // is restored inside `resolve_taken`.
     let taken = take_pending();
     let rooms = if matches!(taken, Some(Pending::Path(_))) {
-        fetch_rooms(&link).await
+        fetch_rooms(&set).await
     } else {
         Ok(Vec::new())
     };
@@ -41,7 +43,7 @@ pub fn open_request_link_schemes(app: AppHandle) -> Vec<String> {
 #[tauri::command]
 pub async fn open_request_resolve_link(
     app: AppHandle,
-    link: tauri::State<'_, Link>,
+    set: tauri::State<'_, DaemonSet>,
     url: String,
 ) -> Result<Option<OpenTarget>, String> {
     let schemes = configured_schemes(app.config());
@@ -50,7 +52,7 @@ pub async fn open_request_resolve_link(
         .and_then(|parsed| link_action(&parsed, &schemes))
         .is_some_and(|a| matches!(a, LinkAction::Open(_)));
     let rooms = if needs_rooms {
-        fetch_rooms(&link).await
+        fetch_rooms(&set).await
     } else {
         Ok(Vec::new())
     };

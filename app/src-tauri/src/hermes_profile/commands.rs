@@ -7,7 +7,7 @@
 use skein_proto::Request;
 use skein_proto::request::HermesProfileRequest;
 
-use crate::commands::link::{Link, call_json};
+use crate::commands::link::{DaemonArg, call_json};
 
 fn hermes(request: HermesProfileRequest) -> Request {
     Request::HermesProfile(request)
@@ -15,20 +15,18 @@ fn hermes(request: HermesProfileRequest) -> Request {
 
 /// Hermes profiles and the state of Skein's MCP entry in each.
 #[tauri::command]
-pub async fn hermes_list_profiles(
-    link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
-    call_json(&link, hermes(HermesProfileRequest::ListProfiles)).await
+pub async fn hermes_list_profiles(daemon: DaemonArg) -> Result<serde_json::Value, String> {
+    call_json(&daemon, hermes(HermesProfileRequest::ListProfiles)).await
 }
 
 /// What adding Skein's entry to `profile` would insert.
 #[tauri::command]
 pub async fn hermes_profile_entry_preview(
     profile: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     call_json(
-        &link,
+        &daemon,
         hermes(HermesProfileRequest::EntryPreview { profile }),
     )
     .await
@@ -37,7 +35,7 @@ pub async fn hermes_profile_entry_preview(
 #[tauri::command]
 pub async fn hermes_profile_inject(
     profile: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
-    call_json(&link, hermes(HermesProfileRequest::Inject { profile })).await
+    call_json(&daemon, hermes(HermesProfileRequest::Inject { profile })).await
 }

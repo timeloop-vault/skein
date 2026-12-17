@@ -1,15 +1,15 @@
-//! Connects the app to `skeind` (#800): manages the `Link` every command
-//! forwards through, the agent-call state and the supervisor, and starts the
+//! Connects the app to `skeind` (#800): manages the daemon set every
+//! command forwards through, the agent-call state, and starts the
 //! first connect.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use skein_daemon::transport::DaemonLink;
 use tauri::Manager;
 
-use crate::daemon_conn::{self, DaemonState};
+use crate::daemon_conn::{self, DaemonSet, DaemonState};
 use crate::socket_calls::SocketAgentCalls;
+use crate::socket_link::page_streams::PageStreams;
 
 /// How long setup waits for the first connect. The daemon is normally up well
 /// inside a second; waiting keeps the webview from booting before the link
@@ -17,18 +17,19 @@ use crate::socket_calls::SocketAgentCalls;
 /// connect continues in the background; the webview shows the state.
 const SETTLE_WAIT: Duration = Duration::from_secs(10);
 
-/// Manages the link, the supervisor and `SocketAgentCalls`, starts
+/// Manages the daemon set (with the local daemon), the page's stream
+/// registry and `SocketAgentCalls`, starts the local daemon's
 /// `connect_or_start` and waits for it to settle for at most [`SETTLE_WAIT`].
 /// Never fails: a missing, slow or mismatched daemon is a state, not an error.
 pub(super) fn daemon(app: &tauri::App) {
     let calls = SocketAgentCalls::new();
     app.manage(calls.clone());
-    let (supervisor, link) = daemon_conn::for_app(app.handle(), calls);
-    let link: Arc<dyn DaemonLink> = link;
-    app.manage(link);
+    // One registry for the page, whatever number of daemons it talks to.
+    let page_streams = Arc::new(PageStreams::default());
     // The page-load hook in lib.rs closes the page's streams through this.
-    app.manage(supervisor.page_streams());
-    app.manage(supervisor.clone());
+    app.manage(Arc::clone(&page_streams));
+    let (supervisor, _link) = daemon_conn::for_app(app.handle(), calls, page_streams);
+    app.manage(DaemonSet::new(supervisor.clone()));
 
     let (settled, wait) = std::sync::mpsc::channel::<DaemonState>();
     tauri::async_runtime::spawn(async move {

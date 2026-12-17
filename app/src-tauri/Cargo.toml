@@ -97,6 +97,9 @@ tauri-plugin-notifications = "0.4"
 skein-winnotify = { path = "../../crates/skein-winnotify" }
 
 [dev-dependencies]
+# The mock runtime, for the `DaemonArg` invoke tests (#985). Dev-only: the
+# release build's tauri features are unchanged.
+tauri = { version = "2", features = ["test"] }
 tempfile = "3"
 skein-daemon = { path = "../../crates/skein-daemon", features = ["test-support"] }
 # Same feature set as the workspace: local repos only, no OpenSSL/libssh2.

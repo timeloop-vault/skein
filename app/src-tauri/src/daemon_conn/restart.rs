@@ -94,8 +94,14 @@ impl Supervisor {
     /// mismatch the old daemon is asked to stop over an extra connection;
     /// from a protocol mismatch it is ended by pid, only when verified (else
     /// `failed` with [`CANNOT_STOP`]); from `failed` or `stopped` it is
-    /// `start()`. While connecting or reconnecting it does nothing.
+    /// `start()`. While connecting or reconnecting it does nothing. A remote
+    /// daemon is never restarted from here: it changes nothing.
     pub(crate) async fn restart(&self) -> DaemonState {
+        if !self.0.kind.is_local() {
+            // The commands refuse first (`require_local`); this keeps a
+            // remote daemon safe from `end_by_pid`, which kills a local one.
+            return self.state();
+        }
         let Ok(_flight) = self.0.restarting.try_lock() else {
             return self.state();
         };

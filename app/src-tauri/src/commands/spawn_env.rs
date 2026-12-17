@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use skein_proto::Request;
 use skein_proto::request::SpawnEnvRequest;
 
-use super::link::{Link, call_json};
+use super::link::{DaemonArg, call_json};
 
 pub(crate) use skein_daemon::spawn_env::state::home_dir;
 
@@ -17,10 +17,8 @@ fn env(request: SpawnEnvRequest) -> Request {
 }
 
 #[tauri::command]
-pub(crate) async fn spawn_settings_load(
-    link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
-    call_json(&link, env(SpawnEnvRequest::SettingsLoad)).await
+pub(crate) async fn spawn_settings_load(daemon: DaemonArg) -> Result<serde_json::Value, String> {
+    call_json(&daemon, env(SpawnEnvRequest::SettingsLoad)).await
 }
 
 /// Persist the environment settings and immediately re-probe.
@@ -41,9 +39,9 @@ pub(crate) async fn spawn_settings_load(
 #[tauri::command]
 pub(crate) async fn spawn_settings_save(
     settings: serde_json::Value,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
-    call_json(&link, env(SpawnEnvRequest::SettingsSave { settings })).await
+    call_json(&daemon, env(SpawnEnvRequest::SettingsSave { settings })).await
 }
 
 /// One-time, non-overwriting import of the old frontend `defaultAgents`
@@ -51,10 +49,10 @@ pub(crate) async fn spawn_settings_save(
 #[tauri::command]
 pub(crate) async fn default_agents_import(
     default_agents: BTreeMap<String, String>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = SpawnEnvRequest::DefaultAgentsImport { default_agents };
-    call_json(&link, env(request)).await
+    call_json(&daemon, env(request)).await
 }
 
 /// Set (or, with a null / blank `agent`, clear) one kind's default agent;
@@ -63,18 +61,20 @@ pub(crate) async fn default_agents_import(
 pub(crate) async fn default_agent_set(
     kind: crate::harness_kind::HarnessKind,
     agent: Option<String>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
-    call_json(&link, env(SpawnEnvRequest::DefaultAgentSet { kind, agent })).await
+    call_json(
+        &daemon,
+        env(SpawnEnvRequest::DefaultAgentSet { kind, agent }),
+    )
+    .await
 }
 
 /// The environment a harness would get if it spawned right now. Built by
 /// the *same* code the spawn path runs, so the panel can't drift from reality.
 #[tauri::command]
-pub(crate) async fn spawn_env_preview(
-    link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
-    call_json(&link, env(SpawnEnvRequest::Preview)).await
+pub(crate) async fn spawn_env_preview(daemon: DaemonArg) -> Result<serde_json::Value, String> {
+    call_json(&daemon, env(SpawnEnvRequest::Preview)).await
 }
 
 /// Which agents `kind` will accept at `--agent` for a harness spawned
@@ -91,59 +91,49 @@ pub(crate) async fn list_harness_agents(
     kind: crate::harness_kind::HarnessKind,
     cwd: String,
     check: Option<String>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = SpawnEnvRequest::ListHarnessAgents { kind, cwd, check };
-    call_json(&link, env(request)).await
+    call_json(&daemon, env(request)).await
 }
 
 /// The installed Claude Code version, from `claude --version` (#491).
 /// Anything that stops an answer is `Ok(None)`.
 #[tauri::command]
-pub(crate) async fn claude_cli_version(
-    link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
-    call_json(&link, env(SpawnEnvRequest::ClaudeCliVersion)).await
+pub(crate) async fn claude_cli_version(daemon: DaemonArg) -> Result<serde_json::Value, String> {
+    call_json(&daemon, env(SpawnEnvRequest::ClaudeCliVersion)).await
 }
 
 /// The major opencode version a spawn would run (#675), from
 /// `opencode --version`. `Ok(None)` = unknown; the caller treats it as v1.
 #[tauri::command]
-pub(crate) async fn opencode_cli_version(
-    link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
-    call_json(&link, env(SpawnEnvRequest::OpencodeCliVersion)).await
+pub(crate) async fn opencode_cli_version(daemon: DaemonArg) -> Result<serde_json::Value, String> {
+    call_json(&daemon, env(SpawnEnvRequest::OpencodeCliVersion)).await
 }
 
 /// What Skein injects into each agent CLI so it can reach the review
 /// API, and where the shipped bundle resolved to (#215 E3).
 #[tauri::command]
-pub(crate) async fn harness_config_status(
-    link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
-    call_json(&link, env(SpawnEnvRequest::HarnessConfigStatus)).await
+pub(crate) async fn harness_config_status(daemon: DaemonArg) -> Result<serde_json::Value, String> {
+    call_json(&daemon, env(SpawnEnvRequest::HarnessConfigStatus)).await
 }
 
 #[tauri::command]
-pub(crate) async fn spawn_env_reprobe(
-    link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
-    call_json(&link, env(SpawnEnvRequest::Reprobe)).await
+pub(crate) async fn spawn_env_reprobe(daemon: DaemonArg) -> Result<serde_json::Value, String> {
+    call_json(&daemon, env(SpawnEnvRequest::Reprobe)).await
 }
 
 /// argv for the user's default interactive shell on this platform. Used
 /// as the fallback when the new-harness picker doesn't have a more
 /// specific binary in mind.
 #[tauri::command]
-pub(crate) async fn default_shell(
-    link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
-    call_json(&link, env(SpawnEnvRequest::DefaultShell)).await
+pub(crate) async fn default_shell(daemon: DaemonArg) -> Result<serde_json::Value, String> {
+    call_json(&daemon, env(SpawnEnvRequest::DefaultShell)).await
 }
 
 /// User's home directory as a path string. Used as the default cwd
 /// for newly-spawned harnesses until Phase 4 wires real worktrees.
 #[tauri::command]
-pub(crate) async fn default_cwd(link: tauri::State<'_, Link>) -> Result<serde_json::Value, String> {
-    call_json(&link, env(SpawnEnvRequest::DefaultCwd)).await
+pub(crate) async fn default_cwd(daemon: DaemonArg) -> Result<serde_json::Value, String> {
+    call_json(&daemon, env(SpawnEnvRequest::DefaultCwd)).await
 }

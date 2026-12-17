@@ -7,7 +7,7 @@
 use skein_proto::Request;
 use skein_proto::request::HarnessArgvRequest;
 
-use super::link::{Link, call_json};
+use super::link::{DaemonArg, call_json};
 
 fn argv(request: HarnessArgvRequest) -> Request {
     Request::HarnessArgv(request)
@@ -18,7 +18,7 @@ fn argv(request: HarnessArgvRequest) -> Request {
 #[tauri::command]
 pub(crate) async fn harness_fresh_cmd(
     input: serde_json::Value,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
-    call_json(&link, argv(HarnessArgvRequest::FreshCmd { input })).await
+    call_json(&daemon, argv(HarnessArgvRequest::FreshCmd { input })).await
 }

@@ -50,7 +50,7 @@ pub(crate) fn frontend_log(level: String, target: String, message: String) {
 #[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
 pub(crate) async fn perf_summary_log(
-    conn: tauri::State<'_, super::link::Link>,
+    daemon: super::link::DaemonArg,
     line: String,
 ) -> Result<(), String> {
     const MAX_LEN: usize = 2000;
@@ -58,8 +58,8 @@ pub(crate) async fn perf_summary_log(
     let line: String = line.chars().take(MAX_LEN).collect();
     // The daemon's own spans (#892); an unreachable daemon just means a
     // line without them.
-    let daemon = super::link::call_json(
-        &conn,
+    let spans = super::link::call_json(
+        &daemon,
         skein_proto::Request::Daemon(skein_proto::request::DaemonRequest::PerfSpans),
     )
     .await
@@ -72,7 +72,7 @@ pub(crate) async fn perf_summary_log(
             .ok()
     })
     .unwrap_or_default();
-    let mut line = crate::perf_spans::drain_and_append(&line, &daemon);
+    let mut line = crate::perf_spans::drain_and_append(&line, &spans);
     if let Some(seg) = crate::perf_load::window_segment() {
         line.push_str(&seg);
     }

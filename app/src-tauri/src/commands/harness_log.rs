@@ -6,7 +6,7 @@
 use skein_proto::Request;
 use skein_proto::request::HarnessLogRequest;
 
-use super::link::{Link, call_json};
+use super::link::{DaemonArg, call_json};
 
 fn log(request: HarnessLogRequest) -> Request {
     Request::HarnessLog(request)
@@ -18,14 +18,14 @@ pub(crate) async fn db_recent_harness_events_by_harness(
     harness_id: String,
     since_ms: i64,
     limit: i64,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = HarnessLogRequest::EventsByHarness {
         harness_id,
         since_ms,
         limit,
     };
-    call_json(&link, log(request)).await
+    call_json(&daemon, log(request)).await
 }
 
 /// Read recent events across every harness in a room. Newest-first.
@@ -35,14 +35,14 @@ pub(crate) async fn db_recent_harness_events_by_room(
     room_id: String,
     since_ms: i64,
     limit: i64,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = HarnessLogRequest::EventsByRoom {
         room_id,
         since_ms,
         limit,
     };
-    call_json(&link, log(request)).await
+    call_json(&daemon, log(request)).await
 }
 
 /// Read recent actions for a single harness. Newest-first.
@@ -51,14 +51,14 @@ pub(crate) async fn db_recent_harness_actions_by_harness(
     harness_id: String,
     since_ms: i64,
     limit: i64,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = HarnessLogRequest::ActionsByHarness {
         harness_id,
         since_ms,
         limit,
     };
-    call_json(&link, log(request)).await
+    call_json(&daemon, log(request)).await
 }
 
 /// Read recent actions across every harness in a room. Newest-first.
@@ -68,14 +68,14 @@ pub(crate) async fn db_recent_harness_actions_by_room(
     room_id: String,
     since_ms: i64,
     limit: i64,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = HarnessLogRequest::ActionsByRoom {
         room_id,
         since_ms,
         limit,
     };
-    call_json(&link, log(request)).await
+    call_json(&daemon, log(request)).await
 }
 
 /// Read recent actions of a single `kind` in a room. Backs the Plan
@@ -86,7 +86,7 @@ pub(crate) async fn db_recent_harness_actions_by_room_and_kind(
     kind: String,
     since_ms: i64,
     limit: i64,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = HarnessLogRequest::ActionsByRoomAndKind {
         room_id,
@@ -94,7 +94,7 @@ pub(crate) async fn db_recent_harness_actions_by_room_and_kind(
         since_ms,
         limit,
     };
-    call_json(&link, log(request)).await
+    call_json(&daemon, log(request)).await
 }
 
 /// Current context size per harness, from each one's newest `turn_cost`
@@ -102,7 +102,11 @@ pub(crate) async fn db_recent_harness_actions_by_room_and_kind(
 #[tauri::command]
 pub(crate) async fn db_harness_context_sizes(
     harness_ids: Vec<String>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
-    call_json(&link, log(HarnessLogRequest::ContextSizes { harness_ids })).await
+    call_json(
+        &daemon,
+        log(HarnessLogRequest::ContextSizes { harness_ids }),
+    )
+    .await
 }

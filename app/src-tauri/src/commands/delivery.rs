@@ -7,7 +7,7 @@
 use skein_proto::Request;
 use skein_proto::request::DeliveryRequest;
 
-use super::link::{Link, call_json};
+use super::link::{DaemonArg, call_json};
 
 fn delivery(request: DeliveryRequest) -> Request {
     Request::Delivery(request)
@@ -18,10 +18,10 @@ fn delivery(request: DeliveryRequest) -> Request {
 pub(crate) async fn harness_send_prompt(
     harness_id: String,
     body: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = DeliveryRequest::SendPrompt { harness_id, body };
-    call_json(&link, delivery(request)).await
+    call_json(&daemon, delivery(request)).await
 }
 
 /// Read-only: would the send gate (`send`) or the file-drop gate (`insert`)
@@ -32,24 +32,24 @@ pub(crate) async fn harness_gate_check(
     harness_id: String,
     body: Option<String>,
     mode: serde_json::Value,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = DeliveryRequest::GateCheck {
         harness_id,
         body,
         mode,
     };
-    call_json(&link, delivery(request)).await
+    call_json(&daemon, delivery(request)).await
 }
 
 /// Delivers the harness's held mail now, past the draft guard.
 #[tauri::command]
 pub(crate) async fn mail_deliver_now(
     harness_id: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     call_json(
-        &link,
+        &daemon,
         delivery(DeliveryRequest::MailDeliverNow { harness_id }),
     )
     .await
@@ -66,7 +66,7 @@ pub(crate) async fn harness_client_facts(
     draft: serde_json::Value,
     user_input_seq: u64,
     report: u64,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
     let request = DeliveryRequest::ClientFacts {
         harness_id,
@@ -74,14 +74,12 @@ pub(crate) async fn harness_client_facts(
         user_input_seq,
         report,
     };
-    call_json(&link, delivery(request)).await
+    call_json(&daemon, delivery(request)).await
 }
 
 /// Harness ids whose mail is currently held by the draft guard, with the
 /// event seq they are current to (read before the set, in the daemon).
 #[tauri::command]
-pub(crate) async fn mail_held_snapshot(
-    link: tauri::State<'_, Link>,
-) -> Result<serde_json::Value, String> {
-    call_json(&link, delivery(DeliveryRequest::MailHeldSnapshot)).await
+pub(crate) async fn mail_held_snapshot(daemon: DaemonArg) -> Result<serde_json::Value, String> {
+    call_json(&daemon, delivery(DeliveryRequest::MailHeldSnapshot)).await
 }

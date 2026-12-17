@@ -14,12 +14,13 @@ use tauri::{AppHandle, Emitter};
 
 use super::process::ProfileProcess;
 use super::swap_link::SwapLink;
-use super::{DaemonProcess, Launcher, Seams, Supervisor, Timings};
+use super::{Config, DaemonKind, DaemonProcess, Launcher, Seams, Supervisor, Timings};
 use crate::daemon_proc::{
     ChildWatch, ProfileInfo, SidecarNames, app_exe_dir, resolve_helper_path, resolve_path,
     spawn_detached, spawn_watched, tray_app_exe,
 };
 use crate::socket_calls::{SocketAgentCalls, serve_calls};
+use crate::socket_link::page_streams::PageStreams;
 use crate::tauri_client::{TauriClientRequests, TauriWebviewCapture};
 use crate::tauri_event_sink::TauriEventSink;
 
@@ -105,15 +106,21 @@ fn profile(app: &AppHandle) -> Result<(ProcessLauncher, ProfileProcess, Endpoint
     Ok((launcher, process, endpoint))
 }
 
-/// Builds the supervisor over the real helpers, the Tauri event sink, the
-/// webview seams and the profile's endpoint. Returns it with the link to
-/// manage as the commands' `Link`. Connects nothing: call `connect_or_start`.
+/// Builds the local daemon's supervisor over the real helpers, the Tauri
+/// event sink, the webview seams and the profile's endpoint. Returns it with
+/// the link to manage as the commands' `Link`. Connects nothing: call
+/// `connect_or_start`. `page_streams` is the app's one registry, which every
+/// supervisor of the set shares.
 ///
 /// Never fails: when the profile cannot be resolved (a path, or
 /// `bundle.externalBin` lacking `skeind` or `skein-tray`), the supervisor is
 /// the [`Supervisor::unavailable`] one, whose state is `failed` with that
 /// message and whose link answers "not connected".
-pub(crate) fn for_app(app: &AppHandle, calls: SocketAgentCalls) -> (Supervisor, Arc<SwapLink>) {
+pub(crate) fn for_app(
+    app: &AppHandle,
+    calls: SocketAgentCalls,
+    page_streams: Arc<PageStreams>,
+) -> (Supervisor, Arc<SwapLink>) {
     let (launcher, process, endpoint): (
         Arc<dyn Launcher>,
         Arc<dyn DaemonProcess>,
@@ -141,8 +148,9 @@ pub(crate) fn for_app(app: &AppHandle, calls: SocketAgentCalls) -> (Supervisor, 
             }
         }),
         events: Arc::new(TauriEventSink::new(app.clone())),
-        serve_calls: Arc::new(move |receiver| {
+        serve_calls: Arc::new(move |daemon, receiver| {
             serve_runtime.spawn(serve_calls(
+                daemon,
                 receiver,
                 Arc::clone(&requests),
                 Arc::clone(&capture),
@@ -151,16 +159,18 @@ pub(crate) fn for_app(app: &AppHandle, calls: SocketAgentCalls) -> (Supervisor, 
         }),
     };
     match endpoint {
-        Ok(endpoint) => Supervisor::new(
-            endpoint,
-            crate::build_info::VERSION.to_owned(),
-            runtime,
-            seams,
-            Timings::default(),
-        ),
+        Ok(endpoint) => {
+            let config = Config {
+                kind: DaemonKind::Local,
+                endpoint,
+                app_build: crate::build_info::VERSION.to_owned(),
+                timings: Timings::default(),
+            };
+            Supervisor::new(config, runtime, seams, page_streams)
+        }
         Err(message) => {
             tracing::error!(%message, "cannot set up the connection to skeind");
-            Supervisor::unavailable(message, runtime, seams)
+            Supervisor::unavailable(message, runtime, seams, page_streams)
         }
     }
 }

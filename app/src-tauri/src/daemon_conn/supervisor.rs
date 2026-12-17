@@ -13,13 +13,17 @@ use tokio::sync::mpsc;
 use super::reconnect::watch_connections;
 use super::state::MismatchKind;
 use super::swap_link::SwapLink;
-use super::{ChildWatch, DaemonState, Seams, Timings};
+use super::{ChildWatch, DaemonKind, DaemonState, DaemonStateEvent, Seams, Timings};
 use crate::socket_calls::app_hello;
 use crate::socket_events::subscribe_into;
 use crate::socket_link::SocketLink;
 use crate::socket_link::page_streams::PageStreams;
 
 pub(super) struct Inner {
+    pub(super) kind: DaemonKind,
+    /// The persistent id of the daemon last adopted (a remote's is known
+    /// from the start: it is the configured one).
+    daemon_id: Mutex<Option<String>>,
     pub(super) endpoint: Endpoint,
     /// The build string a daemon must report, exactly.
     pub(super) app_build: String,
@@ -47,8 +51,9 @@ pub(super) struct Inner {
     pub(super) watch: mpsc::UnboundedSender<(u64, Closed)>,
     /// The last `daemon-stopping` seen: the generation it came on and why.
     pub(super) announced: Mutex<Option<(u64, String)>>,
-    /// The page's stream forwarders (#902). One for the app's life, handed to
-    /// every connection's link, since the page outlives a reconnect.
+    /// The page's stream forwarders (#902). One for the app's life, shared by
+    /// every supervisor and handed to every connection's link, since the page
+    /// outlives a reconnect.
     page_streams: Arc<PageStreams>,
 }
 
@@ -69,6 +74,21 @@ pub(super) enum Entry {
 #[derive(Clone)]
 pub(crate) struct Supervisor(pub(super) Arc<Inner>);
 
+/// What a supervisor is built from, besides the runtime, seams and registry.
+pub(crate) struct Config {
+    pub kind: DaemonKind,
+    pub endpoint: Endpoint,
+    /// The build string a local daemon must report, exactly.
+    pub app_build: String,
+    pub timings: Timings,
+}
+
+/// What a remote supervisor says when nothing answers at its endpoint: it
+/// never starts the daemon, so it only waits for it.
+fn remote_not_running(daemon_id: &str) -> String {
+    format!("the remote Skein daemon {daemon_id} is not reachable")
+}
+
 /// Maps a failed connect to the state it leaves the app in.
 pub(super) fn classify(error: &ConnectError) -> DaemonState {
     match error {
@@ -84,15 +104,15 @@ pub(super) fn classify(error: &ConnectError) -> DaemonState {
 }
 
 impl Supervisor {
-    /// Returns the supervisor and the link to manage. Connects nothing yet.
+    /// Returns the supervisor and its link. Connects nothing yet.
+    /// `page_streams` is the app's one registry, the same for every daemon.
     pub(crate) fn new(
-        endpoint: Endpoint,
-        app_build: String,
+        config: Config,
         runtime: tokio::runtime::Handle,
         seams: Seams,
-        timings: Timings,
+        page_streams: Arc<PageStreams>,
     ) -> (Self, Arc<SwapLink>) {
-        Self::build(endpoint, app_build, runtime, seams, timings, None)
+        Self::build(config, runtime, seams, page_streams, None)
     }
 
     /// A supervisor that can never connect: the app could not even work out
@@ -104,35 +124,39 @@ impl Supervisor {
         message: String,
         runtime: tokio::runtime::Handle,
         seams: Seams,
+        page_streams: Arc<PageStreams>,
     ) -> (Self, Arc<SwapLink>) {
         // The endpoint is never dialled; any value will do.
-        let endpoint = Endpoint::for_profile("unavailable", std::path::Path::new(""));
-        Self::build(
-            endpoint,
-            String::new(),
-            runtime,
-            seams,
-            Timings::default(),
-            Some(message),
-        )
+        let config = Config {
+            kind: DaemonKind::Local,
+            endpoint: Endpoint::for_profile("unavailable", std::path::Path::new("")),
+            app_build: String::new(),
+            timings: Timings::default(),
+        };
+        Self::build(config, runtime, seams, page_streams, Some(message))
     }
 
     fn build(
-        endpoint: Endpoint,
-        app_build: String,
+        config: Config,
         runtime: tokio::runtime::Handle,
         seams: Seams,
-        timings: Timings,
+        page_streams: Arc<PageStreams>,
         unavailable: Option<String>,
     ) -> (Self, Arc<SwapLink>) {
         let link = Arc::new(SwapLink::default());
         let (watch, watching) = mpsc::unbounded_channel();
+        let known_id = match &config.kind {
+            DaemonKind::Local => None,
+            DaemonKind::Remote { daemon_id } => Some(daemon_id.clone()),
+        };
         let inner = Inner {
-            endpoint,
-            app_build,
+            kind: config.kind,
+            daemon_id: Mutex::new(known_id),
+            endpoint: config.endpoint,
+            app_build: config.app_build,
             runtime,
             seams,
-            timings,
+            timings: config.timings,
             unavailable,
             link: Arc::clone(&link),
             state: Mutex::new(DaemonState::Connecting),
@@ -143,7 +167,7 @@ impl Supervisor {
             restarting: tokio::sync::Mutex::new(()),
             watch,
             announced: Mutex::new(None),
-            page_streams: Arc::default(),
+            page_streams,
         };
         let inner = Arc::new(inner);
         inner
@@ -152,21 +176,54 @@ impl Supervisor {
         (Self(inner), link)
     }
 
-    /// The registry every link of this app registers its forwarders in; the
-    /// page-load hook closes it (#902).
-    pub(crate) fn page_streams(&self) -> Arc<PageStreams> {
-        Arc::clone(&self.0.page_streams)
+    /// This daemon's link slot; it answers "not connected" while the daemon
+    /// is down.
+    pub(crate) fn link(&self) -> Arc<SwapLink> {
+        Arc::clone(&self.0.link)
+    }
+
+    /// The daemon's persistent id: a remote's configured one, a local one's
+    /// from the last hello it answered (`None` before the first).
+    pub(crate) fn daemon_id(&self) -> Option<String> {
+        self.0.daemon_id.lock().clone()
+    }
+
+    /// Refuses what only the local daemon allows: starting, stopping or
+    /// replacing it.
+    ///
+    /// # Errors
+    /// This is a remote daemon.
+    pub(crate) fn require_local(&self) -> Result<(), String> {
+        if self.0.kind.is_local() {
+            Ok(())
+        } else {
+            Err("only the local daemon can be started or stopped from this app".to_owned())
+        }
     }
 
     pub(crate) fn state(&self) -> DaemonState {
         self.0.state.lock().clone()
     }
 
+    /// `state` with the daemon it belongs to, as the webview gets it.
+    pub(crate) fn state_event(&self) -> DaemonStateEvent {
+        self.event_for(self.state())
+    }
+
+    /// `state` (one this supervisor returned) with its daemon.
+    pub(crate) fn event_for(&self, state: DaemonState) -> DaemonStateEvent {
+        DaemonStateEvent {
+            daemon_id: self.daemon_id(),
+            is_local: self.0.kind.is_local(),
+            state,
+        }
+    }
+
     /// Stores and emits, in one hold of the lock so the order is kept.
     pub(super) fn set_state(&self, state: &DaemonState) {
         let mut slot = self.0.state.lock();
         slot.clone_from(state);
-        (self.0.seams.emit)(state);
+        (self.0.seams.emit)(&self.event_for(state.clone()));
     }
 
     /// Stores and emits `state` only when `when` holds for the current one,
@@ -181,7 +238,7 @@ impl Supervisor {
             return false;
         }
         slot.clone_from(state);
-        (self.0.seams.emit)(state);
+        (self.0.seams.emit)(&self.event_for(state.clone()));
         true
     }
 
@@ -268,6 +325,12 @@ impl Supervisor {
             Err(ConnectError::NotRunning) => {}
             Err(e) => return Err(classify(&e)),
         }
+        // Only the local daemon is the app's to start.
+        if let DaemonKind::Remote { daemon_id } = &self.0.kind {
+            return Err(DaemonState::Failed {
+                message: remote_not_running(daemon_id),
+            });
+        }
         let watch = self
             .0
             .seams
@@ -294,13 +357,27 @@ impl Supervisor {
     /// is installed only on `Ok`, with the future that ends with the connection.
     async fn adopt(&self, client: Client) -> Result<(DaemonState, Closed), DaemonState> {
         let inner = &self.0;
-        if client.build() != inner.app_build {
-            return Err(DaemonState::Mismatch {
-                kind: MismatchKind::Build,
-                daemon: client.build().to_owned(),
-                app: inner.app_build.clone(),
-            });
+        match &inner.kind {
+            // The protocol matched or the hello would have been refused; a
+            // remote daemon's build is its own business (D4).
+            DaemonKind::Remote { daemon_id } if client.daemon_id() != daemon_id => {
+                return Err(DaemonState::Failed {
+                    message: format!(
+                        "the daemon answered as {}, but this one is configured as {daemon_id}",
+                        client.daemon_id()
+                    ),
+                });
+            }
+            DaemonKind::Local if client.build() != inner.app_build => {
+                return Err(DaemonState::Mismatch {
+                    kind: MismatchKind::Build,
+                    daemon: client.build().to_owned(),
+                    app: inner.app_build.clone(),
+                });
+            }
+            DaemonKind::Remote { .. } | DaemonKind::Local => {}
         }
+        let daemon_id = client.daemon_id().to_owned();
         let instance_id = client.instance_id().to_owned();
         // `since` ahead of the daemon is answered with a gap at its current
         // seq: live from now, no history replayed. The webview reads its
@@ -312,7 +389,7 @@ impl Supervisor {
             &client,
             &instance_id,
             u64::MAX,
-            self.tee_for(generation),
+            self.tee_for(generation, &daemon_id),
             &inner.runtime,
         )
         .await
@@ -320,11 +397,13 @@ impl Supervisor {
             message: format!("cannot subscribe to the daemon's events: {e}"),
         })?;
         if let Some(receiver) = client.take_calls() {
-            (inner.seams.serve_calls)(receiver);
+            (inner.seams.serve_calls)(daemon_id.clone(), receiver);
         }
         // Before the link is installed: a late close of the previous
         // connection compares against this to know it was superseded.
         inner.generation.store(generation, Ordering::SeqCst);
+        // Before `connected` is stored, so that event already names it.
+        *inner.daemon_id.lock() = Some(daemon_id);
         inner.link.set(Some(Arc::new(SocketLink::new(
             client.clone(),
             inner.runtime.clone(),
@@ -333,7 +412,9 @@ impl Supervisor {
         let closed = client.closed();
         let build = client.build().to_owned();
         *inner.client.lock() = Some(client);
-        if let Err(e) = inner.seams.launcher.start_tray() {
+        if inner.kind.is_local()
+            && let Err(e) = inner.seams.launcher.start_tray()
+        {
             tracing::warn!(error = %e, "the tray helper did not start");
         }
         let state = DaemonState::Connected {

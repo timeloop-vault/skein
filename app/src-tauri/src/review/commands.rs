@@ -6,14 +6,14 @@
 use skein_proto::Request;
 use skein_proto::request::ReviewRequest as R;
 
-use crate::commands::link::{Link, call_json};
+use crate::commands::link::{DaemonArg, call_json};
 
 type Json = Result<serde_json::Value, String>;
 
 /// Every file in the room with unreviewed changes.
 #[tauri::command]
-pub async fn review_pending(room_id: String, cwd: String, link: tauri::State<'_, Link>) -> Json {
-    call_json(&link, Request::Review(R::Pending { room_id, cwd })).await
+pub async fn review_pending(room_id: String, cwd: String, daemon: DaemonArg) -> Json {
+    call_json(&daemon, Request::Review(R::Pending { room_id, cwd })).await
 }
 
 /// Advance the baseline. **Never writes to the working tree.**
@@ -27,7 +27,7 @@ pub async fn review_accept(
     path: Option<String>,
     hunks: serde_json::Value,
     content_hash: Option<String>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Json {
     let r = R::Accept {
         room_id,
@@ -36,7 +36,7 @@ pub async fn review_accept(
         hunks,
         content_hash,
     };
-    call_json(&link, Request::Review(r)).await
+    call_json(&daemon, Request::Review(r)).await
 }
 
 /// Put the working tree back to the baseline. **Never moves the
@@ -51,7 +51,7 @@ pub async fn review_reject(
     path: String,
     hunks: serde_json::Value,
     content_hash: Option<String>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Json {
     let r = R::Reject {
         room_id,
@@ -60,16 +60,12 @@ pub async fn review_reject(
         hunks,
         content_hash,
     };
-    call_json(&link, Request::Review(r)).await
+    call_json(&daemon, Request::Review(r)).await
 }
 
 /// Start watching `cwd` for review discovery (#221). Also runs one catch-up
 /// sweep immediately, off the async runtime.
 #[tauri::command]
-pub async fn review_discovery_start(
-    room_id: String,
-    cwd: String,
-    link: tauri::State<'_, Link>,
-) -> Json {
-    call_json(&link, Request::Review(R::DiscoveryStart { room_id, cwd })).await
+pub async fn review_discovery_start(room_id: String, cwd: String, daemon: DaemonArg) -> Json {
+    call_json(&daemon, Request::Review(R::DiscoveryStart { room_id, cwd })).await
 }

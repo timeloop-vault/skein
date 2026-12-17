@@ -1,54 +1,69 @@
 //! The webview's handle on the daemon connection (#800): what state it is
 //! in, who is running in it, and stopping, starting and replacing it. All of
-//! it goes through the managed [`Supervisor`]; none of it is a forwarder.
+//! it goes through the managed [`DaemonSet`], which picks the daemon by id (none
+//! is the local one); none of it is a forwarder.
 
 use skein_proto::DaemonStatus;
 use std::sync::Arc;
 
 use tauri::{State, Webview};
 
-use crate::daemon_conn::{DaemonState, Supervisor};
+use crate::daemon_conn::{DaemonSet, DaemonStateEvent};
 use crate::setup::MAIN_LABEL;
 use crate::socket_link::page_streams::PageStreams;
 
-/// The connection's current state (the same value `skein://daemon-state`
-/// announces on every change).
+/// One daemon's current state with the daemon it belongs to (the same value
+/// `skein://daemon-state` announces on every change). No `daemon` is the
+/// local daemon.
 #[allow(clippy::needless_pass_by_value)]
 #[tauri::command]
-pub(crate) fn daemon_state(supervisor: State<'_, Supervisor>) -> DaemonState {
-    supervisor.state()
+pub(crate) fn daemon_state(
+    daemons: State<'_, DaemonSet>,
+    daemon: Option<String>,
+) -> Result<DaemonStateEvent, String> {
+    Ok(daemons.resolve(daemon.as_deref())?.state_event())
 }
 
 /// The daemon's pid and the harnesses running in it.
 #[tauri::command]
 pub(crate) async fn daemon_status(
-    supervisor: State<'_, Supervisor>,
+    daemons: State<'_, DaemonSet>,
+    daemon: Option<String>,
 ) -> Result<DaemonStatus, String> {
-    supervisor.status().await
+    daemons.resolve(daemon.as_deref())?.status().await
 }
 
-/// Stops the daemon for good (update install, quit) and returns what was
-/// running. `reason` is shown in the `stopped` state.
+/// Stops the local daemon for good (update install, quit) and returns what
+/// was running. `reason` is shown in the `stopped` state.
 #[tauri::command]
 pub(crate) async fn daemon_stop(
-    supervisor: State<'_, Supervisor>,
+    daemons: State<'_, DaemonSet>,
     reason: String,
+    daemon: Option<String>,
 ) -> Result<DaemonStatus, String> {
-    supervisor.stop(&reason).await
+    daemons.resolve(daemon.as_deref())?.stop(&reason).await
 }
 
-/// Connects (starting skeind) from `stopped`, `failed` or `mismatch`.
+/// Connects (starting skeind, for the local daemon) from `stopped`, `failed`
+/// or `mismatch`.
 #[tauri::command]
-pub(crate) async fn daemon_start(supervisor: State<'_, Supervisor>) -> Result<DaemonState, String> {
-    Ok(supervisor.start().await)
+pub(crate) async fn daemon_start(
+    daemons: State<'_, DaemonSet>,
+    daemon: Option<String>,
+) -> Result<DaemonStateEvent, String> {
+    let supervisor = daemons.resolve(daemon.as_deref())?;
+    Ok(supervisor.event_for(supervisor.start().await))
 }
 
-/// Replaces the running daemon with this app's own.
+/// Replaces the running local daemon with this app's own.
 #[tauri::command]
 pub(crate) async fn daemon_restart(
-    supervisor: State<'_, Supervisor>,
-) -> Result<DaemonState, String> {
-    Ok(supervisor.restart().await)
+    daemons: State<'_, DaemonSet>,
+    daemon: Option<String>,
+) -> Result<DaemonStateEvent, String> {
+    let supervisor = daemons.resolve(daemon.as_deref())?;
+    supervisor.require_local()?;
+    Ok(supervisor.event_for(supervisor.restart().await))
 }
 
 /// Starts a new page generation for the main window and closes the daemon

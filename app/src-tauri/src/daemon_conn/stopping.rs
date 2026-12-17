@@ -21,6 +21,7 @@ use skein_daemon::event_sink::{EventSink, SharedEventSink, Stamped};
 use skein_daemon::lifecycle::DAEMON_STOPPING_EVENT;
 
 use super::supervisor::Inner;
+use super::tagging::DaemonTagged;
 use super::{DaemonState, Supervisor};
 
 /// What the user is told when the daemon stopped on purpose.
@@ -61,10 +62,14 @@ impl EventSink for StoppingTee {
 }
 
 impl Supervisor {
-    /// Wraps the app's event sink for the connection about to be adopted.
-    pub(super) fn tee_for(&self, generation: u64) -> SharedEventSink {
+    /// Wraps the app's event sink for the connection about to be adopted:
+    /// every event is tagged with `daemon` (its id) on the way through.
+    pub(super) fn tee_for(&self, generation: u64, daemon: &str) -> SharedEventSink {
         Arc::new(StoppingTee {
-            inner: Arc::clone(&self.0.seams.events),
+            inner: Arc::new(DaemonTagged {
+                inner: Arc::clone(&self.0.seams.events),
+                daemon: daemon.to_owned(),
+            }),
             supervisor: Arc::downgrade(&self.0),
             generation,
         })

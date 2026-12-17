@@ -7,7 +7,7 @@
 use skein_proto::Request;
 use skein_proto::request::ReviewSurfaceRequest as R;
 
-use crate::commands::link::{Link, call_bytes, call_json};
+use crate::commands::link::{DaemonArg, Link, call_bytes, call_json};
 
 type Json = Result<serde_json::Value, String>;
 
@@ -22,7 +22,7 @@ pub async fn review_scope(
     cwd: String,
     scope: Option<serde_json::Value>,
     commit_sha: Option<String>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Json {
     let r = R::Scope {
         room_id,
@@ -30,7 +30,7 @@ pub async fn review_scope(
         scope,
         commit_sha,
     };
-    call(&link, r).await
+    call(&daemon, r).await
 }
 
 /// One file's diff, plus every thread on it re-anchored to right now.
@@ -41,7 +41,7 @@ pub async fn review_file(
     path: String,
     scope: Option<serde_json::Value>,
     commit_sha: Option<String>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Json {
     let r = R::File {
         room_id,
@@ -50,7 +50,7 @@ pub async fn review_file(
         scope,
         commit_sha,
     };
-    call(&link, r).await
+    call(&daemon, r).await
 }
 
 /// One side of one image file's raw bytes, for the review pane's
@@ -65,7 +65,7 @@ pub async fn review_image_bytes(
     scope: serde_json::Value,
     commit_sha: Option<String>,
     side: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Result<tauri::ipc::Response, String> {
     let r = R::ImageBytes {
         room_id,
@@ -75,7 +75,7 @@ pub async fn review_image_bytes(
         commit_sha,
         side,
     };
-    call_bytes(&link, Request::ReviewSurface(r)).await
+    call_bytes(&daemon, Request::ReviewSurface(r)).await
 }
 
 /// Open a thread with its first comment.
@@ -84,14 +84,14 @@ pub async fn review_add_thread(
     room_id: String,
     cwd: String,
     thread: serde_json::Value,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Json {
     let r = R::AddThread {
         room_id,
         cwd,
         thread,
     };
-    call(&link, r).await
+    call(&daemon, r).await
 }
 
 /// Record where the design pane found an element thread's element
@@ -102,25 +102,21 @@ pub async fn review_element_seen(
     room_id: String,
     thread_id: String,
     seen: serde_json::Value,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Json {
     let r = R::ElementSeen {
         room_id,
         thread_id,
         seen,
     };
-    call(&link, r).await
+    call(&daemon, r).await
 }
 
 /// Every element thread on one entry HTML, resolved included — the
 /// design pane's fetch. Needs no git, so it works in a non-git room.
 #[tauri::command]
-pub async fn review_element_threads(
-    room_id: String,
-    entry: String,
-    link: tauri::State<'_, Link>,
-) -> Json {
-    call(&link, R::ElementThreads { room_id, entry }).await
+pub async fn review_element_threads(room_id: String, entry: String, daemon: DaemonArg) -> Json {
+    call(&daemon, R::ElementThreads { room_id, entry }).await
 }
 
 /// Reply on an existing thread (D5: flat, with replies).
@@ -129,48 +125,40 @@ pub async fn review_reply(
     room_id: String,
     thread_id: String,
     body: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Json {
     let r = R::Reply {
         room_id,
         thread_id,
         body,
     };
-    call(&link, r).await
+    call(&daemon, r).await
 }
 
 /// Edit a comment's text.
 #[tauri::command]
-pub async fn review_edit_comment(
-    comment_id: String,
-    body: String,
-    link: tauri::State<'_, Link>,
-) -> Json {
-    call(&link, R::EditComment { comment_id, body }).await
+pub async fn review_edit_comment(comment_id: String, body: String, daemon: DaemonArg) -> Json {
+    call(&daemon, R::EditComment { comment_id, body }).await
 }
 
 /// Delete a comment. Returns the thread id when that emptied the whole
 /// thread, so the caller can drop it from the gutter.
 #[tauri::command]
-pub async fn review_delete_comment(comment_id: String, link: tauri::State<'_, Link>) -> Json {
-    call(&link, R::DeleteComment { comment_id }).await
+pub async fn review_delete_comment(comment_id: String, daemon: DaemonArg) -> Json {
+    call(&daemon, R::DeleteComment { comment_id }).await
 }
 
 /// Delete a whole thread and every comment on it.
 #[tauri::command]
-pub async fn review_delete_thread(thread_id: String, link: tauri::State<'_, Link>) -> Json {
-    call(&link, R::DeleteThread { thread_id }).await
+pub async fn review_delete_thread(thread_id: String, daemon: DaemonArg) -> Json {
+    call(&daemon, R::DeleteThread { thread_id }).await
 }
 
 /// Resolve or reopen a thread. Human-only (D8).
 #[tauri::command]
-pub async fn review_resolve_thread(
-    thread_id: String,
-    resolved: bool,
-    link: tauri::State<'_, Link>,
-) -> Json {
+pub async fn review_resolve_thread(thread_id: String, resolved: bool, daemon: DaemonArg) -> Json {
     call(
-        &link,
+        &daemon,
         R::ResolveThread {
             thread_id,
             resolved,
@@ -186,7 +174,7 @@ pub async fn review_mark_viewed(
     path: String,
     content_hash: String,
     viewed: bool,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Json {
     let r = R::MarkViewed {
         room_id,
@@ -194,7 +182,7 @@ pub async fn review_mark_viewed(
         content_hash,
         viewed,
     };
-    call(&link, r).await
+    call(&daemon, r).await
 }
 
 /// Point the room's review at a different base ref.
@@ -203,26 +191,22 @@ pub async fn review_set_base(
     room_id: String,
     cwd: String,
     base_ref: String,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Json {
     let r = R::SetBase {
         room_id,
         cwd,
         base_ref,
     };
-    call(&link, r).await
+    call(&daemon, r).await
 }
 
 // ── the reviewer's sign-off (#214) ────────────────────────────────
 
 /// Where the room's review stands: approved, stale, or neither.
 #[tauri::command]
-pub async fn review_signoff_status(
-    room_id: String,
-    cwd: String,
-    link: tauri::State<'_, Link>,
-) -> Json {
-    call(&link, R::SignoffStatus { room_id, cwd }).await
+pub async fn review_signoff_status(room_id: String, cwd: String, daemon: DaemonArg) -> Json {
+    call(&daemon, R::SignoffStatus { room_id, cwd }).await
 }
 
 /// Approve the room's work, or withdraw an approval. The approved sha is
@@ -233,7 +217,7 @@ pub async fn review_set_signoff(
     cwd: String,
     approved: bool,
     note: Option<String>,
-    link: tauri::State<'_, Link>,
+    daemon: DaemonArg,
 ) -> Json {
     let r = R::SetSignoff {
         room_id,
@@ -241,5 +225,5 @@ pub async fn review_set_signoff(
         approved,
         note,
     };
-    call(&link, r).await
+    call(&daemon, r).await
 }
