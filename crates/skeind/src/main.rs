@@ -20,6 +20,7 @@ mod run;
 mod seams;
 mod shutdown;
 mod signals;
+mod update;
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -81,13 +82,11 @@ fn main() -> ExitCode {
                     return ExitCode::FAILURE;
                 }
             };
-            match rt.block_on(cli::run(inv)) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(e) => {
-                    say_err(format_args!("skeind: {e}"));
-                    ExitCode::FAILURE
-                }
+            let result = rt.block_on(cli::run(inv));
+            if let Err(e) = &result {
+                say_err(format_args!("skeind: {}", e.message()));
             }
+            ExitCode::from(cli::exit_status(&result))
         }
         Ok(Command::Run(a)) => {
             let rt = match tokio::runtime::Runtime::new() {

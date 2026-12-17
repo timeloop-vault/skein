@@ -2,6 +2,17 @@ use std::io::{self, Write};
 
 use super::*;
 
+#[test]
+fn exit_status_maps_the_outcome() {
+    assert_eq!(exit_status(&Ok(())), 0);
+    assert_eq!(exit_status(&Err(CliError::from("boom".to_owned()))), 1);
+    assert_eq!(
+        exit_status(&Err(CliError::NotRunning("gone".to_owned()))),
+        EXIT_NOT_RUNNING
+    );
+    assert_eq!(EXIT_NOT_RUNNING, 3);
+}
+
 struct FailWrite;
 
 impl Write for FailWrite {

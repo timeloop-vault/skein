@@ -1,4 +1,4 @@
-//! The host commands `skeind pair` and `skeind devices` (#977): a `cli`
+//! The host commands `skeind pair`, `skeind devices` (#977) and `skeind update` (#994): a `cli`
 //! client of the running daemon over its local socket. They take no instance
 //! lock, set up no logging and build no daemon: connect, send one request,
 //! print, exit. The pairing string is a secret and goes to stdout only.
@@ -25,7 +25,20 @@ const STDOUT_FAILED: &str = "could not write the result to stdout";
 const STDOUT_UNUSABLE: &str = "stdout is closed or discards output, so the pairing string could not be shown; run skeind pair with stdout on a terminal, a pipe or a file";
 
 /// How long one request may wait for the daemon's answer.
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The connected client, or the one line for a failed connect.
+pub(crate) async fn connect(conn: &Conn) -> Result<Client, String> {
+    let endpoint = Endpoint::for_profile(&conn.identifier, &conn.data_dir);
+    Client::connect(&endpoint, Hello::new(ClientKind::Cli, vec![]))
+        .await
+        .map_err(|e| render::connect_error_message(&e, &conn.identifier, &conn.data_dir))
+}
+
+/// A refusal as the one line for stderr.
+pub(crate) fn refusal(e: &str) -> String {
+    render::refusal_message(e)
+}
 
 /// Which daemon to talk to.
 #[derive(Debug, PartialEq, Eq)]
@@ -44,6 +57,10 @@ pub enum Action {
     List,
     Revoke {
         device_id: String,
+    },
+    /// `skeind update [--version X]` (#994).
+    Update {
+        version: Option<String>,
     },
 }
 
@@ -90,21 +107,63 @@ fn unreadable<E>(_: E) -> String {
     "unreadable reply from the daemon".to_owned()
 }
 
+/// Exit status when `skeind update` installed the new version but no daemon
+/// came back to run it (no service manager, or a crash loop). Every other
+/// failure exits 1.
+pub const EXIT_NOT_RUNNING: u8 = 3;
+
+/// Why a host command failed: the one line for stderr, and the exit status.
+#[derive(Debug, PartialEq, Eq)]
+pub enum CliError {
+    /// An ordinary failure: exit status 1.
+    Message(String),
+    /// Installed, but no daemon came back: [`EXIT_NOT_RUNNING`].
+    NotRunning(String),
+}
+
+impl CliError {
+    /// The line for stderr.
+    pub fn message(&self) -> &str {
+        match self {
+            Self::Message(m) | Self::NotRunning(m) => m,
+        }
+    }
+
+    /// The process exit status.
+    pub fn exit_code(&self) -> u8 {
+        match self {
+            Self::Message(_) => 1,
+            Self::NotRunning(_) => EXIT_NOT_RUNNING,
+        }
+    }
+}
+
+impl From<String> for CliError {
+    fn from(m: String) -> Self {
+        Self::Message(m)
+    }
+}
+
+/// The exit status of a finished host command: 0 on success.
+pub fn exit_status(result: &Result<(), CliError>) -> u8 {
+    result.as_ref().map_or_else(CliError::exit_code, |()| 0)
+}
+
 /// Runs the command.
 ///
 /// # Errors
 /// One line for stderr: the failed connect, a refusal or an unreadable reply.
-pub async fn run(inv: Invocation) -> Result<(), String> {
+pub async fn run(inv: Invocation) -> Result<(), CliError> {
     let Invocation { conn, action } = inv;
     // Before anything is opened in the daemon: a pairing nobody can read would
     // only void the earlier one.
     if matches!(action, Action::Pair { .. }) && !stdout_check::stdout_usable() {
-        return Err(STDOUT_UNUSABLE.to_owned());
+        return Err(STDOUT_UNUSABLE.to_owned().into());
     }
-    let endpoint = Endpoint::for_profile(&conn.identifier, &conn.data_dir);
-    let client = Client::connect(&endpoint, Hello::new(ClientKind::Cli, vec![]))
-        .await
-        .map_err(|e| render::connect_error_message(&e, &conn.identifier, &conn.data_dir))?;
+    if let Action::Update { version } = action {
+        return crate::update::run(&conn, version, |n| std::env::var(n).ok()).await;
+    }
+    let client = connect(&conn).await?;
     let (request, kind) = match action {
         Action::Pair {
             name,
@@ -116,6 +175,8 @@ pub async fn run(inv: Invocation) -> Result<(), String> {
             },
             Kind::Pair,
         ),
+        // Handled above, before connecting.
+        Action::Update { .. } => return Ok(()),
         Action::List => (DevicesRequest::List, Kind::List),
         Action::Revoke { device_id } => (
             DevicesRequest::Revoke {
@@ -124,6 +185,14 @@ pub async fn run(inv: Invocation) -> Result<(), String> {
             Kind::Revoke(device_id),
         ),
     };
+    Ok(devices_command(&client, request, kind).await?)
+}
+
+async fn devices_command(
+    client: &Client,
+    request: DevicesRequest,
+    kind: Kind,
+) -> Result<(), String> {
     let reply = tokio::time::timeout(REQUEST_TIMEOUT, client.request(Request::Devices(request)))
         .await
         .map_err(|_| "the daemon did not answer in time".to_owned())?

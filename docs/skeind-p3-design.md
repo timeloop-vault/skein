@@ -886,7 +886,7 @@ It is signed with the same minisign key as the app updater.
 GitHub release, verifies the signature against the embedded public key,
 replaces the binary and the bundle, and exits so the service manager
 restarts it. Running harnesses on that host stop, as with a local update
-(P2b D6); conversations resume.
+(P2b D6); conversations resume. As built: see "Slice 19 as built (#994)".
 
 **A stranded host.** `skeind update` needs the host to reach the release
 download and a service manager to restart it. The fallback is to unpack
@@ -2464,6 +2464,180 @@ decides.
   localhost port the client chooses.
 - The same unsanitised session id exists for a local origin, in
   `skein-harness`; #1008 covers it.
+
+## Slice 19 as built (#994)
+
+`skeind update [--version X] [--identifier ID] [--data-dir DIR]` replaces the
+host's package in place and has the service manager restart it. It runs on
+the host as the daemon's user. `PROTO_VERSION` did not change: the command
+uses the existing `daemon` requests (`status`, `stop`).
+
+### Where it lives
+
+`crates/skeind/src/update/`:
+
+- `mod.rs`: the embedded update key (from `build.rs`).
+- `verify.rs`: the minisign check and the trusted comment check.
+- `version.rs`: parsing and comparing versions, and the target decision.
+- `package.rs`: the host package layout checks and the archive name.
+- `fetch.rs`: the HTTPS downloads, the size caps, the redirect rule and
+  `SKEIND_UPDATE_URL`.
+- `unpack.rs`: the safe unpack into `.update-staging/`.
+- `guard.rs`: the update lock, the repair call and the layout check.
+- `install.rs`: the renames, the rollback and the repair of an earlier crash.
+- `probe.rs`: the one run of the staged binary.
+- `messages.rs`: every line the command prints.
+- `run.rs`: the order of work below.
+
+The `update` arm lives in `cli/` beside `pair` and `devices`, with the same
+`--identifier` / `--data-dir` fallback to `SKEIND_IDENTIFIER` /
+`SKEIND_DATA_DIR`.
+
+### The order
+
+```mermaid
+flowchart TD
+    A["Connect to the running daemon"] -->|none| X1["Error: no daemon found"]
+    A --> B["Lock the install directory"]
+    B -->|held by another run| X2["Error: another update is running"]
+    B --> C["Repair an interrupted run, check the layout"]
+    C -->|not a host package| X3["Error"]
+    C --> D["Pick the target version"]
+    D -->|same version| X4["Say up to date, exit 0"]
+    D -->|older, no --version| X3
+    D --> E["Download, verify, unpack"]
+    E -->|fails| X5["Error, nothing changed"]
+    E --> F["Run staged skeind --version"]
+    F -->|wrong output| X5
+    F --> G["Swap the two directories, then the binary"]
+    G --> H["Send the daemon stop, wait 60 s"]
+    H -->|new version back| Y1["Running, exit 0"]
+    H -->|another version back| X6["Error naming both, exit 1"]
+    H -->|nobody back| Y2["Installed, not running, exit 3"]
+```
+
+The diagram renders this section; the text is authoritative.
+
+1. Connect to the daemon over the local socket. None running: the "no daemon
+   found for identifier ... and data dir ..." error, and nothing else.
+2. Find the install directory (the directory of the running binary) and take
+   an exclusive lock on `<install dir>/.update.lock`. A second concurrent
+   `skeind update` fails with "another skeind update is running here". The
+   lock file stays on disk.
+3. Repair an interrupted earlier run (a missing directory with its `.old`
+   beside it is renamed back), then check the layout: the binary sits in a host
+   package install (`harness-config` and `units` beside it), so the copy
+   bundled with the desktop app refuses. Also checked here: Linux x86_64 or
+   macOS arm64, and a build that carries the key.
+4. Target: `--version X` (a leading `v` accepted), else the `version` in the
+   newest release's `latest.json` (the app updater's manifest, which skips
+   prereleases). The baseline is the installed binary, the one running the
+   command, not the daemon. The same version without `--version` is "up to
+   date"; when the daemon runs another build, the line gives both versions
+   and tells you to restart the service. An older newest release is refused
+   unless `--version` names it. An explicit `--version` may reinstall or
+   downgrade.
+5. Download `skeind-<version>-<os>-<arch>.tar.gz.sig`, then the archive, from
+   the GitHub release into memory, capped at 16 KiB and 256 MiB. HTTPS only;
+   env `SKEIND_UPDATE_URL` changes the base URL (https, or `http` on loopback
+   only). Redirects: at most 10 hops, and a hop to plain http is refused
+   unless it is loopback.
+6. Verify the minisign signature against the embedded key. Legacy
+   non-prehashed signatures are refused. The signed trusted comment must name
+   this exact archive file and this exact version. A failure changes nothing
+   on disk.
+7. Unpack into `.update-staging/` inside the install directory (same
+   filesystem). Entries outside the package's top directory, `..`, absolute
+   paths, symlinks and hard links are refused.
+8. Run the staged binary once as `skeind --version` (10 s limit). Its output
+   must contain the target version as a whole token.
+9. `harness-config/` and `units/` are each swapped by two renames (old to
+   `<name>.old`, new into place); then `skeind` is replaced by one rename,
+   the last step and the commit point. A failure puts the directories back.
+   When the rollback itself fails, the error ends with "the install may be
+   inconsistent; run skeind update again".
+10. Send `stop`, so the daemon exits and the service manager starts the new
+   binary. Wait up to 60 s for a daemon with a new instance id. Three
+   endings:
+   - it reports the target version: "skeind X is running", exit 0;
+   - it reports another version: an error naming both, exit 1;
+   - nobody comes back: "skeind X is installed, but no daemon came back
+     within 60 s; if no service manager runs skeind here, start it yourself",
+     exit 3.
+   A failed stop request is an error (exit 1) saying the new version is
+   installed and that restarting the service finishes the update. A daemon
+   that went away between the swap and the stop gets a line saying to start
+   it, exit 0.
+
+The installed unit (`~/.config/systemd/user/skeind.service`, the launchd
+plist) is not touched, only the templates in `units/`.
+
+### Decisions and why
+
+- **The key is embedded at build time.** `build.rs` reads
+  `plugins.updater.pubkey` in `app/src-tauri/tauri.conf.json`, so the app
+  updater and the host share one source. A build can embed another key with
+  env `SKEIN_BUILD_UPDATE_PUBKEY`. There is no run-time override: a key the
+  attacker can set at run time would make the check worthless.
+- **The version is bound through the trusted comment.** A valid signature
+  alone would let an attacker, or a stale mirror, serve an older validly
+  signed package in a newer one's place. The signed comment names the file
+  and the version, and both must match.
+- **The mirror variable is kept and documented (user decision).** Step 6
+  means a mirror cannot install anything unsigned or renamed: only a
+  signature by the embedded key passes. It can still choose which signed
+  release is offered as newest, because `latest.json` is not signed. A
+  downgrade is still refused without `--version`.
+- **Nothing downloaded runs before verification.** The first execution
+  (`skeind --version`) comes after step 5, and it catches a package for the
+  wrong platform or version before anything is replaced.
+- **The binary is renamed last.** It is never missing, and one rename is the
+  commit point: before it the old binary is in place, after it the new one.
+- **The directories are not atomic as a set; a rerun finishes (user
+  decision).** Two directories cannot be swapped by one rename, and they swap
+  before the binary. A crash between those steps leaves the OLD binary beside
+  the NEW `harness-config` and `units`. The old daemon still starts, and until
+  `skeind update` is run again a harness it starts reads the newer bundle. The
+  rerun completes the update. A directory left missing with its `.old` beside
+  it is renamed back by the repair (after the lock, before the layout check).
+  There is no automatic rollback to the old directories.
+- **HTTP client.** reqwest with `rustls-no-provider`, on the ring provider
+  already in the tree, and the platform verifier for roots (the system CA
+  bundle; `ca-certificates` on Linux). No aws-lc.
+- **Exit 3 when no daemon comes back (user decision).** The new binary is
+  installed, but a script must tell "installed, not running" from a failed
+  update (1). A host started by hand always ends this way and must be
+  started again. Exit 0 means a daemon at the target version answered.
+- **The signed version comes from the release.** The signature's `version:`
+  field is set by `tauri signer sign --app-version` in `release.yml`.
+
+### What was verified
+
+A live run on WSL Debian under a systemd user unit, with packages built by
+`scripts/package-host.sh` and signed by tauri-cli 2.13.1
+`signer sign --app-version` with a throwaway key:
+
+- a tampered archive, a signature from another key and an older package
+  served under the newer name were each refused, with the install untouched;
+- a host one version behind was updated, restarted by systemd and answered
+  again;
+- a rerun said up to date;
+- a downgrade was refused without `--version` and done with it;
+- no daemon gave the no-daemon error;
+- one request to the real github.com `latest.json` over HTTPS worked with
+  the system trust roots.
+
+### Not verified / limits
+
+- No real release carries a host package yet, so no real package was
+  downloaded from GitHub.
+- macOS (launchd) was not run.
+- The repair of an interrupted rename is covered by unit tests only
+  (`guard.rs`, `install_tests.rs`), not by a live crash. A host started by
+  hand was not run live; its exit status 3 comes from the code path for "no
+  daemon came back", which no test here exercises end to end.
+- Not built: updating from the client (parked), Windows hosts, automatic
+  rollback of an interrupted update and a local-file install mode.
 
 ## Child issues
 

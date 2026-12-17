@@ -500,6 +500,9 @@ will tell you:
     │                                #   `--identifier`/`--data-dir` or `SKEIND_IDENTIFIER`/`SKEIND_DATA_DIR`; skein-client is a normal dependency
     │                                #   Since #978 optional `--listen <addr:port>` (flag only; net.rs binds it and the TLS key before the
     │                                #   daemon is built); without it `skeind pair` is refused `not_listening`. The app never passes it
+    │                                #   Since #994 `skeind update [--version X]` (update/: key, verify, version, package, fetch, unpack,
+    │                                #   guard, install, probe, messages, run; a signed download, then binary renamed last, then `stop`; exit 3 = installed, no daemon back); see docs/skeind-p3-design.md,
+    │                                #   "Slice 19 as built (#994)"
     ├── crates/skein-tray/           # The tray-icon helper (#799, D4): a `clientKind: tray` client of
     │                                #   skeind with no capabilities, its own binary `skein-tray`.
     │                                #   Pure lib modules (args, link, menu, state) plus session.rs
@@ -1011,7 +1014,7 @@ will tell you:
     │   ├── backlog.md               # Parked ideas (read before adding to any plan)
     │   ├── remote-harness.md        # The `remote` harness kind (#568): ssh + tmux, no daemon;
     │   │                            #   what works, what is lost. Argv builder: harness_argv/remote.rs in skein-daemon (#730)
-    │   ├── skeind-host.md           # Host setup for a headless skeind (#993): package, login, systemd/launchd
+    │   ├── skeind-host.md           # Host setup for a headless skeind (#993): package, login, systemd/launchd, `skeind update` (#994) and the manual fallback
     │   ├── structured-harness-recon.md # Recon (#935): ACP as a structured harness front-end per kind,
     │   │                            #   and A2A as an opt-in gateway on skeind. Research; #937 built the claude part (see docs/structured-mode.md)
     │   ├── structured-mode.md       # Structured mode for claude (#937): prerequisites, switching, how it

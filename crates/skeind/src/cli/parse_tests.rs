@@ -233,10 +233,41 @@ fn parse_expiry_overflow_is_too_large() {
 }
 
 #[test]
-fn only_pair_and_devices_are_subcommands() {
+fn only_the_host_commands_are_subcommands() {
     assert!(is_subcommand("pair"));
     assert!(is_subcommand("devices"));
+    assert!(is_subcommand("update"));
     for other in ["", "Pair", "device", "revoke", "--pair", "--identifier"] {
         assert!(!is_subcommand(other), "{other}");
     }
+}
+
+#[test]
+fn update_with_and_without_a_version() {
+    assert_eq!(
+        inv("update", &ID, &[]).action,
+        Action::Update { version: None }
+    );
+    let mut args = vec!["--version", "v1.2.3"];
+    args.extend(ID);
+    let i = inv("update", &args, &[]);
+    assert_eq!(i.conn, conn());
+    assert_eq!(
+        i.action,
+        Action::Update {
+            version: Some("v1.2.3".to_owned())
+        }
+    );
+}
+
+#[test]
+fn update_takes_the_host_variables_and_no_positionals() {
+    let env = [("SKEIND_IDENTIFIER", "x.y"), ("SKEIND_DATA_DIR", "d")];
+    assert_eq!(inv("update", &[], &env).conn, conn());
+    assert!(run("update", &["extra"], &env).is_err());
+    assert!(run("update", &["--version"], &env).is_err());
+    assert!(run("update", &["--version", "1", "--version", "2"], &env).is_err());
+    assert!(run("update", &["--name", "x"], &env).is_err());
+    assert!(run("pair", &["--version", "1"], &env).is_err());
+    assert!(run("devices", &["--version", "1"], &env).is_err());
 }

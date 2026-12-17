@@ -66,7 +66,7 @@ minisign -Vm skeind-$V-$OS.tar.gz -x skeind.minisig -p skein.pub
 The signature is also bound to the release version: it is made with
 `tauri signer sign --app-version`, which puts the version in the trusted
 comment that the signature covers, so a verifier can check the version too.
-`skeind update` (#994) will rely on it and do this check for you later.
+`skeind update` (section 10) relies on it and does this check for you.
 
 ## 3. Install
 
@@ -80,7 +80,7 @@ tar -xzf skeind-$V-$OS.tar.gz --strip-components=1 -C ~/.local/share/skeind
 prints `0.0.0-dev`).
 
 The unit files stay in `~/.local/share/skeind/units/`. This is for a first
-install; to update a running host, stop the service first (section 10).
+install; to update a running host, use `skeind update` (section 10).
 
 ## 4. Before the service: the login environment
 
@@ -140,7 +140,7 @@ https://code.claude.com/docs/en/troubleshoot-install.
 
 ## 6. The host-command variables (D16)
 
-`skeind pair`, `skeind devices` (and later `skeind update`) find the running
+`skeind pair`, `skeind devices` and `skeind update` find the running
 daemon from flags or environment. Put these in the login profile so they work
 from an SSH shell:
 
@@ -221,10 +221,120 @@ include secrets such as API keys. Filter them, or do not paste them.
 
 ## 10. Updating
 
-Until `skeind update` (#994) ships, update by hand: download and verify the
-new archive (step 2), stop the service, unpack over
-`~/.local/share/skeind` (step 3), and start it again. Never unpack over a
-running binary.
+Run `skeind update` on the host, as the user the daemon runs as. It
+downloads the release package, checks its signature, replaces the program
+and asks the running daemon to stop, so the service manager starts the new
+binary.
+
+```sh
+~/.local/share/skeind/skeind update                    # the newest release
+~/.local/share/skeind/skeind update --version 0.2.1    # a given release
+```
+
+`--version` takes the version with or without a leading `v`. Without it the
+command reads the `version` in the newest release's `latest.json`, the same
+manifest the app updater uses (it skips prereleases).
+
+It finds the daemon like `skeind pair` does: `--identifier` and `--data-dir`,
+or `SKEIND_IDENTIFIER` and `SKEIND_DATA_DIR` (section 6). The guide's units use
+`com.timeloop-vault.skein.host` and `~/.local/state/skeind`. If no daemon is
+running for those values, it says "no daemon found for identifier ... and
+data dir ..." and does nothing else.
+
+What it does, in order:
+
+1. Connects to the running daemon.
+2. Finds its install directory and takes an exclusive lock on
+   `.update.lock` there. A second `skeind update` at the same time stops with
+   "another skeind update is running here". The lock file stays on disk.
+3. Repairs an interrupted earlier run (see below), then checks the host:
+   Linux x86_64 or macOS arm64, a build that carries the update key, and a
+   binary inside a host package install (`harness-config` and `units` beside
+   it). The copy bundled with the desktop app refuses.
+4. Picks the version, with the installed binary (the one running the command)
+   as the baseline, not the running daemon. The same version without
+   `--version` prints "is up to date" and changes nothing. If the daemon runs
+   another build than the installed binary, it says so instead: "skeind X is
+   installed but the running daemon is Y; restart the service to finish". A
+   newest release older than the installed binary is refused unless
+   `--version` names it. An explicit `--version` may reinstall or downgrade.
+5. Downloads the `.sig` and the archive from the GitHub release into memory
+   (16 KiB and 256 MiB caps, HTTPS only). Redirects are followed up to 10
+   hops, and a hop to plain http is refused unless it goes to loopback.
+6. Verifies the signature against the key built into `skeind`. The signed
+   comment must name this archive and this version, so an older package
+   cannot be served in place of a newer one. Nothing is written to the install
+   directory before this passes.
+7. Unpacks into `.update-staging/` inside the install directory, and refuses
+   any path outside the package, `..`, absolute paths and links.
+8. Runs the staged binary once as `skeind --version`. Its output must contain
+   the target version as a whole token.
+9. Replaces `harness-config/` and `units/`, then `skeind` last, each by
+   rename. The binary is never missing. A failure puts the directories back.
+   If the rollback itself fails, the error ends with "the install may be
+   inconsistent; run skeind update again".
+10. Sends the daemon `stop`, then waits up to 60 s for a new daemon.
+
+How the run ends after the stop:
+
+- A daemon comes back at the target version: "skeind X is running", exit 0.
+- A daemon comes back at another version: an error naming both, exit 1.
+  Check the service manager's unit.
+- The stop request fails: an error saying the new version is installed and
+  that restarting the service finishes the update, exit 1.
+- No daemon comes back within 60 s: it prints "skeind X is installed, but no
+  daemon came back within 60 s; if no service manager runs skeind here, start
+  it yourself" and exits with status 3. A script can tell this from a failed
+  update (status 1). A host started by hand always ends this way and must be
+  started again.
+
+Running harnesses on the host stop; conversations resume. The installed unit
+(`~/.config/systemd/user/skeind.service` or the plist in
+`~/Library/LaunchAgents/`) is not touched, only the templates in `units/`. If
+you want a changed template, redo the `sed` from section 7 or 8.
+
+The service manager restarts the daemon (systemd `Restart=always`, launchd
+`KeepAlive`).
+
+The host needs HTTPS to github.com, the system CA bundle (`ca-certificates`
+on Linux) and write access to the install directory.
+
+An app update that bumps the protocol leaves the host as "needs update" until
+it is updated.
+
+### An internal mirror
+
+`SKEIND_UPDATE_URL` replaces the release base URL. Use it to update from an
+internal mirror. The URL must be https, or http on loopback only. The
+signature check still applies with the built-in key, so a mirror cannot
+install anything unsigned or renamed. But the mirror serves `latest.json`,
+which is not signed, so it chooses which signed release is offered as the
+newest. A downgrade is still refused without `--version`.
+
+### An interrupted update
+
+The two directories are swapped before the binary. If the host loses power
+(or the process is killed) between those steps, it is left with the old
+`skeind` beside the new `harness-config` and `units`. The old daemon still
+starts, but until you rerun the update, a harness it starts reads the newer
+bundle. Run `skeind update` again to finish the update. A directory left
+missing with its `.old` beside it is renamed back by the repair at the start
+of that run (after the lock, before the layout check). There is no automatic
+rollback to the old directories.
+
+### Manual fallback (a stranded host)
+
+Use this when `skeind update` cannot work:
+
+- the host has no route to GitHub;
+- there is no service manager to restart it;
+- the signing key was rotated, so the embedded key no longer matches;
+- the installed binary is too old or too broken to update itself;
+- the platform is not supported by the command.
+
+Download and verify the archive per section 2, on a machine that can, and
+copy it to the host. Then stop the service, unpack and start it. Never unpack
+over a running binary.
 
 ```sh
 # Linux
@@ -238,8 +348,9 @@ tar -xzf skeind-$V-$OS.tar.gz --strip-components=1 -C ~/.local/share/skeind
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.timeloop-vault.skeind.plist
 ```
 
-Running harnesses on the host stop; conversations resume. An app update that
-bumps the protocol leaves the host as "needs update" until it is updated.
+Check the result with `~/.local/share/skeind/skeind --version`, which prints
+the new version, and see the host shown as connected in the app. Running
+harnesses stop; conversations resume.
 
 ## 11. Uninstall
 
