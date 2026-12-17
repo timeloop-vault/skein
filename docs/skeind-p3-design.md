@@ -1918,9 +1918,242 @@ pairing" and exits 1 like the other refusals.
   connection cap (#979). An open connection of a device revoked afterwards
   stays open until it ends.
 - The client side and key-only pinning (#980).
-- Remote path rules (#982).
 - The app never passes `--listen` when it starts skeind, so only a skeind
   started by hand or by a service listens.
+
+## Slice 7 as built (#982)
+
+A request from a remote origin is now checked against the path scope before
+any handler runs. A local origin is unchanged. `PROTO_VERSION` is still 14:
+no request, reply or frame changed shape; a refused request gets a bare code
+in the ordinary error reply.
+
+### Where it lives
+
+- `skein-daemon` `dispatch/remote_scope/`:
+  - `mod.rs`: `RemoteScope` (the workspace root and the stored room folders),
+    its three checks (`check_scoped`, `check_review`, `check_root`) and
+    `resolve`, the canonical form of a path that may not exist yet.
+  - `claims.rs`: `claims`, the table from a request to the paths and ids it
+    carries and the rule each falls under, and `check_id`. Pure, no disk.
+  - `gate.rs`: `gate`, which reads the claims, checks the ids, loads the scope
+    and checks the paths.
+  - Tests: `tests.rs` (the scope itself, links, filesystem-root rooms),
+    `gate_tests.rs` (the wiring in `dispatch_with`), `family_tests.rs` (one
+    refusal per path-carrying request), `rooms_tests.rs` (room commands,
+    worktrees, stored rooms, the local origin), `review_path_tests.rs` (the
+    review path rule, `request_now`) and `id_tests.rs` (`invalid_id`).
+- `skein-daemon` `workspaces/scope.rs`: `canonical_absolute` and `io_code`,
+  the canonicalize step and its io-to-code mapping. `workspaces/browse.rs`
+  and `remote_scope` both call it, so the folder browser and the gate
+  resolve a path the same way.
+- `skein-daemon` `dispatch/mod.rs`: the one call in `dispatch_with`.
+
+### The gate
+
+`dispatch_with` calls `remote_scope::gate` once, for
+`ConnectionOrigin::Remote` only and before the `match` that hands the request
+to its group. A `Local` origin never enters the module. Each refusal logs one
+`info` line with the device id, the request name and the code.
+
+The claims are read from the request without touching the disk. The ids
+among them (`Claim::Id`) are checked on the spot with `check_id`. A request
+with no path claims returns at once and costs nothing more. One with path
+claims loads the stored room folders (`room_cwds`, sqlite), builds a
+`RemoteScope` from them and the workspace root, and resolves the claims
+(disk IO), in order. The first refusal wins. A database error refuses (the
+error string is the code); there is no scope without the room list.
+
+Where that runs depends on `Dispatcher::yields`. A request that can yield
+does it on the blocking pool. One that cannot yield (git `watchStart`,
+`headWatchStart` and `proposeWorktreePath`, review `discoveryStart`, resume
+`claudeTranscriptStat`, ...) may arrive as a `RequestNow` frame: the network
+transport routes it to `request_now_with` with the `Remote` context and
+`InProcessLink` polls it once. The blocking pool is refused inside that poll,
+so these are checked inline, with no await. Their handlers already do their
+own disk work inline.
+
+```mermaid
+flowchart TD
+    A[request in] --> B{origin Local?}
+    B -- yes --> H[handler]
+    B -- no, Remote --> C{claims}
+    C -- refused outright --> R1[local_only / not_absolute]
+    C -- none --> H
+    C -- some --> I{ids valid?}
+    I -- no --> R3[invalid_id]
+    I -- yes --> D["resolve paths: blocking pool, or inline if the request cannot yield"]
+    D --> E{in scope?}
+    E -- yes --> H
+    E -- no --> R2[refusal code]
+```
+
+Figure: the gate in `dispatch_with`. Renders this section and
+`dispatch/remote_scope/`; the text is authoritative.
+
+1. A local request goes straight to its handler.
+2. A remote request has its claims read. `daemon.stop` is refused
+   `local_only` here, and a room patch whose `cwd` is not a string or null is
+   refused `not_absolute`.
+3. No claims: the handler runs.
+4. Ids that would become file names are checked first (`invalid_id`).
+5. Path claims are resolved against the root and the stored rooms: on the
+   blocking pool for a request that can yield, inline for one that cannot.
+   All in scope: the handler runs. Otherwise the first refusal code is
+   returned.
+
+### Resolution
+
+- A path must be absolute, else `not_absolute`. A stored room folder that is
+  not absolute is skipped; it is never resolved against the daemon's own cwd.
+- An existing path is canonicalized by the OS (`dunce::canonicalize`), so
+  symlinks, Windows junctions and `..` are resolved before the comparison.
+- A path that does not exist is resolved through its deepest existing
+  ancestor: that ancestor is canonicalized and the rest must be plain names
+  appended to it. A `..` anywhere in a path that does not exist is refused
+  `not_found`, because it cannot be told from an escape once a link sits in
+  the middle. A tail with any component other than a plain name is refused
+  `not_found` too.
+- On Windows only, a not-yet-existing tail segment ending in `.` or a space
+  is refused `not_found`: Win32 trims it, so the name compared is not the
+  name used.
+- A dangling link is refused, never read as a plain name: `symlink_metadata`
+  finds it, and the canonicalize then fails with the io code.
+- "Under" is component-wise (`Path::starts_with`), so `/srv/work/ab` is not
+  under `/srv/work/a`.
+- The stored room folders are resolved the same way, so a folder that is gone
+  (an archived room whose worktree was removed) still counts as scope. A room
+  folder that resolves to a filesystem root (`/`, `C:\`, a UNC share root:
+  no final component) is skipped, because it would make the whole disk
+  reachable. The home directory is not skipped, and neither is the workspace
+  root itself.
+- A review file path is not joined to its folder. The gate asks the review
+  handlers' own functions: `relative_key(cwd, path)` (turns `\` into `/`,
+  refuses a path outside the worktree and any `.` or `..` segment), then
+  `abs_path(cwd, key)`, and checks that file under rule 1. A path with no key
+  is `not_relative`; the handlers' `norm(path)` fallback is never reached.
+  `accept` and `reject` hand `path` itself to `abs_path`, so for them the key
+  must also equal `path`.
+- The gap between resolving and using the path is accepted, as in
+  `workspaces::browse`: exploiting it needs write access inside the scope.
+
+### The claims table
+
+Rule 1 means "under a stored room's folder or the workspace root". Rule 2
+means "under the workspace root", and room folders do not count. `claims` is
+exhaustive: every request group is an arm and every group that carries a path
+names each of its variants, so a new request or room command does not compile
+until someone has decided what it claims.
+
+| Request | Rule |
+|---|---|
+| `git` `isRepo`, `inspectFolder`, `repoIdentity`, `headBranch`, `status`, `diff`, `watchStart`, `headWatchStart` | 1 on `path` |
+| `git` `proposeWorktreePath` | 1 on `repo_path` |
+| `git` `addWorktree` | 2 on `repo_path` and `worktree_path` |
+| `git` `restoreWorktree` | 1 on `repo_path` and `worktree_path` (the folder is stored, reopen needs it) |
+| `git` `watchStop` | none (a watcher id) |
+| `fs` `listDir`, `readFileText`, `readImageBytes`, `writeFileText` | 1 on `path` |
+| `spawnEnv` `listHarnessAgents` | 1 on `cwd` |
+| `spawnEnv`, the rest (settings, previews, CLI versions, defaults) | none (the daemon's own host, D1; no client path) |
+| `resume` `opencodeListSessions`, `hermesClaimSession`, `claudeTranscriptStat` | 1 on `cwd` |
+| `resume` `claudeTranscriptStat`, `claudeSessionExists`, `opencodeSessionExists`, `hermesSessionExists`, `hermesClaimSession` | `invalid_id` check on the session id (`claimed` ids for the claim) and the Hermes `profile` |
+| `harnessEvents` `claudeAttach`, `opencodeAttach` | 1 on `cwd`; id check on `sessionId` (opencode: when present) |
+| `harnessEvents` detach and reattach | none (ids of attached adapters) |
+| `review` `pending`, `discoveryStart` | 1 on `cwd` |
+| `review` `accept` | 1 on `cwd`, and on the review file `path` when given, which must be its own key |
+| `review` `reject` | 1 on `cwd`, and on the review file `path`, which must be its own key |
+| `reviewSurface` `scope`, `setBase`, `signoffStatus`, `setSignoff` | 1 on `cwd` |
+| `reviewSurface` `file`, `imageBytes` | 1 on `cwd`, and on the review file `path` |
+| `reviewSurface` `addThread` | 1 on `cwd`, and on the review file `filePath` of the thread when it is a non-empty string (an element thread has one too; an empty one is stored as it is, no claim) |
+| `reviewSurface`, the rest (`markViewed`, `elementSeen`, `elementThreads`, thread and comment edits, `resolveThread`) | none (the path is only a stored key, never joined or read; the others address stored rows by id, and an element's root comes from the stored room) |
+| `rooms.execute` `CreateRoom` | 2 on `cwd`, `repoRoot` and every harness `cwd` in the record, when present; id check on each harness's `sessionId`, `hermesProfile` and shell claim `sessionId` |
+| `rooms.execute` `RepointRoom` | 2 on `cwd` and on `repoRoot` when present |
+| `rooms.execute` `AddHarness` | 1 on the harness `cwd` when present; the same id checks as `CreateRoom` |
+| `rooms.execute` `PatchRoom` | 2 on `fields.cwd`; absent or null is no claim |
+| `rooms.execute` `PatchHarness` | 1 on `fields.cwd`; absent or null is no claim; id check on `fields.hermesProfile` when a string (`sessionId` is refused by the handler) |
+| `rooms.execute` `SetShellClaim` | id check on `sessionId` |
+| `rooms.execute`, the other commands | none (rooms and harnesses by id, no folder) |
+| `rooms` `load`, `flush`, `list`, `recheckGate`, `confirmSameRepo` | none (stored rooms, no client path) |
+| `daemon.stop` | refused `local_only` |
+| `daemon` `status`, `perfSpans` | none |
+| `workspaces` | none (the group checks its own root, #981) |
+| `devices` | none (the group checks its own origin, #977) |
+| `harnessArgv` | none (string work on the records given; no disk) |
+| `hermesProfile` `entryPreview`, `inject` | id check on `profile` (a directory under the daemon's own home) |
+| `hermesActions` `attach` | id check on `sessionId` and `hermesProfile` |
+| `phase`, `delivery`, `pty`, `harnessLog`, `todos`, `agentApi`, `design`, `planUsage`, `structured` | none (ids, flags, text and option values) |
+| `runner` `sessionReport` | id check on `report.sessionId` when a string (capture, replace) |
+| `runner`, the rest | none (ids; the spawn uses the stored record's folder, which the room commands above scoped when it was written; `envProfile` names a settings profile, never a path) |
+
+`check_id` refuses an id that is empty, is `.` or `..`, or contains `/`, `\`,
+`:` or a NUL: one plain file name. A Claude session id is joined into
+`<home>/.claude/projects/<dir>/<sid>.jsonl` unsanitised by the harness
+crate, so without the check `claudeAttach` would tail any `*.jsonl` and
+`claudeSessionExists` would be a file-exists oracle. Ids that only key a
+database row (harness, room and PTY ids, the `pending` harness ids of
+`hermesClaimSession`) carry no claim. The opencode and `claimed` ids are
+checked although they only match rows: it is cheap. `elementSeen`'s and an
+element thread's source file reach the disk only through the handler's own
+`resolve_under`, and only to read a line whose digest the daemon served.
+
+Rule 3 for `devices.openPairing` is the slice 2 refusal, not repeated here.
+
+### Refusal codes
+
+All are bare codes in the ordinary error reply. The first claim that fails
+decides.
+
+| Code | When |
+|---|---|
+| `local_only` | `daemon.stop` from a remote origin. |
+| `not_absolute` | A claimed path is not absolute; also a room patch whose `cwd` is neither a string nor null. |
+| `not_relative` | A review path (the review and reviewSurface `path`, a thread's `filePath`) that `relative_key` does not accept (outside the worktree, a `..` segment), or, for `accept` and `reject`, that is not its own key (a `\`, an absolute path). |
+| `invalid_id` | An id that would become a file name is `.`, `..`, or contains `/`, `\`, `:` or a NUL. An empty id is left to the handler. |
+| `no_workspace_root` | Rule 2 with no workspace root configured; rule 1 with no root when the path is under no room. |
+| `outside_workspace_root` | Rule 2, the path resolves outside the root. |
+| `outside_remote_scope` | Rule 1 with a root configured, the path is under no room and not under the root. |
+| `not_found` | The path or its ancestors cannot be found, a dangling link, a `..` in a path that does not exist, or a non-name component in the tail. |
+| `not_a_directory`, `permission_denied`, `unreadable` | The io failure while resolving (`workspaces::scope::io_code`), and any database error from the room list as its own message. |
+
+### Differences from the sections above
+
+- Rule 1's list does not name git `isRepo` and `headBranch`; both are
+  checked, since they read a client path.
+- Rule 2 names `CreateRoom` and `RepointRoom`. The harness `cwd`s inside the
+  `CreateRoom` record are checked under rule 2 too, and `AddHarness`'s harness
+  `cwd` and `PatchRoom`'s and `PatchHarness`'s `cwd` are checked, because a
+  patch or a new harness could otherwise set a folder those commands refuse.
+  `AddWorktree`'s two paths are rule 2, as the design says; `restoreWorktree`
+  is rule 1.
+- The test list says "a nonexistent path". It is not refused outright: it
+  resolves through its deepest existing ancestor, because a new worktree
+  folder and a new file do not exist yet. It is refused only for a `..` in
+  it, a dangling link, or when no ancestor exists.
+- The review and reviewSurface `path` fields are relative to `cwd`. They are
+  not joined to it: the gate asks the handlers' own `relative_key` and
+  `abs_path` (see Resolution), so it names the file the handler will use. One
+  with no key is refused `not_relative`, also a `../` path to an existing file.
+- The design says every stored room's folder is in scope. A room folder that
+  is a filesystem root is not: it would widen the scope to the whole disk.
+- A stored room folder that is gone still counts as scope, and a stored
+  folder that is not absolute is ignored.
+- fs requests still pass `ensure_room_scope` in their handlers (room folders
+  only, no workspace root), so for fs a remote origin gets the narrower of
+  the two checks.
+- Rule 3's `daemon.stop` refusal is `local_only`, the code `devices.openPairing`
+  uses.
+
+### Left for later
+
+- Nothing in the claims table is checked against what a handler does with the
+  path later: the gap between resolve and use stays (above).
+- Spawn settings are unrestricted by D1. Through them a remote client can
+  point the Hermes root elsewhere and then call `hermesProfile.inject`, which
+  writes outside the scope.
+- `harnessEvents.opencodeAttach` `port` makes the daemon connect to a
+  localhost port the client chooses.
+- The same unsanitised session id exists for a local origin, in
+  `skein-harness`; #1008 covers it.
 
 ## Child issues
 
