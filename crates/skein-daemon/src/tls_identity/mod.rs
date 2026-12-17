@@ -302,6 +302,10 @@ fn create_private_file(path: &Path) -> io::Result<File> {
 }
 
 #[cfg(unix)]
+#[allow(
+    clippy::verbose_bit_mask,
+    reason = "the octal mask reads as the group and other permission bits; trailing_zeros would hide that"
+)]
 fn ensure_owner_only(path: &Path) -> io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
     let mode = fs::metadata(path)?.permissions().mode();
