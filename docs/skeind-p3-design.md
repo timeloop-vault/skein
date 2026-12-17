@@ -950,10 +950,9 @@ command carry `daemonId` (null until the local daemon's first hello) and
 a top-level `daemon` would collide with it. Every other event uses
 `daemon` as written above.
 
-**Left to later slices.** #986: the frontend keys `(daemonId, id)`, the
-per-daemon seq watermarks in `roomsProjection.ts` and the phase mirror
-(the webview still has one watermark and passes no `daemon`). #987:
-configuring remote hosts, which is what calls `add_remote`.
+**Left to later slices.** #987: configuring remote hosts, which is what
+calls `add_remote`. The webview's side of #985 (keys, per-daemon
+watermarks, `daemon` on every room-bound command) is slice 11, below.
 
 ```mermaid
 flowchart LR
@@ -982,6 +981,87 @@ back tagged with the daemon id; a daemon's client call goes to the
 webview with its `daemon` and the answer returns to the daemon that
 asked. The remote supervisor is drawn for the design; nothing creates one
 yet.
+
+**Slice 11 as built (#986).** The frontend of the section below exists.
+Only the local daemon is configured, so every key still names it.
+
+- `daemonKeys.ts`: branded `DaemonId`, `RoomKey` and `HarnessKey`; the
+  runtime form is `<daemonId>/<id>`. `splitRoomKey`, `daemonOfRoom` and
+  friends take a key apart, `parseRoomKey` / `parseHarnessKey` check a
+  value read from storage or another window, and `harnessKeyOfEvent`
+  builds the key an event names (null, with one warning, when it names no
+  daemon). `roomKeys.ts` converts between `WireRoom` / `WireHarness` (what
+  the daemon sends and commands send back) and the client `Room` /
+  `Harness`: those keep the bare wire `id` and gain `key` (a Room also
+  `daemon`). A key never reaches the daemon. `localDaemon.ts` remembers
+  the local daemon's id from the first `daemon-state` that carries it;
+  `resolveLocalDaemonId.ts` asks the shell for it at boot.
+- `roomsProjection.ts`: one slot per daemon, each with its own hydrating
+  flag, queue and seq watermark. `begin(daemon)` resets that daemon only;
+  events queue only between its `begin` and `finish`, and an event from a
+  daemon with no slot (never begun) is dropped, because its later load is
+  taken after its own `begin` and covers it. An event is read by its top-level
+  `daemon`; one with none is dropped with a warning. `roomChanges.ts`
+  applies changes to that daemon's rooms only. `phaseMirror.ts` and
+  `mailHeldMirror.ts` follow the same rule: records and seqs are per
+  key, a snapshot prunes only its own daemon's keys, and an untagged
+  event is dropped.
+- Commands: every command that acts on a room, a harness or a room's
+  folder passes `daemon`, with the bare ids. The daemon-global commands
+  (settings, plan usage, the boot snapshots, `db_load_rooms`,
+  `rooms_flush`, global todos, CLI versions) and the New-room dialog's
+  folder checks still go to the local daemon. A new room is created on
+  `createTargetDaemon` (`roomCreateTarget.ts`): the active room's daemon,
+  else the local one, until the host picker (#990).
+- The strip: the group key is `<daemon>/<normalized repoRoot>`
+  (`roomSegments.ts`), and `roomDrop.ts` refuses a drop across daemons.
+- Notifications: toast and OS notification targets carry the daemon
+  (`osNotifyClick.ts`, `os_notify.rs`). The Windows toast argument is
+  `skein-notify:<daemon>:<room>:<harness>` (`skein-winnotify`
+  `launch.rs`); the old two-id form still parses and resolves to the
+  local daemon.
+- Prefs: `lastActiveRoom`, `designPicks`, `rightPaneTabs`, `dockedDesign`
+  and the `liveContext:layout:<key>` items hold keys.
+  `prefsKeyMigration.ts` rewrites bare ids to local keys at main-window
+  boot, before the first render (`main.tsx`).
+- Links: `room_url` / `harness_url` (`agent_api/links.rs`) always emit
+  `?daemon=<id>`, then `&harness=`. The app's `OpenTarget::Jump`
+  (`open_request/`) carries `daemon`: the link's, else the local daemon's
+  id, unchecked in Rust. The frontend builds the key and resolves by it.
+
+**Deviation: the migration.** The design says "migrate once". The code has
+no done-marker: each entry is decided on its own. An entry that already
+parses as a key is left alone, a bare one is rewritten, and when both a
+bare entry and its keyed form exist the keyed one wins and the bare one
+is removed. A repeat run changes nothing. When the local daemon's id is
+not known at boot the migration is skipped and the next boot catches up.
+
+**Left for later.** Global todos store bare ids with no daemon. Hosts and
+pairing are #987, the strip grouped by host #988, the host picker and
+folder browser #990, the preview tunnel #992.
+
+```mermaid
+flowchart LR
+  E["Event with daemon"] --> K["Build key from daemon and id"]
+  K --> WM["Per-daemon watermark and queue"]
+  WM --> ST["Store keyed by RoomKey, HarnessKey"]
+  ST --> UI["UI"]
+  UI -->|"action on a key"| SP["Split key"]
+  SP -->|"daemon, bare id"| FW["Forwarder command"]
+  FW -->|"link of that daemon"| D["Daemon"]
+  D -->|"event, tagged"| E
+```
+
+Figure 5: Keys in the webview. Renders "Slice 11 as built (#986)" and the
+frontend side of "The client with N daemons"; the text is authoritative
+(non-normative). Steps: (1) a daemon event arrives with its top-level
+`daemon` (an untagged one is dropped); (2) the key `<daemon>/<id>` is
+built; (3) the event is checked against that daemon's own watermark, or
+queued while that daemon loads (dropped when it has no slot); (4) the store holds the record under its
+`RoomKey` or `HarnessKey`; (5) the UI renders from the store; (6) a UI
+action carries a key, which is split into `daemon` and the bare id; (7)
+the forwarder command takes both and the app sends it over that daemon's
+link; (8) the daemon's answer returns as the next tagged event.
 
 **Frontend side.** Rooms and harnesses are keyed by `(daemonId, id)`
 everywhere, through branded TypeScript key types (`RoomKey`,
