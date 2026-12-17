@@ -1,7 +1,8 @@
 import { memo, type PointerEvent as ReactPointerEvent, useEffect, useRef } from "react";
 import { useWorkingBackgroundTaskCount } from "./backgroundTasks.ts";
 import { HarnessPicker } from "./components.tsx";
-import type { DeviceChangeHandler } from "./DesignHarnessBody.tsx";
+import type { DeviceChangeHandler, EntryChangeHandler } from "./DesignHarnessBody.tsx";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import type { DockedDesign } from "./designDock.ts";
 import { HarnessActionsMenu } from "./HarnessActionsMenu.tsx";
@@ -36,13 +37,13 @@ import "./HarnessColumn.css";
 // repo group's top-level tab, which folds over all its rooms' harnesses.
 
 export const LiveStatusBarChip = ({ harness, room }: { harness: Harness; room: Room }) => {
-	const activity = useHarnessActivity(harness.id);
+	const activity = useHarnessActivity(harness.key);
 	// #277: reactively needed so "delegating · N agents" updates live
 	// as subagents start/finish, not just on the next unrelated
 	// harnessActivity emit.
-	const workingCount = useWorkingSubagentCount(harness.id);
+	const workingCount = useWorkingSubagentCount(harness.key);
 	// #447: background tasks join the same label.
-	const taskCount = useWorkingBackgroundTaskCount(harness.id);
+	const taskCount = useWorkingBackgroundTaskCount(harness.key);
 	// Dot color uses effectiveStatus so a waiting-but-acknowledged
 	// harness renders grey (no pulse) in the bottom bar. The TEXT
 	// keeps the underlying phase via activityToStatus — telling the
@@ -61,7 +62,7 @@ export const LiveStatusBarChip = ({ harness, room }: { harness: Harness; room: R
 	);
 	// #913: the room's reported status, appended to the text only. The dot
 	// and its class stay the live phase; a report is never a verified fact.
-	const report = useReportedFor(room, harness.id);
+	const report = useReportedFor(room, harness.key);
 	return (
 		<span className="seg">
 			<span className={`dot-tiny st-${dotStatus}`} />
@@ -73,7 +74,7 @@ export const LiveStatusBarChip = ({ harness, room }: { harness: Harness; room: R
 // #248: which agent the active harness is on, worded by `agentLabel` so
 // an opencode harness says "started as" rather than claiming to know.
 export const AgentStatusBarSeg = ({ harness }: { harness: Harness }) => {
-	const label = agentLabel(harness, useObservedAgent(harness.id));
+	const label = agentLabel(harness, useObservedAgent(harness.key));
 	const version = opencodeVersionLabel(harness); // #675
 	if (!label && !version) return null;
 	return (
@@ -102,7 +103,7 @@ export interface HarnessDrag {
 	// #271: pointer-based drag start, scoped to this room by the caller
 	// (App.tsx curries roomId in); the rest — move/up/cancel — doesn't
 	// need per-tab identity, so it's a single shared handler set.
-	onPointerDown: (e: ReactPointerEvent<HTMLDivElement>, roomId: string, harnessId: string) => void;
+	onPointerDown: (e: ReactPointerEvent<HTMLDivElement>, room: RoomKey, harnessId: string) => void;
 	onPointerMove: (e: ReactPointerEvent<HTMLDivElement>) => void;
 	onPointerUp: (e: ReactPointerEvent<HTMLDivElement>) => void;
 	onPointerCancel: (e: ReactPointerEvent<HTMLDivElement>) => void;
@@ -128,13 +129,13 @@ export interface HarnessColumnProps {
 	/** Settings' per-kind default agents (#248), for the picker. */
 	defaultAgents: DefaultAgents;
 	onPick: (kind: HarnessKind, agent?: string, remote?: RemoteInput, hermesProfile?: string) => void;
-	onAddHarness: (roomId: string) => void;
+	onAddHarness: (room: RoomKey) => void;
 	onCancelPick: () => void;
-	onSwitchHarness: (roomId: string, harnessId: string) => void;
-	onCloseHarness: (roomId: string, harnessId: string) => void;
-	onRenameHarness: (roomId: string, harnessId: string, name: string) => void;
-	onHarnessShellRequest: (roomId: string, harnessId: string, argv: string[]) => void;
-	onDesignEntryChange: (roomId: string, harnessId: string, entry: string) => void;
+	onSwitchHarness: (room: RoomKey, harness: HarnessKey) => void;
+	onCloseHarness: (room: RoomKey, harness: HarnessKey) => void;
+	onRenameHarness: (room: RoomKey, harness: HarnessKey, name: string) => void;
+	onHarnessShellRequest: (room: RoomKey, harness: HarnessKey, argv: string[]) => void;
+	onDesignEntryChange: EntryChangeHandler;
 	onDesignDeviceChange: DeviceChangeHandler;
 	dockedDesign: DockedDesign;
 	/** Dock or undock a design harness (#551); room scope bound by the caller. */
@@ -220,7 +221,7 @@ const HarnessColumnImpl = ({
 			    outer row — tablist, `+ harness`, and the meta text — so a
 			    drop anywhere past the last tab resolves to an end-of-strip
 			    gap. See the room strip's own data-drag-strip above. */}
-			<div className="sk-harness-tabs" data-drag-strip="harness" data-drag-room={room.id}>
+			<div className="sk-harness-tabs" data-drag-strip="harness" data-drag-room={room.key}>
 				{/* Scrollable list + PINNED add button: without the split, a
 				    room with many harnesses pushed `+ harness` off-screen at
 				    laptop width (design README — the pinning is load-bearing). */}
@@ -233,15 +234,15 @@ const HarnessColumnImpl = ({
 							onVersionRestart={onRestartHarness}
 							active={shownActiveId(room.activeHarnessId, showPicker) === h.id}
 							closable={room.harnesses.length > 1}
-							onClick={() => onSwitchHarness(room.id, h.id)}
-							onClose={() => onCloseHarness(room.id, h.id)}
-							onRename={(name) => onRenameHarness(room.id, h.id, name)}
+							onClick={() => onSwitchHarness(room.key, h.key)}
+							onClose={() => onCloseHarness(room.key, h.key)}
+							onRename={(name) => onRenameHarness(room.key, h.key, name)}
 							dragging={harnessDrag.draggedHarnessId === h.id}
 							dropSide={harnessDrag.dropTargetHarnessId === h.id ? harnessDrag.dropSide : null}
 							dragKind="harness"
 							dragId={h.id}
-							dragRoomId={room.id}
-							onPointerDown={(e) => harnessDrag.onPointerDown(e, room.id, h.id)}
+							dragRoomId={room.key}
+							onPointerDown={(e) => harnessDrag.onPointerDown(e, room.key, h.id)}
 							onPointerMove={harnessDrag.onPointerMove}
 							onPointerUp={harnessDrag.onPointerUp}
 							onPointerCancel={harnessDrag.onPointerCancel}
@@ -258,11 +259,11 @@ const HarnessColumnImpl = ({
 					onKeyDown={(e) => {
 						if (e.key === "Enter" || e.key === " ") {
 							e.preventDefault();
-							onAddHarness(room.id);
+							onAddHarness(room.key);
 						}
 					}}
 					aria-pressed={showPicker}
-					onClick={() => onAddHarness(room.id)}
+					onClick={() => onAddHarness(room.key)}
 				>
 					+ harness
 				</div>
@@ -297,6 +298,7 @@ const HarnessColumnImpl = ({
 			{showPicker && (
 				<HarnessPicker
 					cwd={room.cwd ?? ""}
+					daemon={room.daemon}
 					defaultAgents={defaultAgents}
 					active={roomActive}
 					onPick={onPick}
@@ -330,8 +332,8 @@ const HarnessColumnImpl = ({
 							fontSize={fontSize}
 							copyOnSelect={copyOnSelect}
 							defaultShell={defaultShell}
-							docked={dockedDesign[h.id] === true}
-							onShellRequest={(argv) => onHarnessShellRequest(room.id, h.id, argv)}
+							docked={dockedDesign[h.key] === true}
+							onShellRequest={(argv) => onHarnessShellRequest(room.key, h.key, argv)}
 							onSessionCaptured={(sid) => onOpencodeSessionCaptured(h.id, sid)}
 							onSessionFollowed={(sid) => onOpencodeSessionFollowed(h.id, sid)}
 							opencodeClaim={opencodeShellClaim(h.id)}

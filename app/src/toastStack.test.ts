@@ -1,17 +1,23 @@
 import { describe, expect, it } from "vitest";
+import { asDaemonId, harnessKey, roomKey } from "./daemonKeys.ts";
+import { TEST_DAEMON } from "./testDaemon.ts";
 import {
 	appendToast,
 	coalesceToast,
+	findErrorToast,
 	type NewToast,
 	type ToastEntry,
 	toastRemainingMs,
 } from "./toastStack.ts";
 
+const A = TEST_DAEMON;
+const B = asDaemonId("d-other");
+
 function newToast(id: string, opts: Partial<NewToast> = {}): NewToast {
 	return {
 		id,
-		roomId: "r1",
-		harnessId: "h1",
+		room: roomKey(A, "r1"),
+		harness: harnessKey(A, "h1"),
 		kind: "claude",
 		roomName: "room",
 		harnessName: "harness",
@@ -58,6 +64,35 @@ describe("coalesceToast", () => {
 	it("returns the same array when the index is out of range", () => {
 		const stack = appendToast([], newToast("a"), 1_000);
 		expect(coalesceToast(stack, 5, { detail: "x" })).toBe(stack);
+	});
+});
+
+describe("findErrorToast", () => {
+	const errorOn = (id: string, daemon: typeof A) =>
+		newToast(id, {
+			state: "error",
+			room: roomKey(daemon, "r1"),
+			harness: harnessKey(daemon, "h1"),
+		});
+
+	it("finds the live error toast of the same harness on the same daemon", () => {
+		let stack: ToastEntry[] = [];
+		stack = appendToast(stack, errorOn("a", A), 1_000);
+		expect(findErrorToast(stack, harnessKey(A, "h1"))).toBe(0);
+	});
+
+	it("does not merge two daemons' toasts for the same room and harness ids", () => {
+		let stack: ToastEntry[] = [];
+		stack = appendToast(stack, errorOn("a", A), 1_000);
+		expect(findErrorToast(stack, harnessKey(B, "h1"))).toBe(-1);
+		stack = appendToast(stack, errorOn("b", B), 1_000);
+		expect(findErrorToast(stack, harnessKey(B, "h1"))).toBe(1);
+		expect(findErrorToast(stack, harnessKey(A, "h1"))).toBe(0);
+	});
+
+	it("ignores non-error toasts", () => {
+		const stack = appendToast([], newToast("a"), 1_000);
+		expect(findErrorToast(stack, harnessKey(A, "h1"))).toBe(-1);
 	});
 });
 

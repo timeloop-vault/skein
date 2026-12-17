@@ -20,21 +20,24 @@ import { listen } from "@tauri-apps/api/event";
 import type { MutableRefObject } from "react";
 import { useCallback, useEffect, useRef } from "react";
 import { confirmDialog } from "./confirmDialog.ts";
+import type { RoomKey } from "./daemonKeys.ts";
+import { localDaemonId } from "./localDaemon.ts";
 import { decideOpen, linkNoticeToast, type OpenTarget } from "./openRequest.ts";
-import { type JumpDeps, jumpToRoom } from "./osNotifyClick.ts";
+import { jumpToKeys, type KeyedJumpDeps } from "./osNotifyClick.ts";
 import { setOpenTargetHandler } from "./ownLinkOpen.ts";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 import type { NewToast } from "./toastStack.ts";
 import type { Room } from "./types.ts";
 
 export function useOpenRequests(
 	roomsRef: MutableRefObject<Room[]>,
-	activeRoomIdRef: MutableRefObject<string>,
-	unarchiveRoomRef: MutableRefObject<(id: string) => Promise<void>>,
+	activeRoomIdRef: MutableRefObject<ActiveRoomKey>,
+	unarchiveRoomRef: MutableRefObject<(room: RoomKey) => Promise<void>>,
 	openNewRoom: () => Promise<void>,
 	openNewRoomAt: (folder: string) => void,
 	loaded: boolean,
 	loadedRef: MutableRefObject<boolean>,
-	jumpDeps: JumpDeps,
+	jumpDeps: KeyedJumpDeps,
 	pushToast: (entry: NewToast) => void,
 ) {
 	const jumpDepsRef = useRef(jumpDeps);
@@ -52,15 +55,22 @@ export function useOpenRequests(
 	// below and a clicked own-scheme terminal link (#821, ownLinkOpen.ts).
 	// biome-ignore lint/correctness/useExhaustiveDependencies: roomsRef/activeRoomIdRef/unarchiveRoomRef come from useRoomsStore (#19) — refs, stable across renders, but biome can't prove that through a destructured custom-hook return.
 	const actOnOpenTarget = useCallback(async (target: OpenTarget) => {
-		const action = decideOpen(target, roomsRef.current, activeRoomIdRef.current || null);
+		const action = decideOpen(
+			target,
+			roomsRef.current,
+			activeRoomIdRef.current || null,
+			localDaemonId(),
+		);
 		switch (action.kind) {
 			case "focus":
-				await unarchiveRoomRef.current(action.roomId);
+				await unarchiveRoomRef.current(action.room);
 				return;
 			case "jump": {
-				const room = roomsRef.current.find((r) => r.id === action.roomId);
+				const room = roomsRef.current.find((r) => r.key === action.room);
 				// A room link: the same jump an OS-notification click makes.
-				if (action.notice !== "roomGone") jumpToRoom(jumpDepsRef.current, action);
+				if (action.notice !== "roomGone" && action.room !== null) {
+					jumpToKeys(jumpDepsRef.current, { room: action.room, harness: action.harness });
+				}
 				if (action.notice !== null) {
 					pushToastRef.current(linkNoticeToast(action.notice, room, Date.now(), Math.random()));
 				}

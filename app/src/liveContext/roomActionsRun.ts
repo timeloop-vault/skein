@@ -5,9 +5,10 @@
 // once cancelled, so a stale run (StrictMode's first mount) can't mark the
 // next run's backfill as already seen (#740).
 
+import { type DaemonId, type RoomKey, splitRoomKey } from "../daemonKeys.ts";
 import { span } from "../perfTelemetry.ts";
 import { applyRows, emptyRows, type RowsState } from "./roomRows.ts";
-import type { HarnessAction } from "./store.ts";
+import type { HarnessAction, LiveHarnessAction } from "./store.ts";
 
 interface Ref<T> {
 	current: T;
@@ -26,18 +27,19 @@ export interface RoomActionsRefs {
 }
 
 export interface RoomActionsIo {
-	listen: (handler: (event: { payload: HarnessAction }) => void) => Promise<() => void>;
-	fetchBackfill: (roomId: string) => Promise<HarnessAction[]>;
+	listen: (handler: (event: { payload: LiveHarnessAction }) => void) => Promise<() => void>;
+	fetchBackfill: (daemon: DaemonId, roomId: string) => Promise<HarnessAction[]>;
 	setView: (state: RowsState) => void;
 	setLoading: (loading: boolean) => void;
 }
 
 /// Starts a run; the returned function is the effect cleanup.
 export function startRoomActionsRun(
-	roomId: string,
+	room: RoomKey,
 	refs: RoomActionsRefs,
 	io: RoomActionsIo,
 ): () => void {
+	const { daemon, roomId } = splitRoomKey(room);
 	const { stateRef, pendingRef, visibleRef, deriveRef, flushRef, idsRef, liveIdsRef, lastLiveRef } =
 		refs;
 	let cancelled = false;
@@ -82,7 +84,13 @@ export function startRoomActionsRun(
 		span("liveContext.apply", () => {
 			if (cancelled) return;
 			const a = event.payload;
-			if (a.roomId !== roomId || ids.has(a.id)) return;
+			// A live row names its daemon (#986); one without is not matched by
+			// room id alone, since two daemons can hold the same id.
+			if (typeof a.daemon !== "string" || a.daemon === "") {
+				console.warn("[skein] harness-action event without a daemon dropped");
+				return;
+			}
+			if (a.daemon !== daemon || a.roomId !== roomId || ids.has(a.id)) return;
 			ids.add(a.id);
 			liveIds.add(a.id);
 			lastLiveRef.current = Date.now();
@@ -91,7 +99,7 @@ export function startRoomActionsRun(
 	);
 
 	void io
-		.fetchBackfill(roomId)
+		.fetchBackfill(daemon, roomId)
 		.then((rows) => {
 			if (cancelled) return;
 			const fresh = rows.filter((a) => !ids.has(a.id));

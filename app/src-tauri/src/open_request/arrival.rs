@@ -19,7 +19,8 @@ pub(super) fn deliver(app: &AppHandle, pending: Option<Pending>) {
             Pending::Room {
                 room_id,
                 harness_id,
-            } => set_pending_room(room_id, harness_id),
+                daemon_id,
+            } => set_pending_room(room_id, harness_id, daemon_id),
         }
         if let Err(e) = app.emit(OPEN_REQUEST_EVENT, ()) {
             tracing::warn!(error = %e, "open request: poke failed");
@@ -34,11 +35,13 @@ pub(super) fn deliver_link(app: &AppHandle, url: &Url, schemes: &[String]) {
         Some(LinkAction::Room {
             room_id,
             harness_id,
+            daemon_id,
         }) => deliver(
             app,
             Some(Pending::Room {
                 room_id,
                 harness_id,
+                daemon_id,
             }),
         ),
         None => tracing::warn!(%url, "open request: ignoring a link Skein does not handle"),

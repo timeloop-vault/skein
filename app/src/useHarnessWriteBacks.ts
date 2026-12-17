@@ -11,37 +11,38 @@
 // #758: `shellClaim` is daemon-owned too: `setShellClaim` / `releaseShellClaim`
 // intents, the record comes back on rooms-changed (no optimistic write).
 
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import { reportHarnessSession, type SessionReport } from "./harnessSessionReport.ts";
 import { noteReported, settleReported } from "./reportedSessions.ts";
 import { requestReleaseShellClaim, requestSetShellClaim } from "./roomCommands.ts";
 
-const report = (roomId: string, harnessId: string, what: SessionReport) => {
+const report = (room: RoomKey, harness: HarnessKey, what: SessionReport) => {
 	// #755: remember the id until the record shows it (reportedSessions.ts).
 	const id = what.mode === "clear" ? null : what.sessionId;
-	if (id !== null) noteReported(harnessId, id);
-	reportHarnessSession(roomId, harnessId, what).then(
+	if (id !== null) noteReported(harness, id);
+	reportHarnessSession(room, harness, what).then(
 		(changed) => {
-			if (id !== null) settleReported(harnessId, id, changed);
+			if (id !== null) settleReported(harness, id, changed);
 		},
 		(err: unknown) => {
-			if (id !== null) settleReported(harnessId, id, false);
-			console.error(`[skein] harness_session_report (${what.mode}) failed for ${harnessId}`, err);
+			if (id !== null) settleReported(harness, id, false);
+			console.error(`[skein] harness_session_report (${what.mode}) failed for ${harness}`, err);
 		},
 	);
 };
 
 /** Runs from event listeners: a rejection (including `not_in_shell`, expected
  *  when the harness left its shell first) is logged, never thrown. */
-export const logClaimFailure = (what: string, harnessId: string, err: unknown): void => {
-	console.warn(`[skein] ${what} failed for ${harnessId}`, err);
+export const logClaimFailure = (what: string, harness: HarnessKey, err: unknown): void => {
+	console.warn(`[skein] ${what} failed for ${harness}`, err);
 };
 
 export function useHarnessWriteBacks() {
 	// Report a harness's session id after phase 2b's async capture finds the
 	// new opencode row. First writer wins, and the daemon decides which one
 	// that was, so both creation paths and the SSE adapter can all report.
-	const setHarnessSessionId = (targetRoomId: string, harnessId: string, captured: string) => {
-		report(targetRoomId, harnessId, { mode: "capture", sessionId: captured });
+	const setHarnessSessionId = (room: RoomKey, harness: HarnessKey, captured: string) => {
+		report(room, harness, { mode: "capture", sessionId: captured });
 	};
 
 	// #116 step two: report that the conversation moved onto a new id after
@@ -57,33 +58,33 @@ export function useHarnessWriteBacks() {
 	// PTY; the daemon (harness_argv/) rebuilds the argv from `sessionId` on
 	// the next boot/reopen, which is what makes the new conversation the
 	// one resumed.
-	const replaceHarnessSessionId = (targetRoomId: string, harnessId: string, sessionId: string) => {
-		report(targetRoomId, harnessId, { mode: "replace", sessionId });
+	const replaceHarnessSessionId = (room: RoomKey, harness: HarnessKey, sessionId: string) => {
+		report(room, harness, { mode: "replace", sessionId });
 	};
 
 	// #520: persist the post-exit-shell claim so a restart can resume it;
 	// release removes it again. #758: the daemon sets the claim and the session
 	// id it names in one write, so there is no separate session report.
 	const setHarnessShellClaim = (
-		targetRoomId: string,
-		harnessId: string,
+		room: RoomKey,
+		harness: HarnessKey,
 		sessionId: string,
 		port?: number,
 	) => {
 		// The id the claim names is daemon-written now; keep it noted until the
 		// record shows it, like a report would (reportedSessions.ts).
-		noteReported(harnessId, sessionId);
-		requestSetShellClaim(targetRoomId, harnessId, sessionId, port).then(
-			() => settleReported(harnessId, sessionId, true),
+		noteReported(harness, sessionId);
+		requestSetShellClaim(room, harness, sessionId, port).then(
+			() => settleReported(harness, sessionId, true),
 			(err: unknown) => {
-				settleReported(harnessId, sessionId, false);
-				logClaimFailure("set_shell_claim", harnessId, err);
+				settleReported(harness, sessionId, false);
+				logClaimFailure("set_shell_claim", harness, err);
 			},
 		);
 	};
-	const clearHarnessShellClaim = (targetRoomId: string, harnessId: string) => {
-		requestReleaseShellClaim(targetRoomId, harnessId).catch((err: unknown) =>
-			logClaimFailure("release_shell_claim", harnessId, err),
+	const clearHarnessShellClaim = (room: RoomKey, harness: HarnessKey) => {
+		requestReleaseShellClaim(room, harness).catch((err: unknown) =>
+			logClaimFailure("release_shell_claim", harness, err),
 		);
 	};
 

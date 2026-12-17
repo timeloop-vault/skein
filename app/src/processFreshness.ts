@@ -5,14 +5,15 @@
 // map outlives view unmounts on purpose: a restart remounts the view, which is
 // exactly when this must say true.
 
+import type { HarnessKey } from "./daemonKeys.ts";
 import type { EnsureResult } from "./harnessEnsure.ts";
 
-const lastSpawnedAt = new Map<string, number>();
+const lastSpawnedAt = new Map<HarnessKey, number>();
 
 /** True the first time the view sees this process. An older daemon sends no
  *  `spawnedAtMs`; then `started` is all there is. */
 export function isNewProcess(
-	harnessId: string,
+	harnessId: HarnessKey,
 	result: Pick<EnsureResult, "started" | "spawnedAtMs">,
 ): boolean {
 	const at = result.spawnedAtMs;

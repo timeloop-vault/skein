@@ -20,7 +20,7 @@ export const EnvProfileChip = ({
 }) => {
 	const { names, active, loaded } = useEnvProfiles();
 	const { menu, open, close } = useContextMenu();
-	const spawned = useSpawnedProfile(activeHarness.id);
+	const spawned = useSpawnedProfile(activeHarness.key);
 	if (names.length === 0) return null;
 
 	const stale = loaded

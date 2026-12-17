@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { resetPhaseMirror } from "./phaseMirror.ts";
-import { mirrorForget, mirrorSet, subagentEntry } from "./phaseTestSupport.ts";
+import { hk, mirrorForget, mirrorSet, subagentEntry } from "./phaseTestSupport.ts";
 import { subagents } from "./subagents.ts";
 
 // #732: the registry is the daemon's; this is the read side over the mirror.
 
-const H = "h";
+const H = hk("h");
 
 beforeEach(() => {
 	resetPhaseMirror();
@@ -14,7 +14,7 @@ beforeEach(() => {
 describe("subagents (mirror read side)", () => {
 	it("is empty for an unknown harness, with a stable empty list", () => {
 		expect(subagents.live(H)).toEqual([]);
-		expect(subagents.live(H)).toBe(subagents.live("other"));
+		expect(subagents.live(H)).toBe(subagents.live(hk("other")));
 		expect(subagents.workingCount(H)).toBe(0);
 	});
 

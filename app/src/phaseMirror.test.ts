@@ -21,12 +21,14 @@ import {
 	startPhaseMirror,
 } from "./phaseMirror.ts";
 import {
+	hk,
 	phaseUpdate,
 	subagentEntry,
 	taskEntry,
 	transitionOf,
 	wireActivity,
 } from "./phaseTestSupport.ts";
+import { TEST_DAEMON } from "./testDaemon.ts";
 
 beforeEach(() => {
 	resetPhaseMirror();
@@ -36,11 +38,11 @@ beforeEach(() => {
 describe("applyUpdate", () => {
 	it("replaces the record, and deletes it on view: null", () => {
 		applyUpdate(phaseUpdate("a", { view: wireActivity("running") }));
-		expect(harnessActivity.get("a")?.phase).toBe("running");
+		expect(harnessActivity.get(hk("a"))?.phase).toBe("running");
 		applyUpdate(phaseUpdate("a", { view: wireActivity("waiting") }));
-		expect(harnessActivity.get("a")?.phase).toBe("waiting");
+		expect(harnessActivity.get(hk("a"))?.phase).toBe("waiting");
 		applyUpdate(phaseUpdate("a", { view: null }));
-		expect(harnessActivity.get("a")).toBeNull();
+		expect(harnessActivity.get(hk("a"))).toBeNull();
 		expect(harnessActivity.phaseSnapshot()).toEqual({});
 	});
 
@@ -50,7 +52,7 @@ describe("applyUpdate", () => {
 		expect(applyUpdate(second)).toBe(true);
 		expect(applyUpdate(first)).toBe(false);
 		expect(applyUpdate(second)).toBe(false);
-		expect(harnessActivity.get("a")?.phase).toBe("waiting");
+		expect(harnessActivity.get(hk("a"))?.phase).toBe("waiting");
 		// Another harness has its own watermark.
 		expect(applyUpdate({ ...first, harnessId: "b" })).toBe(true);
 	});
@@ -67,11 +69,11 @@ describe("applyUpdate", () => {
 			delegationArmed: true,
 		});
 		const snapshot = phaseUpdate("a", { view: wireActivity("waiting") });
-		applySnapshot([snapshot]);
+		applySnapshot(TEST_DAEMON, [snapshot]);
 		expect(applyUpdate(buffered)).toBe(false);
-		expect(fired).toEqual(["a:spawning>running"]);
-		expect(armed).toEqual(["a"]);
-		expect(harnessActivity.get("a")?.phase).toBe("waiting");
+		expect(fired).toEqual([`${hk("a")}:spawning>running`]);
+		expect(armed).toEqual([hk("a")]);
+		expect(harnessActivity.get(hk("a"))?.phase).toBe("waiting");
 	});
 
 	it("does not fire a live update's transitions again when a later snapshot covers it", () => {
@@ -83,15 +85,15 @@ describe("applyUpdate", () => {
 				transitions: [transitionOf("a", "spawning", "running", "x")],
 			}),
 		);
-		applySnapshot([phaseUpdate("a", { view: wireActivity("running") })]);
-		expect(fired).toEqual(["a:spawning>running"]);
+		applySnapshot(TEST_DAEMON, [phaseUpdate("a", { view: wireActivity("running") })]);
+		expect(fired).toEqual([`${hk("a")}:spawning>running`]);
 	});
 
 	it("keeps a forgotten harness forgotten against a stale earlier update", () => {
 		const early = phaseUpdate("a", { view: wireActivity("running") });
 		applyUpdate(phaseUpdate("a", { view: null }));
 		applyUpdate(early);
-		expect(harnessActivity.get("a")).toBeNull();
+		expect(harnessActivity.get(hk("a"))).toBeNull();
 	});
 
 	it("replaces both live lists", () => {
@@ -101,17 +103,17 @@ describe("applyUpdate", () => {
 				backgroundTasks: [taskEntry("t1")],
 			}),
 		);
-		expect(phaseMirror.subagents("a").map((s) => s.agentId)).toEqual(["s1"]);
-		expect(phaseMirror.backgroundTasks("a").map((t) => t.taskId)).toEqual(["t1"]);
+		expect(phaseMirror.subagents(hk("a")).map((s) => s.agentId)).toEqual(["s1"]);
+		expect(phaseMirror.backgroundTasks(hk("a")).map((t) => t.taskId)).toEqual(["t1"]);
 		applyUpdate(phaseUpdate("a"));
-		expect(phaseMirror.subagents("a")).toEqual([]);
-		expect(phaseMirror.backgroundTasks("a")).toEqual([]);
+		expect(phaseMirror.subagents(hk("a"))).toEqual([]);
+		expect(phaseMirror.backgroundTasks(hk("a"))).toEqual([]);
 	});
 
 	it("notifies harness listeners, then transitions in order, then deferral listeners", () => {
 		const log: string[] = [];
-		phaseMirror.subscribe("a", () => log.push("harness"));
-		phaseMirror.subscribeSubagents("a", () => log.push("subagents"));
+		phaseMirror.subscribe(hk("a"), () => log.push("harness"));
+		phaseMirror.subscribeSubagents(hk("a"), () => log.push("subagents"));
 		phaseMirror.subscribePermissionIds(() => log.push("permission-ids"));
 		phaseMirror.subscribeTransitions((id, from, to, source) =>
 			log.push(`t:${id}:${from}>${to}:${source}`),
@@ -133,19 +135,19 @@ describe("applyUpdate", () => {
 			"harness",
 			"subagents",
 			"permission-ids",
-			"t:a:spawning>running:x",
-			"t:a:running>permission:y",
-			"armed:a",
+			`t:${hk("a")}:spawning>running:x`,
+			`t:${hk("a")}:running>permission:y`,
+			`armed:${hk("a")}`,
 		]);
 	});
 
 	it("does not stop the other listeners when one throws", () => {
 		const spy = vi.spyOn(console, "error").mockImplementation(() => {});
 		const seen: string[] = [];
-		phaseMirror.subscribe("a", () => {
+		phaseMirror.subscribe(hk("a"), () => {
 			throw new Error("boom");
 		});
-		phaseMirror.subscribe("a", () => seen.push("harness"));
+		phaseMirror.subscribe(hk("a"), () => seen.push("harness"));
 		phaseMirror.subscribeTransitions(() => {
 			throw new Error("boom");
 		});
@@ -169,7 +171,7 @@ describe("applyUpdate", () => {
 		let calls = 0;
 		phaseMirror.subscribePermissionIds(() => calls++);
 		applyUpdate(phaseUpdate("a", { view: wireActivity("permission") }));
-		expect([...phaseMirror.permissionIds()]).toEqual(["a"]);
+		expect([...phaseMirror.permissionIds()]).toEqual([hk("a")]);
 		expect(phaseMirror.permissionIds()).not.toBe(before);
 		const held = phaseMirror.permissionIds();
 		applyUpdate(phaseUpdate("b", { view: wireActivity("running") }));
@@ -183,11 +185,11 @@ describe("applyUpdate", () => {
 
 describe("applySnapshot", () => {
 	it("applies every harness, subject to the same watermark", () => {
-		applySnapshot([
+		applySnapshot(TEST_DAEMON, [
 			phaseUpdate("a", { view: wireActivity("running") }),
 			phaseUpdate("b", { view: wireActivity("waiting") }),
 		]);
-		expect(harnessActivity.phaseSnapshot()).toEqual({ a: "running", b: "waiting" });
+		expect(harnessActivity.phaseSnapshot()).toEqual({ [hk("a")]: "running", [hk("b")]: "waiting" });
 	});
 });
 
@@ -207,6 +209,7 @@ describe("startPhaseMirror", () => {
 				if (next instanceof Error || next === undefined) throw next ?? new Error("none");
 				return next;
 			},
+			localDaemon: async () => TEST_DAEMON,
 			delay: async () => {
 				order.push("delay");
 			},
@@ -231,16 +234,16 @@ describe("startPhaseMirror", () => {
 		};
 		await startPhaseMirror(deps);
 		expect(m.order.slice(0, 2)).toEqual(["listen", "snapshot"]);
-		expect(harnessActivity.get("a")?.phase).toBe("waiting");
+		expect(harnessActivity.get(hk("a"))?.phase).toBe("waiting");
 		// Not newer than the snapshot: dropped.
-		expect(harnessActivity.get("b")).toBeNull();
+		expect(harnessActivity.get(hk("b"))).toBeNull();
 	});
 
 	it("applies live events directly once the snapshot is in", async () => {
 		const m = make([[]]);
 		await startPhaseMirror(m.deps);
 		m.emit(phaseUpdate("a", { view: wireActivity("running") }));
-		expect(harnessActivity.get("a")?.phase).toBe("running");
+		expect(harnessActivity.get(hk("a"))?.phase).toBe("running");
 	});
 
 	it("retries a failed snapshot, logs, and applies live events meanwhile", async () => {
@@ -255,7 +258,7 @@ describe("startPhaseMirror", () => {
 			"delay",
 			"snapshot",
 		]);
-		expect(harnessActivity.get("a")?.phase).toBe("running");
+		expect(harnessActivity.get(hk("a"))?.phase).toBe("running");
 	});
 
 	it("applies events that arrive during a failed snapshot", async () => {
@@ -267,7 +270,7 @@ describe("startPhaseMirror", () => {
 			},
 		};
 		await startPhaseMirror(deps);
-		expect(harnessActivity.get("a")?.phase).toBe("running");
+		expect(harnessActivity.get(hk("a"))?.phase).toBe("running");
 	});
 
 	it("keeps retrying the snapshot past the fast attempts, logging once, slower after the fifth", async () => {
@@ -291,7 +294,7 @@ describe("startPhaseMirror", () => {
 			SNAPSHOT_SLOW_RETRY_MS,
 			SNAPSHOT_SLOW_RETRY_MS,
 		]);
-		expect(harnessActivity.get("a")?.phase).toBe("waiting");
+		expect(harnessActivity.get(hk("a"))?.phase).toBe("waiting");
 	});
 
 	it("logs a repeated failure again only after the log interval", async () => {
@@ -324,15 +327,16 @@ describe("startPhaseMirror", () => {
 				return () => {};
 			},
 			snapshot: async () => snaps.shift() ?? [],
+			localDaemon: async () => TEST_DAEMON,
 			delay: async () => {},
 			log: () => {},
 		};
 		await startPhaseMirror(deps);
 		expect(listens).toBe(2);
-		expect(harnessActivity.get("a")?.phase).toBe("waiting");
-		expect(harnessActivity.get("b")?.phase).toBe("waiting");
+		expect(harnessActivity.get(hk("a"))?.phase).toBe("waiting");
+		expect(harnessActivity.get(hk("b"))?.phase).toBe("waiting");
 		emit(phaseUpdate("c", { view: wireActivity("running") }));
-		expect(harnessActivity.get("c")?.phase).toBe("running");
+		expect(harnessActivity.get(hk("c"))?.phase).toBe("running");
 	});
 
 	it("merges a late snapshot without overwriting newer per-harness state", async () => {
@@ -347,8 +351,8 @@ describe("startPhaseMirror", () => {
 			},
 		};
 		await startPhaseMirror(deps);
-		expect(harnessActivity.get("a")?.phase).toBe("waiting");
-		expect(harnessActivity.get("b")?.phase).toBe("waiting");
+		expect(harnessActivity.get(hk("a"))?.phase).toBe("waiting");
+		expect(harnessActivity.get(hk("b"))?.phase).toBe("waiting");
 	});
 
 	it("signals once when the first snapshot is applied", async () => {
@@ -357,7 +361,7 @@ describe("startPhaseMirror", () => {
 		onFirstSnapshot(() => calls++);
 		await startPhaseMirror(m.deps);
 		expect(calls).toBe(1);
-		applySnapshot([]);
+		applySnapshot(TEST_DAEMON, []);
 		expect(calls).toBe(1);
 	});
 

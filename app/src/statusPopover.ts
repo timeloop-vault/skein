@@ -12,6 +12,7 @@
 // `.sk-app` ancestor so it inherits the active theme tokens.
 
 import { backgroundTasks } from "./backgroundTasks.ts";
+import { type HarnessKey, parseRoomKey, type RoomKey } from "./daemonKeys.ts";
 import { harnessActivity } from "./harnessActivity.ts";
 import { liveReportForHarness, subscribeReportInputs } from "./reportedStatus/live.ts";
 import { buildFor, renderBreakdown } from "./statusPopoverBreakdown.ts";
@@ -43,7 +44,7 @@ export function attachStatusPopover(getRooms: () => readonly Room[]): () => void
 	// rebuild that then subscribes it, and the rAF handle a burst of
 	// store emits is coalesced through. All cleared by `hide()`, the one
 	// place a shown/pending popover is torn down (#314).
-	const idSubs = new Map<string, () => void>();
+	const idSubs = new Map<HarnessKey, () => void>();
 	let transitionUnsub: (() => void) | null = null;
 	let contextUnsub: (() => void) | null = null;
 	let reportUnsub: (() => void) | null = null;
@@ -73,7 +74,7 @@ export function attachStatusPopover(getRooms: () => readonly Room[]): () => void
 	// Subscribe/unsubscribe per-harness activity + subagent listeners
 	// so the held set always matches `ids` — called at the end of every
 	// rebuild with the ids just resolved from `getRooms()`.
-	const syncIdSubs = (ids: readonly string[], scheduleRebuild: () => void) => {
+	const syncIdSubs = (ids: readonly HarnessKey[], scheduleRebuild: () => void) => {
 		const wanted = new Set(ids);
 		for (const [id, un] of idSubs) {
 			if (!wanted.has(id)) {
@@ -126,7 +127,10 @@ export function attachStatusPopover(getRooms: () => readonly Room[]): () => void
 	};
 
 	const startBreakdown = (p: HTMLDivElement, el: HTMLElement) => {
-		const roomIds = (el.dataset.roomIds ?? "").split(" ").filter((s) => s.length > 0);
+		const roomKeys = (el.dataset.roomKeys ?? "")
+			.split(" ")
+			.map(parseRoomKey)
+			.filter((k): k is RoomKey => k !== null);
 		const aggName = el.dataset.aggName ?? "";
 
 		let rebuild: () => void;
@@ -147,8 +151,8 @@ export function attachStatusPopover(getRooms: () => readonly Room[]): () => void
 				hide();
 				return;
 			}
-			const { breakdown, rooms } = buildFor(getRooms, roomIds);
-			const harnessIds = rooms.flatMap((r) => r.harnesses.map((h) => h.id));
+			const { breakdown, rooms } = buildFor(getRooms, roomKeys);
+			const harnessIds = rooms.flatMap((r) => r.harnesses.map((h) => h.key));
 			renderBreakdown(p, aggName, breakdown, rooms.length === 1);
 			positionPopover(p, el);
 			// #331: re-diff against the CURRENT room membership every
@@ -199,11 +203,11 @@ export function attachStatusPopover(getRooms: () => readonly Room[]): () => void
 			return;
 		}
 		// #331: an aggregate dot (room tab, group tab) carries
-		// `data-room-ids` and takes the breakdown path entirely, skipping
+		// `data-room-keys` and takes the breakdown path entirely, skipping
 		// `resolve()` — that function's `isDot` branch would otherwise
 		// happily return a bare one-line {status} for it, same as before
 		// this feature.
-		const isBreakdown = el.classList.contains("tab-status") && el.dataset.roomIds !== undefined;
+		const isBreakdown = el.classList.contains("tab-status") && el.dataset.roomKeys !== undefined;
 		const c = isBreakdown ? null : resolve(el);
 		if (!isBreakdown && !c) {
 			hide();
@@ -221,7 +225,7 @@ export function attachStatusPopover(getRooms: () => readonly Room[]): () => void
 			if (isBreakdown) {
 				startBreakdown(p, el);
 			} else if (c) {
-				if (c.harnessId) c.reported = liveReportForHarness(getRooms(), c.harnessId);
+				if (c.harnessKey) c.reported = liveReportForHarness(getRooms(), c.harnessKey);
 				render(p, c);
 				positionPopover(p, el);
 			}

@@ -28,6 +28,7 @@
 // alongside the worktree watcher.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { daemonOfRoom, type RoomKey } from "../daemonKeys.ts";
 import type { HarnessKindOf } from "../harnessAttribution.ts";
 import type { ReviewHunk } from "../liveContext/review.ts";
 import { acceptReview, attributeHunks, rejectReview } from "../liveContext/review.ts";
@@ -67,7 +68,7 @@ import { useReviewNudge } from "./useReviewNudge.ts";
 import "./ReviewPane.css";
 
 export const ReviewPane = ({
-	roomId,
+	room,
 	cwd,
 	actions,
 	harnessKindOf,
@@ -77,7 +78,7 @@ export const ReviewPane = ({
 }: {
 	/** "Show in design pane" for an element thread (#434); absent = no link. */
 	designLinkFor?: ((thread: ReviewThread) => DesignLink | undefined) | undefined;
-	roomId: string;
+	room: RoomKey;
 	cwd: string;
 	/** The room's action rows — per-hunk harness attribution only (D4). */
 	actions: HarnessAction[];
@@ -115,15 +116,15 @@ export const ReviewPane = ({
 		loading,
 		refresh: refreshScope,
 		setData,
-	} = useReviewScope(roomId, cwd, scope, effectiveCommit, visible);
+	} = useReviewScope(room, cwd, scope, effectiveCommit, visible);
 
 	const bump = useCallback(() => setNonce((n) => n + 1), []);
 	const refreshAll = useCallback(() => {
 		refreshScope();
 		bump();
 	}, [refreshScope, bump]);
-	useWorktreeWatcher(cwd, visible, refreshAll);
-	useAgentWrites(roomId, visible, refreshAll);
+	useWorktreeWatcher(daemonOfRoom(room), cwd, visible, refreshAll);
+	useAgentWrites(room, visible, refreshAll);
 
 	// #214: the reviewer's sign-off. Keyed off the same nonce as
 	// everything else, which is what makes it lapse on its own — a
@@ -134,7 +135,7 @@ export const ReviewPane = ({
 		error: signoffError,
 		busy: signoffBusy,
 		set: setSignoffState,
-	} = useSignoff(roomId, cwd, visible, nonce, data?.headSha);
+	} = useSignoff(room, cwd, visible, nonce, data?.headSha);
 
 	// #238: the Nudge button — see `useReviewNudge`.
 	const { activeCapabilities, nudge, nudgeGate, nudgeDisabledReason, onNudge } = useReviewNudge(
@@ -146,7 +147,7 @@ export const ReviewPane = ({
 	);
 
 	const { file, error: fileError } = useReviewFile(
-		roomId,
+		room,
 		cwd,
 		activePath,
 		scope,
@@ -199,17 +200,17 @@ export const ReviewPane = ({
 	};
 
 	const handlers: ThreadHandlers = {
-		onReply: (threadId, body) => run(() => replyToThread(roomId, threadId, body)),
-		onResolve: (threadId, resolved) => run(() => resolveThread(roomId, threadId, resolved)),
-		onDeleteThread: (threadId) => run(() => deleteThread(roomId, threadId)),
-		onEditComment: (commentId, body) => run(() => editComment(roomId, commentId, body)),
-		onDeleteComment: (commentId) => run(() => deleteComment(roomId, commentId)),
+		onReply: (threadId, body) => run(() => replyToThread(room, threadId, body)),
+		onResolve: (threadId, resolved) => run(() => resolveThread(room, threadId, resolved)),
+		onDeleteThread: (threadId) => run(() => deleteThread(room, threadId)),
+		onEditComment: (commentId, body) => run(() => editComment(room, commentId, body)),
+		onDeleteComment: (commentId) => run(() => deleteComment(room, commentId)),
 	};
 
 	const commentOnLines = (selection: LineSelection, body: string) => {
 		if (!activePath) return;
 		run(() =>
-			addThread(roomId, cwd, {
+			addThread(room, cwd, {
 				scope: "line",
 				filePath: activePath,
 				commitSha: effectiveCommit,
@@ -223,7 +224,7 @@ export const ReviewPane = ({
 	};
 
 	const toggleViewed = (f: ReviewFile) =>
-		run(() => markViewed(roomId, f.path, f.contentHash, !f.viewed));
+		run(() => markViewed(room, f.path, f.contentHash, !f.viewed));
 
 	// Per-hunk harness attribution, from #211. Only meaningful in the
 	// pending scope: a patch row's line numbers are from the moment of
@@ -241,9 +242,9 @@ export const ReviewPane = ({
 		scope === "pending" && file
 			? {
 					onAccept: (h: ReviewHunk) =>
-						run(() => acceptReview(roomId, cwd, file.path, [h], undefined)),
+						run(() => acceptReview(room, cwd, file.path, [h], undefined)),
 					onReject: (h: ReviewHunk) =>
-						run(() => rejectReview(roomId, cwd, file.path, [h], undefined)),
+						run(() => rejectReview(room, cwd, file.path, [h], undefined)),
 				}
 			: undefined;
 
@@ -255,7 +256,7 @@ export const ReviewPane = ({
 
 	const header = (
 		<ReviewHeader
-			roomId={roomId}
+			room={room}
 			cwd={cwd}
 			data={data}
 			setData={setData}
@@ -325,7 +326,7 @@ export const ReviewPane = ({
 			)}
 
 			<ReviewFileBar
-				roomId={roomId}
+				room={room}
 				cwd={cwd}
 				scope={scope}
 				activeFile={activeFile}
@@ -341,7 +342,7 @@ export const ReviewPane = ({
 
 			<div className="rv-body">
 				<ReviewBody
-					roomId={roomId}
+					room={room}
 					cwd={cwd}
 					scope={scope}
 					commitSha={commitSha}
@@ -366,7 +367,7 @@ export const ReviewPane = ({
 			</div>
 
 			<ReviewLevelThreads
-				roomId={roomId}
+				room={room}
 				cwd={cwd}
 				reviewThreads={reviewThreads}
 				busy={busy}

@@ -18,6 +18,7 @@ import { buildSettingsProps } from "./buildSettingsProps.ts";
 import type { PaletteItem } from "./CommandPalette.tsx";
 import { StatusDot } from "./components.tsx";
 import { ControlCenter } from "./controlCenter/ControlCenter.tsx";
+import { harnessKey, type RoomKey } from "./daemonKeys.ts";
 import { usePermissionHarnessIds } from "./harnessActivity.ts";
 import { buildPaletteItems } from "./paletteItems.ts";
 import { RoomTabStrip } from "./RoomTabStrip.tsx";
@@ -152,8 +153,8 @@ export default function App() {
 		restartHarness,
 	} = actions;
 
-	const reopenRoom = async (id: string) => {
-		await unarchiveRoom(id);
+	const reopenRoom = async (key: RoomKey) => {
+		await unarchiveRoom(key);
 		setShowReopen(false);
 	};
 
@@ -174,14 +175,16 @@ export default function App() {
 
 	// #19: the notification engine (badge/toast/OS notifications, permission
 	// and session-start listeners, transition logging) — see
-	// useHarnessNotifications.ts. `displayedHarnessId` is the (active room,
+	// useHarnessNotifications.ts. `displayedHarness` is the (active room,
 	// active harness) tuple its clear-pending-on-view effect watches.
-	const displayedHarnessId = room?.activeHarnessId ?? null;
+	const displayedHarness = room?.activeHarnessId
+		? harnessKey(room.daemon, room.activeHarnessId)
+		: null;
 	const { toasts, dismissToast, jumpToToast, pushToast } = useHarnessNotifications(
 		roomsRef,
 		activeRoomIdRef,
 		activeRoomId,
-		displayedHarnessId,
+		displayedHarness,
 		settings.notifyBadge,
 		settings.notifyToast,
 		settings.notifyOs,
@@ -189,6 +192,7 @@ export default function App() {
 		wb.setHarnessShellClaim,
 		wb.clearHarnessShellClaim,
 		jumpToHarness,
+		switchRoom,
 	);
 
 	// #410 reattach, #490 restart, #615 env profiles — see useAppHarnessMenu.ts.
@@ -207,7 +211,7 @@ export default function App() {
 	// starts being rendered.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: roomsRef comes from useRoomsStore (#19) — a ref, stable across renders, but biome can't prove that through a destructured custom-hook return.
 	useEffect(() => {
-		const room = roomsRef.current.find((r) => r.id === activeRoomId);
+		const room = roomsRef.current.find((r) => r.key === activeRoomId);
 		if (room) void checkRoomFolder(room);
 	}, [activeRoomId, checkRoomFolder]);
 

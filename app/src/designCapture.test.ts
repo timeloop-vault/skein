@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { roomKey } from "./daemonKeys.ts";
 import { handleDesignRequest } from "./designAgentRequests.ts";
 import {
 	captureTargetResult,
@@ -10,6 +11,10 @@ import {
 	showPaneDecision,
 } from "./designCapture.ts";
 import { type DesignPaneApi, registerDesignPane } from "./designControl.ts";
+import { hk } from "./phaseTestSupport.ts";
+import { TEST_DAEMON } from "./testDaemon.ts";
+
+const R = roomKey(TEST_DAEMON, "r");
 
 const rect = { x: 10, y: 20, width: 300, height: 600 };
 const raw = (o: Partial<PaneCaptureRaw> = {}): PaneCaptureRaw => ({
@@ -111,20 +116,20 @@ describe("showDesignPane", () => {
 	});
 	it("switches room, then the harness, and reports shown", async () => {
 		const a = mk("x", false);
-		const out = await showDesignPane({ roomId: "r", whenVisible: async () => true }, a, "h");
+		const out = await showDesignPane({ roomId: R, whenVisible: async () => true }, a, hk("h"));
 		expect(out).toEqual({ shown: true, switchedRoom: true, revealed: "room" });
-		expect(a.switchRoom).toHaveBeenCalledWith("r");
-		expect(a.switchHarness).toHaveBeenCalledWith("r", "h");
+		expect(a.switchRoom).toHaveBeenCalledWith(R);
+		expect(a.switchHarness).toHaveBeenCalledWith(R, hk("h"));
 	});
 	it("does nothing when already visible", async () => {
-		const a = mk("r", false);
-		const out = await showDesignPane({ roomId: "r", whenVisible: async () => true }, a, "h");
+		const a = mk(R, false);
+		const out = await showDesignPane({ roomId: R, whenVisible: async () => true }, a, hk("h"));
 		expect(out).toEqual({ shown: true, switchedRoom: false, revealed: "already" });
 		expect(a.switchRoom).not.toHaveBeenCalled();
 		expect(a.switchHarness).not.toHaveBeenCalled();
 	});
 	it("shows a docked harness and reports a timeout", async () => {
-		const a = mk("r", true);
+		const a = mk(R, true);
 		let first = true;
 		const whenVisible = async () => {
 			if (first) {
@@ -133,17 +138,17 @@ describe("showDesignPane", () => {
 			}
 			return false;
 		};
-		const out = await showDesignPane({ roomId: "r", whenVisible }, a, "h");
+		const out = await showDesignPane({ roomId: R, whenVisible }, a, hk("h"));
 		expect(out).toMatchObject({ shown: false, switchedRoom: false, revealed: "show_docked" });
 		expect(out.reason).toMatch(/^timeout/);
-		expect(a.showDocked).toHaveBeenCalledWith("r", "h");
+		expect(a.showDocked).toHaveBeenCalledWith(R, hk("h"));
 		expect(a.switchHarness).not.toHaveBeenCalled();
 	});
 });
 
 describe("handleDesignRequest capture / show", () => {
 	const pane = (): DesignPaneApi => ({
-		roomId: "r",
+		roomId: R,
 		ready: () => true,
 		whenVisible: async () => true,
 		captureTarget: () => raw(),
@@ -167,9 +172,9 @@ describe("handleDesignRequest capture / show", () => {
 		},
 	});
 	const run = async (kind: string, args: object, mounted: boolean, active: string | null) => {
-		const dispose = mounted ? registerDesignPane("h", pane()) : () => {};
+		const dispose = mounted ? registerDesignPane(hk("h"), pane()) : () => {};
 		const complete = vi.fn(async () => {});
-		await handleDesignRequest(kind, "id", args, [], vi.fn(), vi.fn(), complete, {
+		await handleDesignRequest(TEST_DAEMON, kind, "id", args, [], vi.fn(), vi.fn(), complete, {
 			activeRoomId: () => active,
 			switchRoom: vi.fn(),
 			switchHarness: vi.fn(),
@@ -180,15 +185,15 @@ describe("handleDesignRequest capture / show", () => {
 		return complete.mock.calls[0] as unknown[];
 	};
 	it("capture_target answers visible, other_room and no_pane", async () => {
-		const ok = (await run("design.capture_target", { harnessId: "h" }, true, "r"))[1];
+		const ok = (await run("design.capture_target", { harnessId: "h" }, true, R))[1];
 		expect(ok).toMatchObject({ visible: true, rect, entry: "a.html" });
 		const away = (await run("design.capture_target", { harnessId: "h" }, true, "x"))[1];
 		expect(away).toMatchObject({ visible: false, reason: "other_room" });
-		const none = (await run("design.capture_target", { harnessId: "h" }, false, "r"))[1];
+		const none = (await run("design.capture_target", { harnessId: "h" }, false, R))[1];
 		expect(none).toMatchObject({ visible: false, reason: "no_pane" });
 	});
 	it("show_pane errors when no pane is mounted", async () => {
-		const call = await run("design.show_pane", { harnessId: "h" }, false, "r");
+		const call = await run("design.show_pane", { harnessId: "h" }, false, R);
 		expect(call[2]).toMatch(/^not_mounted/);
 	});
 });

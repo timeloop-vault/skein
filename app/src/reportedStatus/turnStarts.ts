@@ -5,9 +5,10 @@
 // known, same as the Control Center.
 
 import { isTurnStart } from "../controlCenter/model.ts";
+import type { HarnessKey } from "../daemonKeys.ts";
 import { harnessActivity } from "../harnessActivity.ts";
 
-const starts = new Map<string, number>();
+const starts = new Map<HarnessKey, number>();
 const subscribers = new Set<() => void>();
 let started = false;
 let version = 0;
@@ -15,16 +16,16 @@ let version = 0;
 function start(): void {
 	if (started) return;
 	started = true;
-	harnessActivity.subscribeTransitions((id, from, to) => {
+	harnessActivity.subscribeTransitions((key, from, to) => {
 		if (!isTurnStart(from, to)) return;
-		starts.set(id, Date.now());
+		starts.set(key, Date.now());
 		version++;
 		for (const fn of [...subscribers]) fn();
 	});
 }
 
 export const turnStarts = {
-	get(harnessId: string): number | null {
+	get(harnessId: HarnessKey): number | null {
 		start();
 		return starts.get(harnessId) ?? null;
 	},

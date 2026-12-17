@@ -6,6 +6,7 @@
 // `harnessEvents.ts`.
 
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { type HarnessKey, splitHarnessKey } from "./daemonKeys.ts";
 import { observedAgents } from "./harnessAgent.ts";
 import { guardChannelHandler } from "./harnessEventsShared.ts";
 import { pageGenArg } from "./pageBoot.ts";
@@ -68,7 +69,7 @@ export type OpencodeEvent =
 /// Soft-fail: any Rust-side rejection (port closed, IPC dropped) warns;
 /// the harness keeps running.
 export function attachOpencodeEvents(
-	harnessId: string,
+	key: HarnessKey,
 	roomId: string,
 	cwd: string,
 	port: number,
@@ -80,15 +81,17 @@ export function attachOpencodeEvents(
 	/// takes the sidecar's port + password itself and ignores `port`.
 	sidecarGeneration?: number,
 ): () => void {
+	const { daemon, harnessId } = splitHarnessKey(key);
 	const channel = new Channel<OpencodeEvent>();
 	let closed = false;
 	channel.onmessage = guardChannelHandler(harnessId, "opencode_events", (event) => {
 		// A straggler from a closed attach must not translate.
 		if (closed) return;
-		translateOpencode(harnessId, event, onSessionCaptured, getSessionId, onSessionFollowed);
+		translateOpencode(key, event, onSessionCaptured, getSessionId, onSessionFollowed);
 	});
 
 	void invoke("opencode_events_attach", {
+		daemon,
 		harnessId,
 		roomId,
 		cwd,
@@ -105,8 +108,8 @@ export function attachOpencodeEvents(
 	return () => {
 		closed = true;
 		// The process this was observed on is going away (#248).
-		observedAgents.forget(harnessId);
-		void invoke("opencode_events_detach", { harnessId }).catch((err: unknown) => {
+		observedAgents.forget(key);
+		void invoke("opencode_events_detach", { daemon, harnessId }).catch((err: unknown) => {
 			const msg = err instanceof Error ? err.message : String(err);
 			console.warn(`[skein] opencode_events_detach failed for ${harnessId}:`, msg);
 		});
@@ -116,7 +119,7 @@ export function attachOpencodeEvents(
 /// Exported for the tests. Only the non-phase effects remain (#732); every
 /// other variant is the daemon's business.
 export const translateOpencode = (
-	harnessId: string,
+	key: HarnessKey,
 	event: OpencodeEvent,
 	onSessionCaptured: ((sessionId: string) => void) | undefined,
 	getSessionId: () => string | undefined,
@@ -144,7 +147,7 @@ export const translateOpencode = (
 			});
 			if (followed) {
 				console.info(
-					`[skein] opencode ${harnessId} followed onto ${followed.sessionId} (${followed.source})`,
+					`[skein] opencode ${key} followed onto ${followed.sessionId} (${followed.source})`,
 				);
 				onSessionFollowed?.(followed.sessionId);
 			}
@@ -169,7 +172,7 @@ export const translateOpencode = (
 			});
 			if (followed) {
 				console.info(
-					`[skein] opencode ${harnessId} followed onto ${followed.sessionId} (${followed.source})`,
+					`[skein] opencode ${key} followed onto ${followed.sessionId} (${followed.source})`,
 				);
 				onSessionFollowed?.(followed.sessionId);
 			}
@@ -178,7 +181,7 @@ export const translateOpencode = (
 		case "user_message_agent":
 			// Recorded with its session so the label can ignore a
 			// subagent's child session (see `agentLabel`).
-			observedAgents.record(harnessId, event.session_id, event.agent);
+			observedAgents.record(key, event.session_id, event.agent);
 			return;
 		default:
 			return;

@@ -2,6 +2,7 @@
 // Pure helpers only; the fetching lives in useHarnessContextSizes.ts and the
 // formula in Rust (`db_harness_context_sizes`).
 
+import { type DaemonId, type HarnessKey, harnessKey } from "./daemonKeys.ts";
 import type { HarnessKind } from "./types.ts";
 
 /** Kinds whose `turn_cost` rows carry a context-size source. Hermes's
@@ -66,7 +67,8 @@ export interface ContextSizeRow {
 	timestampMs: number;
 }
 
-/** Fold one `db_harness_context_sizes` response into the per-harness state.
+/** Fold one `db_harness_context_sizes` response (one daemon's: its rows name
+ *  bare ids, qualified here with `daemon`) into the per-harness state.
  *  `issued` is the sequence number each requested harness was given when the
  *  request went out; `latest` is the newest sequence issued per harness now.
  *  A harness's value is applied only if its request is still the newest for
@@ -75,14 +77,15 @@ export interface ContextSizeRow {
  *  Returns `state` itself when nothing changed, so callers can skip
  *  notifying. */
 export function applyResponse(
-	state: ReadonlyMap<string, number>,
-	latest: ReadonlyMap<string, number>,
-	issued: ReadonlyMap<string, number>,
-	tracked: ReadonlySet<string>,
+	daemon: DaemonId,
+	state: ReadonlyMap<HarnessKey, number>,
+	latest: ReadonlyMap<HarnessKey, number>,
+	issued: ReadonlyMap<HarnessKey, number>,
+	tracked: ReadonlySet<HarnessKey>,
 	rows: readonly ContextSizeRow[],
-): ReadonlyMap<string, number> {
-	const byHarness = new Map(rows.map((r) => [r.harnessId, r.tokens]));
-	let next: Map<string, number> | undefined;
+): ReadonlyMap<HarnessKey, number> {
+	const byHarness = new Map(rows.map((r) => [harnessKey(daemon, r.harnessId), r.tokens]));
+	let next: Map<HarnessKey, number> | undefined;
 	for (const [harnessId, seq] of issued) {
 		if (latest.get(harnessId) !== seq) continue;
 		if (!tracked.has(harnessId)) continue;
@@ -109,9 +112,9 @@ export function isOverLimit(tokens: number | undefined, limit: number | null | u
 
 /** Whether any harness is over ITS limit (`limitFor(agent)`), given a size lookup. */
 export function anyOver(
-	harnesses: readonly { id: string; agent?: string | undefined }[],
-	getSize: (id: string) => number | undefined,
+	harnesses: readonly { key: HarnessKey; agent?: string | undefined }[],
+	getSize: (key: HarnessKey) => number | undefined,
 	limitFor: (agent: string | undefined) => number | null,
 ): boolean {
-	return harnesses.some((h) => isOverLimit(getSize(h.id), limitFor(h.agent)));
+	return harnesses.some((h) => isOverLimit(getSize(h.key), limitFor(h.agent)));
 }

@@ -7,6 +7,7 @@
 // pane to highlight an element in place.
 
 import { asRecord, isOmitted, type RequestResult } from "./agentRequestsShared.ts";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import type { PaneCaptureRaw } from "./designCapture.ts";
 import type { ShowChangesRequest, ShowChangesResult } from "./designChanges.ts";
 import type { DesignDevice } from "./designDevice.ts";
@@ -43,7 +44,7 @@ export interface ShowElementResult {
 
 /** What a mounted DesignBody must implement. */
 export interface DesignPaneApi {
-	roomId: string;
+	roomId: RoomKey;
 	getState(): DesignPaneState;
 	/** True once the iframe has fired its ready beacon. */
 	ready(): boolean;
@@ -56,24 +57,24 @@ export interface DesignPaneApi {
 	showChanges(req: ShowChangesRequest): Promise<ShowChangesResult>;
 }
 
-const panes = new Map<string, DesignPaneApi>();
+const panes = new Map<HarnessKey, DesignPaneApi>();
 
 /** Register a mounted pane; call the returned disposer on unmount. */
-export function registerDesignPane(harnessId: string, api: DesignPaneApi): () => void {
+export function registerDesignPane(harnessId: HarnessKey, api: DesignPaneApi): () => void {
 	panes.set(harnessId, api);
 	return () => {
 		if (panes.get(harnessId) === api) panes.delete(harnessId);
 	};
 }
 
-export function getDesignPane(harnessId: string): DesignPaneApi | undefined {
+export function getDesignPane(harnessId: HarnessKey): DesignPaneApi | undefined {
 	return panes.get(harnessId);
 }
 
-export type PaneSummary = { harnessId: string; mounted: boolean; ready: boolean };
+export type PaneSummary = { harnessId: HarnessKey; mounted: boolean; ready: boolean };
 
 /** Every registered pane of a room. */
-export function paneSummaries(roomId: string): PaneSummary[] {
+export function paneSummaries(roomId: RoomKey): PaneSummary[] {
 	const out: PaneSummary[] = [];
 	for (const [harnessId, api] of panes) {
 		if (api.roomId !== roomId) continue;

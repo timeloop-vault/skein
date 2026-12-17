@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { asDaemonId, harnessKey, type RoomKey, roomKey } from "../daemonKeys.ts";
 import { buildStrip } from "../roomGroups.ts";
+import { roomKeys, TEST_DAEMON } from "../testDaemon.ts";
 import type { Room } from "../types.ts";
 import {
 	buildControlCenter,
@@ -15,6 +17,7 @@ import {
 function room(id: string, opts: Partial<Room> = {}): Room {
 	return {
 		id,
+		...roomKeys(id),
 		name: id,
 		task: "",
 		status: "idle",
@@ -25,12 +28,15 @@ function room(id: string, opts: Partial<Room> = {}): Room {
 	};
 }
 
+const rk = (id: string) => roomKey(TEST_DAEMON, id);
+const hk = (id: string) => harnessKey(TEST_DAEMON, id);
+
 function h(
 	status: HarnessSnapshot["status"],
 	opts: Partial<HarnessSnapshot> = {},
 ): HarnessSnapshot {
 	return {
-		id: `h-${status}`,
+		key: hk(`h-${status}`),
 		name: "claude",
 		kind: "claude",
 		status,
@@ -44,8 +50,17 @@ function h(
 }
 
 function snap(roomId: string, opts: Partial<RoomSnapshot> = {}): RoomSnapshot {
-	return { roomId, harnesses: [], signoff: null, lastStatus: null, branch: null, ...opts };
+	return {
+		roomKey: roomKey(TEST_DAEMON, roomId),
+		harnesses: [],
+		signoff: null,
+		lastStatus: null,
+		branch: null,
+		...opts,
+	};
 }
+
+const toMap = (...ss: RoomSnapshot[]) => new Map(ss.map((s) => [s.roomKey, s]));
 
 function signoff(opts: Partial<SignoffSnapshot> = {}): SignoffSnapshot {
 	return { approved: false, stale: false, unresolvedCount: 0, unaddressedCount: 0, ...opts };
@@ -97,7 +112,7 @@ describe("roomAttention", () => {
 			rank: "blocked",
 			reason: "permission",
 			since: 5,
-			harnessId: "h-permission",
+			harnessKey: hk("h-permission"),
 			seen: false,
 		});
 	});
@@ -223,14 +238,17 @@ describe("roomAttention", () => {
 	it("waiting uses the oldest waiting harness's since", () => {
 		const a = roomAttention(
 			snap("r", {
-				harnesses: [h("waiting", { id: "a", since: 20 }), h("waiting", { id: "b", since: 10 })],
+				harnesses: [
+					h("waiting", { key: hk("a"), since: 20 }),
+					h("waiting", { key: hk("b"), since: 10 }),
+				],
 			}),
 		);
 		expect(a).toEqual({
 			rank: "waiting",
 			reason: "your turn",
 			since: 10,
-			harnessId: "b",
+			harnessKey: hk("b"),
 			seen: false,
 		});
 	});
@@ -250,24 +268,25 @@ describe("roomAttention", () => {
 		expect(i).toMatchObject({ rank: "idle", since: 3 });
 	});
 
-	it("harnessId names the harness driving the rank", () => {
-		const shell = h("idle", { id: "shell" });
+	it("harnessKey names the harness driving the rank", () => {
+		const shell = h("idle", { key: hk("shell") });
 		expect(
-			roomAttention(snap("r", { harnesses: [shell, h("waiting", { id: "cc2" })] })).harnessId,
-		).toBe("cc2");
+			roomAttention(snap("r", { harnesses: [shell, h("waiting", { key: hk("cc2") })] })).harnessKey,
+		).toBe(hk("cc2"));
 		expect(
-			roomAttention(snap("r", { harnesses: [shell, h("permission", { id: "p" })] })).harnessId,
-		).toBe("p");
+			roomAttention(snap("r", { harnesses: [shell, h("permission", { key: hk("p") })] }))
+				.harnessKey,
+		).toBe(hk("p"));
 		expect(
-			roomAttention(snap("r", { harnesses: [shell, h("running", { id: "run" })] })).harnessId,
-		).toBe("run");
+			roomAttention(snap("r", { harnesses: [shell, h("running", { key: hk("run") })] })).harnessKey,
+		).toBe(hk("run"));
 		expect(
-			roomAttention(snap("r", { harnesses: [shell, h("exited", { id: "x" })] })).harnessId,
-		).toBe("shell");
+			roomAttention(snap("r", { harnesses: [shell, h("exited", { key: hk("x") })] })).harnessKey,
+		).toBe(hk("shell"));
 		const rev = roomAttention(
 			snap("r", { harnesses: [shell], lastStatus: status("status: review — x") }),
 		);
-		expect(rev).toMatchObject({ rank: "review", harnessId: "shell" });
+		expect(rev).toMatchObject({ rank: "review", harnessKey: hk("shell") });
 	});
 
 	it("no harnesses is idle", () => {
@@ -275,7 +294,7 @@ describe("roomAttention", () => {
 			rank: "idle",
 			reason: "idle",
 			since: null,
-			harnessId: null,
+			harnessKey: null,
 			seen: false,
 		});
 	});
@@ -300,7 +319,6 @@ describe("buildControlCenter", () => {
 		snap(id, { harnesses: [h("waiting", { since })] });
 	const workingSnap = (id: string, at: number) =>
 		snap(id, { harnesses: [h("running", { lastActivityAt: at })] });
-	const toMap = (...ss: RoomSnapshot[]) => new Map(ss.map((s) => [s.roomId, s]));
 
 	it("sorts rows by rank across plain sections", () => {
 		const segs = buildStrip([room("idle"), room("work"), room("wait"), room("perm")]);
@@ -312,7 +330,7 @@ describe("buildControlCenter", () => {
 				snap("perm", { harnesses: [h("permission", { since: 1 })] }),
 			),
 		);
-		expect(out.map((s) => s.key)).toEqual(["perm", "wait", "work", "idle"]);
+		expect(out.map((s) => s.key)).toEqual(["perm", "wait", "work", "idle"].map(rk));
 		expect(out.map((s) => s.rank)).toEqual(["blocked", "waiting", "working", "idle"]);
 		expect(out.every((s) => !s.isGroup)).toBe(true);
 	});
@@ -328,13 +346,13 @@ describe("buildControlCenter", () => {
 				workingSnap("d", 20),
 			),
 		);
-		expect(out.map((s) => s.key)).toEqual(["b", "a", "d", "c"]);
+		expect(out.map((s) => s.key)).toEqual(["b", "a", "d", "c"].map(rk));
 	});
 
 	it("falls back to strip order on ties", () => {
 		const segs = buildStrip([room("a"), room("b"), room("c")]);
 		const out = buildControlCenter(segs, toMap());
-		expect(out.map((s) => s.key)).toEqual(["a", "b", "c"]);
+		expect(out.map((s) => s.key)).toEqual(["a", "b", "c"].map(rk));
 	});
 
 	it("keeps groups from buildStrip and ranks rows inside them", () => {
@@ -356,7 +374,7 @@ describe("buildControlCenter", () => {
 		expect(group?.label).toBe("Main");
 		expect(group?.rank).toBe("waiting");
 		expect(group?.rows.map((r) => r.room.id)).toEqual(["wt2", "main", "wt1"]);
-		expect(out[1]?.key).toBe("solo");
+		expect(out[1]?.key).toBe(rk("solo"));
 	});
 
 	it("uses the repo label when the group's lead is not open", () => {
@@ -378,22 +396,22 @@ describe("buildControlCenter", () => {
 			rank: "idle",
 			reason: "idle",
 			since: null,
-			harnessId: null,
+			harnessKey: null,
 			seen: false,
 		});
-		expect(out[0]?.rows[0]?.snap.roomId).toBe("x");
+		expect(out[0]?.rows[0]?.snap.roomKey).toBe(roomKey(TEST_DAEMON, "x"));
 	});
 });
 
 describe("seen vs unseen waiting", () => {
 	const seenW = (id: string, since: number) =>
-		h("waiting", { id, since, display: "idle" as const });
+		h("waiting", { key: hk(id), since, display: "idle" as const });
 
 	it("an unseen waiting harness drives the rank and is not seen", () => {
 		const a = roomAttention(
-			snap("r", { harnesses: [seenW("a", 1), h("waiting", { id: "b", since: 9 })] }),
+			snap("r", { harnesses: [seenW("a", 1), h("waiting", { key: hk("b"), since: 9 })] }),
 		);
-		expect(a).toMatchObject({ rank: "waiting", harnessId: "b", since: 9, seen: false });
+		expect(a).toMatchObject({ rank: "waiting", harnessKey: hk("b"), since: 9, seen: false });
 	});
 
 	it("all-seen waiting keeps the rank but is flagged seen", () => {
@@ -410,11 +428,54 @@ describe("seen vs unseen waiting", () => {
 		const segs = buildStrip([room("seen"), room("unseen")]);
 		const out = buildControlCenter(
 			segs,
-			new Map([
-				["seen", snap("seen", { harnesses: [seenW("s", 1)] })],
-				["unseen", snap("unseen", { harnesses: [h("waiting", { id: "u", since: 99 })] })],
-			]),
+			toMap(
+				snap("seen", { harnesses: [seenW("s", 1)] }),
+				snap("unseen", { harnesses: [h("waiting", { key: hk("u"), since: 99 })] }),
+			),
 		);
-		expect(out.map((x) => x.key)).toEqual(["unseen", "seen"]);
+		expect(out.map((x) => x.key)).toEqual([
+			roomKey(TEST_DAEMON, "unseen"),
+			roomKey(TEST_DAEMON, "seen"),
+		]);
+	});
+});
+
+describe("two daemons holding the same ids", () => {
+	const dB = asDaemonId("d-b");
+	const rows = () => {
+		const a = room("r");
+		const b = room("r", { ...roomKeys("r", dB) });
+		const snaps = new Map<RoomKey, RoomSnapshot>([
+			[a.key, { ...snap("r"), harnesses: [h("idle", { key: hk("h") })] }],
+			[
+				b.key,
+				{
+					...snap("r"),
+					roomKey: b.key,
+					harnesses: [h("permission", { key: harnessKey(dB, "h") })],
+				},
+			],
+		]);
+		return { a, b, out: buildControlCenter(buildStrip([a, b]), snaps) };
+	};
+
+	it("the same room id and harness id are two rows with different keys", () => {
+		const { a, b, out } = rows();
+		const all = out.flatMap((sec) => sec.rows);
+		expect(all).toHaveLength(2);
+		expect(new Set(all.map((r) => r.room.key))).toEqual(new Set([a.key, b.key]));
+		const rowB = all.find((r) => r.room.key === b.key);
+		expect(rowB?.attention.rank).toBe("blocked");
+		expect(rowB?.attention.harnessKey).toBe(harnessKey(dB, "h"));
+		const rowA = all.find((r) => r.room.key === a.key);
+		expect(rowA?.attention.rank).toBe("idle");
+		expect(rowA?.attention.harnessKey).toBe(hk("h"));
+	});
+
+	it("the active room is matched by key", () => {
+		const { a, b } = rows();
+		const active = b.key;
+		expect(a.key === active).toBe(false);
+		expect(b.key === active).toBe(true);
 	});
 });

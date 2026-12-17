@@ -1,4 +1,5 @@
 import { StatusDot } from "../components.tsx";
+import type { HarnessKey, RoomKey } from "../daemonKeys.ts";
 import type { Status } from "../types.ts";
 import type { CCRow as CCRowData, HarnessSnapshot } from "./model.ts";
 import { relativeTime } from "./relativeTime.ts";
@@ -23,10 +24,10 @@ export function CCRowView({
 	row: CCRowData;
 	active: boolean;
 	now: number;
-	onFocus: (roomId: string, harnessId?: string) => void;
+	onFocus: (room: RoomKey, harness?: HarnessKey) => void;
 }) {
 	const { room, snap, attention } = row;
-	const lead = snap.harnesses.find((h) => h.id === attention.harnessId) ?? snap.harnesses[0];
+	const lead = snap.harnesses.find((h) => h.key === attention.harnessKey) ?? snap.harnesses[0];
 	const since = attention.since;
 	const lastActive = snap.harnesses.reduce(
 		(best, h) => Math.max(best, h.lastActivityAt ?? 0),
@@ -38,12 +39,12 @@ export function CCRowView({
 		<div
 			className={`cc-row${active ? " cc-active" : ""}`}
 			data-rank={attention.rank}
-			data-room-id={room.id}
+			data-room-key={room.key}
 		>
 			<button
 				type="button"
 				className="cc-row-main"
-				onClick={() => onFocus(room.id)}
+				onClick={() => onFocus(room.key)}
 				aria-label={`Focus room ${room.name}`}
 			>
 				<span className="cc-cell">
@@ -94,10 +95,10 @@ export function CCRowView({
 				{snap.harnesses.map((h) => (
 					<button
 						type="button"
-						key={h.id}
+						key={h.key}
 						className="cc-harness"
 						title={`${h.name}: ${h.label}`}
-						onClick={() => onFocus(room.id, h.id)}
+						onClick={() => onFocus(room.key, h.key)}
 					>
 						<StatusDot status={dotStatus(h)} />
 						<span>{h.name}</span>

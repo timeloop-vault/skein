@@ -2,12 +2,13 @@
 // which belongs to no file and no commit. Split out of ReviewPane.tsx
 // (#460); the composer's open state stays in the pane.
 
+import type { RoomKey } from "../daemonKeys.ts";
 import { addThread, type ReviewThread } from "./api.ts";
 import type { ThreadHandlers } from "./DiffBody.tsx";
 import { Composer, ThreadView } from "./Thread.tsx";
 
 export const ReviewLevelThreads = ({
-	roomId,
+	room,
 	cwd,
 	reviewThreads,
 	busy,
@@ -16,7 +17,7 @@ export const ReviewLevelThreads = ({
 	composerOpen,
 	setComposerOpen,
 }: {
-	roomId: string;
+	room: RoomKey;
 	cwd: string;
 	reviewThreads: ReviewThread[];
 	busy: boolean;
@@ -47,7 +48,7 @@ export const ReviewLevelThreads = ({
 				submitLabel="comment"
 				autoFocus
 				onSubmit={(body) => {
-					run(() => addThread(roomId, cwd, { scope: "review", anchorLines: [], body }));
+					run(() => addThread(room, cwd, { scope: "review", anchorLines: [], body }));
 					setComposerOpen(false);
 				}}
 				onCancel={() => setComposerOpen(false)}

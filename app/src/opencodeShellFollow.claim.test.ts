@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invokeMock(...a) }));
 
+import { asDaemonId } from "./daemonKeys.ts";
 import { startOpencodeShellFollow } from "./opencodeShellFollow.ts";
 
 describe("startOpencodeShellFollow claim lifecycle", () => {
@@ -22,6 +23,7 @@ describe("startOpencodeShellFollow claim lifecycle", () => {
 		});
 		const claim = { set: vi.fn(), release: vi.fn() };
 		const f = startOpencodeShellFollow({
+			daemon: asDaemonId("daemon-b"),
 			ptyIdRef: { current: "p" },
 			getSessionId: () => undefined,
 			getPort: () => undefined,
@@ -33,6 +35,7 @@ describe("startOpencodeShellFollow claim lifecycle", () => {
 		f.onOutput();
 		await vi.advanceTimersByTimeAsync(1000);
 		expect(claim.set).toHaveBeenCalledWith("ses_a", 4000);
+		expect(invokeMock).toHaveBeenCalledWith("pty_scan_opencode", { daemon: "daemon-b", id: "p" });
 		f.dispose();
 		await vi.advanceTimersByTimeAsync(60_000);
 		expect(claim.release).not.toHaveBeenCalled();
@@ -49,6 +52,7 @@ describe("startOpencodeShellFollow claim lifecycle", () => {
 		invokeMock.mockResolvedValue(null);
 		const claim = { set: vi.fn(), release: vi.fn() };
 		const f = startOpencodeShellFollow({
+			daemon: asDaemonId("daemon-b"),
 			ptyIdRef: { current: "p" },
 			getSessionId: () => undefined,
 			getPort: () => undefined,

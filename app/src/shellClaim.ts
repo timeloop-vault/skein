@@ -60,13 +60,15 @@ export type ShellDecision =
 	 * true calls `replaceClaim(harnessId, sessionId)` and follows `sessionId`. */
 	| { kind: "probe-then-replace"; claimedId: string; sessionId: string; claimedBusy: boolean };
 
+import type { HarnessKey } from "./daemonKeys.ts";
+
 type Payload = { sessionId?: string | null; source?: string | null };
 type Claim = { sessionId: string; source: ClaimSource };
 type ShellState = { claim: Claim | null; fresh: boolean };
 
 const CLAIMING: ReadonlySet<string> = new Set(["startup", "resume", "clear", "fork"]);
 
-const shells = new Map<string, ShellState>();
+const shells = new Map<HarnessKey, ShellState>();
 
 /// Replace the claim iff the claimed transcript is a phantom or the
 /// claimed harness is idle (see the header).
@@ -125,12 +127,12 @@ export function runsKindProgram(argv0: string | undefined, program: string | nul
 }
 
 export const shellClaim = {
-	isShell(id: string): boolean {
+	isShell(id: HarnessKey): boolean {
 		return shells.has(id);
 	},
 	/// Decides, and records a claim/move when the decision says `claim`.
 	onSessionStart(
-		id: string,
+		id: HarnessKey,
 		current: string | undefined,
 		payload: Payload,
 		claimedBusy = false,
@@ -148,19 +150,19 @@ export const shellClaim = {
 	},
 	/// The claim was a phantom or stale: a new process owns it. Re-arms the
 	/// fresh flag (the phantom claim already consumed it on its re-point).
-	replaceClaim(id: string, sessionId: string): void {
+	replaceClaim(id: HarnessKey, sessionId: string): void {
 		const state = shells.get(id);
 		if (!state) return;
 		state.claim = { sessionId, source: "startup" };
 		state.fresh = true;
 	},
 	/// The claimed session id, or null (unclaimed / not in shell mode).
-	claimedId(id: string): string | null {
+	claimedId(id: HarnessKey): string | null {
 		return shells.get(id)?.claim?.sessionId ?? null;
 	},
 	/// True when the claim was released (the pane is unclaimed again).
 	onSessionEnd(
-		id: string,
+		id: HarnessKey,
 		payload: { sessionId?: string | null; reason?: string | null },
 	): boolean {
 		const state = shells.get(id);
@@ -170,7 +172,7 @@ export const shellClaim = {
 		return true;
 	},
 	/// One-shot: true once after a claim, then false.
-	consumeFreshProcess(id: string): boolean {
+	consumeFreshProcess(id: HarnessKey): boolean {
 		const state = shells.get(id);
 		if (!state?.fresh) return false;
 		state.fresh = false;
@@ -178,12 +180,12 @@ export const shellClaim = {
 	},
 	/// A spawn for `id`: a claude pane running its own program leaves shell
 	/// mode, anything else (the post-exit shell) enters it. Other kinds: no-op.
-	noteSpawn(id: string, kind: string, argv0: string | undefined): void {
+	noteSpawn(id: HarnessKey, kind: string, argv0: string | undefined): void {
 		if (kind !== "claude") return;
 		if (runsKindProgram(argv0, "claude")) shells.delete(id);
 		else shells.set(id, { claim: null, fresh: false });
 	},
-	forget(id: string): void {
+	forget(id: HarnessKey): void {
 		shells.delete(id);
 	},
 };

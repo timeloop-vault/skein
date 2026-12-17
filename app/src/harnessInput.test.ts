@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { HarnessKey } from "./daemonKeys.ts";
+import { splitHarnessKey } from "./daemonKeys.ts";
 
 const invokeMock = vi.hoisted(() => vi.fn());
 vi.mock("@tauri-apps/api/core", () => ({
@@ -11,15 +13,15 @@ vi.mock("./frontendLog.ts", () => ({ logBoth: vi.fn(), logToRust: vi.fn() }));
 
 import { insertText } from "./harnessInput.ts";
 import { type HarnessInputTarget, harnessInput } from "./harnessInputRegistry.ts";
-import { mirrorSet } from "./phaseTestSupport.ts";
+import { hk, mirrorSet } from "./phaseTestSupport.ts";
 
 const nextId = (() => {
 	let n = 0;
-	return () => `h_${++n}`;
+	return () => hk(`h_${++n}`);
 })();
 
 describe("insertText", () => {
-	let id: string;
+	let id: HarnessKey;
 	let target: HarnessInputTarget;
 	let calls: string[];
 
@@ -44,7 +46,7 @@ describe("insertText", () => {
 		expect(result).toEqual({ ok: true });
 		expect(calls).toEqual(["paste"]);
 		expect(invokeMock).toHaveBeenCalledWith("harness_gate_check", {
-			harnessId: id,
+			...splitHarnessKey(id),
 			body: null,
 			mode: "insert",
 		});

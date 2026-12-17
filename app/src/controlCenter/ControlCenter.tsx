@@ -4,7 +4,9 @@
 // in-app wrapper that computes the rows.
 
 import type { ReactNode } from "react";
+import type { HarnessKey, RoomKey } from "../daemonKeys.ts";
 import type { StripSegment } from "../roomGroups.ts";
+import type { ActiveRoomKey } from "../roomKeys.ts";
 import type { VisibleTodo } from "../todos/model.ts";
 import type { TodoActions } from "../todos/useTodos.ts";
 import type { Room } from "../types.ts";
@@ -16,9 +18,9 @@ import "./ControlCenter.css";
 
 export interface ControlCenterViewProps {
 	sections: readonly CCSection[];
-	activeRoomId: string | null;
+	activeRoomKey: ActiveRoomKey;
 	now: number;
-	onFocus: (roomId: string, harnessId?: string) => void;
+	onFocus: (room: RoomKey, harness?: HarnessKey) => void;
 	/** The manual todo list (#335), rendered after the room sections. */
 	todos: readonly VisibleTodo[];
 	todoActions: TodoActions;
@@ -29,7 +31,7 @@ export interface ControlCenterViewProps {
 
 export function ControlCenterView({
 	sections,
-	activeRoomId,
+	activeRoomKey,
 	now,
 	onFocus,
 	todos,
@@ -69,9 +71,9 @@ export function ControlCenterView({
 									</header>
 									{sec.rows.map((row) => (
 										<CCRowView
-											key={row.room.id}
+											key={row.room.key}
 											row={row}
-											active={row.room.id === activeRoomId}
+											active={row.room.key === activeRoomKey}
 											now={now}
 											onFocus={onFocus}
 										/>
@@ -90,9 +92,9 @@ export function ControlCenterView({
 export interface ControlCenterProps {
 	rooms: Room[];
 	segments: StripSegment[];
-	activeRoomId: string | null;
+	activeRoomKey: ActiveRoomKey;
 	visible: boolean;
-	onFocus: (roomId: string, harnessId?: string) => void;
+	onFocus: (room: RoomKey, harness?: HarnessKey) => void;
 	todos: readonly VisibleTodo[];
 	todoActions: TodoActions;
 	/** Moves the view into its own window (#493). */
@@ -102,7 +104,7 @@ export interface ControlCenterProps {
 export function ControlCenter({
 	rooms,
 	segments,
-	activeRoomId,
+	activeRoomKey,
 	visible,
 	onFocus,
 	todos,
@@ -125,7 +127,7 @@ export function ControlCenter({
 	return (
 		<ControlCenterView
 			sections={rooms.length === 0 ? [] : sections}
-			activeRoomId={activeRoomId}
+			activeRoomKey={activeRoomKey}
 			now={now}
 			onFocus={onFocus}
 			todos={todos}

@@ -2,16 +2,18 @@
 // (crates/skein-proto/src/room_commands.rs). Pure builders, plus `request*`
 // helpers that send one batch through `executeRoomCommands`.
 
+import { type DaemonId, type RoomKey, splitRoomKey } from "./daemonKeys.ts";
 import {
 	type CommandDeps,
 	defaultCommandDeps,
+	executeForRooms,
 	executeRoomCommands,
 	type RoomCommand,
 	restartCommandsFor,
 } from "./roomCommands.ts";
-import type { RepoIdentity, Room } from "./types.ts";
+import type { RepoIdentity, Room, WireRoom } from "./types.ts";
 
-export const createRoomCommand = (room: Room): RoomCommand => ({ type: "createRoom", room });
+export const createRoomCommand = (room: WireRoom): RoomCommand => ({ type: "createRoom", room });
 
 export const renameRoomCommand = (roomId: string, name: string): RoomCommand => ({
 	type: "renameRoom",
@@ -70,42 +72,64 @@ export function repointCommands(
 	return restart ? [repoint, ...restartCommandsFor(room)] : [repoint];
 }
 
-export const requestCreateRoom = (room: Room, deps: CommandDeps = defaultCommandDeps) =>
-	executeRoomCommands([createRoomCommand(room)], deps);
+/** Room commands name the daemon of the room they act on (#986). */
+export const requestCreateRoom = (
+	daemon: DaemonId,
+	room: WireRoom,
+	deps: CommandDeps = defaultCommandDeps,
+) => executeRoomCommands(daemon, [createRoomCommand(room)], deps);
 
-export const requestCreateRooms = (rooms: Room[], deps: CommandDeps = defaultCommandDeps) =>
-	executeRoomCommands(rooms.map(createRoomCommand), deps);
+export const requestCreateRooms = (
+	daemon: DaemonId,
+	rooms: WireRoom[],
+	deps: CommandDeps = defaultCommandDeps,
+) => executeRoomCommands(daemon, rooms.map(createRoomCommand), deps);
 
 export const requestRenameRoom = (
-	roomId: string,
+	room: RoomKey,
 	name: string,
 	deps: CommandDeps = defaultCommandDeps,
-) => executeRoomCommands([renameRoomCommand(roomId, name)], deps);
+) => {
+	const { daemon, roomId } = splitRoomKey(room);
+	return executeRoomCommands(daemon, [renameRoomCommand(roomId, name)], deps);
+};
 
-export const requestArchiveRoom = (roomId: string, deps: CommandDeps = defaultCommandDeps) =>
-	executeRoomCommands([archiveRoomCommand(roomId)], deps);
+export const requestArchiveRoom = (room: RoomKey, deps: CommandDeps = defaultCommandDeps) => {
+	const { daemon, roomId } = splitRoomKey(room);
+	return executeRoomCommands(daemon, [archiveRoomCommand(roomId)], deps);
+};
 
 /** One batch: archive, then mark retired. */
 export const requestArchiveAndRetireRoom = (
-	roomId: string,
+	room: RoomKey,
 	deps: CommandDeps = defaultCommandDeps,
-) => executeRoomCommands([archiveRoomCommand(roomId), setRoomRetiredCommand(roomId, true)], deps);
-
-export const requestUnarchiveRoom = (roomId: string, deps: CommandDeps = defaultCommandDeps) =>
-	executeRoomCommands([unarchiveRoomCommand(roomId)], deps);
-
-export const requestReorderRooms = (roomIds: string[], deps: CommandDeps = defaultCommandDeps) =>
-	executeRoomCommands([reorderRoomsCommand(roomIds)], deps);
-
-export const requestDeleteRooms = (roomIds: string[], deps: CommandDeps = defaultCommandDeps) =>
-	executeRoomCommands(roomIds.map(deleteRoomCommand), deps);
-
-export const requestSetRoomsRetired = (
-	roomIds: string[],
-	retired: boolean,
-	deps: CommandDeps = defaultCommandDeps,
-) =>
-	executeRoomCommands(
-		roomIds.map((id) => setRoomRetiredCommand(id, retired)),
+) => {
+	const { daemon, roomId } = splitRoomKey(room);
+	return executeRoomCommands(
+		daemon,
+		[archiveRoomCommand(roomId), setRoomRetiredCommand(roomId, true)],
 		deps,
 	);
+};
+
+export const requestUnarchiveRoom = (room: RoomKey, deps: CommandDeps = defaultCommandDeps) => {
+	const { daemon, roomId } = splitRoomKey(room);
+	return executeRoomCommands(daemon, [unarchiveRoomCommand(roomId)], deps);
+};
+
+/** `roomIds` are the bare ids of ONE daemon's rooms: the order is per daemon. */
+export const requestReorderRooms = (
+	daemon: DaemonId,
+	roomIds: string[],
+	deps: CommandDeps = defaultCommandDeps,
+) => executeRoomCommands(daemon, [reorderRoomsCommand(roomIds)], deps);
+
+/** One call per daemon the keys belong to. */
+export const requestDeleteRooms = (rooms: RoomKey[], deps: CommandDeps = defaultCommandDeps) =>
+	executeForRooms(rooms, (ids) => ids.map(deleteRoomCommand), deps);
+
+export const requestSetRoomsRetired = (
+	rooms: RoomKey[],
+	retired: boolean,
+	deps: CommandDeps = defaultCommandDeps,
+) => executeForRooms(rooms, (ids) => ids.map((id) => setRoomRetiredCommand(id, retired)), deps);

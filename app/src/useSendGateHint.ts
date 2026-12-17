@@ -5,6 +5,7 @@
 // mirror change for the harness; no work at all while disabled.
 
 import { useCallback, useEffect, useState } from "react";
+import type { HarnessKey } from "./daemonKeys.ts";
 import { checkGate } from "./gateCheck.ts";
 import { harnessActivity } from "./harnessActivity.ts";
 import type { GateResult } from "./harnessInputGate.ts";
@@ -13,17 +14,17 @@ import { createSendGateHint, type SendGateHint } from "./sendGateHint.ts";
 const OK: GateResult = { ok: true };
 
 export function useSendGateHint(
-	harnessId: string | null,
+	harnessKey: HarnessKey | null,
 	enabled: boolean,
 ): (body: string) => GateResult {
 	const [hint, setHint] = useState<SendGateHint | null>(null);
 	const [version, setVersion] = useState(0);
 
 	useEffect(() => {
-		if (!enabled || harnessId === null) return undefined;
-		const next = createSendGateHint((body) => checkGate(harnessId, body, "send"));
+		if (!enabled || harnessKey === null) return undefined;
+		const next = createSendGateHint((body) => checkGate(harnessKey, body, "send"));
 		const offHint = next.subscribe(() => setVersion((n) => n + 1));
-		const offPhase = harnessActivity.subscribe(harnessId, () => next.refresh());
+		const offPhase = harnessActivity.subscribe(harnessKey, () => next.refresh());
 		setHint(next);
 		next.refresh();
 		return () => {
@@ -32,7 +33,7 @@ export function useSendGateHint(
 			next.dispose();
 			setHint(null);
 		};
-	}, [harnessId, enabled]);
+	}, [harnessKey, enabled]);
 
 	return useCallback(
 		(body: string) => {

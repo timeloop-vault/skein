@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { clientFacts, createFactsDiffer, createReportCounter } from "./clientFacts.ts";
 import { CLEAN_DRAFT } from "./composerDraft.ts";
+import { hk } from "./phaseTestSupport.ts";
 
 describe("clientFacts", () => {
 	it("reports a clean draft as not held, with no reason", () => {
@@ -22,37 +23,37 @@ describe("createFactsDiffer", () => {
 
 	it("sends the first report and skips an identical one", () => {
 		const d = createFactsDiffer();
-		expect(d.next("h", clean(0))).toEqual(clean(0));
-		expect(d.next("h", clean(0))).toBeNull();
+		expect(d.next(hk("h"), clean(0))).toEqual(clean(0));
+		expect(d.next(hk("h"), clean(0))).toBeNull();
 	});
 
 	it("sends when the draft or the counter changed", () => {
 		const d = createFactsDiffer();
-		d.next("h", clean(0));
-		expect(d.next("h", clean(1))).toEqual(clean(1));
+		d.next(hk("h"), clean(0));
+		expect(d.next(hk("h"), clean(1))).toEqual(clean(1));
 		const held = clientFacts({ kind: "typed", chars: 1 }, 1);
-		expect(d.next("h", held)).toEqual(held);
-		expect(d.next("h", held)).toBeNull();
+		expect(d.next(hk("h"), held)).toEqual(held);
+		expect(d.next(hk("h"), held)).toBeNull();
 	});
 
 	it("tracks harnesses independently", () => {
 		const d = createFactsDiffer();
-		d.next("a", clean(0));
-		expect(d.next("b", clean(0))).not.toBeNull();
+		d.next(hk("a"), clean(0));
+		expect(d.next(hk("b"), clean(0))).not.toBeNull();
 	});
 
 	it("force sends an identical report (a terminal registering)", () => {
 		const d = createFactsDiffer();
-		d.next("h", clean(0));
-		expect(d.next("h", clean(0), true)).toEqual(clean(0));
-		expect(d.next("h", clean(0))).toBeNull();
+		d.next(hk("h"), clean(0));
+		expect(d.next(hk("h"), clean(0), true)).toEqual(clean(0));
+		expect(d.next(hk("h"), clean(0))).toBeNull();
 	});
 
 	it("forget makes the next report go out", () => {
 		const d = createFactsDiffer();
-		d.next("h", clean(0));
-		d.forget("h");
-		expect(d.next("h", clean(0))).not.toBeNull();
+		d.next(hk("h"), clean(0));
+		d.forget(hk("h"));
+		expect(d.next(hk("h"), clean(0))).not.toBeNull();
 	});
 });
 

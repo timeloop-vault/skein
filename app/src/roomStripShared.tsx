@@ -4,6 +4,7 @@
 
 import { type PointerEvent as ReactPointerEvent, useMemo, useRef } from "react";
 import { RoomTab } from "./components.tsx";
+import type { RoomKey } from "./daemonKeys.ts";
 import { useRoomActivity } from "./harnessActivity.ts";
 import type { TabDragInfo } from "./tabDrag.ts";
 import type { Room } from "./types.ts";
@@ -12,12 +13,12 @@ import type { TabDropTarget } from "./useTabDrag.ts";
 /// #241: which room is mid inline-rename, and which tab currently hosts
 /// the input. A group's main room can be shown by TWO tabs at once — the
 /// top-row `GroupTab` (via `groupDisplayName`) and, when that room is
-/// active, its own pinned lead tab in the second row — so `roomId` alone
+/// active, its own pinned lead tab in the second row — so `key` alone
 /// can't say which one should mount the (single) `TabNameInput`.
 /// `"group"` only ever applies to a `GroupTab`; every other room tab
 /// (plain top-level, a group's lead, a group member) is `"tab"`.
 export interface RenameTarget {
-	roomId: string;
+	key: RoomKey;
 	host: "group" | "tab";
 }
 
@@ -33,7 +34,7 @@ export function useStableRooms(rooms: readonly Room[]): readonly Room[] {
 	const prev = ref.current;
 	const unchanged =
 		prev.length === rooms.length &&
-		prev.every((r, i) => r.id === rooms[i]?.id && r.harnesses === rooms[i]?.harnesses);
+		prev.every((r, i) => r.key === rooms[i]?.key && r.harnesses === rooms[i]?.harnesses);
 	if (!unchanged) {
 		ref.current = rooms;
 	}
@@ -92,7 +93,7 @@ export const LiveRoomTab = ({
 	const harnessRefs = useMemo(
 		() =>
 			stableRooms.flatMap((r) =>
-				r.harnesses.map((h) => ({ id: h.id, pendingNotifications: h.pendingNotifications })),
+				r.harnesses.map((h) => ({ key: h.key, pendingNotifications: h.pendingNotifications })),
 			),
 		[stableRooms],
 	);
@@ -116,10 +117,10 @@ export const LiveRoomTab = ({
 	}
 
 	const { drag, dropTarget, startDrag, dragHandlers, suppressClick } = dragWiring;
-	const isDragged = drag?.kind === "room" && drag.id === room.id;
+	const isDragged = drag?.kind === "room" && drag.id === room.key;
 	const dropSide =
-		dropTarget?.kind === "room" && dropTarget.id === room.id ? dropTarget.side : null;
-	const segId = dragSegId ?? room.id;
+		dropTarget?.kind === "room" && dropTarget.id === room.key ? dropTarget.side : null;
+	const segId = dragSegId ?? room.key;
 	const role = dragRole ?? "segment";
 
 	return (
@@ -131,10 +132,10 @@ export const LiveRoomTab = ({
 			dragging={isDragged}
 			dropSide={dropSide}
 			dragKind="room"
-			dragId={room.id}
+			dragId={room.key}
 			dragSegId={segId}
 			dragRole={role}
-			onPointerDown={(e) => startDrag(e, { kind: "room", id: room.id, segId, role })}
+			onPointerDown={(e) => startDrag(e, { kind: "room", id: room.key, segId, role })}
 			onPointerMove={dragHandlers.onPointerMove}
 			onPointerUp={dragHandlers.onPointerUp}
 			onPointerCancel={dragHandlers.onPointerCancel}

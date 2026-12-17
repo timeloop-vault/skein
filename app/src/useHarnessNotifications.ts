@@ -13,6 +13,7 @@
 
 import type { MutableRefObject } from "react";
 import { useEffect, useRef, useState } from "react";
+import { type HarnessKey, harnessKey, type RoomKey } from "./daemonKeys.ts";
 import { dropToastsFor } from "./harnessNotifyLogic.ts";
 import {
 	recheckDelay,
@@ -21,6 +22,7 @@ import {
 	shouldClearDisplayedBadge,
 	shouldClearOnRecheck,
 } from "./requestedActiveHarness.ts";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 import { appendToast, type NewToast, type ToastEntry } from "./toastStack.ts";
 import type { Room } from "./types.ts";
 import { useApiErrorToasts } from "./useApiErrorToasts.ts";
@@ -34,16 +36,17 @@ import { writeAttentionClear, writePending } from "./viewFieldWrites.ts";
 
 export function useHarnessNotifications(
 	roomsRef: MutableRefObject<Room[]>,
-	activeRoomIdRef: MutableRefObject<string>,
-	activeRoomId: string,
-	displayedHarnessId: string | null,
+	activeRoomIdRef: MutableRefObject<ActiveRoomKey>,
+	activeRoomId: ActiveRoomKey,
+	displayedHarness: HarnessKey | null,
 	notifyBadge: boolean,
 	notifyToast: boolean,
 	notifyOs: boolean,
-	replaceHarnessSessionId: (targetRoomId: string, harnessId: string, sessionId: string) => void,
-	setHarnessShellClaim: (targetRoomId: string, harnessId: string, sessionId: string) => void,
-	clearHarnessShellClaim: (targetRoomId: string, harnessId: string) => void,
-	jumpToHarness: (roomId: string, harnessId: string) => void,
+	replaceHarnessSessionId: (room: RoomKey, harness: HarnessKey, sessionId: string) => void,
+	setHarnessShellClaim: (room: RoomKey, harness: HarnessKey, sessionId: string) => void,
+	clearHarnessShellClaim: (room: RoomKey, harness: HarnessKey) => void,
+	jumpToHarness: (room: RoomKey, harness: HarnessKey) => void,
+	switchRoom: (room: RoomKey) => void,
 ) {
 	// L5c — in-app toasts. Ephemeral (no DB mirror) since they
 	// represent "right now, look here" state that doesn't survive
@@ -57,7 +60,11 @@ export function useHarnessNotifications(
 
 	const jumpToToast = (toast: ToastEntry) => {
 		// #812: a link notice ("room no longer exists") has no room to jump to.
-		if (toast.roomId) jumpToHarness(toast.roomId, toast.harnessId);
+		// A toast with a room but no harness (a link notice, a refusal) switches to the room.
+		if (toast.room !== null) {
+			if (toast.harness !== null) jumpToHarness(toast.room, toast.harness);
+			else switchRoom(toast.room);
+		}
 		dismissToast(toast.id);
 	};
 
@@ -80,10 +87,10 @@ export function useHarnessNotifications(
 	notifyOsRef.current = notifyOs;
 	// D2f — last api_error arrival per harness, for coalescing a retry
 	// burst into one badge-worthy incident.
-	const lastApiErrorAtRef = useRef<Map<string, number>>(new Map());
+	const lastApiErrorAtRef = useRef<Map<HarnessKey, number>>(new Map());
 	// Per-harness time of the last badge bump, for the coalesce window
 	// (#62/#64 — collapse a burst/chatter of transitions into one badge).
-	const lastBadgeAtRef = useRef<Map<string, number>>(new Map());
+	const lastBadgeAtRef = useRef<Map<HarnessKey, number>>(new Map());
 
 	// L5b — window-focus state + OS-notification permission. The
 	// notification logic below skips firing an OS banner when Skein
@@ -139,28 +146,28 @@ export function useHarnessNotifications(
 		// "visited" means for it, not which harness inside it happens to
 		// be showing.
 		void writeAttentionClear(roomsRef, activeRoomId);
-		if (!activeRoomId || !displayedHarnessId) return;
+		if (!activeRoomId || !displayedHarness) return;
 		// A jump switches the room at once but the harness only on the event:
 		// until then the displayed one is the room's OLD harness, which the user
 		// never saw. Skip its badge while another harness is pending as
 		// requested; the event changes `displayedHarnessId` and re-runs this, and
 		// a refusal clears the old one itself (useHarnessActions).
-		const room = roomsRef.current.find((r) => r.id === activeRoomId);
+		const room = roomsRef.current.find((r) => r.key === activeRoomId);
 		const now = Date.now();
 		const pendingRequested = room ? requestedActive.pending(room, now) : null;
-		if (!shouldClearDisplayedBadge(pendingRequested, displayedHarnessId)) {
+		if (!shouldClearDisplayedBadge(pendingRequested, displayedHarness)) {
 			// Nothing re-runs this if the pending entry just expires (another client
 			// moved the active harness, or the event was lost): re-check once then.
 			return scheduleRecheck(
 				recheckDelay(
 					pendingRequested,
-					displayedHarnessId,
+					displayedHarness,
 					room ? requestedActive.expiresIn(room, now) : null,
 				),
 				() => {
-					const r = roomsRef.current.find((x) => x.id === activeRoomId);
-					const shown = r?.activeHarnessId;
-					if (!r || !shown) return;
+					const r = roomsRef.current.find((x) => x.key === activeRoomId);
+					if (!r?.activeHarnessId) return;
+					const shown = harnessKey(r.daemon, r.activeHarnessId);
 					const stillActive = activeRoomIdRef.current === activeRoomId;
 					const pend = requestedActive.pending(r, Date.now());
 					if (!shouldClearOnRecheck(stillActive, pend, shown)) return;
@@ -168,14 +175,14 @@ export function useHarnessNotifications(
 				},
 			);
 		}
-		void writePending(roomsRef, displayedHarnessId, 0, activeRoomId);
+		void writePending(roomsRef, displayedHarness, 0, activeRoomId);
 		// Landing on a harness means you're now looking at it, so drop any
 		// lingering toast for it — regardless of how you got here (Mod+J/L,
 		// palette, tab, Mod+1..9). Clicking a toast already dismisses it via
 		// jumpToToast; this covers every other path. Return the same array
 		// when nothing matches so we don't trigger a needless re-render.
-		setToasts((prev) => dropToastsFor(prev, activeRoomId, displayedHarnessId));
-	}, [activeRoomId, displayedHarnessId]);
+		setToasts((prev) => dropToastsFor(prev, activeRoomId, displayedHarness));
+	}, [activeRoomId, displayedHarness]);
 
 	return {
 		toasts,

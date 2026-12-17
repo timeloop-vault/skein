@@ -1,6 +1,7 @@
 // Pure rules for "which running harnesses would start differently now"
 // (#615), shared by the status-bar switch toast and the chip's marker.
 
+import type { HarnessKey } from "./daemonKeys.ts";
 import { effectiveProfile, profileIsStale } from "./spawnedEnvProfile.ts";
 import type { Room } from "./types.ts";
 
@@ -10,12 +11,12 @@ export function countStaleHarnesses(
 	rooms: readonly Room[],
 	active: string | null,
 	known: string[],
-	spawnedOf: (harnessId: string) => string | null | undefined,
+	spawnedOf: (harness: HarnessKey) => string | null | undefined,
 ): number {
 	let n = 0;
 	for (const r of rooms) {
 		for (const h of r.harnesses) {
-			if (profileIsStale(spawnedOf(h.id), effectiveProfile(h.envProfile, active, known))) n++;
+			if (profileIsStale(spawnedOf(h.key), effectiveProfile(h.envProfile, active, known))) n++;
 		}
 	}
 	return n;

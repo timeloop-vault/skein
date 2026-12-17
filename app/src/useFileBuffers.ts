@@ -6,6 +6,7 @@ import type { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
+import { daemonOfHarness, type HarnessKey } from "./daemonKeys.ts";
 import { createBufferState } from "./editor.ts";
 import { filesRegistry } from "./filesRegistry.ts";
 import { isImagePath } from "./imageFiles.ts";
@@ -34,7 +35,9 @@ export interface TabInfo {
  *  buffer is evicted on open. Dirty buffers are never evicted. */
 const MAX_BUFFERS = 12;
 
-export const useFileBuffers = (harnessId: string, visible: boolean) => {
+export const useFileBuffers = (harnessKey: HarnessKey, visible: boolean) => {
+	// The files live on the harness's own daemon (#986).
+	const daemon = daemonOfHarness(harnessKey);
 	const [tabs, setTabs] = useState<TabInfo[]>([]);
 	const [active, setActive] = useState<string | null>(null);
 	// Transient notice (open/save failures, binary files). Click to
@@ -71,10 +74,10 @@ export const useFileBuffers = (harnessId: string, visible: boolean) => {
 	// Dirty registry — App consults this before destroy paths.
 	useEffect(
 		() =>
-			filesRegistry.register(harnessId, {
+			filesRegistry.register(harnessKey, {
 				dirtyNames: () => tabsRef.current.filter((t) => t.dirty).map((t) => t.name),
 			}),
-		[harnessId],
+		[harnessKey],
 	);
 
 	// One EditorView for the body's lifetime; buffers swap via setState.
@@ -170,6 +173,7 @@ export const useFileBuffers = (harnessId: string, visible: boolean) => {
 		const savedDoc = buf.state.doc;
 		try {
 			const newMtime = await invoke<number>("write_file_text", {
+				daemon,
 				path,
 				content: buf.state.sliceDoc(0),
 				expectedMtimeMs: buf.mtimeMs,
@@ -246,7 +250,7 @@ export const useFileBuffers = (harnessId: string, visible: boolean) => {
 		if (openingRef.current.has(absPath)) return;
 		openingRef.current.add(absPath);
 		try {
-			const dto = await invoke<TextDto>("read_file_text", { path: absPath });
+			const dto = await invoke<TextDto>("read_file_text", { daemon, path: absPath });
 			// Re-check after the await — a double-click races two opens.
 			if (bufRef.current.has(absPath)) {
 				activate(absPath);

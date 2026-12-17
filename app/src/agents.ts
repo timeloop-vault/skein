@@ -7,6 +7,7 @@
 // (`checkAgent`), and what a row is allowed to claim about the review loop.
 
 import { invoke } from "@tauri-apps/api/core";
+import type { DaemonId } from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import type { HarnessKind } from "./types.ts";
 
@@ -68,12 +69,16 @@ export const listHarnessAgents = async (
 	kind: HarnessKind,
 	cwd: string,
 	check?: string,
+	daemon?: DaemonId,
 ): Promise<AgentListing & { verdict?: AgentVerdict }> => {
 	if (!kindHasAgents(kind)) return NO_AGENTS;
 	try {
 		// `check` makes the daemon judge that name against this very call's
 		// listing (one enumeration, #730); no `check`, no `verdict` key.
+		// `daemon` names the host of `cwd` (#986); absent only for the folder
+		// pickers that have no room yet (Settings, New room), which ask the local one.
 		return await invoke<AgentListing & { verdict?: AgentVerdict }>("list_harness_agents", {
+			...(daemon ? { daemon } : {}),
 			kind,
 			cwd,
 			...(check?.trim() ? { check } : {}),
@@ -92,9 +97,10 @@ export const checkAgent = async (
 	kind: HarnessKind,
 	cwd: string,
 	agent: string | undefined,
+	daemon?: DaemonId,
 ): Promise<AgentVerdict> => {
 	if (!agent?.trim()) return { kind: "ok" };
-	const l = await listHarnessAgents(kind, cwd, agent);
+	const l = await listHarnessAgents(kind, cwd, agent, daemon);
 	return l.verdict ?? { kind: "unverified", agent, why: l.degraded ?? "no verdict returned" };
 };
 

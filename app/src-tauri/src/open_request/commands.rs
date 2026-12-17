@@ -20,12 +20,13 @@ pub async fn open_request_take(
     // and the take would otherwise meet an empty list. A failed fetch
     // is restored inside `resolve_taken`.
     let taken = take_pending();
+    let local_daemon = set.local().daemon_id();
     let rooms = if matches!(taken, Some(Pending::Path(_))) {
         fetch_rooms(&set).await
     } else {
         Ok(Vec::new())
     };
-    tauri::async_runtime::spawn_blocking(move || resolve_taken(taken, || rooms))
+    tauri::async_runtime::spawn_blocking(move || resolve_taken(taken, local_daemon, || rooms))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -51,12 +52,15 @@ pub async fn open_request_resolve_link(
         .ok()
         .and_then(|parsed| link_action(&parsed, &schemes))
         .is_some_and(|a| matches!(a, LinkAction::Open(_)));
+    let local_daemon = set.local().daemon_id();
     let rooms = if needs_rooms {
         fetch_rooms(&set).await
     } else {
         Ok(Vec::new())
     };
-    tauri::async_runtime::spawn_blocking(move || resolve_link(&url, &schemes, || rooms))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        resolve_link(&url, &schemes, local_daemon, || rooms)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

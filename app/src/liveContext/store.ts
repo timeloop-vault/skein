@@ -25,6 +25,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { RoomKey } from "../daemonKeys.ts";
 import { startRoomActionsRun } from "./roomActionsRun.ts";
 import type { RoomDerived } from "./roomFold.ts";
 import { emptyRows, type RowsState } from "./roomRows.ts";
@@ -44,6 +45,10 @@ export interface HarnessAction {
 	/** #538: kind of the harness that wrote the row; null for legacy rows. */
 	harnessKind?: string | null;
 }
+
+/// A live row as the event carries it: the row plus the daemon it came from
+/// (#986). Absent only from a build that does not tag its events.
+export type LiveHarnessAction = HarnessAction & { daemon?: string };
 
 /// The Tauri event name the backend broadcasts live rows on. Global;
 /// payload carries `roomId` so we filter to the active room. Exported
@@ -81,7 +86,7 @@ export const BACKFILL_LIMIT = 500;
 /// listener + clears rows so a room switch never shows another room's
 /// activity.
 export function useRoomActions(
-	roomId: string | undefined,
+	room: RoomKey | undefined,
 	visible: boolean,
 	opts: {
 		/** false = rows only: no fold, so `derived` stays empty. For consumers
@@ -112,7 +117,7 @@ export function useRoomActions(
 	const lastLiveRef = useRef(0);
 
 	useEffect(() => {
-		if (!roomId) {
+		if (!room) {
 			stateRef.current = emptyRows();
 			pendingRef.current = [];
 			setView(stateRef.current);
@@ -121,13 +126,14 @@ export function useRoomActions(
 		}
 
 		return startRoomActionsRun(
-			roomId,
+			room,
 			{ stateRef, pendingRef, visibleRef, deriveRef, flushRef, idsRef, liveIdsRef, lastLiveRef },
 			{
-				listen: (handler) => listen<HarnessAction>(ACTION_EVENT, handler),
-				fetchBackfill: (id) =>
+				listen: (handler) => listen<LiveHarnessAction>(ACTION_EVENT, handler),
+				fetchBackfill: (daemon, roomId) =>
 					invoke<HarnessAction[]>("db_recent_harness_actions_by_room", {
-						roomId: id,
+						daemon,
+						roomId,
 						// `-1` so timestamp 0 rows (timestamp-less Claude row types
 						// stamped 0 before any timestamped row) are still included.
 						sinceMs: -1,
@@ -137,7 +143,7 @@ export function useRoomActions(
 				setLoading,
 			},
 		);
-	}, [roomId]);
+	}, [room]);
 
 	// Reveal: fold whatever piled up while hidden before the first painted
 	// frame, so the room never flashes stale content.

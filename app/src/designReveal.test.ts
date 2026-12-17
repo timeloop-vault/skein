@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { roomKey } from "./daemonKeys.ts";
 import { handleDesignRequest } from "./designAgentRequests.ts";
 import { type DesignPaneApi, parseShowElementArgs, registerDesignPane } from "./designControl.ts";
 import {
@@ -12,6 +13,10 @@ import {
 } from "./designInvoke.ts";
 import { pollUntil, revealDecision, revealPane } from "./designReveal.ts";
 import type { ElementDescriptor } from "./elementAnchor.ts";
+import { hk } from "./phaseTestSupport.ts";
+import { TEST_DAEMON } from "./testDaemon.ts";
+
+const R = roomKey(TEST_DAEMON, "r");
 
 const el: ElementDescriptor = {
 	selector: "p",
@@ -107,14 +112,14 @@ describe("reveal decision and wait", () => {
 		const switchHarness = vi.fn();
 		const showDocked = vi.fn();
 		const reveal = {
-			activeRoomId: () => "r",
+			activeRoomId: () => R,
 			switchRoom: vi.fn(),
 			switchHarness,
 			showDocked,
 			isDocked: () => true,
 		};
-		expect(await revealPane({ whenVisible: async () => true }, reveal, "r", "h")).toBe(true);
-		expect(showDocked).toHaveBeenCalledWith("r", "h");
+		expect(await revealPane({ whenVisible: async () => true }, reveal, R, hk("h"))).toBe(true);
+		expect(showDocked).toHaveBeenCalledWith(R, hk("h"));
 		expect(switchHarness).not.toHaveBeenCalled();
 	});
 	it("pollUntil resolves true when met, false on timeout", async () => {
@@ -129,30 +134,30 @@ describe("reveal decision and wait", () => {
 			await revealPane(
 				pane,
 				{
-					activeRoomId: () => "r",
+					activeRoomId: () => R,
 					switchRoom: vi.fn(),
 					switchHarness,
 					showDocked: vi.fn(),
 					isDocked: () => false,
 				},
-				"r",
-				"h",
+				R,
+				hk("h"),
 			),
 		).toBe(true);
-		expect(switchHarness).toHaveBeenCalledWith("r", "h");
+		expect(switchHarness).toHaveBeenCalledWith(R, hk("h"));
 		const late = { whenVisible: async () => false };
 		expect(
 			await revealPane(
 				late,
 				{
-					activeRoomId: () => "r",
+					activeRoomId: () => R,
 					switchRoom: vi.fn(),
 					switchHarness,
 					showDocked: vi.fn(),
 					isDocked: () => false,
 				},
-				"r",
-				"h",
+				R,
+				hk("h"),
 			),
 		).toBe(false);
 	});
@@ -169,8 +174,8 @@ describe("reveal decision and wait", () => {
 					showDocked: vi.fn(),
 					isDocked: () => false,
 				},
-				"r",
-				"h",
+				R,
+				hk("h"),
 			),
 		).toBe(false);
 		expect(switchHarness).not.toHaveBeenCalled();
@@ -180,7 +185,7 @@ describe("reveal decision and wait", () => {
 
 describe("handleDesignRequest reveal", () => {
 	const mkPane = (): DesignPaneApi => ({
-		roomId: "r",
+		roomId: R,
 		ready: () => true,
 		whenVisible: async () => true,
 		captureTarget: () => ({
@@ -204,10 +209,10 @@ describe("handleDesignRequest reveal", () => {
 		}),
 	});
 	const run = async (kind: string, args: object, active: string | null) => {
-		const dispose = registerDesignPane("h", mkPane());
+		const dispose = registerDesignPane(hk("h"), mkPane());
 		const complete = vi.fn(async () => {});
 		const switchHarness = vi.fn();
-		await handleDesignRequest(kind, "id", args, [], vi.fn(), vi.fn(), complete, {
+		await handleDesignRequest(TEST_DAEMON, kind, "id", args, [], vi.fn(), vi.fn(), complete, {
 			activeRoomId: () => active,
 			switchRoom: vi.fn(),
 			switchHarness,
@@ -221,9 +226,9 @@ describe("handleDesignRequest reveal", () => {
 		};
 	};
 	it("adds revealed only when requested", async () => {
-		const plain = await run("design.show_element", { ...base, selector: "p" }, "r");
+		const plain = await run("design.show_element", { ...base, selector: "p" }, R);
 		expect("revealed" in plain.ok).toBe(false);
-		const yes = await run("design.show_element", { ...base, selector: "p", reveal: true }, "r");
+		const yes = await run("design.show_element", { ...base, selector: "p", reveal: true }, R);
 		expect(yes.ok.revealed).toBe(true);
 		const away = await run(
 			"design.invoke_element",

@@ -2,6 +2,7 @@
 // accept-all / nudge / sign-off controls. Split out of ReviewPane.tsx
 // (#19) — moved verbatim.
 
+import type { RoomKey } from "../daemonKeys.ts";
 import type { HarnessCapabilities } from "../data.tsx";
 import type { GateResult } from "../harnessInput.ts";
 import { acceptReview } from "../liveContext/review.ts";
@@ -26,7 +27,7 @@ const SCOPES: Array<{ id: ReviewScope; label: string; title: string }> = [
 ];
 
 export const ReviewHeader = ({
-	roomId,
+	room,
 	cwd,
 	data,
 	setData,
@@ -46,7 +47,7 @@ export const ReviewHeader = ({
 	signoffIntent,
 	setSignoffIntent,
 }: {
-	roomId: string;
+	room: RoomKey;
 	cwd: string;
 	data: ReviewScopeData | undefined;
 	setData: (next: ReviewScopeData) => void;
@@ -79,7 +80,7 @@ export const ReviewHeader = ({
 						onChange={(e) => {
 							const next = e.target.value;
 							if (!next) return;
-							run(() => setBaseRef(roomId, cwd, next).then(setData));
+							run(() => setBaseRef(room, cwd, next).then(setData));
 						}}
 					>
 						{/* A base that no longer resolves still shows, so the
@@ -143,7 +144,7 @@ export const ReviewHeader = ({
 						className="rv-act all"
 						disabled={busy}
 						title="accept every pending file — advances the baseline, writes nothing"
-						onClick={() => run(() => acceptReview(roomId, cwd, undefined, [], undefined))}
+						onClick={() => run(() => acceptReview(room, cwd, undefined, [], undefined))}
 					>
 						✓ all
 					</button>

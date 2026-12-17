@@ -3,6 +3,7 @@
 // streaming chunks arrive far faster than a frame, and each fold copies lists.
 
 import { useEffect, useState } from "react";
+import type { HarnessKey } from "../daemonKeys.ts";
 import { subscribeStructured } from "./api.ts";
 import { applyItem, initialTranscript, type TranscriptState } from "./transcript.ts";
 import type { StructuredStreamItem } from "./types.ts";
@@ -13,7 +14,7 @@ export interface TranscriptView {
 	error: string | null;
 }
 
-export function useStructuredTranscript(harnessId: string): TranscriptView {
+export function useStructuredTranscript(harness: HarnessKey): TranscriptView {
 	const [view, setView] = useState<TranscriptView>(() => ({
 		state: initialTranscript(),
 		error: null,
@@ -39,7 +40,7 @@ export function useStructuredTranscript(harnessId: string): TranscriptView {
 			if (frame === 0) frame = requestAnimationFrame(flush);
 		};
 
-		subscribeStructured(harnessId, onItem)
+		subscribeStructured(harness, onItem)
 			.then((unsub) => {
 				if (cancelled) void unsub().catch(() => {});
 				else unsubscribe = unsub;
@@ -54,7 +55,7 @@ export function useStructuredTranscript(harnessId: string): TranscriptView {
 			if (frame !== 0) cancelAnimationFrame(frame);
 			if (unsubscribe) void unsubscribe().catch(() => {});
 		};
-	}, [harnessId]);
+	}, [harness]);
 
 	return view;
 }

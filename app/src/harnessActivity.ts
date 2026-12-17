@@ -8,6 +8,7 @@
 // itself. Pure derivation (labels, status) lives in
 // harnessActivityLabels.ts, the hooks in useHarnessActivity.ts.
 
+import type { HarnessKey } from "./daemonKeys.ts";
 import type { ActivityPhase, HarnessActivity, TransitionListener } from "./harnessActivityTypes.ts";
 import { sendPhaseInput } from "./phaseInput.ts";
 import { phaseMirror } from "./phaseMirror.ts";
@@ -38,31 +39,31 @@ export {
 
 export const harnessActivity = {
 	// Client-only inputs: forwarded to the daemon, no local state.
-	recordInput(id: string, data: string, opts?: { emptyComposer?: boolean }): void {
+	recordInput(id: HarnessKey, data: string, opts?: { emptyComposer?: boolean }): void {
 		sendPhaseInput(id, { kind: "input", data, emptyComposer: opts?.emptyComposer ?? false });
 	},
 
-	muteInducedOutput(id: string): void {
+	muteInducedOutput(id: HarnessKey): void {
 		sendPhaseInput(id, { kind: "muteInducedOutput" });
 	},
 
 	/// Claude's SessionStart hook reached the webview.
-	noteLaunchSignal(id: string): void {
+	noteLaunchSignal(id: HarnessKey): void {
 		sendPhaseInput(id, { kind: "launchSignal" });
 	},
 
-	sessionSwitched(id: string, source: "clear" | "resume" | "fork" | "startup"): void {
+	sessionSwitched(id: HarnessKey, source: "clear" | "resume" | "fork" | "startup"): void {
 		sendPhaseInput(id, { kind: "sessionSwitched", switch: source });
 	},
 
-	get(id: string): HarnessActivity | null {
+	get(id: HarnessKey): HarnessActivity | null {
 		return phaseMirror.get(id);
 	},
 
-	/// Every harness id mapped to its phase; an id the daemon does not know
+	/// Every harness key mapped to its phase; a key the daemon does not know
 	/// is absent.
-	phaseSnapshot(): Record<string, ActivityPhase> {
-		const phases: Record<string, ActivityPhase> = {};
+	phaseSnapshot(): Record<HarnessKey, ActivityPhase> {
+		const phases: Record<HarnessKey, ActivityPhase> = {};
 		for (const id of phaseMirror.ids()) {
 			const a = phaseMirror.get(id);
 			if (a) phases[id] = a.phase;
@@ -70,12 +71,12 @@ export const harnessActivity = {
 		return phases;
 	},
 
-	subscribe(id: string, cb: () => void): () => void {
+	subscribe(id: HarnessKey, cb: () => void): () => void {
 		return phaseMirror.subscribe(id, cb);
 	},
 
 	/// Subscribe to every phase transition across every harness:
-	/// `(id, from, to, source)`. Returns an unsubscribe.
+	/// `(key, from, to, source)`. Returns an unsubscribe.
 	subscribeTransitions(cb: TransitionListener): () => void {
 		return phaseMirror.subscribeTransitions(cb);
 	},

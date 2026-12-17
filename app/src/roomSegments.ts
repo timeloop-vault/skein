@@ -3,7 +3,22 @@
 // order members fall in — lives here once, shared by the strip builder
 // (roomGroups.ts) and the drag-drop resolvers (roomDrop.ts).
 
+import type { DaemonId, RoomKey } from "./daemonKeys";
 import type { Room } from "./types";
+
+/// A repo group's identity (#986): `<daemon id>/<normalized repoRoot>`. Two
+/// daemons can hold the same repo path, and they stay separate groups. A
+/// daemon id has no "/", so the first "/" splits the two halves.
+export type GroupKey = string & { readonly __brand: "GroupKey" };
+
+function joinGroupKey(daemon: DaemonId, normalizedPath: string): GroupKey {
+	return `${daemon}/${normalizedPath}` as GroupKey;
+}
+
+/// The normalized path half of a group key.
+export function groupKeyPath(key: GroupKey): string {
+	return key.slice(key.indexOf("/") + 1);
+}
 
 /// Normalize a filesystem path for group-key comparison: backslashes
 /// become forward slashes, a trailing slash is stripped, and the
@@ -22,32 +37,33 @@ export function normalizePath(path: string): string {
 }
 
 /// A room's group key: `null` for a non-git room (no `repoRoot`), the
-/// normalized `repoRoot` otherwise. Two rooms group together iff their
-/// keys are equal and non-null.
-export function groupKey(room: Room): string | null {
+/// daemon plus the normalized `repoRoot` otherwise. Two rooms group
+/// together iff their keys are equal and non-null.
+export function groupKey(room: Room): GroupKey | null {
 	if (!room.repoRoot) {
 		return null;
 	}
-	return normalizePath(room.repoRoot);
+	return joinGroupKey(room.daemon, normalizePath(room.repoRoot));
 }
 
 /// A room IS its group's main worktree when its own `cwd` normalizes
 /// to the group `key` (i.e. `repoRoot`). A room with no `cwd` can
 /// never be main.
-function isMainRoom(room: Room, key: string): boolean {
+function isMainRoom(room: Room, key: GroupKey): boolean {
 	if (!room.cwd) {
 		return false;
 	}
-	return normalizePath(room.cwd) === key;
+	return joinGroupKey(room.daemon, normalizePath(room.cwd)) === key;
 }
 
 /// Last non-empty path segment of a normalized key, used as the
 /// group's placeholder label when there's no main room to name it
 /// after in the tab strip itself.
-function labelFromKey(key: string): string {
-	const parts = key.split("/").filter((p) => p.length > 0);
+function labelFromKey(key: GroupKey): string {
+	const path = groupKeyPath(key);
+	const parts = path.split("/").filter((p) => p.length > 0);
 	const last = parts[parts.length - 1];
-	return last ?? key;
+	return last ?? path;
 }
 
 /// Whether `room`'s own `cwd` IS the group named by `key` — the same
@@ -57,7 +73,7 @@ function labelFromKey(key: string): string {
 /// by the tab strip's placeholder-lead click handler against a
 /// group's key without pulling the archived list through grouping
 /// itself — the strip only ever segments *active* rooms).
-export function roomIsGroupMain(room: Room, key: string): boolean {
+export function roomIsGroupMain(room: Room, key: GroupKey): boolean {
 	return isMainRoom(room, key);
 }
 
@@ -68,7 +84,7 @@ export type StripSegment =
 	| { kind: "plain"; room: Room }
 	| {
 			kind: "group";
-			key: string;
+			key: GroupKey;
 			label: string;
 			lead: Room | null;
 			members: Room[];
@@ -81,7 +97,7 @@ export type RawSegment =
 	| { kind: "plain"; room: Room; firstIndex: number }
 	| {
 			kind: "group";
-			key: string;
+			key: GroupKey;
 			label: string;
 			lead: Room | null;
 			members: Room[];
@@ -94,15 +110,15 @@ export type RawSegment =
 /// one place.
 export function computeSegments(
 	rooms: readonly Room[],
-	ungrouped?: ReadonlySet<string>,
+	ungrouped?: ReadonlySet<RoomKey>,
 ): RawSegment[] {
-	const buckets = new Map<string, { room: Room; idx: number }[]>();
+	const buckets = new Map<GroupKey, { room: Room; idx: number }[]>();
 	const segments: RawSegment[] = [];
 
 	rooms.forEach((room, idx) => {
 		// #418: an `ungrouped` room (its folder now holds a different
 		// repository) must not join the group of whatever repo is there.
-		const key = ungrouped?.has(room.id) ? null : groupKey(room);
+		const key = ungrouped?.has(room.key) ? null : groupKey(room);
 		if (key === null) {
 			segments.push({ kind: "plain", room, firstIndex: idx });
 			return;
@@ -157,4 +173,13 @@ export function computeSegments(
 
 	segments.sort((a, b) => a.firstIndex - b.firstIndex);
 	return segments;
+}
+
+/// The daemon a segment's rooms belong to. A group never mixes daemons (the
+/// group key carries it), so any room of the segment answers.
+export function segmentDaemon(seg: StripSegment | RawSegment): DaemonId | undefined {
+	if (seg.kind === "plain") {
+		return seg.room.daemon;
+	}
+	return (seg.lead ?? seg.members[0])?.daemon;
 }

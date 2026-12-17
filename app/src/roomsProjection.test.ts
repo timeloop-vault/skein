@@ -1,15 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { asDaemonId } from "./daemonKeys.ts";
+import { toClientRoom, toWireRoom } from "./roomKeys.ts";
 import { createRoomsProjection } from "./roomsProjection.ts";
 import type { RoomChange, RoomsChanged } from "./roomsWire.ts";
-import type { Harness, Room } from "./types.ts";
+import type { Room, WireHarness, WireRoom } from "./types.ts";
 
-const harness = (id: string, extra: Record<string, unknown> = {}): Harness =>
-	({ id, kind: "shell", name: id, ...extra }) as unknown as Harness;
-const room = (
+const D1 = asDaemonId("d1");
+const D2 = asDaemonId("d2");
+
+const harness = (id: string, extra: Record<string, unknown> = {}): WireHarness =>
+	({ id, kind: "shell", name: id, ...extra }) as unknown as WireHarness;
+const wroom = (
 	id: string,
-	hs: Harness[] = [harness("h1")],
+	hs: WireHarness[] = [harness("h1")],
 	extra: Record<string, unknown> = {},
-): Room =>
+): WireRoom =>
 	({
 		id,
 		name: id,
@@ -19,17 +24,40 @@ const room = (
 		harnesses: hs,
 		activeHarnessId: hs[0]?.id ?? "",
 		...extra,
-	}) as unknown as Room;
+	}) as unknown as WireRoom;
+const room = (
+	id: string,
+	hs: WireHarness[] = [harness("h1")],
+	extra: Record<string, unknown> = {},
+	daemon = D1,
+): Room => toClientRoom(daemon, wroom(id, hs, extra));
 const ids = (rs: readonly Room[]) => rs.map((r) => r.id);
-const put = (r: Room): RoomChange => ({ type: "roomPut", room: r });
-const ev = (changes: RoomChange[], seq?: number, origin = "o"): RoomsChanged =>
-	seq === undefined ? { origin, changes } : { origin, changes, seq };
+const put = (r: Room): RoomChange => ({ type: "roomPut", room: toWireRoom(r) });
+const ev = (
+	changes: RoomChange[],
+	seq?: number,
+	origin = "o",
+	daemon: string = D1,
+): RoomsChanged =>
+	seq === undefined ? { origin, changes, daemon } : { origin, changes, seq, daemon };
+const wires = (rows: readonly Room[]) => rows.map(toWireRoom);
+
+/** `finish` for the daemon, applied to `prev`. */
+function fin(
+	p: ReturnType<typeof createRoomsProjection>,
+	rows: Room[],
+	seq?: number,
+	daemon = D1,
+	prev: readonly Room[] = [],
+): Room[] {
+	return p.finish(daemon, wires(rows), seq)(prev);
+}
 
 /** A projection that has finished its first load with `rows` at `seq`. */
 function loaded(rows: Room[], seq?: number) {
 	const p = createRoomsProjection();
 	p.begin();
-	p.finish(rows, seq);
+	p.finish(D1, wires(rows), seq);
 	return p;
 }
 
@@ -39,7 +67,7 @@ describe("createRoomsProjection", () => {
 		p.begin();
 		expect(p.apply(ev([put(room("n"))], 5))).toBeNull();
 		expect(p.apply(ev([put(room("n", [harness("h1")], { name: "N2" }))], 6))).toBeNull();
-		const out = p.finish([room("a")], 4);
+		const out = fin(p, [room("a")], 4);
 		expect(ids(out)).toEqual(["a", "n"]);
 		expect(out[1]?.name).toBe("N2");
 	});
@@ -50,7 +78,7 @@ describe("createRoomsProjection", () => {
 		p.apply(ev([put(room("low"))], 9));
 		p.apply(ev([put(room("edge"))], 10));
 		p.apply(ev([put(room("high"))], 11));
-		expect(ids(p.finish([room("a")], 10))).toEqual(["a", "high"]);
+		expect(ids(fin(p, [room("a")], 10))).toEqual(["a", "high"]);
 	});
 
 	it("after finish, an event at or below the watermark returns null and one above returns an updater", () => {
@@ -73,14 +101,14 @@ describe("createRoomsProjection", () => {
 		p.begin();
 		p.apply(ev([put(room("x"))]));
 		p.apply(ev([put(room("y"))], 0));
-		expect(ids(p.finish([room("a")], 10))).toEqual(["a", "x", "y"]);
+		expect(ids(fin(p, [room("a")], 10))).toEqual(["a", "x", "y"]);
 	});
 
 	it("returns null for an event with an empty changes list, before and after finish", () => {
 		const p = createRoomsProjection();
 		p.begin();
 		expect(p.apply(ev([], 5))).toBeNull();
-		p.finish([], 1);
+		fin(p, [], 1);
 		expect(p.apply(ev([], 6))).toBeNull();
 	});
 
@@ -96,7 +124,7 @@ describe("createRoomsProjection", () => {
 		p.begin();
 		p.apply(ev([put(room("kept"))], 7));
 		p.apply(ev([put(room("covered"))], 5));
-		const out = p.finish([room("a")], 5);
+		const out = fin(p, [room("a")], 5);
 		expect(ids(out)).toEqual(["a", "kept"]);
 		// The watermark is the second load's.
 		expect(p.apply(ev([put(room("z"))], 5))).toBeNull();
@@ -104,7 +132,7 @@ describe("createRoomsProjection", () => {
 		// A begin after a finish clears the watermark and buffers again.
 		p.begin();
 		expect(p.apply(ev([put(room("q"))], 1))).toBeNull();
-		expect(ids(p.finish([], undefined))).toEqual(["q"]);
+		expect(ids(fin(p, [], undefined))).toEqual(["q"]);
 	});
 
 	it("returns a pure, reusable updater that does not mutate its input", () => {
@@ -194,23 +222,23 @@ describe("createRoomsProjection", () => {
 	it("finish with empty rows and nothing buffered returns an empty array", () => {
 		const p = createRoomsProjection();
 		p.begin();
-		expect(p.finish([], 3)).toEqual([]);
+		expect(fin(p, [], 3)).toEqual([]);
 	});
 
 	it("finish with empty rows and a buffered roomPut returns that room", () => {
 		const p = createRoomsProjection();
 		p.begin();
 		p.apply(ev([put(room("n"))], 5));
-		expect(ids(p.finish([], 4))).toEqual(["n"]);
+		expect(ids(fin(p, [], 4))).toEqual(["n"]);
 	});
 
 	it("a second finish in a row (StrictMode) uses its own rows and seq, covering events applied between", () => {
 		const p = createRoomsProjection();
 		p.begin();
-		p.finish([room("a")], 10);
+		fin(p, [room("a")], 10);
 		// Applied between the two loads: above the first seq.
 		expect(p.apply(ev([put(room("x"))], 12))).not.toBeNull();
-		const out = p.finish([room("a"), room("x")], 12);
+		const out = fin(p, [room("a"), room("x")], 12);
 		expect(ids(out)).toEqual(["a", "x"]);
 		expect(p.apply(ev([put(room("x"))], 11))).toBeNull();
 		expect(p.apply(ev([put(room("x"))], 12))).toBeNull();
@@ -220,9 +248,107 @@ describe("createRoomsProjection", () => {
 	it("an event right after finish gives an updater that works on the rows finish returned", () => {
 		const p = createRoomsProjection();
 		p.begin();
-		const rows = p.finish([room("a")], 5);
+		const rows = fin(p, [room("a")], 5);
 		const up = p.apply(ev([put(room("n"))], 6));
 		expect(up).not.toBeNull();
 		expect(ids(up?.(rows) ?? [])).toEqual(["a", "n"]);
+	});
+});
+
+describe("createRoomsProjection: several daemons (#986)", () => {
+	// Both daemons hold a room "r" with a harness "h1".
+	const dr = (daemon: typeof D1, extra: Record<string, unknown> = {}) =>
+		room("r", [harness("h1")], extra, daemon);
+
+	it("keeps both rooms, with different keys, when two daemons load the same ids", () => {
+		const p = createRoomsProjection();
+		p.begin();
+		const afterA = fin(p, [dr(D1)], 1, D1, []);
+		const both = fin(p, [dr(D2)], 1, D2, afterA);
+		expect(both).toHaveLength(2);
+		expect(both[0]?.key).not.toBe(both[1]?.key);
+		expect(both[0]?.harnesses[0]?.key).not.toBe(both[1]?.harnesses[0]?.key);
+		expect(both[0]).toBe(afterA[0]);
+	});
+
+	it("finish replaces only that daemon's rooms and keeps the others' objects", () => {
+		const p = createRoomsProjection();
+		p.begin();
+		const a = dr(D1);
+		const b = dr(D2);
+		const out = fin(p, [dr(D1, { name: "new" })], 1, D1, [a, b]);
+		expect(out).toHaveLength(2);
+		expect(out[0]?.name).toBe("new");
+		expect(out[1]).toBe(b);
+	});
+
+	it("a change from daemon A leaves daemon B's room untouched", () => {
+		const p = createRoomsProjection();
+		p.begin();
+		const a = dr(D1);
+		const b = dr(D2);
+		p.finish(D1, wires([a]), 1);
+		p.finish(D2, wires([b]), 1);
+		const state = [a, b];
+		const put1 = p.apply(ev([put(dr(D1, { name: "N" }))], 2, "o", D1))?.(state);
+		expect(put1?.[0]?.name).toBe("N");
+		expect(put1?.[1]).toBe(b);
+		const removed = p.apply(ev([{ type: "roomRemoved", roomId: "r" }], 3, "o", D1))?.(state);
+		expect(removed).toEqual([b]);
+		expect(removed?.[0]).toBe(b);
+		const ordered = p.apply(ev([{ type: "roomsOrder", roomIds: ["r"] }], 4, "o", D1))?.(state);
+		expect(ordered).toBe(state);
+	});
+
+	it("a daemon's watermark does not drop another daemon's lower seq", () => {
+		const p = createRoomsProjection();
+		p.begin();
+		p.finish(D1, [], 100);
+		p.finish(D2, [], 5);
+		expect(p.apply(ev([put(room("x", [], {}, D1))], 50, "o", D1))).toBeNull();
+		expect(p.apply(ev([put(room("x", [], {}, D2))], 6, "o", D2))).not.toBeNull();
+		expect(p.apply(ev([put(room("x", [], {}, D2))], 5, "o", D2))).toBeNull();
+	});
+
+	it("queues an event for a daemon still loading and replays it after its finish", () => {
+		const p = createRoomsProjection();
+		p.begin();
+		p.finish(D1, [], 1);
+		expect(p.apply(ev([put(room("late", [], {}, D2))], 9, "o", D2))).toBeNull();
+		// D1 is loaded, so its events apply while D2 is still buffering.
+		expect(p.apply(ev([put(room("x"))], 2, "o", D1))).not.toBeNull();
+		const out = fin(p, [dr(D2)], 4, D2, []);
+		expect(out.map((r) => r.id)).toEqual(["r", "late"]);
+		expect(out.every((r) => r.daemon === D2)).toBe(true);
+	});
+
+	it("begin(daemon) resets only that daemon", () => {
+		const p = createRoomsProjection();
+		p.begin();
+		p.finish(D1, [], 10);
+		p.finish(D2, [], 10);
+		p.begin(D2);
+		expect(p.apply(ev([put(room("a", [], {}, D2))], 11, "o", D2))).toBeNull();
+		expect(p.apply(ev([put(room("a"))], 11, "o", D1))).not.toBeNull();
+		expect(p.apply(ev([put(room("a"))], 9, "o", D1))).toBeNull();
+		expect(fin(p, [], 10, D2).map((r) => r.id)).toEqual(["a"]);
+	});
+
+	it("begin() with no argument buffers every daemon again", () => {
+		const p = createRoomsProjection();
+		p.begin();
+		p.finish(D1, [], 1);
+		p.begin();
+		expect(p.apply(ev([put(room("a"))], 2, "o", D1))).toBeNull();
+	});
+
+	it("drops an untagged event with one warning", () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const p = loaded([], 1);
+		const untagged: RoomsChanged = { origin: "o", changes: [put(room("a"))], seq: 2 };
+		expect(p.apply(untagged)).toBeNull();
+		expect(p.apply(untagged)).toBeNull();
+		expect(warn).toHaveBeenCalledTimes(1);
+		warn.mockRestore();
 	});
 });

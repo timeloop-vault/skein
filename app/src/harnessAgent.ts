@@ -20,6 +20,7 @@
 // `plan` after a restart.
 
 import { useSyncExternalStore } from "react";
+import type { HarnessKey } from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import type { Harness } from "./types.ts";
 
@@ -31,30 +32,30 @@ export interface ObservedAgent {
 	agent: string;
 }
 
-const observed = new Map<string, ObservedAgent>();
-const listeners = new Map<string, Set<() => void>>();
+const observed = new Map<HarnessKey, ObservedAgent>();
+const listeners = new Map<HarnessKey, Set<() => void>>();
 
 export const observedAgents = {
-	record(harnessId: string, sessionId: string, agent: string): void {
+	record(harnessId: HarnessKey, sessionId: string, agent: string): void {
 		const prev = observed.get(harnessId);
 		if (prev?.sessionId === sessionId && prev.agent === agent) return;
 		observed.set(harnessId, { sessionId, agent });
 		for (const cb of listeners.get(harnessId) ?? []) cb();
 	},
 
-	get(harnessId: string): ObservedAgent | undefined {
+	get(harnessId: HarnessKey): ObservedAgent | undefined {
 		return observed.get(harnessId);
 	},
 
 	/** Drop what was observed, when the process it was observed on goes
 	 *  away. A respawn re-passes the record's `--agent`, so from that
 	 *  moment "started as" is the true label again. */
-	forget(harnessId: string): void {
+	forget(harnessId: HarnessKey): void {
 		if (!observed.delete(harnessId)) return;
 		for (const cb of listeners.get(harnessId) ?? []) cb();
 	},
 
-	subscribe(harnessId: string, cb: () => void): () => void {
+	subscribe(harnessId: HarnessKey, cb: () => void): () => void {
 		let set = listeners.get(harnessId);
 		if (!set) {
 			set = new Set();
@@ -70,7 +71,7 @@ export const observedAgents = {
 	},
 };
 
-export const useObservedAgent = (harnessId: string): ObservedAgent | undefined =>
+export const useObservedAgent = (harnessId: HarnessKey): ObservedAgent | undefined =>
 	useSyncExternalStore(
 		(cb) => observedAgents.subscribe(harnessId, cb),
 		() => observedAgents.get(harnessId),

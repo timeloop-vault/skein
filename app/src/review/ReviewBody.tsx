@@ -3,6 +3,7 @@
 // no-diff or the line diff). Split out of ReviewPane.tsx (#460) — pure
 // render of what the orchestrator hands it, no state of its own.
 
+import type { RoomKey } from "../daemonKeys.ts";
 import type { HarnessKindOf } from "../harnessAttribution.ts";
 import type { ReviewHunk } from "../liveContext/review.ts";
 import {
@@ -18,7 +19,7 @@ import { ImageDiff } from "./ImageDiff.tsx";
 import { chooseReviewBody, isSvgPath, type SvgViewMode } from "./imageDiffModel.ts";
 
 export const ReviewBody = ({
-	roomId,
+	room,
 	cwd,
 	scope,
 	commitSha,
@@ -40,7 +41,7 @@ export const ReviewBody = ({
 	verbs,
 	commentOnLines,
 }: {
-	roomId: string;
+	room: RoomKey;
 	cwd: string;
 	scope: ReviewScope;
 	commitSha: string | undefined;
@@ -74,7 +75,7 @@ export const ReviewBody = ({
 				onSelect={setCommitSha}
 				onComment={(sha, cbody) =>
 					run(() =>
-						addThread(roomId, cwd, {
+						addThread(room, cwd, {
 							scope: "commit",
 							commitSha: sha,
 							anchorLines: [],
@@ -117,7 +118,7 @@ export const ReviewBody = ({
 		case "image":
 			content = (
 				<ImageDiff
-					roomId={roomId}
+					room={room}
 					cwd={cwd}
 					scope={scope}
 					commitSha={effectiveCommit}

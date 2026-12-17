@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import type { HarnessKey } from "./daemonKeys.ts";
 import { type HarnessInputTarget, harnessInput, SCREEN_SETTLE_MS } from "./harnessInputRegistry.ts";
+import { hk } from "./phaseTestSupport.ts";
 import type { ScreenCell, ScreenSnapshot } from "./promptScreen.ts";
 
 // #413 — the screen check that releases an `unknown` composer latch.
@@ -12,7 +14,7 @@ afterAll(() => {
 
 const nextId = (() => {
 	let n = 0;
-	return () => `scr_${++n}`;
+	return () => hk(`scr_${++n}`);
 })();
 
 const COLS = 20;
@@ -40,9 +42,9 @@ const setup = (screen?: () => ScreenSnapshot | null) => {
 	harnessInput.register(id, target);
 	return { id, target };
 };
-const key = (id: string, k: string) => harnessInput.noteDraftEvent(id, { type: "key", key: k });
+const key = (id: HarnessKey, k: string) => harnessInput.noteDraftEvent(id, { type: "key", key: k });
 /// Type "a", then a cursor move: the draft is `unknown`.
-const makeUnknown = (id: string) => {
+const makeUnknown = (id: HarnessKey) => {
 	key(id, "a");
 	key(id, "\x1b[D");
 	expect(harnessInput.draft(id).kind).toBe("unknown");

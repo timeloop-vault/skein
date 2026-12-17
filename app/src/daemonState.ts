@@ -16,6 +16,18 @@ export type DaemonState =
 	| { state: "stopped"; reason: string }
 	| { state: "failed"; message: string };
 
+/// What `skein://daemon-state` and `daemon_state` carry beside the state (#985):
+/// the daemon's persistent id (null until the local daemon's first hello) and
+/// whether it is the local one.
+export interface DaemonIdentity {
+	daemonId: string | null;
+	isLocal: boolean;
+}
+
+/// The wire payload. The store and the banner are about the LOCAL daemon only:
+/// an event with `isLocal === false` must not reach them.
+export type DaemonStatePayload = DaemonState & DaemonIdentity;
+
 export const DAEMON_STATE_EVENT = "skein://daemon-state";
 
 /// What to do about a state. `none`: nothing to show or do.
@@ -126,12 +138,13 @@ export function createDaemonStateStore() {
 				listeners.delete(cb);
 			};
 		},
-		event(s: DaemonState): void {
+		event(s: DaemonState & Partial<DaemonIdentity>): void {
+			if (s.isLocal === false) return;
 			sawEvent = true;
 			set(s);
 		},
-		snapshot(s: DaemonState): void {
-			if (sawEvent) return;
+		snapshot(s: DaemonState & Partial<DaemonIdentity>): void {
+			if (sawEvent || s.isLocal === false) return;
 			set(s);
 		},
 	};

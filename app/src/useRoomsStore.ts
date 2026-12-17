@@ -22,9 +22,12 @@ import {
 	useRef,
 	useState,
 } from "react";
+import type { RoomKey } from "./daemonKeys.ts";
 import { saveLastActiveRoom } from "./prefs.ts";
 import type { RenameTarget } from "./RoomStrip.tsx";
 import { gatedRooms, recheckGate } from "./roomGate.ts";
+import type { LastUsedByGroup } from "./roomGroups.ts";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 import type { Room } from "./types.ts";
 import { useRemoteRoomRepair } from "./useRemoteRoomRepair.ts";
 import { useRoomsArchive } from "./useRoomsArchive.ts";
@@ -33,12 +36,12 @@ import { useRoomsRepoIdentity } from "./useRoomsRepoIdentity.ts";
 
 export function useRoomsStore(
 	setRenaming: Dispatch<SetStateAction<RenameTarget | null>>,
-	lastUsedByGroupRef: MutableRefObject<Map<string, string>>,
+	lastUsedByGroupRef: MutableRefObject<LastUsedByGroup>,
 ) {
 	const [rooms, setRooms] = useState<Room[]>([]);
 	const roomsRef = useRef(rooms);
 	roomsRef.current = rooms;
-	const [activeRoomId, setActiveRoomId] = useState<string>("");
+	const [activeRoomId, setActiveRoomId] = useState<ActiveRoomKey>("");
 	const activeRoomIdRef = useRef(activeRoomId);
 	activeRoomIdRef.current = activeRoomId;
 
@@ -105,7 +108,7 @@ export function useRoomsStore(
 	// not used here and a failure is only logged.
 	const checkRoomFolder = useCallback(async (room: Room) => {
 		try {
-			await recheckGate(room.id);
+			await recheckGate(room.key);
 		} catch (err) {
 			console.warn(`[skein] gate recheck failed for room ${room.id}:`, err);
 		}
@@ -121,15 +124,15 @@ export function useRoomsStore(
 		loadedRef,
 	});
 
-	const room = useMemo(() => rooms.find((r) => r.id === activeRoomId), [rooms, activeRoomId]);
+	const room = useMemo(() => rooms.find((r) => r.key === activeRoomId), [rooms, activeRoomId]);
 	const activeHarness = room?.harnesses.find((h) => h.id === room.activeHarnessId);
 
 	// #560: bumps on every user room selection, even of the already-active
 	// room, so the Control Center can close on a re-select (an id-change effect
 	// can't see that).
 	const [roomSelectSeq, setRoomSelectSeq] = useState(0);
-	const switchRoom = (id: string) => {
-		setActiveRoomId(id);
+	const switchRoom = (key: RoomKey) => {
+		setActiveRoomId(key);
 		setRoomSelectSeq((n) => n + 1);
 		// Pending-notification clearing for the now-displayed harness
 		// is handled by a useEffect elsewhere — it covers every path

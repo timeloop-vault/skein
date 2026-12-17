@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { harnessKey, roomKey } from "../daemonKeys.ts";
+import { harnessKeys, roomKeys, TEST_DAEMON } from "../testDaemon.ts";
 import type { Room } from "../types.ts";
 import { activeTodoTarget, todoAddMessage } from "./addFeedback.ts";
 
@@ -12,13 +14,19 @@ describe("todoAddMessage", () => {
 
 describe("activeTodoTarget", () => {
 	const room = (harnesses: { id: string }[], activeHarnessId: string) =>
-		({ id: "r1", harnesses, activeHarnessId }) as unknown as Room;
+		({
+			id: "r1",
+			...roomKeys("r1"),
+			harnesses: harnesses.map((h) => ({ ...h, ...harnessKeys(h.id) })),
+			activeHarnessId,
+		}) as unknown as Room;
+	const key = roomKey(TEST_DAEMON, "r1");
 	it("targets the active harness, or the room alone without one", () => {
-		expect(activeTodoTarget([room([{ id: "h1" }], "h1")], "r1")).toEqual({
-			roomId: "r1",
-			harnessId: "h1",
+		expect(activeTodoTarget([room([{ id: "h1" }], "h1")], key)).toEqual({
+			room: key,
+			harness: harnessKey(TEST_DAEMON, "h1"),
 		});
-		expect(activeTodoTarget([room([], "")], "r1")).toEqual({ roomId: "r1" });
-		expect(activeTodoTarget([], "r1")).toBeNull();
+		expect(activeTodoTarget([room([], "")], key)).toEqual({ room: key });
+		expect(activeTodoTarget([], key)).toBeNull();
 	});
 });

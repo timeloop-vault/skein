@@ -1,6 +1,7 @@
 import { type MouseEvent as ReactMouseEvent, useMemo } from "react";
 import { ContextMark } from "./ContextMarks.tsx";
 import { contextHarnessRefs } from "./contextHarnessIds.ts";
+import { harnessKey } from "./daemonKeys.ts";
 import type { DragProps } from "./dragProps.ts";
 import { HChip, StatusDot } from "./HChip.tsx";
 import { TabNameInput } from "./TabNameInput.tsx";
@@ -59,7 +60,11 @@ export const RoomTab = ({
 					e.target instanceof HTMLTextAreaElement
 				)
 					return;
-				openTodoMenu(e, r.id, r.activeHarnessId || undefined);
+				openTodoMenu(
+					e,
+					r.key,
+					r.activeHarnessId ? harnessKey(r.daemon, r.activeHarnessId) : undefined,
+				);
 			}}
 			onClick={() => {
 				// #271: a real drag's pointerup is followed by a click on the
@@ -99,7 +104,7 @@ export const RoomTab = ({
 			onLostPointerCapture={onLostPointerCapture}
 		>
 			<div className="row-1">
-				<StatusDot status={r.status} roomIds={[r.id]} aggName={r.name} />
+				<StatusDot status={r.status} roomKeys={[r.key]} aggName={r.name} />
 				{/* #132: task tooltip lives on the name, not the whole tab, so
 			    hovering a dot/chip shows only the status popover (not the
 			    native tooltip on top of it). */}
@@ -155,7 +160,7 @@ export const RoomTab = ({
 				)}
 				<span style={{ display: "flex", gap: 2 }}>
 					{r.harnesses.map((h) => (
-						<HChip key={h.id} kind={h.kind} harnessId={h.id} />
+						<HChip key={h.id} kind={h.kind} harnessId={h.id} harnessKey={h.key} />
 					))}
 				</span>
 			</div>

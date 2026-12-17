@@ -1,24 +1,31 @@
 import { describe, expect, it } from "vitest";
+import { asDaemonId, harnessKey, roomKey } from "./daemonKeys.ts";
 import { TRANSITION_SOURCE } from "./harnessActivityTypes.ts";
 import {
 	classifyTransition,
 	dropToastsFor,
 	isNotifiable,
 	osNotificationLabel,
+	osNotifyTargetOf,
 	pendingPatch,
 	toastState,
 } from "./harnessNotifyLogic.ts";
+import { harnessKeys, roomKeys, TEST_DAEMON } from "./testDaemon.ts";
 import type { ToastEntry } from "./toastStack.ts";
 import type { Room } from "./types.ts";
 
 const room = (pending: number): Room =>
 	({
 		id: "r1",
+		...roomKeys("r1"),
 		harnesses: [
-			{ id: "h1", pendingNotifications: pending },
-			{ id: "h2", pendingNotifications: 0 },
+			{ id: "h1", ...harnessKeys("h1"), pendingNotifications: pending },
+			{ id: "h2", ...harnessKeys("h2"), pendingNotifications: 0 },
 		],
 	}) as unknown as Room;
+
+const R = (id: string) => roomKey(TEST_DAEMON, id);
+const H = (id: string) => harnessKey(TEST_DAEMON, id);
 
 describe("isNotifiable", () => {
 	it("excludes spawning -> waiting", () => {
@@ -72,34 +79,61 @@ describe("toastState / osNotificationLabel", () => {
 
 describe("pendingPatch", () => {
 	it("sets a badge that is 0", () => {
-		expect(pendingPatch([room(0)], "h1", 1)).toEqual({
-			roomId: "r1",
-			harnessId: "h1",
+		expect(pendingPatch([room(0)], H("h1"), 1)).toEqual({
+			room: R("r1"),
+			harness: H("h1"),
 			fields: { pendingNotifications: 1 },
 		});
 	});
 	it("sends nothing when the badge is already set", () => {
-		expect(pendingPatch([room(1)], "h1", 1)).toBeNull();
-		expect(pendingPatch([room(3)], "h1", 1)).toBeNull();
+		expect(pendingPatch([room(1)], H("h1"), 1)).toBeNull();
+		expect(pendingPatch([room(3)], H("h1"), 1)).toBeNull();
 	});
 	it("clears a set badge with 0, not a removed key", () => {
-		expect(pendingPatch([room(1)], "h1", 0, "r1")?.fields).toEqual({ pendingNotifications: 0 });
+		expect(pendingPatch([room(1)], H("h1"), 0, R("r1"))?.fields).toEqual({
+			pendingNotifications: 0,
+		});
 	});
 	it("sends nothing when there is nothing to clear", () => {
-		expect(pendingPatch([room(0)], "h1", 0, "r1")).toBeNull();
+		expect(pendingPatch([room(0)], H("h1"), 0, R("r1"))).toBeNull();
 	});
 	it("sends nothing for an unknown harness or a mismatched room", () => {
-		expect(pendingPatch([room(1)], "nope", 0)).toBeNull();
-		expect(pendingPatch([room(1)], "h1", 0, "other")).toBeNull();
+		expect(pendingPatch([room(1)], H("nope"), 0)).toBeNull();
+		expect(pendingPatch([room(1)], H("h1"), 0, R("other"))).toBeNull();
 	});
 });
 
 describe("dropToastsFor", () => {
-	const t = (roomId: string, harnessId: string) =>
-		({ id: harnessId, roomId, harnessId }) as ToastEntry;
+	const B = asDaemonId("d-other");
+	const t = (daemon: typeof B, roomId: string, harnessId: string) =>
+		({
+			id: `${daemon}/${harnessId}`,
+			room: roomKey(daemon, roomId),
+			harness: harnessKey(daemon, harnessId),
+		}) as ToastEntry;
 	it("returns same array when nothing matches", () => {
-		const prev = [t("r1", "h1")];
-		expect(dropToastsFor(prev, "r1", "h2")).toBe(prev);
-		expect(dropToastsFor(prev, "r1", "h1")).toEqual([]);
+		const prev = [t(TEST_DAEMON, "r1", "h1")];
+		expect(dropToastsFor(prev, roomKey(TEST_DAEMON, "r1"), harnessKey(TEST_DAEMON, "h2"))).toBe(
+			prev,
+		);
+		expect(dropToastsFor(prev, roomKey(TEST_DAEMON, "r1"), harnessKey(TEST_DAEMON, "h1"))).toEqual(
+			[],
+		);
+	});
+	it("drops only the toast of the daemon whose harness is now viewed", () => {
+		const a = t(TEST_DAEMON, "r1", "h1");
+		const b = t(B, "r1", "h1");
+		expect(dropToastsFor([a, b], roomKey(B, "r1"), harnessKey(B, "h1"))).toEqual([a]);
+	});
+});
+
+describe("osNotifyTargetOf", () => {
+	it("names the daemon of the room beside the bare ids", () => {
+		const B = asDaemonId("d-other");
+		expect(osNotifyTargetOf({ id: "r1", daemon: B }, harnessKey(B, "h1"))).toEqual({
+			daemon: B,
+			roomId: "r1",
+			harnessId: "h1",
+		});
 	});
 });

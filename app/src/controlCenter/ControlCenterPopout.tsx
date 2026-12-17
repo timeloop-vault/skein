@@ -5,6 +5,7 @@
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import type { HarnessKey, RoomKey } from "../daemonKeys.ts";
 import type { TodoActions } from "../todos/useTodos.ts";
 import { ControlCenterView } from "./ControlCenter.tsx";
 import { appearanceClassName, isAppearanceKey, readAppearance } from "./popoutAppearance.ts";
@@ -106,8 +107,9 @@ export function ControlCenterPopout() {
 		};
 	}, []);
 
-	const onFocus = useCallback((roomId: string, harnessId?: string) => {
-		const payload: CcFocusPayload = harnessId === undefined ? { roomId } : { roomId, harnessId };
+	const onFocus = useCallback((roomKey: RoomKey, harnessKey?: HarnessKey) => {
+		const payload: CcFocusPayload =
+			harnessKey === undefined ? { roomKey } : { roomKey, harnessKey };
 		void emitTo("main", EV_FOCUS, payload).catch(() => {});
 	}, []);
 
@@ -115,12 +117,12 @@ export function ControlCenterPopout() {
 	const todoActions = useMemo<TodoActions>(() => {
 		const send = (ev: string, payload: CcTodoRefPayload | CcTodoDonePayload | CcTodoNotePayload) =>
 			void emitTo("main", ev, payload).catch(() => {});
-		const ref = (scope: CcTodoRefPayload["scope"], id: string, roomId?: string) =>
-			roomId === undefined ? { scope, id } : { scope, id, roomId };
+		const ref = (scope: CcTodoRefPayload["scope"], id: string, roomKey?: RoomKey) =>
+			roomKey === undefined ? { scope, id } : { scope, id, roomKey };
 		return {
-			setDone: (scope, id, done, roomId) => send(EV_TODO_DONE, { ...ref(scope, id, roomId), done }),
-			setNote: (scope, id, note, roomId) => send(EV_TODO_NOTE, { ...ref(scope, id, roomId), note }),
-			remove: (scope, id, roomId) => send(EV_TODO_REMOVE, ref(scope, id, roomId)),
+			setDone: (scope, id, done, room) => send(EV_TODO_DONE, { ...ref(scope, id, room), done }),
+			setNote: (scope, id, note, room) => send(EV_TODO_NOTE, { ...ref(scope, id, room), note }),
+			remove: (scope, id, room) => send(EV_TODO_REMOVE, ref(scope, id, room)),
 		};
 	}, []);
 
@@ -178,7 +180,7 @@ export function ControlCenterPopout() {
 	return shell(
 		<ControlCenterView
 			sections={snap.payload.sections}
-			activeRoomId={snap.payload.activeRoomId}
+			activeRoomKey={snap.payload.activeRoomKey}
 			now={effectiveNow(snap.offset, Date.now())}
 			onFocus={onFocus}
 			todos={snap.payload.todos}

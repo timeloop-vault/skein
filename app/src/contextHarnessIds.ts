@@ -1,4 +1,4 @@
-// The harnesses that report a context size (#368), as `{id, agent}` refs, for
+// The harnesses that report a context size (#368), as `{key, agent}` refs, for
 // the room and group tab marks (#845: the agent picks the limit). Callers
 // memoize on a JSON key of the result.
 
@@ -10,6 +10,6 @@ export function contextHarnessRefs(rooms: readonly Pick<Room, "harnesses">[]): C
 	return rooms.flatMap((r) =>
 		r.harnesses
 			.filter((h) => CONTEXT_SIZE_KINDS.has(h.kind))
-			.map((h) => ({ id: h.id, agent: h.agent })),
+			.map((h) => ({ key: h.key, agent: h.agent })),
 	);
 }

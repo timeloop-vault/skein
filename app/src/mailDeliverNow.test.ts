@@ -1,5 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { splitHarnessKey } from "./daemonKeys.ts";
+import { hk } from "./phaseTestSupport.ts";
 
 vi.mock("./confirmDialog.ts", () => ({ confirmDialog: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
@@ -48,7 +50,7 @@ describe("decideRelease", () => {
 
 let n = 0;
 const register = (target: Partial<HarnessInputTarget>) => {
-	const id = `dn_${++n}`;
+	const id = hk(`dn_${++n}`);
 	harnessInput.register(id, {
 		paste: vi.fn(),
 		bracketedPaste: () => false,
@@ -68,7 +70,7 @@ describe("harnessInput.readComposerNow", () => {
 		expect(harnessInput.readComposerNow(id)).toBe("text");
 	});
 	it("is null with no target, no screen, no kind, a null snapshot or a throw", () => {
-		expect(harnessInput.readComposerNow("nope")).toBeNull();
+		expect(harnessInput.readComposerNow(hk("nope"))).toBeNull();
 		expect(harnessInput.readComposerNow(register({ kind: "claude" }))).toBeNull();
 		expect(harnessInput.readComposerNow(register({ screen: () => EMPTY }))).toBeNull();
 		expect(
@@ -96,7 +98,7 @@ describe("requestDeliverNow", () => {
 	it("delivers straight away on an empty reading", async () => {
 		const id = register({ kind: "claude", screen: () => EMPTY });
 		await requestDeliverNow(id);
-		expect(invokeMock).toHaveBeenCalledWith("mail_deliver_now", { harnessId: id });
+		expect(invokeMock).toHaveBeenCalledWith("mail_deliver_now", { ...splitHarnessKey(id) });
 		expect(confirm).not.toHaveBeenCalled();
 	});
 
@@ -115,7 +117,7 @@ describe("requestDeliverNow", () => {
 		await requestDeliverNow(id);
 		expect(confirm).toHaveBeenCalledOnce();
 		expect(confirm.mock.calls[0]?.[0].message).toBe("The prompt may hold a draft; deliver anyway?");
-		expect(invokeMock).toHaveBeenCalledWith("mail_deliver_now", { harnessId: id });
+		expect(invokeMock).toHaveBeenCalledWith("mail_deliver_now", { ...splitHarnessKey(id) });
 	});
 
 	it("confirms on an unreadable screen: no does nothing", async () => {

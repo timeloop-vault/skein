@@ -1,6 +1,8 @@
 import { useLayoutEffect, useMemo, useRef } from "react";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import { publishDesignFocus } from "./designFocus.ts";
 import { LeftSlot, RightSlot, type RoomHandlers } from "./RoomWorkspaceSlots.tsx";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 import { Splitter } from "./Splitter.tsx";
 import type { Room } from "./types.ts";
 import type { useAppSettings } from "./useAppSettings.ts";
@@ -18,17 +20,17 @@ type TabDrag = Omit<ReturnType<typeof useTabDrag>, "refused">;
 
 export interface RoomWorkspaceProps {
 	activeRooms: Room[];
-	activeRoomId: string;
+	activeRoomId: ActiveRoomKey;
 	store: Store;
 	actions: Actions;
 	creation: Creation;
 	settings: Settings;
 	defaultShell: string[];
-	showPicker: string | null;
-	setShowPicker: (id: string | null) => void;
+	showPicker: RoomKey | null;
+	setShowPicker: (key: RoomKey | null) => void;
 	drag: TabDrag;
-	onReattachTelemetry: (roomId: string, harnessId: string) => void;
-	onEnvProfileChange: (roomId: string, harnessId: string, name: string | undefined) => void;
+	onReattachTelemetry: (room: RoomKey, harness: HarnessKey) => void;
+	onEnvProfileChange: (room: RoomKey, harness: HarnessKey, name: string | undefined) => void;
 }
 
 // #594: one handler bag, stable for the component's life. Hooks upstream
@@ -45,62 +47,59 @@ const useRoomHandlers = (p: RoomWorkspaceProps): RoomHandlers => {
 		(): RoomHandlers => ({
 			pick: (kind, agent, remote, hermesProfile) =>
 				latest.current.creation.pickHarness(kind, agent, remote, hermesProfile),
-			addHarness: (roomId) => latest.current.actions.addHarness(roomId),
+			addHarness: (room) => latest.current.actions.addHarness(room),
 			cancelPick: () => latest.current.setShowPicker(null),
-			switchHarness: (roomId, harnessId) => latest.current.actions.selectHarness(roomId, harnessId),
-			closeHarness: (roomId, harnessId) => latest.current.actions.closeHarness(roomId, harnessId),
-			renameHarness: (roomId, harnessId, name) =>
-				latest.current.actions.renameHarness(roomId, harnessId, name),
-			shellRequest: (roomId, harnessId, argv) =>
-				latest.current.actions.startShell(roomId, harnessId, argv),
-			designEntry: (roomId, harnessId, entry) =>
-				latest.current.actions.setHarnessDesignEntry(roomId, harnessId, entry),
-			designDevice: (roomId, harnessId, device) =>
-				latest.current.actions.setHarnessDesignDevice(roomId, harnessId, device),
-			designDock: (roomId, harnessId, docked) => {
+			switchHarness: (room, harness) => latest.current.actions.selectHarness(room, harness),
+			closeHarness: (room, harness) => latest.current.actions.closeHarness(room, harness),
+			renameHarness: (room, harness, name) =>
+				latest.current.actions.renameHarness(room, harness, name),
+			shellRequest: (room, harness, argv) => latest.current.actions.startShell(room, harness, argv),
+			designEntry: (room, harness, entry) =>
+				latest.current.actions.setHarnessDesignEntry(room, harness, entry),
+			designDevice: (room, harness, device) =>
+				latest.current.actions.setHarnessDesignDevice(room, harness, device),
+			designDock: (room, harness, docked) => {
 				const { settings, actions } = latest.current;
-				settings.setDesignDocked(harnessId, docked);
+				settings.setDesignDocked(harness, docked);
 				// #551: reveal a docked design harness in its room's right pane.
-				if (docked) settings.showDockedDesign(roomId, harnessId);
-				else actions.switchHarnessInRoom(roomId, harnessId);
+				if (docked) settings.showDockedDesign(room, harness);
+				else actions.switchHarnessInRoom(room, harness);
 			},
-			designShow: (roomId, harnessId) =>
-				latest.current.settings.showDockedDesign(roomId, harnessId),
-			designPick: (roomId, harnessId) => latest.current.settings.setDesignPick(roomId, harnessId),
-			designUndock: (roomId, harnessId) => {
-				latest.current.settings.setDesignDocked(harnessId, false);
-				latest.current.actions.switchHarnessInRoom(roomId, harnessId);
+			designShow: (room, harness) => latest.current.settings.showDockedDesign(room, harness),
+			designPick: (room, harness) => latest.current.settings.setDesignPick(room, harness),
+			designUndock: (room, harness) => {
+				latest.current.settings.setDesignDocked(harness, false);
+				latest.current.actions.switchHarnessInRoom(room, harness);
 			},
-			sessionCaptured: (roomId, harnessId, sid) =>
-				latest.current.creation.writeBacks.setHarnessSessionId(roomId, harnessId, sid),
-			sessionFollowed: (roomId, harnessId, sid) =>
-				latest.current.creation.writeBacks.replaceHarnessSessionId(roomId, harnessId, sid),
-			shellClaimSet: (roomId, harnessId, sid, port) =>
-				latest.current.creation.writeBacks.setHarnessShellClaim(roomId, harnessId, sid, port),
-			shellClaimRelease: (roomId, harnessId) =>
-				latest.current.creation.writeBacks.clearHarnessShellClaim(roomId, harnessId),
-			reattach: (roomId, harnessId) => latest.current.onReattachTelemetry(roomId, harnessId),
-			envProfile: (roomId, harnessId, name) =>
-				latest.current.onEnvProfileChange(roomId, harnessId, name),
-			restart: (roomId, harnessId) => latest.current.actions.restartHarness(roomId, harnessId),
+			sessionCaptured: (room, harness, sid) =>
+				latest.current.creation.writeBacks.setHarnessSessionId(room, harness, sid),
+			sessionFollowed: (room, harness, sid) =>
+				latest.current.creation.writeBacks.replaceHarnessSessionId(room, harness, sid),
+			shellClaimSet: (room, harness, sid, port) =>
+				latest.current.creation.writeBacks.setHarnessShellClaim(room, harness, sid, port),
+			shellClaimRelease: (room, harness) =>
+				latest.current.creation.writeBacks.clearHarnessShellClaim(room, harness),
+			reattach: (room, harness) => latest.current.onReattachTelemetry(room, harness),
+			envProfile: (room, harness, name) => latest.current.onEnvProfileChange(room, harness, name),
+			restart: (room, harness) => latest.current.actions.restartHarness(room, harness),
 			recreateWorktree: (room) => latest.current.store.recreateMissingWorktree(room),
 			pickFolder: (room, newCwd) => latest.current.store.pickMissingFolder(room, newCwd),
-			closeRoom: (roomId) => latest.current.store.closeRoom(roomId),
-			retire: (roomId) => latest.current.store.retireMismatchedRoom(roomId),
-			sameRepo: (roomId) => latest.current.store.confirmSameRepo(roomId),
+			closeRoom: (room) => latest.current.store.closeRoom(room),
+			retire: (room) => latest.current.store.retireMismatchedRoom(room),
+			sameRepo: (room) => latest.current.store.confirmSameRepo(room),
 			toggleTurnCosts: () => latest.current.settings.handleToggleTurnCosts(),
-			branchChange: (roomId, branch) => latest.current.settings.handleBranchChange(roomId, branch),
-			tabChange: (roomId, tab) => latest.current.settings.setRightPaneTab(roomId, tab),
-			showInDesign: (roomId, pick, entry, threadId) => {
+			branchChange: (room, branch) => latest.current.settings.handleBranchChange(room, branch),
+			tabChange: (room, tab) => latest.current.settings.setRightPaneTab(room, tab),
+			showInDesign: (room, pick, entry, threadId) => {
 				const { settings, actions } = latest.current;
-				if (pick.setEntry) actions.setHarnessDesignEntry(roomId, pick.harnessId, entry);
-				if (settings.dockedDesign[pick.harnessId])
-					settings.showDockedDesign(roomId, pick.harnessId);
-				else actions.switchHarnessInRoom(roomId, pick.harnessId);
-				publishDesignFocus({ roomId, harnessId: pick.harnessId, entry, threadId });
+				const harness = pick.harnessId;
+				if (pick.setEntry) actions.setHarnessDesignEntry(room, harness, entry);
+				if (settings.dockedDesign[harness]) settings.showDockedDesign(room, harness);
+				else actions.switchHarnessInRoom(room, harness);
+				publishDesignFocus({ roomId: room, harnessId: harness, entry, threadId });
 			},
-			dragStart: (e, roomId, harnessId) =>
-				latest.current.drag.startDrag(e, { kind: "harness", roomId, id: harnessId }),
+			dragStart: (e, room, harnessId) =>
+				latest.current.drag.startDrag(e, { kind: "harness", roomId: room, id: harnessId }),
 			dragMove: (e) => latest.current.drag.dragHandlers.onPointerMove(e),
 			dragUp: (e) => latest.current.drag.dragHandlers.onPointerUp(e),
 			dragCancel: (e) => latest.current.drag.dragHandlers.onPointerCancel(e),
@@ -128,14 +127,14 @@ export const RoomWorkspace = (p: RoomWorkspaceProps) => {
 			minFirst={320}
 			minSecond={320}
 			first={p.activeRooms.map((r) => {
-				const dragHere = drag?.kind === "harness" && drag.roomId === r.id ? drag : null;
+				const dragHere = drag?.kind === "harness" && drag.roomId === r.key ? drag : null;
 				const dropHere =
-					dropTarget?.kind === "harness" && dropTarget.roomId === r.id ? dropTarget : null;
+					dropTarget?.kind === "harness" && dropTarget.roomId === r.key ? dropTarget : null;
 				return (
 					<div
-						key={r.id}
+						key={r.key}
 						style={{
-							display: r.id === p.activeRoomId ? "flex" : "none",
+							display: r.key === p.activeRoomId ? "flex" : "none",
 							flexDirection: "column",
 							flex: 1,
 							minHeight: 0,
@@ -143,10 +142,10 @@ export const RoomWorkspace = (p: RoomWorkspaceProps) => {
 					>
 						<LeftSlot
 							room={r}
-							active={r.id === p.activeRoomId}
-							missing={p.store.missingFolders.has(r.id)}
-							mismatched={p.store.mismatchedRooms.has(r.id)}
-							showPicker={p.showPicker === r.id}
+							active={r.key === p.activeRoomId}
+							missing={p.store.missingFolders.has(r.key)}
+							mismatched={p.store.mismatchedRooms.has(r.key)}
+							showPicker={p.showPicker === r.key}
 							fontSize={s.fontSize}
 							copyOnSelect={s.copyOnSelect}
 							defaultShell={p.defaultShell}
@@ -163,10 +162,10 @@ export const RoomWorkspace = (p: RoomWorkspaceProps) => {
 			})}
 			second={p.activeRooms.map((r) => (
 				<div
-					key={r.id}
+					key={r.key}
 					className="sk-right"
 					style={{
-						display: r.id === p.activeRoomId ? "flex" : "none",
+						display: r.key === p.activeRoomId ? "flex" : "none",
 					}}
 				>
 					{/* The right pane is two tabs (#212): Live Context — the
@@ -178,12 +177,12 @@ export const RoomWorkspace = (p: RoomWorkspaceProps) => {
 					    used to own. */}
 					<RightSlot
 						room={r}
-						active={r.id === p.activeRoomId}
-						gated={p.store.missingFolders.has(r.id) || p.store.mismatchedRooms.has(r.id)}
+						active={r.key === p.activeRoomId}
+						gated={p.store.missingFolders.has(r.key) || p.store.mismatchedRooms.has(r.key)}
 						showTurnCosts={s.showTurnCosts}
-						tab={s.rightPaneTabs[r.id] ?? "context"}
+						tab={s.rightPaneTabs[r.key] ?? "context"}
 						dockedDesign={s.dockedDesign}
-						designPick={s.designPicks[r.id]}
+						designPick={s.designPicks[r.key]}
 						h={h}
 					/>
 				</div>

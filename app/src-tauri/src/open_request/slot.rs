@@ -20,6 +20,7 @@ pub(super) enum Pending {
     Room {
         room_id: String,
         harness_id: Option<String>,
+        daemon_id: Option<String>,
     },
 }
 
@@ -28,11 +29,16 @@ pub(super) fn set_pending(path: PathBuf) {
     *PENDING.lock() = Some(Pending::Path(path));
 }
 
-pub(super) fn set_pending_room(room_id: String, harness_id: Option<String>) {
-    tracing::info!(room_id = %room_id, harness_id = ?harness_id, "open request received");
+pub(super) fn set_pending_room(
+    room_id: String,
+    harness_id: Option<String>,
+    daemon_id: Option<String>,
+) {
+    tracing::info!(room_id = %room_id, harness_id = ?harness_id, daemon_id = ?daemon_id, "open request received");
     *PENDING.lock() = Some(Pending::Room {
         room_id,
         harness_id,
+        daemon_id,
     });
 }
 

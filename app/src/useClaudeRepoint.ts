@@ -4,6 +4,7 @@
 
 import { useEffect } from "react";
 import { planClaudeRepoint } from "./claudeRepointPlan.ts";
+import type { HarnessKey } from "./daemonKeys.ts";
 import { attachClaudeEvents } from "./harnessEvents.ts";
 import { shellClaim } from "./shellClaim.ts";
 import type { HarnessKind } from "./types.ts";
@@ -14,7 +15,7 @@ export function useClaudeRepoint(p: {
 	runsTool: boolean;
 	claimSessionId: string | undefined;
 	liveRef: { current: boolean };
-	harnessId: string;
+	harnessKey: HarnessKey;
 	roomId: string;
 	cwd: string;
 	claudeAdapterRef: { current: { detach: () => void; sessionId: string } | null };
@@ -25,7 +26,7 @@ export function useClaudeRepoint(p: {
 		runsTool,
 		claimSessionId,
 		liveRef,
-		harnessId,
+		harnessKey,
 		roomId,
 		cwd,
 		claudeAdapterRef,
@@ -59,12 +60,12 @@ export function useClaudeRepoint(p: {
 		} else if (action === "attach" || action === "repoint") {
 			if (typeof sessionId !== "string") return;
 			current?.detach();
-			const fresh = shellClaim.consumeFreshProcess(harnessId); // #318
+			const fresh = shellClaim.consumeFreshProcess(harnessKey); // #318
 			claudeAdapterRef.current = {
 				// #336: the process has lived across this re-point; a long tool
 				// call may be genuinely live, so no fresh-process replay —
 				// except #318's shell-claimed `claude`, a new process.
-				detach: attachClaudeEvents(harnessId, roomId, sessionId, cwd, fresh),
+				detach: attachClaudeEvents(harnessKey, roomId, sessionId, cwd, fresh),
 				sessionId,
 			};
 		}
@@ -74,7 +75,7 @@ export function useClaudeRepoint(p: {
 		runsTool,
 		claimSessionId,
 		liveRef,
-		harnessId,
+		harnessKey,
 		roomId,
 		cwd,
 		claudeAdapterRef,

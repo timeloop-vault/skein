@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { asDaemonId } from "./daemonKeys.ts";
 import {
 	type ClaimInvoke,
 	hermesPollDelay,
@@ -6,6 +7,8 @@ import {
 	markClaimed,
 	startHermesCapture,
 } from "./hermesCapture.ts";
+import { hk } from "./phaseTestSupport.ts";
+import { TEST_DAEMON } from "./testDaemon.ts";
 
 type Args = Parameters<ClaimInvoke>[1];
 
@@ -34,7 +37,7 @@ describe("hermesCapture", () => {
 			return calls.length === 2 ? "20260101_000000_aaaaaa" : null;
 		};
 		const onCapture = vi.fn();
-		start({ harnessId: "h1", cwd: "/r", spawnedAtMs: 1000, onCapture, invoke });
+		start({ harnessKey: hk("h1"), cwd: "/r", spawnedAtMs: 1000, onCapture, invoke });
 		await vi.advanceTimersByTimeAsync(5_000);
 		expect(onCapture).toHaveBeenCalledTimes(1);
 		expect(onCapture).toHaveBeenCalledWith("20260101_000000_aaaaaa");
@@ -49,7 +52,7 @@ describe("hermesCapture", () => {
 				release = r;
 			});
 		const onCapture = vi.fn();
-		start({ harnessId: "h2", cwd: "/r2", spawnedAtMs: 1, onCapture, invoke });
+		start({ harnessKey: hk("h2"), cwd: "/r2", spawnedAtMs: 1, onCapture, invoke });
 		await vi.advanceTimersByTimeAsync(1_000);
 		markClaimed("20260101_000000_race01");
 		release("20260101_000000_race01");
@@ -69,12 +72,42 @@ describe("hermesCapture", () => {
 			return ids[args.harnessId] ?? null;
 		};
 		const got: Record<string, string> = {};
-		start({ harnessId: "a", cwd: "/two", spawnedAtMs: 10, onCapture: (i) => (got.a = i), invoke });
-		start({ harnessId: "b", cwd: "/two", spawnedAtMs: 20, onCapture: (i) => (got.b = i), invoke });
+		start({
+			harnessKey: hk("a"),
+			cwd: "/two",
+			spawnedAtMs: 10,
+			onCapture: (i) => (got.a = i),
+			invoke,
+		});
+		start({
+			harnessKey: hk("b"),
+			cwd: "/two",
+			spawnedAtMs: 20,
+			onCapture: (i) => (got.b = i),
+			invoke,
+		});
 		await vi.advanceTimersByTimeAsync(1_000);
 		expect(got).toEqual(ids);
 		expect(seen.a?.pending.map((p) => p.harnessId).sort()).toEqual(["a", "b"]);
 		expect(seen.b?.pending.map((p) => p.harnessId)).toContain("b");
+	});
+
+	it("the same harness id on two daemons: each claim names its own daemon and competes only with its own", async () => {
+		vi.useFakeTimers();
+		const other = asDaemonId("d-other");
+		const seen: Args[] = [];
+		const invoke: ClaimInvoke = async (_c, args) => {
+			seen.push(args);
+			return null;
+		};
+		start({ harnessKey: hk("a"), cwd: "/same", spawnedAtMs: 1, onCapture: vi.fn(), invoke });
+		start({ harnessKey: hk("a", other), cwd: "/same", spawnedAtMs: 2, onCapture: vi.fn(), invoke });
+		await vi.advanceTimersByTimeAsync(1_000);
+		expect(seen.map((a) => a.daemon).sort()).toEqual([TEST_DAEMON, other].sort());
+		for (const a of seen) {
+			expect(a.harnessId).toBe("a");
+			expect(a.pending).toEqual([{ harnessId: "a", spawnedAtMs: a.daemon === other ? 2 : 1 }]);
+		}
 	});
 
 	it("stop() before capture ends polling and removes the pending entry", async () => {
@@ -85,13 +118,13 @@ describe("hermesCapture", () => {
 			return null;
 		};
 		const stop = start({
-			harnessId: "s1",
+			harnessKey: hk("s1"),
 			cwd: "/stop",
 			spawnedAtMs: 1,
 			onCapture: vi.fn(),
 			invoke,
 		});
-		start({ harnessId: "s2", cwd: "/stop", spawnedAtMs: 2, onCapture: vi.fn(), invoke });
+		start({ harnessKey: hk("s2"), cwd: "/stop", spawnedAtMs: 2, onCapture: vi.fn(), invoke });
 		stop();
 		stop();
 		await vi.advanceTimersByTimeAsync(3_000);
@@ -111,7 +144,7 @@ describe("hermesCapture", () => {
 			return "20260101_000000_retry1";
 		};
 		const onCapture = vi.fn();
-		start({ harnessId: "r1", cwd: "/retry", spawnedAtMs: 1, onCapture, invoke });
+		start({ harnessKey: hk("r1"), cwd: "/retry", spawnedAtMs: 1, onCapture, invoke });
 		await vi.advanceTimersByTimeAsync(3_000);
 		expect(onCapture).toHaveBeenCalledWith("20260101_000000_retry1");
 	});
@@ -124,7 +157,7 @@ describe("hermesCapture", () => {
 			calls.push(args);
 			return null;
 		};
-		start({ harnessId: "c1", cwd: "/claimed", spawnedAtMs: 1, onCapture: vi.fn(), invoke });
+		start({ harnessKey: hk("c1"), cwd: "/claimed", spawnedAtMs: 1, onCapture: vi.fn(), invoke });
 		await vi.advanceTimersByTimeAsync(1_000);
 		expect(calls[0]?.claimed).toContain("20260101_000000_bound1");
 	});
@@ -169,9 +202,9 @@ describe("hermesCapture profile (#627)", () => {
 			return null;
 		};
 		const onCapture = vi.fn();
-		start({ harnessId: "pa", cwd: "/p", spawnedAtMs: 1, profile: "skein", onCapture, invoke });
-		start({ harnessId: "pb", cwd: "/p", spawnedAtMs: 2, profile: "work", onCapture, invoke });
-		start({ harnessId: "pc", cwd: "/p", spawnedAtMs: 3, onCapture, invoke });
+		start({ harnessKey: hk("pa"), cwd: "/p", spawnedAtMs: 1, profile: "skein", onCapture, invoke });
+		start({ harnessKey: hk("pb"), cwd: "/p", spawnedAtMs: 2, profile: "work", onCapture, invoke });
+		start({ harnessKey: hk("pc"), cwd: "/p", spawnedAtMs: 3, onCapture, invoke });
 		await vi.advanceTimersByTimeAsync(1_100);
 		const byId = (id: string) => calls.find((c) => c.harnessId === id);
 		expect(byId("pa")?.profile).toBe("skein");

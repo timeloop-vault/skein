@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { splitHarnessKey } from "./daemonKeys.ts";
 import { stateFromSettings } from "./envProfileStore.ts";
+import { hk } from "./phaseTestSupport.ts";
 import { countStaleHarnesses, staleTitle, switchToastMessage } from "./staleProfiles.ts";
 import type { Room } from "./types.ts";
 
 const room = (hs: { id: string; envProfile?: string }[]): Room =>
-	({ id: "r", harnesses: hs }) as unknown as Room;
+	({ id: "r", harnesses: hs.map((h) => ({ ...h, key: hk(h.id) })) }) as unknown as Room;
 
 describe("countStaleHarnesses", () => {
 	const spawned = new Map<string, string | null>([
@@ -15,13 +17,25 @@ describe("countStaleHarnesses", () => {
 	const rooms = [room([{ id: "a" }, { id: "b" }, { id: "c", envProfile: "proxy" }, { id: "d" }])];
 	it("counts running harnesses that would spawn differently", () => {
 		// active=proxy: a (null->proxy) stale, b ok, c override proxy stale, d never spawned
-		expect(countStaleHarnesses(rooms, "proxy", ["proxy"], (id) => spawned.get(id))).toBe(2);
+		expect(
+			countStaleHarnesses(rooms, "proxy", ["proxy"], (key) =>
+				spawned.get(splitHarnessKey(key).harnessId),
+			),
+		).toBe(2);
 	});
 	it("follows the new selection", () => {
-		expect(countStaleHarnesses(rooms, null, ["proxy"], (id) => spawned.get(id))).toBe(2);
+		expect(
+			countStaleHarnesses(rooms, null, ["proxy"], (key) =>
+				spawned.get(splitHarnessKey(key).harnessId),
+			),
+		).toBe(2);
 	});
 	it("is zero when nothing differs", () => {
-		expect(countStaleHarnesses([room([{ id: "a" }])], null, [], (id) => spawned.get(id))).toBe(0);
+		expect(
+			countStaleHarnesses([room([{ id: "a" }])], null, [], (key) =>
+				spawned.get(splitHarnessKey(key).harnessId),
+			),
+		).toBe(0);
 	});
 });
 

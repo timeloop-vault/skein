@@ -4,6 +4,7 @@
 
 import { taskLine } from "./backgroundTaskLabels.ts";
 import { type BackgroundTaskEntry, backgroundTasks } from "./backgroundTasks.ts";
+import type { HarnessKey } from "./daemonKeys.ts";
 import type { BreakdownRow } from "./statusBreakdown.ts";
 
 const SINGLE_LINES = 2;
@@ -30,7 +31,7 @@ export function moreTasksText(hidden: number): string {
 	return `↳ + ${hidden} more`;
 }
 
-export function resolveTasks(harnessId: string, now = Date.now()): TaskState {
+export function resolveTasks(harnessId: HarnessKey, now = Date.now()): TaskState {
 	return {
 		workingCount: backgroundTasks.workingCount(harnessId),
 		text: tasksSegmentText(backgroundTasks.live(harnessId), now),

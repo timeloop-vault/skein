@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { roomKey } from "./daemonKeys.ts";
+import { TEST_DAEMON } from "./testDaemon.ts";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
@@ -16,20 +18,20 @@ describe("openInRoomDesign", () => {
 	});
 
 	it("declines with no handler", async () => {
-		expect(await openInRoomDesign("r1", "/r/a.html")).toBe(false);
+		expect(await openInRoomDesign(roomKey(TEST_DAEMON, "r1"), "/r/a.html")).toBe(false);
 		expect(invoke).not.toHaveBeenCalled();
 	});
 	it("declines when the room has no root", async () => {
 		rootOf.mockReturnValue(undefined);
 		setOpenInDesignHandler({ rootOf, open });
-		expect(await openInRoomDesign("r1", "/r/a.html")).toBe(false);
+		expect(await openInRoomDesign(roomKey(TEST_DAEMON, "r1"), "/r/a.html")).toBe(false);
 		expect(invoke).not.toHaveBeenCalled();
 	});
 	it("declines when the path is not a file inside the room", async () => {
 		rootOf.mockReturnValue("/r");
 		invoke.mockResolvedValue(null);
 		setOpenInDesignHandler({ rootOf, open });
-		expect(await openInRoomDesign("r1", "/elsewhere/a.html")).toBe(false);
+		expect(await openInRoomDesign(roomKey(TEST_DAEMON, "r1"), "/elsewhere/a.html")).toBe(false);
 		expect(invoke).toHaveBeenCalledWith("files_path_in_room", {
 			root: "/r",
 			path: "/elsewhere/a.html",
@@ -41,14 +43,14 @@ describe("openInRoomDesign", () => {
 		invoke.mockResolvedValue("site/index.html");
 		open.mockResolvedValue(true);
 		setOpenInDesignHandler({ rootOf, open });
-		expect(await openInRoomDesign("r1", "/r/site/index.html")).toBe(true);
-		expect(open).toHaveBeenCalledWith("r1", "site/index.html");
+		expect(await openInRoomDesign(roomKey(TEST_DAEMON, "r1"), "/r/site/index.html")).toBe(true);
+		expect(open).toHaveBeenCalledWith(roomKey(TEST_DAEMON, "r1"), "site/index.html");
 	});
 	it("propagates the handler declining", async () => {
 		rootOf.mockReturnValue("/r");
 		invoke.mockResolvedValue("a.html");
 		open.mockResolvedValue(false);
 		setOpenInDesignHandler({ rootOf, open });
-		expect(await openInRoomDesign("r1", "/r/a.html")).toBe(false);
+		expect(await openInRoomDesign(roomKey(TEST_DAEMON, "r1"), "/r/a.html")).toBe(false);
 	});
 });

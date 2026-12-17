@@ -2,10 +2,10 @@
 // `skein://rooms-changed` carries and the comparison applying it needs.
 // Mirrors skein-proto; camelCase, discriminated on `type`.
 
-import type { Room } from "./types";
+import type { WireRoom } from "./types";
 
 export type RoomChange =
-	| { type: "roomPut"; room: Room }
+	| { type: "roomPut"; room: WireRoom }
 	| { type: "roomRemoved"; roomId: string }
 	| { type: "roomsOrder"; roomIds: string[] };
 
@@ -15,6 +15,8 @@ export interface RoomsChanged {
 	changes: RoomChange[];
 	/** The per-daemon event seq; absent or 0 = unstamped (always newer). */
 	seq?: number;
+	/** The id of the daemon that sent it, added by the app's Rust side (#985); absent = untagged. */
+	daemon?: string;
 }
 
 export const ROOMS_CHANGED_EVENT = "skein://rooms-changed";

@@ -14,14 +14,16 @@ import {
 import { hydrateFailure } from "./hydrateFailure.ts";
 import { pickBootRoom } from "./lastActiveRoom.ts";
 import { loadLastActiveRoom } from "./prefs.ts";
+import { resolveLocalDaemonId } from "./resolveLocalDaemonId.ts";
 import { gatedRooms } from "./roomGate.ts";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 import type { DbLoadOutcome } from "./roomsStoreProbe.ts";
 import type { Room } from "./types.ts";
 import { useRoomsProjection } from "./useRoomsProjection.ts";
 
 export interface RoomsHydrateDeps {
 	setRooms: Dispatch<SetStateAction<Room[]>>;
-	setActiveRoomId: Dispatch<SetStateAction<string>>;
+	setActiveRoomId: Dispatch<SetStateAction<ActiveRoomKey>>;
 	setLoaded: Dispatch<SetStateAction<boolean>>;
 	setLoadFailed: Dispatch<SetStateAction<string | null>>;
 	setQuarantinedCount: Dispatch<SetStateAction<number>>;
@@ -47,8 +49,10 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 		// Buffer room events until the rooms are installed; finishHydrate
 		// replays the ones the load does not already cover.
 		beginHydrate();
+		// No `daemon` argument: none means the local daemon (#985).
 		invoke<DbLoadOutcome>("db_load_rooms")
-			.then(({ rooms: rows, skipped, backupRooms, seq }) => {
+			.then(async (outcome) => ({ outcome, localId: await resolveLocalDaemonId() }))
+			.then(({ outcome: { rooms: rows, skipped, backupRooms, seq }, localId }) => {
 				hydratedOnceRef.current = true;
 				// Clear any failure from a concurrent sibling call —
 				// success wins, and a stale loadFailed would keep
@@ -72,9 +76,10 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 				// folder or another repo never mounts a harness and the webview
 				// probes nothing. Rooms may also have been created while we
 				// loaded; finishHydrate folds those in.
-				const installed = finishHydrate(rows, seq);
+				const update = finishHydrate(localId, rows, seq);
+				const installed = update([]);
 				if (installed.length > 0) {
-					setRooms(installed);
+					setRooms(update);
 					// #767: the room last used, else the first *active* one;
 					// archived and gated rooms aren't the boot-time selection.
 					const { missing, mismatched } = gatedRooms(installed);

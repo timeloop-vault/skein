@@ -4,6 +4,7 @@
 // belongs to.
 
 import { workLabel } from "./backgroundTaskLabels.ts";
+import type { HarnessKey } from "./daemonKeys.ts";
 import {
 	type HarnessActivity,
 	TRANSITION_SOURCE,
@@ -198,7 +199,7 @@ const STATUS_PRIORITY: Record<Status, number> = {
 /// `| undefined` so it accepts the `Harness` type (where the field
 /// is optional) under `exactOptionalPropertyTypes`.
 export interface RoomHarnessRef {
-	id: string;
+	key: HarnessKey;
 	pendingNotifications?: number | undefined;
 }
 
@@ -226,11 +227,11 @@ export function higherPriorityStatus(a: Status, b: Status): Status {
 /// falling back to the room's stale persisted `status` field.
 export function aggregateRoomStatus(
 	harnesses: readonly RoomHarnessRef[],
-	lookup: (id: string) => HarnessActivity | null | undefined,
+	lookup: (key: HarnessKey) => HarnessActivity | null | undefined,
 ): Status {
 	let best: Status | null = null;
 	for (const h of harnesses) {
-		const a = lookup(h.id);
+		const a = lookup(h.key);
 		if (!a) continue;
 		// Per-harness effective status: waiting downgrades to idle
 		// when the harness has been viewed since the last

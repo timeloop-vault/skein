@@ -6,6 +6,7 @@
 // computes its list from the latest known one, sends it, and waits (bounded)
 // until the state shows what was sent. Pure and dependency-injected.
 
+import type { RoomKey } from "../daemonKeys.ts";
 import { deepEqual } from "../roomsWire.ts";
 import type { Todo } from "./model.ts";
 
@@ -14,9 +15,9 @@ const POLL_MS = 25;
 
 export interface TodoWriterDeps {
 	/** The rooms state's list for a room; undefined when the room is gone. */
-	getList: (roomId: string) => Todo[] | undefined;
+	getList: (room: RoomKey) => Todo[] | undefined;
 	/** Sends `patchRoom` with these fields; rejects on a refusal. */
-	patch: (roomId: string, fields: Record<string, unknown>) => Promise<void>;
+	patch: (room: RoomKey, fields: Record<string, unknown>) => Promise<void>;
 	sleep: (ms: number) => Promise<void>;
 	now: () => number;
 	warn: (message: string, err?: unknown) => void;
@@ -24,9 +25,9 @@ export interface TodoWriterDeps {
 
 export interface TodoWriter {
 	/** Queues `fn` against the room's list. Writes to one room run in order. */
-	enqueue: (roomId: string, fn: (list: Todo[]) => Todo[]) => void;
+	enqueue: (room: RoomKey, fn: (list: Todo[]) => Todo[]) => void;
 	/** The list as it will be once everything queued so far has run. */
-	peek: (roomId: string) => Todo[];
+	peek: (room: RoomKey) => Todo[];
 }
 
 interface RoomQueue {
@@ -46,12 +47,12 @@ interface RoomQueue {
 const same = (a: Todo[], b: Todo[]) => deepEqual(a, b);
 
 export function createTodoWriter(deps: TodoWriterDeps): TodoWriter {
-	const queues = new Map<string, RoomQueue>();
+	const queues = new Map<RoomKey, RoomQueue>();
 
-	const waitForState = async (roomId: string, sent: Todo[]): Promise<boolean> => {
+	const waitForState = async (room: RoomKey, sent: Todo[]): Promise<boolean> => {
 		const deadline = deps.now() + TODO_WAIT_MS;
 		for (;;) {
-			const cur = deps.getList(roomId);
+			const cur = deps.getList(room);
 			// A room that vanished has nothing left to wait for.
 			if (cur === undefined || same(cur, sent)) return true;
 			if (deps.now() >= deadline) return false;
@@ -60,26 +61,26 @@ export function createTodoWriter(deps: TodoWriterDeps): TodoWriter {
 	};
 
 	const step = async (
-		roomId: string,
+		room: RoomKey,
 		q: RoomQueue,
 		fn: (list: Todo[]) => Todo[],
 	): Promise<boolean> => {
-		const stateList = deps.getList(roomId);
+		const stateList = deps.getList(room);
 		if (stateList === undefined) return true;
 		const base = q.carried ?? stateList;
 		const next = fn(base);
 		if (same(next, base)) return true;
 		try {
-			await deps.patch(roomId, { todos: next });
+			await deps.patch(room, { todos: next });
 		} catch (err) {
-			deps.warn(`[skein] todo write to room ${roomId} refused:`, err);
+			deps.warn(`[skein] todo write to room ${room} refused:`, err);
 			return false;
 		}
-		if (await waitForState(roomId, next)) {
+		if (await waitForState(room, next)) {
 			q.carried = undefined;
 		} else {
 			deps.warn(
-				`[skein] todo write to room ${roomId} not seen in the rooms state in time; carrying it forward`,
+				`[skein] todo write to room ${room} not seen in the rooms state in time; carrying it forward`,
 			);
 			q.carried = next;
 		}
@@ -87,46 +88,46 @@ export function createTodoWriter(deps: TodoWriterDeps): TodoWriter {
 	};
 
 	/** The projection with a failed step gone: the real base plus what is still queued. */
-	const reproject = (roomId: string, q: RoomQueue): void => {
-		let list = q.carried ?? deps.getList(roomId) ?? [];
+	const reproject = (room: RoomKey, q: RoomQueue): void => {
+		let list = q.carried ?? deps.getList(room) ?? [];
 		for (const fn of q.queued) list = fn(list);
 		q.projected = list;
 	};
 
-	const peek = (roomId: string): Todo[] => {
-		const q = queues.get(roomId);
-		return q ? q.projected : (deps.getList(roomId) ?? []);
+	const peek = (room: RoomKey): Todo[] => {
+		const q = queues.get(room);
+		return q ? q.projected : (deps.getList(room) ?? []);
 	};
 
-	const enqueue = (roomId: string, fn: (list: Todo[]) => Todo[]): void => {
-		let q = queues.get(roomId);
+	const enqueue = (room: RoomKey, fn: (list: Todo[]) => Todo[]): void => {
+		let q = queues.get(room);
 		if (!q) {
 			q = {
 				pending: 0,
-				projected: deps.getList(roomId) ?? [],
+				projected: deps.getList(room) ?? [],
 				queued: [],
 				carried: undefined,
 				tail: Promise.resolve(),
 			};
-			queues.set(roomId, q);
+			queues.set(room, q);
 		}
 		const queue = q;
 		queue.projected = fn(queue.projected);
 		queue.queued.push(fn);
 		queue.pending++;
 		queue.tail = queue.tail
-			.then(() => step(roomId, queue, fn))
+			.then(() => step(room, queue, fn))
 			.catch((err: unknown) => {
-				deps.warn(`[skein] todo write to room ${roomId} failed:`, err);
+				deps.warn(`[skein] todo write to room ${room} failed:`, err);
 				return false;
 			})
 			.then((ok) => {
 				queue.queued.shift();
-				if (!ok) reproject(roomId, queue);
+				if (!ok) reproject(room, queue);
 				queue.pending--;
 				if (queue.pending === 0) {
 					queue.carried = undefined;
-					queues.delete(roomId);
+					queues.delete(room);
 				}
 			});
 	};

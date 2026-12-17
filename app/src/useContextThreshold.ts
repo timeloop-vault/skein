@@ -7,10 +7,11 @@ import { resolveContextLimit } from "./contextLimits.ts";
 import { getContextLimits, subscribeContextLimits } from "./contextLimitsStore.ts";
 import { anyOver, isOverLimit } from "./contextSize.ts";
 import { getContextThreshold, subscribeContextThreshold } from "./contextThresholdStore.ts";
+import type { HarnessKey } from "./daemonKeys.ts";
 import { getHarnessContextSize, subscribeContextSizes } from "./useHarnessContextSizes.ts";
 
 export interface ContextHarnessRef {
-	id: string;
+	key: HarnessKey;
 	agent?: string | undefined;
 }
 
@@ -31,7 +32,7 @@ function limitFor(agent: string | undefined): number | null {
 
 export function useHarnessOverLimit(harness: ContextHarnessRef): boolean {
 	return useSyncExternalStore(subscribeAll, () =>
-		isOverLimit(getHarnessContextSize(harness.id), limitFor(harness.agent)),
+		isOverLimit(getHarnessContextSize(harness.key), limitFor(harness.agent)),
 	);
 }
 

@@ -8,6 +8,7 @@ import {
 	requestFilesOpen,
 	resetFilesControl,
 } from "./filesControl.ts";
+import { hk } from "./phaseTestSupport.ts";
 import type { Harness } from "./types.ts";
 
 const h = (id: string, kind: string): Harness => ({ id, kind }) as unknown as Harness;
@@ -53,35 +54,35 @@ describe("pending opens", () => {
 
 	it("opens straight away on a registered pane", () => {
 		const openPath = vi.fn();
-		registerFilesPane("h1", { openPath });
-		requestFilesOpen("h1", "a.ts");
+		registerFilesPane(hk("h1"), { openPath });
+		requestFilesOpen(hk("h1"), "a.ts");
 		expect(openPath).toHaveBeenCalledWith("a.ts");
 	});
 	it("parks an open for an unmounted pane and consumes it once, latest wins", () => {
-		requestFilesOpen("h1", "a.ts");
-		requestFilesOpen("h1", "b.ts");
+		requestFilesOpen(hk("h1"), "a.ts");
+		requestFilesOpen(hk("h1"), "b.ts");
 		const openPath = vi.fn();
-		const dispose = registerFilesPane("h1", { openPath });
+		const dispose = registerFilesPane(hk("h1"), { openPath });
 		expect(openPath).toHaveBeenCalledTimes(1);
 		expect(openPath).toHaveBeenCalledWith("b.ts");
 		dispose();
 		const again = vi.fn();
-		registerFilesPane("h1", { openPath: again });
+		registerFilesPane(hk("h1"), { openPath: again });
 		expect(again).not.toHaveBeenCalled();
 	});
 	it("a disposed pane parks the next open", () => {
 		const first = vi.fn();
-		registerFilesPane("h1", { openPath: first })();
-		requestFilesOpen("h1", "c.ts");
+		registerFilesPane(hk("h1"), { openPath: first })();
+		requestFilesOpen(hk("h1"), "c.ts");
 		expect(first).not.toHaveBeenCalled();
 		const second = vi.fn();
-		registerFilesPane("h1", { openPath: second });
+		registerFilesPane(hk("h1"), { openPath: second });
 		expect(second).toHaveBeenCalledWith("c.ts");
 	});
 	it("keeps pending opens per harness", () => {
-		requestFilesOpen("h1", "a.ts");
+		requestFilesOpen(hk("h1"), "a.ts");
 		const other = vi.fn();
-		registerFilesPane("h2", { openPath: other });
+		registerFilesPane(hk("h2"), { openPath: other });
 		expect(other).not.toHaveBeenCalled();
 	});
 });

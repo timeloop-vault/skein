@@ -13,6 +13,7 @@ import {
 	shouldProbe,
 } from "./claudeVersion.ts";
 import { claudeVersionStore } from "./claudeVersionStore.ts";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import { harnessActivity } from "./harnessActivity.ts";
 import { TRANSITION_SOURCE } from "./harnessActivityTypes.ts";
 import type { GateResult } from "./harnessInputGate.ts";
@@ -20,7 +21,11 @@ import type { RestartSource } from "./phaseInput.ts";
 import { onFirstSnapshot } from "./phaseMirror.ts";
 import type { Room } from "./types.ts";
 
-type RestartFn = (roomId: string, harnessId: string, source?: RestartSource) => Promise<GateResult>;
+type RestartFn = (
+	room: RoomKey,
+	harness: HarnessKey,
+	source?: RestartSource,
+) => Promise<GateResult>;
 
 export function useClaudeVersionWatch(
 	roomsRef: MutableRefObject<Room[]>,
@@ -36,7 +41,7 @@ export function useClaudeVersionWatch(
 	useEffect(() => {
 		const claudeHarnesses = () =>
 			roomsRef.current.flatMap((r) =>
-				r.harnesses.filter((h) => h.kind === "claude").map((h) => ({ roomId: r.id, id: h.id })),
+				r.harnesses.filter((h) => h.kind === "claude").map((h) => ({ room: r.key, key: h.key })),
 			);
 
 		let lastProbe: number | null = null;
@@ -57,10 +62,10 @@ export function useClaudeVersionWatch(
 		// When each harness last entered `waiting`. A harness already waiting
 		// with no entry (hook mount, new harness) is stamped on first sight:
 		// conservative, it still gets a full settle window.
-		const waitingSince = new Map<string, number>();
+		const waitingSince = new Map<HarnessKey, number>();
 		// Harnesses whose restart was attempted (and refused) in the current
 		// waiting episode; an episode ends on any transition away from waiting.
-		const triedThisEpisode = new Set<string>();
+		const triedThisEpisode = new Set<HarnessKey>();
 		let timer: ReturnType<typeof setTimeout> | null = null;
 
 		const evaluate = (): void => {
@@ -69,22 +74,22 @@ export function useClaudeVersionWatch(
 				timer = null;
 			}
 			const now = Date.now();
-			const candidates: AutoRestartCandidate[] = claudeHarnesses().map(({ roomId, id }) => {
-				const phase = harnessActivity.get(id)?.phase ?? null;
+			const candidates: AutoRestartCandidate[] = claudeHarnesses().map(({ room, key }) => {
+				const phase = harnessActivity.get(key)?.phase ?? null;
 				if (phase === "waiting") {
-					if (!waitingSince.has(id)) waitingSince.set(id, now);
+					if (!waitingSince.has(key)) waitingSince.set(key, now);
 				} else {
-					waitingSince.delete(id);
-					triedThisEpisode.delete(id);
+					waitingSince.delete(key);
+					triedThisEpisode.delete(key);
 				}
 				return {
-					roomId,
-					harnessId: id,
-					notice: claudeVersionStore.notice(id),
+					room,
+					harness: key,
+					notice: claudeVersionStore.notice(key),
 					phase,
-					autoRestartedFor: claudeVersionStore.autoRestartedFor(id),
-					waitingSinceMs: waitingSince.get(id) ?? null,
-					triedThisEpisode: triedThisEpisode.has(id),
+					autoRestartedFor: claudeVersionStore.autoRestartedFor(key),
+					waitingSinceMs: waitingSince.get(key) ?? null,
+					triedThisEpisode: triedThisEpisode.has(key),
 				};
 			});
 			// One timer for the earliest settle deadline still pending.
@@ -100,20 +105,20 @@ export function useClaudeVersionWatch(
 				// Mark synchronously (re-entrancy guard). A refusal or error clears
 				// the mark but stays tried for this episode: retried only on the
 				// next `-> waiting`, never by timer.
-				claudeVersionStore.markAutoRestarted(t.harnessId, t.installed);
+				claudeVersionStore.markAutoRestarted(t.harness, t.installed);
 				const giveUp = (reason: string): void => {
-					triedThisEpisode.add(t.harnessId);
-					claudeVersionStore.clearAutoRestarted(t.harnessId);
-					claudeVersionStore.setRefusal(t.harnessId, reason);
+					triedThisEpisode.add(t.harness);
+					claudeVersionStore.clearAutoRestarted(t.harness);
+					claudeVersionStore.setRefusal(t.harness, reason);
 				};
 				void restartRef
-					.current(t.roomId, t.harnessId, TRANSITION_SOURCE.VersionAutoRestart)
+					.current(t.room, t.harness, TRANSITION_SOURCE.VersionAutoRestart)
 					.then((res) => {
-						if (res.ok) claudeVersionStore.setRefusal(t.harnessId, null);
+						if (res.ok) claudeVersionStore.setRefusal(t.harness, null);
 						else giveUp(res.reason);
 					})
 					.catch((err: unknown) => {
-						console.warn(`[skein] version auto-restart failed for ${t.harnessId}:`, err);
+						console.warn(`[skein] version auto-restart failed for ${t.harness}:`, err);
 						giveUp(err instanceof Error ? err.message : String(err));
 					});
 			}
@@ -122,13 +127,13 @@ export function useClaudeVersionWatch(
 		probe();
 		evaluate();
 		const unsubStore = claudeVersionStore.subscribe(evaluate);
-		const unsubTransitions = harnessActivity.subscribeTransitions((id, _from, to) => {
+		const unsubTransitions = harnessActivity.subscribeTransitions((key, _from, to) => {
 			if (to !== "waiting") {
-				waitingSince.delete(id);
-				triedThisEpisode.delete(id);
+				waitingSince.delete(key);
+				triedThisEpisode.delete(key);
 				return;
 			}
-			waitingSince.set(id, Date.now());
+			waitingSince.set(key, Date.now());
 			probe();
 			evaluate();
 		});

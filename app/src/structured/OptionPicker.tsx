@@ -3,6 +3,7 @@
 // value changes only when the adapter's confirmation arrives in `model`.
 
 import { useEffect, useRef, useState } from "react";
+import type { HarnessKey } from "../daemonKeys.ts";
 import { setStructuredConfigOption } from "./api.ts";
 import "./OptionPicker.css";
 import {
@@ -18,7 +19,7 @@ import {
 import type { PickerModel } from "./sessionOptions.ts";
 
 interface Props {
-	harnessId: string;
+	harness: HarnessKey;
 	/** What the picker is for, used in labels and the empty title. */
 	name: string;
 	/** Null when the session has not reported this option. */
@@ -30,7 +31,7 @@ const MENU_WIDTH = 300;
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-export const OptionPicker = ({ harnessId, name, model }: Props) => {
+export const OptionPicker = ({ harness, name, model }: Props) => {
 	const [open, setOpen] = useState(false);
 	const [active, setActive] = useState(-1);
 	const [pick, setPick] = useState(IDLE);
@@ -48,7 +49,7 @@ export const OptionPicker = ({ harnessId, name, model }: Props) => {
 		if (!model || !shouldRequest(model.current, value)) return;
 		setPick(startPick(value));
 		const at = model.current;
-		setStructuredConfigOption(harnessId, model.id, value)
+		setStructuredConfigOption(harness, model.id, value)
 			.then(() => setPick((p) => pickDone(p, value)))
 			.catch((e: unknown) => setPick((p) => pickFailed(p, value, at, errText(e))));
 	};

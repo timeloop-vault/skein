@@ -25,6 +25,7 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useEffect } from "react";
 import { backgroundTasks } from "./backgroundTasks.ts";
+import { type HarnessKey, harnessKey } from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import { harnessActivity, TRANSITION_SOURCE } from "./harnessActivity.ts";
 import { waitingNote } from "./harnessActivityLabels.ts";
@@ -33,9 +34,11 @@ import {
 	isNotifiable,
 	newToastId,
 	osNotificationLabel,
+	osNotifyTargetOf,
 	toastState,
 } from "./harnessNotifyLogic.ts";
 import { BADGE_COALESCE_MS, enqueueOsNotification } from "./notifications.tsx";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 import { appendToast, type NewToast, type ToastEntry } from "./toastStack.ts";
 import type { Room } from "./types.ts";
 import type { NotificationPermission } from "./useWindowFocusPermission.ts";
@@ -43,21 +46,21 @@ import { pendingSetInFlight, writePending } from "./viewFieldWrites.ts";
 
 export function useTransitionNotifications(
 	roomsRef: MutableRefObject<Room[]>,
-	activeRoomIdRef: MutableRefObject<string>,
+	activeRoomIdRef: MutableRefObject<ActiveRoomKey>,
 	setToasts: Dispatch<SetStateAction<ToastEntry[]>>,
 	notifyBadgeRef: MutableRefObject<boolean>,
 	notifyToastRef: MutableRefObject<boolean>,
 	notifyOsRef: MutableRefObject<boolean>,
-	lastBadgeAtRef: MutableRefObject<Map<string, number>>,
+	lastBadgeAtRef: MutableRefObject<Map<HarnessKey, number>>,
 	windowFocusedRef: MutableRefObject<boolean>,
 	notificationPermissionRef: MutableRefObject<NotificationPermission>,
 ) {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: roomsRef/activeRoomIdRef come from useRoomsStore (#19) — refs, stable across renders, but biome can't prove that through a destructured custom-hook return.
 	useEffect(() => {
-		const unsub = harnessActivity.subscribeTransitions((harnessId, from, to, source) => {
+		const unsub = harnessActivity.subscribeTransitions((key, from, to, source) => {
 			const cls = classifyTransition(from, to);
 			if (!isNotifiable(cls, source)) return;
-			const a = harnessActivity.get(harnessId);
+			const a = harnessActivity.get(key);
 			if (!a) return;
 			// #277: the end-of-turn notification explains itself when it
 			// was withheld for delegated work — but only when Skein can
@@ -78,16 +81,18 @@ export function useTransitionNotifications(
 					? waitingNote(
 							source,
 							a.delegatedCount,
-							flushed ? backgroundTasks.takeUnreportedOverdue(harnessId) : 0,
+							flushed ? backgroundTasks.takeUnreportedOverdue(key) : 0,
 						)
 					: null;
 			// hasUserInput gate applies only to the passive transition.
 			// `→ waiting` and `→ permission` are both unconditional.
 			if (!cls.becameWaiting && !cls.becamePermission && !a.hasUserInput) return;
-			const activeRoom = roomsRef.current.find((r) => r.id === activeRoomIdRef.current);
-			const isViewedHarness = Boolean(activeRoom && activeRoom.activeHarnessId === harnessId);
+			const activeRoom = roomsRef.current.find((r) => r.key === activeRoomIdRef.current);
+			const isViewedHarness = Boolean(
+				activeRoom && harnessKey(activeRoom.daemon, activeRoom.activeHarnessId) === key,
+			);
 			const isWindowFocused = windowFocusedRef.current;
-			const owningRoom = roomsRef.current.find((r) => r.harnesses.some((h) => h.id === harnessId));
+			const owningRoom = roomsRef.current.find((r) => r.harnesses.some((h) => h.key === key));
 			// #127: shells aren't agents — an idle/exited shell is just a
 			// prompt sitting there (or an `exit` you typed), never
 			// notification-worthy, and L2a idle-timeout / prompt-redraw
@@ -95,7 +100,7 @@ export function useTransitionNotifications(
 			// (badge / toast / OS) for kinds without the notify capability
 			// (byoh, files); the status dot still reflects running/idle.
 			// Agents (claude/opencode/copilot) notify as before.
-			const kind = owningRoom?.harnesses.find((h) => h.id === harnessId)?.kind;
+			const kind = owningRoom?.harnesses.find((h) => h.key === key)?.kind;
 			if (kind && !HARNESS_KINDS[kind].capabilities.notify) return;
 			// Badge: skip when the user is staring at this exact
 			// harness — the tab dot color change tells them what
@@ -113,16 +118,16 @@ export function useTransitionNotifications(
 			// not) so continuous sub-window chatter never re-triggers a set.
 			const nowMs = Date.now();
 			const curPending =
-				owningRoom?.harnesses.find((h) => h.id === harnessId)?.pendingNotifications ?? 0;
-			const lastBadgeAt = lastBadgeAtRef.current.get(harnessId) ?? 0;
+				owningRoom?.harnesses.find((h) => h.key === key)?.pendingNotifications ?? 0;
+			const lastBadgeAt = lastBadgeAtRef.current.get(key) ?? 0;
 			// A set still in flight is pending too: the state shows it on the event.
-			const isPending = curPending > 0 || pendingSetInFlight(roomsRef, harnessId);
+			const isPending = curPending > 0 || pendingSetInFlight(roomsRef, key);
 			const coalesced = isPending && nowMs - lastBadgeAt < BADGE_COALESCE_MS;
-			lastBadgeAtRef.current.set(harnessId, nowMs);
+			lastBadgeAtRef.current.set(key, nowMs);
 			if (notifyBadgeRef.current && !(isViewedHarness && isWindowFocused) && !coalesced) {
-				void writePending(roomsRef, harnessId, 1);
+				void writePending(roomsRef, key, 1);
 			}
-			const harness = owningRoom?.harnesses.find((h) => h.id === harnessId);
+			const harness = owningRoom?.harnesses.find((h) => h.key === key);
 			const kindName = harness ? HARNESS_KINDS[harness.kind].name : "harness";
 			const stateLabel = toastState(to);
 			// L5c — in-app toast. Fires when window IS focused but
@@ -135,8 +140,8 @@ export function useTransitionNotifications(
 			if (notifyToastRef.current && isWindowFocused && !isViewedHarness && owningRoom && harness) {
 				const entry: NewToast = {
 					id: newToastId(),
-					roomId: owningRoom.id,
-					harnessId,
+					room: owningRoom.key,
+					harness: harness.key,
 					kind: harness.kind,
 					roomName: owningRoom.name,
 					harnessName: harness.name,
@@ -171,10 +176,11 @@ export function useTransitionNotifications(
 				a.permissionTool,
 				a.question,
 			);
-			enqueueOsNotification("Skein", `${owningRoom.name} · ${kindName}: ${osLabel}`, {
-				roomId: owningRoom.id,
-				harnessId,
-			});
+			enqueueOsNotification(
+				"Skein",
+				`${owningRoom.name} · ${kindName}: ${osLabel}`,
+				osNotifyTargetOf(owningRoom, key),
+			);
 		});
 		return unsub;
 	}, []);

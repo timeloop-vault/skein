@@ -6,6 +6,8 @@
 import type { DraftEvent } from "./composerDraft.ts";
 
 export interface DeliverySeamPayload {
+	/** The daemon that wrote it (#986). */
+	daemon?: string;
 	harnessId: string;
 	event: "paste" | "submit";
 }

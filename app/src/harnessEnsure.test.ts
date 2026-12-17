@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
 
+import { asDaemonId, harnessKey } from "./daemonKeys.ts";
 import {
 	defaultEnsureDeps,
 	detachHarness,
@@ -14,7 +15,10 @@ import {
 	ensureRunning,
 } from "./harnessEnsure.ts";
 
+const DAEMON_B = asDaemonId("daemon-b");
+
 const args = {
+	daemon: DAEMON_B,
 	roomId: "r1",
 	harnessId: "h1",
 	rows: 24,
@@ -52,6 +56,7 @@ describe("ensureRunning", () => {
 		await expect(ensureRunning(args, d)).resolves.toBe(ok);
 		expect(order).toEqual(["call"]);
 		expect(d.call).toHaveBeenCalledWith({
+			daemon: "daemon-b",
 			roomId: "r1",
 			harnessId: "h1",
 			rows: 24,
@@ -164,21 +169,29 @@ describe("defaultEnsureDeps", () => {
 describe("detachHarness", () => {
 	it("invokes harness_detach with the id and attach id", () => {
 		invoke.mockResolvedValue(undefined);
-		detachHarness("h1", 7);
+		detachHarness(harnessKey(DAEMON_B, "h1"), 7);
 		expect(invoke).toHaveBeenCalledTimes(1);
-		expect(invoke).toHaveBeenCalledWith("harness_detach", { harnessId: "h1", attachId: 7 });
+		expect(invoke).toHaveBeenCalledWith("harness_detach", {
+			daemon: "daemon-b",
+			harnessId: "h1",
+			attachId: 7,
+		});
 	});
 
 	it("sends null for a missing attach id", () => {
 		invoke.mockResolvedValue(undefined);
-		detachHarness("h1", undefined);
-		expect(invoke).toHaveBeenCalledWith("harness_detach", { harnessId: "h1", attachId: null });
+		detachHarness(harnessKey(DAEMON_B, "h1"), undefined);
+		expect(invoke).toHaveBeenCalledWith("harness_detach", {
+			daemon: "daemon-b",
+			harnessId: "h1",
+			attachId: null,
+		});
 	});
 
 	it("swallows a rejection with a warning", async () => {
 		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
 		invoke.mockRejectedValue(new Error("gone"));
-		detachHarness("h1", 1);
+		detachHarness(harnessKey(DAEMON_B, "h1"), 1);
 		await new Promise((r) => setTimeout(r, 0));
 		expect(warn).toHaveBeenCalled();
 		warn.mockRestore();

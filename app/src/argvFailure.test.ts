@@ -9,7 +9,11 @@ import {
 	reportRoomCommandFailure,
 	setArgvFailureSink,
 } from "./argvFailure.ts";
+import { roomKey } from "./daemonKeys.ts";
+import { TEST_DAEMON } from "./testDaemon.ts";
 import type { NewToast } from "./toastStack.ts";
+
+const R = roomKey(TEST_DAEMON, "r");
 
 describe("argvFailure (#730)", () => {
 	it("prepareOrThrow rethrows a rejection as an ArgvPrepareError", async () => {
@@ -22,8 +26,8 @@ describe("argvFailure (#730)", () => {
 	});
 
 	it("builds an info toast naming the refused action", () => {
-		const t = argvFailureToast("reopen the room", { id: "r", name: "room" }, undefined, 1, 0.5);
-		expect(t).toMatchObject({ roomId: "r", state: "info" });
+		const t = argvFailureToast("reopen the room", { key: R, name: "room" }, undefined, 1, 0.5);
+		expect(t).toMatchObject({ room: R, harness: null, state: "info" });
 		expect(t.message).toBe("Can't reopen the room: couldn't prepare the harness command");
 	});
 
@@ -37,7 +41,7 @@ describe("argvFailure (#730)", () => {
 		const quiet = console.error;
 		console.error = () => {};
 		try {
-			reportRoomCommandFailure("reopen the room", new Error("link down"), { id: "r", name: "n" });
+			reportRoomCommandFailure("reopen the room", new Error("link down"), { key: R, name: "n" });
 		} finally {
 			console.error = quiet;
 			setArgvFailureSink(null);
@@ -55,7 +59,7 @@ describe("argvFailure (#730)", () => {
 		console.error = () => {};
 		try {
 			reportActionFailure("add the harness", "the new harness did not appear in time", {
-				id: "r",
+				key: R,
 				name: "n",
 			});
 		} finally {
@@ -72,7 +76,7 @@ describe("argvFailure (#730)", () => {
 		console.error = () => {};
 		try {
 			reportArgvFailure("create the room", new Error("x"), undefined);
-			reportArgvFailure("add the harness", new Error("x"), { id: "r", name: "n" });
+			reportArgvFailure("add the harness", new Error("x"), { key: R, name: "n" });
 		} finally {
 			console.error = quiet;
 			setArgvFailureSink(null);

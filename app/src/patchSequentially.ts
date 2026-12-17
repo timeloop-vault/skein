@@ -3,9 +3,11 @@
 // revision, so patches of one room started together can exhaust the retries.
 // A failure is warned and does not stop the rest.
 
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
+
 export interface HarnessPatchJob {
-	roomId: string;
-	harnessId: string;
+	room: RoomKey;
+	harness: HarnessKey;
 	envProfile: string;
 }
 

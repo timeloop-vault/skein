@@ -22,6 +22,7 @@
 // picking between them by re-deriving fresh from current `rooms`
 // whether the dragged id is a non-lead group member.
 
+import type { RoomKey } from "./daemonKeys.ts";
 import { GroupTab } from "./GroupTab.tsx";
 import { type StripSegment, segmentId } from "./roomGroups.ts";
 import { LiveRoomTab, type RenameTarget, type RoomDragWiring } from "./roomStripShared.tsx";
@@ -47,17 +48,17 @@ export const RoomStrip = ({
 	onRenameEnd,
 }: {
 	segments: readonly StripSegment[];
-	activeRoomId: string | null;
+	activeRoomId: RoomKey | null;
 	onSelectSegment: (seg: StripSegment) => void;
-	onCloseRoom: (id: string) => void;
+	onCloseRoom: (key: RoomKey) => void;
 	dragWiring: RoomDragWiring;
 	/** #241: which room (if any) is mid-rename, and which tab hosts the
 	 *  input (see `RenameTarget`) — plain top-level tabs are always
 	 *  `"tab"`; a `GroupTab` only renames when its `host` is `"group"`
 	 *  AND its own main room is open. */
 	renaming?: RenameTarget | null | undefined;
-	onStartRename?: ((id: string, host: "group" | "tab") => void) | undefined;
-	onRename?: ((id: string, name: string) => void) | undefined;
+	onStartRename?: ((key: RoomKey, host: "group" | "tab") => void) | undefined;
+	onRename?: ((key: RoomKey, name: string) => void) | undefined;
 	onRenameEnd?: (() => void) | undefined;
 }) => (
 	<>
@@ -65,24 +66,24 @@ export const RoomStrip = ({
 			if (seg.kind === "plain") {
 				return (
 					<LiveRoomTab
-						key={seg.room.id}
+						key={seg.room.key}
 						room={seg.room}
-						active={seg.room.id === activeRoomId}
+						active={seg.room.key === activeRoomId}
 						onClick={() => onSelectSegment(seg)}
-						onClose={() => onCloseRoom(seg.room.id)}
+						onClose={() => onCloseRoom(seg.room.key)}
 						dragWiring={dragWiring}
 						dragSegId={segmentId(seg)}
 						dragRole="segment"
-						renaming={renaming?.roomId === seg.room.id && renaming.host === "tab"}
-						onStartRename={() => onStartRename?.(seg.room.id, "tab")}
-						onRename={(name) => onRename?.(seg.room.id, name)}
+						renaming={renaming?.key === seg.room.key && renaming.host === "tab"}
+						onStartRename={() => onStartRename?.(seg.room.key, "tab")}
+						onRename={(name) => onRename?.(seg.room.key, name)}
 						onRenameEnd={onRenameEnd}
 					/>
 				);
 			}
 			const active =
-				seg.lead?.id === activeRoomId || seg.members.some((m) => m.id === activeRoomId);
-			const leadId = seg.lead?.id;
+				seg.lead?.key === activeRoomId || seg.members.some((m) => m.key === activeRoomId);
+			const leadKey = seg.lead?.key;
 			return (
 				<GroupTab
 					key={`g:${seg.key}`}
@@ -90,11 +91,11 @@ export const RoomStrip = ({
 					active={active}
 					onClick={() => onSelectSegment(seg)}
 					dragWiring={dragWiring}
-					renaming={
-						leadId !== undefined && renaming?.roomId === leadId && renaming.host === "group"
+					renaming={leadKey !== undefined && renaming?.key === leadKey && renaming.host === "group"}
+					onStartRename={
+						leadKey !== undefined ? () => onStartRename?.(leadKey, "group") : undefined
 					}
-					onStartRename={leadId !== undefined ? () => onStartRename?.(leadId, "group") : undefined}
-					onRename={leadId !== undefined ? (name: string) => onRename?.(leadId, name) : undefined}
+					onRename={leadKey !== undefined ? (name: string) => onRename?.(leadKey, name) : undefined}
 					onRenameEnd={onRenameEnd}
 				/>
 			);

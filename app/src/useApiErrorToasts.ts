@@ -14,49 +14,64 @@
 import { listen } from "@tauri-apps/api/event";
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useEffect } from "react";
+import { type HarnessKey, harnessKey } from "./daemonKeys.ts";
 import { newToastId } from "./harnessNotifyLogic.ts";
 import {
 	ACTION_EVENT,
 	apiErrorToastText,
-	type HarnessAction,
+	type LiveHarnessAction,
 	parsePayload,
 } from "./liveContext/index.ts";
 import { API_ERROR_INCIDENT_MS } from "./notifications.tsx";
-import { appendToast, coalesceToast, type NewToast, type ToastEntry } from "./toastStack.ts";
+import type { ActiveRoomKey } from "./roomKeys.ts";
+import {
+	appendToast,
+	coalesceToast,
+	findErrorToast,
+	type NewToast,
+	type ToastEntry,
+} from "./toastStack.ts";
 import type { Room } from "./types.ts";
 import { writePending } from "./viewFieldWrites.ts";
 
 export function useApiErrorToasts(
 	roomsRef: MutableRefObject<Room[]>,
-	activeRoomIdRef: MutableRefObject<string>,
+	activeRoomIdRef: MutableRefObject<ActiveRoomKey>,
 	setToasts: Dispatch<SetStateAction<ToastEntry[]>>,
 	notifyBadgeRef: MutableRefObject<boolean>,
 	notifyToastRef: MutableRefObject<boolean>,
 	windowFocusedRef: MutableRefObject<boolean>,
-	lastApiErrorAtRef: MutableRefObject<Map<string, number>>,
+	lastApiErrorAtRef: MutableRefObject<Map<HarnessKey, number>>,
 ) {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: roomsRef/activeRoomIdRef come from useRoomsStore (#19) — refs, stable across renders, but biome can't prove that through a destructured custom-hook return.
 	useEffect(() => {
-		const unlistenPromise = listen<HarnessAction>(ACTION_EVENT, (event) => {
+		const unlistenPromise = listen<LiveHarnessAction>(ACTION_EVENT, (event) => {
 			const a = event.payload;
 			if (a.kind !== "api_error") return;
 			// §6: the inline ApiErrorRow covers the active room; the toast
 			// exists for errors the user can't currently see.
-			if (a.roomId === activeRoomIdRef.current) return;
-			const owningRoom = roomsRef.current.find((r) => r.id === a.roomId);
-			const harness = owningRoom?.harnesses.find((h) => h.id === a.harnessId);
-			if (!owningRoom || !harness) return;
+			// A row names its daemon (#986); without one it matches no room.
+			if (typeof a.daemon !== "string" || a.daemon === "") {
+				console.warn("[skein] api_error action without a daemon dropped");
+				return;
+			}
+			const owningRoom = roomsRef.current.find((r) => r.daemon === a.daemon && r.id === a.roomId);
+			if (!owningRoom) return;
+			const wanted = harnessKey(owningRoom.daemon, a.harnessId);
+			const harness = owningRoom.harnesses.find((h) => h.key === wanted);
+			if (!harness) return;
+			if (owningRoom.key === activeRoomIdRef.current) return;
 			const now = Date.now();
-			const last = lastApiErrorAtRef.current.get(a.harnessId) ?? 0;
+			const last = lastApiErrorAtRef.current.get(harness.key) ?? 0;
 			const newIncident = now - last > API_ERROR_INCIDENT_MS;
-			lastApiErrorAtRef.current.set(a.harnessId, now);
+			lastApiErrorAtRef.current.set(harness.key, now);
 			if (notifyBadgeRef.current && newIncident) {
-				void writePending(roomsRef, a.harnessId, 1);
+				void writePending(roomsRef, harness.key, 1);
 			}
 			if (!notifyToastRef.current || !windowFocusedRef.current) return;
 			const detail = apiErrorToastText(parsePayload(a.payload));
 			setToasts((prev) => {
-				const i = prev.findIndex((t) => t.state === "error" && t.harnessId === a.harnessId);
+				const i = findErrorToast(prev, harness.key);
 				if (i !== -1) {
 					// #180: coalesce onto the live toast (same id, same
 					// `expiresAt`) with fresh detail, so a fast burst is one
@@ -75,8 +90,8 @@ export function useApiErrorToasts(
 				}
 				const entry: NewToast = {
 					id: newToastId(),
-					roomId: owningRoom.id,
-					harnessId: a.harnessId,
+					room: owningRoom.key,
+					harness: harness.key,
 					kind: harness.kind,
 					roomName: owningRoom.name,
 					harnessName: harness.name,

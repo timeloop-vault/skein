@@ -24,7 +24,7 @@ export const useReviewNudge = (
 	const nudgeOverrides = useNudgeOverrides();
 	const nudge = selectNudge(signoffState(signoff, headSha), unresolvedCount, nudgeOverrides);
 	// A display hint for the disabled button only; the daemon decides (#733).
-	const sendHint = useSendGateHint(activeHarness?.id ?? null, Boolean(activeHarness && nudge));
+	const sendHint = useSendGateHint(activeHarness?.key ?? null, Boolean(activeHarness && nudge));
 	const nudgeGate = activeHarness && nudge ? sendHint(nudge.body) : undefined;
 	const nudgeDisabledReason = !nudge
 		? "Nothing to nudge about"
@@ -33,7 +33,7 @@ export const useReviewNudge = (
 			: undefined;
 	const onNudge = () => {
 		if (!activeHarness || !nudge) return;
-		void sendPrompt(activeHarness.id, nudge.body).then((result) => {
+		void sendPrompt(activeHarness.key, nudge.body).then((result) => {
 			if (!result.ok) setActionError(result.reason);
 		});
 	};

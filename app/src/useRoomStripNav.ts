@@ -19,6 +19,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { MutableRefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { RoomKey } from "./daemonKeys.ts";
 import { requestReorderHarnesses } from "./harnessLifecycleCommands.ts";
 import { reorderedHarnessIds } from "./harnessReorder.ts";
 import type { FolderInfoDto } from "./NewRoomDialog.tsx";
@@ -33,37 +34,40 @@ import {
 } from "./prefs.ts";
 import {
 	buildStrip,
+	type GroupKey,
+	type LastUsedByGroup,
 	roomIsGroupMain,
 	type StripSegment,
 	segmentOfRoom,
 	topLevelTarget,
 } from "./roomGroups.ts";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 import { requestReorderRooms } from "./roomLifecycleCommands.ts";
-import { reorderedRooms } from "./roomReorder.ts";
+import { daemonRoomOrder } from "./roomReorder.ts";
 import type { Room } from "./types.ts";
 
 export function useRoomStripNav(
 	activeRooms: Room[],
 	archivedRoomsRef: MutableRefObject<Room[]>,
 	roomsRef: MutableRefObject<Room[]>,
-	activeRoomId: string,
-	activeRoomIdRef: MutableRefObject<string>,
+	activeRoomId: ActiveRoomKey,
+	activeRoomIdRef: MutableRefObject<ActiveRoomKey>,
 	activeRoomsRef: MutableRefObject<Room[]>,
-	switchRoom: (id: string) => void,
-	unarchiveRoomRef: MutableRefObject<(id: string) => Promise<void>>,
-	lastUsedByGroupRef: MutableRefObject<Map<string, string>>,
+	switchRoom: (key: RoomKey) => void,
+	unarchiveRoomRef: MutableRefObject<(key: RoomKey) => Promise<void>>,
+	lastUsedByGroupRef: MutableRefObject<LastUsedByGroup>,
 	// #418: rooms whose folder holds a different repository — kept out of
 	// grouping so they never join the repo now at their path.
-	ungrouped: ReadonlySet<string>,
+	ungroupedKeys: ReadonlySet<RoomKey>,
 ) {
 	const [showNewRoom, setShowNewRoom] = useState(false);
-	const ungroupedRef = useRef(ungrouped);
-	ungroupedRef.current = ungrouped;
+	const ungroupedRef = useRef(ungroupedKeys);
+	ungroupedRef.current = ungroupedKeys;
 
 	// Issue #26 / #76: room drag-and-drop reorder, two-level-strip aware.
 	// Decides, fresh against the CURRENT `rooms` (never a stale
 	// drag-time snapshot) via `buildStrip`/`segmentOfRoom`, whether
-	// `fromId` is a non-lead group MEMBER — reorders within its own
+	// `fromKey` is a non-lead group MEMBER — reorders within its own
 	// group only, via `resolveRowDrop` (the second row) — or a whole
 	// top-level SEGMENT — a plain room or a group, dragged by its own
 	// id or (a group tab has no room behind it) its `segmentId` — which
@@ -74,29 +78,36 @@ export function useRoomStripNav(
 	// very group it's already in) is a no-op: both resolvers hand back
 	// the same array reference, so `prev` passes straight through
 	// unchanged.
-	const reorderRoom = (fromId: string, targetId: string, side: "before" | "after") => {
+	const reorderRoom = (fromKey: string, targetKey: string, side: "before" | "after") => {
 		// #758 batch 2: the daemon owns the order; the strip follows the
-		// rooms-changed event, with no local write.
-		const current = roomsRef.current;
-		const next = reorderedRooms(current, fromId, targetId, side, ungroupedRef.current);
-		if (next === current) return;
-		requestReorderRooms(next.map((r) => r.id)).catch((err) => {
+		// rooms-changed event, with no local write. The order is per daemon:
+		// a drop across two daemons is refused, and a valid one sends that
+		// daemon its rooms' bare ids in the new order.
+		const order = daemonRoomOrder(
+			roomsRef.current,
+			fromKey,
+			targetKey as RoomKey,
+			side,
+			ungroupedRef.current,
+		);
+		if (!order) return;
+		requestReorderRooms(order.daemon, order.roomIds).catch((err) => {
 			console.warn("[skein] reorder rooms refused:", err);
 		});
 	};
 
 	const reorderHarness = (
-		roomId: string,
+		roomKey: string,
 		fromId: string,
 		targetId: string,
 		side: "before" | "after",
 	) => {
 		// #758 batch 3: the daemon owns the order; no local write.
-		const room = roomsRef.current.find((r) => r.id === roomId);
+		const room = roomsRef.current.find((r) => r.key === roomKey);
 		if (!room) return;
 		const ids = reorderedHarnessIds(room.harnesses, fromId, targetId, side);
 		if (!ids) return;
-		requestReorderHarnesses(roomId, ids).catch((err) => {
+		requestReorderHarnesses(room.key, ids).catch((err) => {
 			console.warn("[skein] reorder harnesses refused:", err);
 		});
 	};
@@ -105,7 +116,10 @@ export function useRoomStripNav(
 	// worktree rooms grouped with their main room under one repository
 	// tab. Keyboard nav (cycleRoom, jumpRoom) and the RoomStrip/GroupRow
 	// render all walk this, not `activeRooms` directly.
-	const stripSegments = useMemo(() => buildStrip(activeRooms, ungrouped), [activeRooms, ungrouped]);
+	const stripSegments = useMemo(
+		() => buildStrip(activeRooms, ungroupedKeys),
+		[activeRooms, ungroupedKeys],
+	);
 	const stripSegmentsRef = useRef(stripSegments);
 	stripSegmentsRef.current = stripSegments;
 
@@ -113,7 +127,7 @@ export function useRoomStripNav(
 	// the second row rendered under it; a plain segment (or no match,
 	// e.g. during a brief state transition) gets none.
 	const activeSegment = useMemo(
-		() => segmentOfRoom(stripSegments, activeRoomId),
+		() => (activeRoomId === "" ? undefined : segmentOfRoom(stripSegments, activeRoomId)),
 		[stripSegments, activeRoomId],
 	);
 
@@ -128,7 +142,7 @@ export function useRoomStripNav(
 	// this one) and passed down as a parameter rather than created here.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: lastUsedByGroupRef is a ref passed in from App.tsx — stable across renders, but biome can't prove that through a parameter.
 	useEffect(() => {
-		if (activeSegment?.kind === "group") {
+		if (activeRoomId !== "" && activeSegment?.kind === "group") {
 			lastUsedByGroupRef.current.set(activeSegment.key, activeRoomId);
 		}
 	}, [activeSegment, activeRoomId]);
@@ -140,7 +154,7 @@ export function useRoomStripNav(
 	// nothing downstream needs referential stability.
 	const onSelectSegment = (seg: StripSegment) => {
 		const target = topLevelTarget(seg, lastUsedByGroupRef.current, activeRoomsRef.current);
-		if (target) switchRoom(target.id);
+		if (target) switchRoom(target.key);
 	};
 
 	// ── New Room memory (#226, #231) ───────────────────────────────
@@ -171,11 +185,12 @@ export function useRoomStripNav(
 		// itself (#231): "another room in the folder I am in" is the same
 		// journey either way, and dropping the non-git case made those
 		// rooms prefill nothing, or worse, an unrelated repo.
-		const active = roomsRef.current.find((r) => r.id === activeRoomIdRef.current);
+		const active = roomsRef.current.find((r) => r.key === activeRoomIdRef.current);
 		let seed = memory.last ?? "";
 		if (active?.cwd) {
 			try {
 				const info = await invoke<FolderInfoDto>("git_inspect_folder", {
+					daemon: active.daemon,
 					path: active.cwd,
 				});
 				if (info.exists) seed = info.isRepo ? info.root : active.cwd;
@@ -203,10 +218,10 @@ export function useRoomStripNav(
 	// room to reopen at all, so open New Room prefilled to the repo root.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: archivedRoomsRef/unarchiveRoomRef come from useRoomsStore (#19) — refs, stable across renders, but biome can't prove that through a destructured custom-hook return.
 	const openGroupPlaceholder = useCallback(
-		(key: string, folder: string) => {
+		(key: GroupKey, folder: string) => {
 			const archivedMain = archivedRoomsRef.current.find((r) => roomIsGroupMain(r, key));
 			if (archivedMain) {
-				void unarchiveRoomRef.current(archivedMain.id);
+				void unarchiveRoomRef.current(archivedMain.key);
 				return;
 			}
 			openNewRoomAt(folder);

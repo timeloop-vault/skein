@@ -5,6 +5,7 @@
 // are pure; the DOM reads live in useDesignControl.
 
 import { asRecord, type RequestResult } from "./agentRequestsShared.ts";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import type { DesignPaneApi } from "./designControl.ts";
 import { REVEAL_TIMEOUT_MS } from "./designReveal.ts";
 
@@ -130,16 +131,16 @@ export const showPaneDecision = (
 /** What the handler needs from the app to show a pane. */
 export interface ShowPaneActions {
 	activeRoomId(): string | null;
-	switchRoom(roomId: string): void;
-	switchHarness(roomId: string, harnessId: string): void;
-	isDocked(harnessId: string): boolean;
-	showDocked(roomId: string, harnessId: string): void;
+	switchRoom(room: RoomKey): void;
+	switchHarness(room: RoomKey, harness: HarnessKey): void;
+	isDocked(harness: HarnessKey): boolean;
+	showDocked(room: RoomKey, harness: HarnessKey): void;
 }
 
 export async function showDesignPane(
 	pane: Pick<DesignPaneApi, "roomId" | "whenVisible">,
 	actions: ShowPaneActions,
-	harnessId: string,
+	harnessId: HarnessKey,
 ): Promise<ShowPaneResult> {
 	const roomId = pane.roomId;
 	const active = actions.activeRoomId();

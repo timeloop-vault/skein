@@ -2,7 +2,12 @@
 // its docked placeholder, #551) or files browser, chosen by capability.
 
 import { DesignDockedPlaceholder } from "./DesignDockedPlaceholder.tsx";
-import { DesignHarnessBody, type DeviceChangeHandler } from "./DesignHarnessBody.tsx";
+import {
+	DesignHarnessBody,
+	type DeviceChangeHandler,
+	type EntryChangeHandler,
+} from "./DesignHarnessBody.tsx";
+import type { RoomKey } from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import { FilesBody } from "./FilesBody.tsx";
 import { launchOf, runsItsTool, spawnArgv } from "./harnessLaunch.ts";
@@ -25,6 +30,8 @@ interface HarnessBodyProps {
 	// Stamped on every `harness_actions` row this harness emits
 	// (issue #80). Threaded down to LiveTerminal → attachClaudeEvents.
 	roomId: string;
+	/** The same room as a key (#986). */
+	roomKey: RoomKey;
 	// SSE-capture callback: L2c-2 captures opencode's auto-allocated
 	// sessionID from the `session.created` event. App.tsx wires it
 	// to setHarnessSessionId; `undefined` for non-opencode harnesses.
@@ -46,6 +53,7 @@ const HarnessBody = ({
 	visible,
 	onShellRequest,
 	roomId,
+	roomKey,
 	onSessionCaptured,
 	onSessionFollowed,
 	opencodeClaim,
@@ -64,7 +72,9 @@ const HarnessBody = ({
 				cwd={harness.cwd}
 				mountKey={mountKeyFor(harness)}
 				harnessId={harness.id}
+				harnessKey={harness.key}
 				roomId={roomId}
+				roomKey={roomKey}
 				harnessKind={harness.kind}
 				sessionId={harness.sessionId}
 				runsTool={runsItsTool(harness)}
@@ -88,10 +98,10 @@ const HarnessBody = ({
 	return null;
 };
 
-interface HarnessPaneBodyProps extends Omit<HarnessBodyProps, "roomId"> {
+interface HarnessPaneBodyProps extends Omit<HarnessBodyProps, "roomId" | "roomKey"> {
 	room: Room;
 	docked: boolean;
-	onEntryChange: (roomId: string, harnessId: string, entry: string) => void;
+	onEntryChange: EntryChangeHandler;
 	onDeviceChange: DeviceChangeHandler;
 	onDesignDock: (harnessId: string, docked: boolean) => void;
 	onDesignShow: (harnessId: string) => void;
@@ -109,7 +119,8 @@ export const HarnessPaneBody = ({
 	const h = body.harness;
 	if (h.frontEnd === "structured")
 		return <StructuredView room={room} harness={h} visible={body.visible} />;
-	if (HARNESS_KINDS[h.kind].capabilities.pty) return <HarnessBody {...body} roomId={room.id} />;
+	if (HARNESS_KINDS[h.kind].capabilities.pty)
+		return <HarnessBody {...body} roomId={room.id} roomKey={room.key} />;
 	if (h.kind === "design") {
 		// Docked: the right pane owns the one pane for this id.
 		if (docked) {
@@ -131,5 +142,5 @@ export const HarnessPaneBody = ({
 			/>
 		);
 	}
-	return <FilesBody harnessId={h.id} cwd={h.cwd ?? room.cwd ?? ""} visible={body.visible} />;
+	return <FilesBody harnessKey={h.key} cwd={h.cwd ?? room.cwd ?? ""} visible={body.visible} />;
 };

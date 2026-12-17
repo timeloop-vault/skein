@@ -17,6 +17,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
 import { DEFAULT_BRANCH_TEMPLATE } from "./branchName.ts";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import {
 	loadDefaultAgents,
 	setDefaultAgent as setDefaultAgentRemote,
@@ -133,7 +134,7 @@ export function useAppSettings() {
 	// whose agent has just finished wants the review, and that is a
 	// property of the room, not of the user. One map rather than a key
 	// per room so App can flip the active room's tab from Mod+R.
-	const [rightPaneTabs, setRightPaneTabs] = usePersistedState<Record<string, RightPaneTab>>(
+	const [rightPaneTabs, setRightPaneTabs] = usePersistedState<Record<RoomKey, RightPaneTab>>(
 		"rightPaneTabs",
 		{},
 	);
@@ -143,15 +144,13 @@ export function useAppSettings() {
 	const [dockedDesign, setDockedDesign] = usePersistedState<DockedDesign>("dockedDesign", {});
 	const [designPicks, setDesignPicks] = usePersistedState<DesignPicks>("designPicks", {});
 	const setDesignDocked = useCallback(
-		(harnessId: string, docked: boolean) =>
-			setDockedDesign((prev) => withDocked(prev, harnessId, docked)),
+		(harness: HarnessKey, docked: boolean) =>
+			setDockedDesign((prev) => withDocked(prev, harness, docked)),
 		[setDockedDesign],
 	);
 	const setDesignPick = useCallback(
-		(roomId: string, harnessId: string) =>
-			setDesignPicks((prev) =>
-				prev[roomId] === harnessId ? prev : { ...prev, [roomId]: harnessId },
-			),
+		(room: RoomKey, harness: HarnessKey) =>
+			setDesignPicks((prev) => (prev[room] === harness ? prev : { ...prev, [room]: harness })),
 		[setDesignPicks],
 	);
 	// Width of the harness column in px. Right pane absorbs the remainder
@@ -162,7 +161,7 @@ export function useAppSettings() {
 	// this is what's actually checked out right now. The status bar reads
 	// from here first so a `git checkout` inside a harness is visible.
 	// Issue #18.
-	const [liveBranches, setLiveBranches] = useState<Record<string, string | null>>({});
+	const [liveBranches, setLiveBranches] = useState<Record<RoomKey, string | null>>({});
 	// Stable callbacks for the per-room LiveContext (memoized below): a
 	// room switch re-renders App, and without stable props React.memo
 	// can't skip the rooms whose `visible` didn't change — every mounted
@@ -170,21 +169,21 @@ export function useAppSettings() {
 	// onBranchChange takes the roomId so one callback serves all rooms.
 	const handleToggleTurnCosts = useCallback(() => setShowTurnCosts((v) => !v), [setShowTurnCosts]);
 	const setRightPaneTab = useCallback(
-		(roomId: string, tab: RightPaneTab) => {
-			setRightPaneTabs((prev) => (prev[roomId] === tab ? prev : { ...prev, [roomId]: tab }));
+		(room: RoomKey, tab: RightPaneTab) => {
+			setRightPaneTabs((prev) => (prev[room] === tab ? prev : { ...prev, [room]: tab }));
 		},
 		[setRightPaneTabs],
 	);
 	// #551: reveal a docked design harness in its room's right pane.
 	const showDockedDesign = useCallback(
-		(roomId: string, harnessId: string) => {
-			setRightPaneTab(roomId, "design");
-			setDesignPick(roomId, harnessId);
+		(room: RoomKey, harness: HarnessKey) => {
+			setRightPaneTab(room, "design");
+			setDesignPick(room, harness);
 		},
 		[setRightPaneTab, setDesignPick],
 	);
-	const handleBranchChange = useCallback((roomId: string, branch: string | null) => {
-		setLiveBranches((prev) => (prev[roomId] === branch ? prev : { ...prev, [roomId]: branch }));
+	const handleBranchChange = useCallback((room: RoomKey, branch: string | null) => {
+		setLiveBranches((prev) => (prev[room] === branch ? prev : { ...prev, [room]: branch }));
 	}, []);
 
 	return {

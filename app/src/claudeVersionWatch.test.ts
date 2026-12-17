@@ -6,7 +6,10 @@ import {
 	PROBE_INTERVAL_MS,
 	shouldProbe,
 } from "./claudeVersion.ts";
+import { harnessKey, roomKey } from "./daemonKeys.ts";
+import { hk } from "./phaseTestSupport.ts";
 import { versionNoticeModeFor, withVersionNoticeMode } from "./prefs.ts";
+import { TEST_DAEMON } from "./testDaemon.ts";
 
 describe("shouldProbe", () => {
 	it.each([
@@ -22,8 +25,8 @@ describe("shouldProbe", () => {
 
 const NOW = 1_000_000;
 const cand = (over: Partial<AutoRestartCandidate> = {}): AutoRestartCandidate => ({
-	roomId: "r1",
-	harnessId: "h1",
+	room: roomKey(TEST_DAEMON, "r1"),
+	harness: harnessKey(TEST_DAEMON, "h1"),
 	notice: { running: "2.1.1", installed: "2.1.2" },
 	phase: "waiting",
 	autoRestartedFor: null,
@@ -35,7 +38,11 @@ const cand = (over: Partial<AutoRestartCandidate> = {}): AutoRestartCandidate =>
 describe("autoRestartTargets", () => {
 	it("restarts a waiting, outdated harness in auto mode", () => {
 		expect(autoRestartTargets("auto", [cand()], NOW)).toEqual([
-			{ roomId: "r1", harnessId: "h1", installed: "2.1.2" },
+			{
+				room: roomKey(TEST_DAEMON, "r1"),
+				harness: harnessKey(TEST_DAEMON, "h1"),
+				installed: "2.1.2",
+			},
 		]);
 	});
 	it.each(["off", "badge"] as const)("never in %s mode", (mode) => {
@@ -76,13 +83,13 @@ describe("autoRestartTargets", () => {
 		const got = autoRestartTargets(
 			"auto",
 			[
-				cand({ harnessId: "a" }),
-				cand({ harnessId: "b", phase: "running" }),
-				cand({ harnessId: "c" }),
+				cand({ harness: hk("a") }),
+				cand({ harness: hk("b"), phase: "running" }),
+				cand({ harness: hk("c") }),
 			],
 			NOW,
 		);
-		expect(got.map((t) => t.harnessId)).toEqual(["a", "c"]);
+		expect(got.map((t) => t.harness)).toEqual([hk("a"), hk("c")]);
 	});
 });
 

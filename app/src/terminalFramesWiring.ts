@@ -3,6 +3,7 @@
 // attach id on every PTY command. Tauri and the terminal are injected, so it
 // runs in node.
 
+import type { DaemonId } from "./daemonKeys.ts";
 import {
 	createFrameView,
 	type FrameSize,
@@ -25,6 +26,8 @@ export function withAttachId<T extends object>(
 
 export interface FrameViewWiring {
 	term: FrameTerm;
+	/** The daemon the PTY lives on (#986). */
+	daemon: DaemonId;
 	gate: Pick<OutputGate, "inOrder">;
 	/** The size the pane would fit (`proposeFit`). */
 	propose(): FrameSize | null;
@@ -48,14 +51,20 @@ export function createViewFrames(w: FrameViewWiring): FrameView {
 		sendResize(rows, cols) {
 			const at = ids();
 			if (!at) return false;
-			void w.invoke("pty_resize", { id: at.id, rows, cols, attachId: at.attachId });
+			void w.invoke("pty_resize", {
+				daemon: w.daemon,
+				id: at.id,
+				rows,
+				cols,
+				attachId: at.attachId,
+			});
 			return true;
 		},
 		canRedraw: () => ids() !== null,
 		requestRedraw() {
 			const at = ids();
 			if (!at) return false;
-			void w.invoke("pty_request_redraw", at);
+			void w.invoke("pty_request_redraw", { daemon: w.daemon, ...at });
 			return true;
 		},
 	});

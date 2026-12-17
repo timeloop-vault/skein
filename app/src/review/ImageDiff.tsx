@@ -12,6 +12,7 @@
 // preview rather than reimplementing blob-URL handling a second time.
 
 import { type SyntheticEvent, useEffect, useState } from "react";
+import type { RoomKey } from "../daemonKeys.ts";
 import { ImageFrame } from "../ImageView.tsx";
 import { describeImageError, formatBytes, parseImageError } from "../imageFiles.ts";
 import { type ImageLoadState, useImageBytes } from "../imageLoad.ts";
@@ -22,7 +23,7 @@ import "./ImageDiff.css";
 type Mode = "side-by-side" | "swap" | "onion";
 
 interface ImageDiffProps {
-	roomId: string;
+	room: RoomKey;
 	cwd: string;
 	scope: ReviewScope;
 	commitSha: string | undefined;
@@ -47,7 +48,7 @@ const describeSideError = (msg: string): string =>
 	parseImageError(msg).kind === "missing" ? "not in this version" : describeImageError(msg);
 
 export const ImageDiff = ({
-	roomId,
+	room,
 	cwd,
 	scope,
 	commitSha,
@@ -61,7 +62,7 @@ export const ImageDiff = ({
 	const oldState = useImageBytes(
 		() =>
 			sides.old
-				? fetchImageBytes(roomId, cwd, path, scope, "old", commitSha)
+				? fetchImageBytes(room, cwd, path, scope, "old", commitSha)
 				: Promise.reject(new Error("missing")),
 		path,
 		loadKey,
@@ -69,7 +70,7 @@ export const ImageDiff = ({
 	const newState = useImageBytes(
 		() =>
 			sides.new
-				? fetchImageBytes(roomId, cwd, path, scope, "new", commitSha)
+				? fetchImageBytes(room, cwd, path, scope, "new", commitSha)
 				: Promise.reject(new Error("missing")),
 		path,
 		loadKey,

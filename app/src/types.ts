@@ -17,8 +17,9 @@ export type {
 	RemoteSpec,
 	ShellClaim,
 	Status,
+	WireHarness,
 } from "./harnessTypes.ts";
-export type { RepoIdentity, Room } from "./roomTypes.ts";
+export type { RepoIdentity, Room, WireRoom } from "./roomTypes.ts";
 export type {
 	CaptureMode,
 	DroppedAddition,

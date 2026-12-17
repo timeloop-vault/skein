@@ -1,6 +1,7 @@
 // The #247 pre-spawn agent check, split out of useTerminalSpawn.ts (#459).
 
 import { type AgentVerdict, checkAgent, unknownAgentMessage } from "./agents.ts";
+import { type DaemonId, daemonOfHarness, type HarnessKey } from "./daemonKeys.ts";
 import { sendPhaseInput } from "./phaseInput.ts";
 import type { HarnessKind } from "./types.ts";
 
@@ -8,7 +9,7 @@ export interface AgentCheck {
 	agent: string | undefined;
 	cmdToSpawn: string[];
 	harnessKind: HarnessKind;
-	harnessId: string;
+	harnessKey: HarnessKey;
 	cwd: string;
 	/** The terminal's output gate (#592), so order with buffered output holds. */
 	out: { write(data: string): void };
@@ -18,7 +19,12 @@ export interface AgentCheck {
 	onRefused: () => void;
 	/** The daemon's verdict (one `list_harness_agents` call with `check`);
 	 *  injectable for tests. */
-	check?: (kind: HarnessKind, cwd: string, agent: string) => Promise<AgentVerdict>;
+	check?: (
+		kind: HarnessKind,
+		cwd: string,
+		agent: string,
+		daemon: DaemonId,
+	) => Promise<AgentVerdict>;
 }
 
 /** Refuse the spawn when the harness names an agent the CLI no
@@ -44,9 +50,14 @@ export interface AgentCheck {
  *  question about *this* argv, not an attempt to recover a
  *  decision from it — the name still comes from the record. */
 export async function agentResolves(c: AgentCheck): Promise<boolean> {
-	const { agent, cmdToSpawn, harnessKind, harnessId, cwd, out } = c;
+	const { agent, cmdToSpawn, harnessKind, harnessKey, cwd, out } = c;
 	if (!agent || !cmdToSpawn.includes("--agent")) return true;
-	const verdict = await (c.check ?? checkAgent)(harnessKind, cwd, agent);
+	const verdict = await (c.check ?? checkAgent)(
+		harnessKind,
+		cwd,
+		agent,
+		daemonOfHarness(harnessKey),
+	);
 	if (c.isCancelled()) return false;
 	if (verdict.kind === "unverified") {
 		console.warn(`[skein] could not verify agent "${agent}": ${verdict.why}`);
@@ -58,6 +69,6 @@ export async function agentResolves(c: AgentCheck): Promise<boolean> {
 	// visible way forward.
 	out.write("\x1b[2m[skein] Press \x1b[0;1mEnter\x1b[0;2m for shell.\x1b[0m\r\n");
 	c.onRefused();
-	sendPhaseInput(harnessId, { kind: "startFailed" });
+	sendPhaseInput(harnessKey, { kind: "startFailed" });
 	return false;
 }

@@ -3,6 +3,7 @@
 // the agent's text and styled by kind only.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { asDaemonId, type HarnessKey, harnessKey } from "../daemonKeys.ts";
 import {
 	answerStructuredPermission,
 	listStructuredPermissions,
@@ -14,7 +15,7 @@ import "./permission.css";
 
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-export const PermissionDock = ({ harnessId }: { harnessId: string }) => {
+export const PermissionDock = ({ harness }: { harness: HarnessKey }) => {
 	const [dialogs, setDialogs] = useState<PendingDialog[]>([]);
 	const [busy, setBusy] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
@@ -26,21 +27,22 @@ export const PermissionDock = ({ harnessId }: { harnessId: string }) => {
 	const reload = useCallback(async () => {
 		const mine = ++latest.current;
 		try {
-			const list = await listStructuredPermissions(harnessId);
+			const list = await listStructuredPermissions(harness);
 			if (mine !== latest.current) return;
 			setDialogs([...list].sort((a, b) => a.openedAtMs - b.openedAtMs));
 			setError(null);
 		} catch (err) {
 			if (mine === latest.current) setError(errText(err));
 		}
-	}, [harnessId]);
+	}, [harness]);
 
 	useEffect(() => {
 		let cancelled = false;
 		let unlisten: (() => void) | undefined;
 		void reload();
 		onStructuredPermissionsChanged((p) => {
-			if (p.harnessId === harnessId) void reload();
+			// The event names the daemon and the bare ids; two daemons can share an id.
+			if (harnessKey(asDaemonId(p.daemon), p.harnessId) === harness) void reload();
 		})
 			.then((un) => {
 				if (cancelled) un();
@@ -51,7 +53,7 @@ export const PermissionDock = ({ harnessId }: { harnessId: string }) => {
 			cancelled = true;
 			unlisten?.();
 		};
-	}, [harnessId, reload]);
+	}, [harness, reload]);
 
 	const dialog = dialogs[0];
 	if (!dialog) return error ? <div className="sv-perm-err">{error}</div> : null;
@@ -61,7 +63,7 @@ export const PermissionDock = ({ harnessId }: { harnessId: string }) => {
 		setBusy(optionId);
 		setError(null);
 		try {
-			await answerStructuredPermission(harnessId, dialog.requestId, {
+			await answerStructuredPermission(harness, dialog.requestId, {
 				outcome: "selected",
 				optionId,
 			});

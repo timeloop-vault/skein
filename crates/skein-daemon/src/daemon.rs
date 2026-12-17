@@ -472,6 +472,7 @@ impl Daemon {
                     db: Arc::clone(&state.db),
                     identifier,
                     link_scheme,
+                    daemon_id: identity.daemon_id.clone(),
                     events,
                     spawn_env,
                     clients: Arc::clone(&clients),

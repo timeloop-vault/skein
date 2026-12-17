@@ -4,6 +4,7 @@
 // (#460); the composer's open state stays in the pane.
 
 import { HChip } from "../components.tsx";
+import type { RoomKey } from "../daemonKeys.ts";
 import type { HarnessKindOf } from "../harnessAttribution.ts";
 import { acceptReview, rejectReview } from "../liveContext/review.ts";
 import { addThread, type ReviewFile, type ReviewScope, type ReviewThread } from "./api.ts";
@@ -12,7 +13,7 @@ import { Composer, type DesignLink, ThreadView } from "./Thread.tsx";
 import "./ReviewFileBar.css";
 
 export const ReviewFileBar = ({
-	roomId,
+	room,
 	cwd,
 	scope,
 	activeFile,
@@ -25,7 +26,7 @@ export const ReviewFileBar = ({
 	harnessKindOf,
 	designLinkFor,
 }: {
-	roomId: string;
+	room: RoomKey;
 	cwd: string;
 	scope: ReviewScope;
 	activeFile: ReviewFile | undefined;
@@ -53,7 +54,7 @@ export const ReviewFileBar = ({
 							disabled={busy}
 							title={`accept all of ${activeFile.name} — advances the baseline, leaves the file as it is`}
 							onClick={() =>
-								run(() => acceptReview(roomId, cwd, activeFile.path, [], activeFile.contentHash))
+								run(() => acceptReview(room, cwd, activeFile.path, [], activeFile.contentHash))
 							}
 						>
 							✓
@@ -64,7 +65,7 @@ export const ReviewFileBar = ({
 							disabled={busy}
 							title={`reject all of ${activeFile.name} — restores the baseline content on disk`}
 							onClick={() =>
-								run(() => rejectReview(roomId, cwd, activeFile.path, [], activeFile.contentHash))
+								run(() => rejectReview(room, cwd, activeFile.path, [], activeFile.contentHash))
 							}
 						>
 							↶
@@ -92,7 +93,7 @@ export const ReviewFileBar = ({
 					autoFocus
 					onSubmit={(body) => {
 						run(() =>
-							addThread(roomId, cwd, {
+							addThread(room, cwd, {
 								scope: "file",
 								filePath: activeFile.path,
 								anchorLines: [],

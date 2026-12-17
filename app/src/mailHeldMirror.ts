@@ -7,22 +7,29 @@
 // the set, so an event at or below the snapshot seq is already in the set.
 // Later events are absolute facts and safe to re-apply. An unstamped event
 // (no seq, or 0) is always treated as newer.
+//
+// Since #986 every key names its daemon. A snapshot is one daemon's: it seeds
+// and prunes only that daemon's keys, and its seq is compared only with events
+// of that same daemon (the seq counters of two daemons are unrelated). Events
+// of any other daemon are applied whatever the snapshot's seq.
+
+import { type DaemonId, daemonOfHarness, type HarnessKey } from "./daemonKeys.ts";
 
 interface MailHeldEvent {
-	harnessId: string;
+	key: HarnessKey;
 	held: boolean;
 	seq?: number;
 }
 
-export function createHeldMirror(apply: (harnessId: string, held: boolean) => void) {
+export function createHeldMirror(apply: (key: HarnessKey, held: boolean) => void) {
 	let seeded = false;
 	let buffered: MailHeldEvent[] = [];
-	const held = new Set<string>();
-	const set = (id: string, value: boolean): void => {
-		if (value === held.has(id)) return;
-		if (value) held.add(id);
-		else held.delete(id);
-		apply(id, value);
+	const held = new Set<HarnessKey>();
+	const set = (key: HarnessKey, value: boolean): void => {
+		if (value === held.has(key)) return;
+		if (value) held.add(key);
+		else held.delete(key);
+		apply(key, value);
 	};
 	return {
 		event(e: MailHeldEvent): void {
@@ -30,26 +37,30 @@ export function createHeldMirror(apply: (harnessId: string, held: boolean) => vo
 				buffered.push(e);
 				return;
 			}
-			set(e.harnessId, e.held);
+			set(e.key, e.held);
 		},
-		snapshot(ids: readonly string[], seq = 0): void {
-			const incoming = new Set(ids);
-			for (const id of [...held]) if (!incoming.has(id)) set(id, false);
-			for (const id of incoming) set(id, true);
+		/// `daemon`'s snapshot: `keys` are the harnesses it holds mail for.
+		snapshot(daemon: DaemonId, keys: readonly HarnessKey[], seq = 0): void {
+			const incoming = new Set(keys);
+			for (const key of [...held]) {
+				if (daemonOfHarness(key) === daemon && !incoming.has(key)) set(key, false);
+			}
+			for (const key of incoming) set(key, true);
 			seeded = true;
 			const replay = buffered;
 			buffered = [];
 			for (const e of replay) {
-				if (e.seq !== undefined && e.seq > 0 && e.seq <= seq) continue;
-				set(e.harnessId, e.held);
+				const covered =
+					daemonOfHarness(e.key) === daemon && e.seq !== undefined && e.seq > 0 && e.seq <= seq;
+				if (!covered) set(e.key, e.held);
 			}
 		},
 		/// A harness that no longer exists.
-		forget(id: string): void {
-			held.delete(id);
+		forget(key: HarnessKey): void {
+			held.delete(key);
 		},
-		/// Ids currently held, for tests.
-		heldIds(): string[] {
+		/// Keys currently held, for tests.
+		heldKeys(): HarnessKey[] {
 			return [...held];
 		},
 	};

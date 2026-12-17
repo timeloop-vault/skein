@@ -7,6 +7,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from "react";
 import { reportActionFailure } from "./argvFailure.ts";
+import { harnessKey, type RoomKey } from "./daemonKeys.ts";
 import { reportHarnessSession } from "./harnessSessionReport.ts";
 import { sessionsToClearOnRepoint } from "./missingFolder.ts";
 import type { FolderInfoDto } from "./NewRoomDialog.tsx";
@@ -17,16 +18,17 @@ import {
 	recheckGate,
 	confirmSameRepo as sendConfirmSameRepo,
 } from "./roomGate.ts";
-import { nextActiveAfterClose } from "./roomGroups.ts";
+import { type LastUsedByGroup, nextActiveAfterClose } from "./roomGroups.ts";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 import { repointCommands, requestArchiveAndRetireRoom } from "./roomLifecycleCommands.ts";
 import type { Room } from "./types.ts";
 
 export interface RoomsRepoIdentityDeps {
 	activeRooms: Room[];
 	roomsRef: MutableRefObject<Room[]>;
-	activeRoomIdRef: MutableRefObject<string>;
-	lastUsedByGroupRef: MutableRefObject<Map<string, string>>;
-	setActiveRoomId: Dispatch<SetStateAction<string>>;
+	activeRoomIdRef: MutableRefObject<ActiveRoomKey>;
+	lastUsedByGroupRef: MutableRefObject<LastUsedByGroup>;
+	setActiveRoomId: Dispatch<SetStateAction<ActiveRoomKey>>;
 	setRenaming: Dispatch<SetStateAction<RenameTarget | null>>;
 }
 
@@ -53,13 +55,14 @@ export function useRoomsRepoIdentity(d: RoomsRepoIdentityDeps) {
 			}
 			try {
 				await invoke("git_restore_worktree", {
+					daemon: room.daemon,
 					repoPath: room.repoRoot,
 					branch: room.branch,
 					worktreePath: room.cwd,
 				});
 				// The folder is back: have the daemon re-judge it, so the card
 				// goes when the new verdict arrives (never lifted locally).
-				void recheckGate(room.id).catch((err: unknown) =>
+				void recheckGate(room.key).catch((err: unknown) =>
 					console.warn(`[skein] gate recheck failed for room ${room.id}:`, err),
 				);
 				return { ok: true };
@@ -82,7 +85,10 @@ export function useRoomsRepoIdentity(d: RoomsRepoIdentityDeps) {
 		// it is the room's repo is the daemon's call (`Room.gate`).
 		let nextRepoRoot = room.repoRoot;
 		try {
-			const info = await invoke<FolderInfoDto>("git_inspect_folder", { path: newCwd });
+			const info = await invoke<FolderInfoDto>("git_inspect_folder", {
+				daemon: room.daemon,
+				path: newCwd,
+			});
 			nextRepoRoot = info.isRepo ? info.root : undefined;
 		} catch (err) {
 			console.warn(`[skein] git_inspect_folder repoint check failed for room ${room.id}:`, err);
@@ -94,7 +100,9 @@ export function useRoomsRepoIdentity(d: RoomsRepoIdentityDeps) {
 		await Promise.all(
 			sessionsToClearOnRepoint(room).map(async (harnessId) => {
 				try {
-					await reportHarnessSession(room.id, harnessId, { mode: "clear" });
+					await reportHarnessSession(room.key, harnessKey(room.daemon, harnessId), {
+						mode: "clear",
+					});
 				} catch (err) {
 					console.warn(
 						`[skein] harness_session_report clear failed for harness ${harnessId}:`,
@@ -108,6 +116,7 @@ export function useRoomsRepoIdentity(d: RoomsRepoIdentityDeps) {
 		// daemon starts nothing in a gated folder.
 		try {
 			await executeRoomCommands(
+				room.daemon,
 				repointCommands(
 					room,
 					{ cwd: newCwd, ...(nextRepoRoot ? { repoRoot: nextRepoRoot } : {}) },
@@ -124,17 +133,17 @@ export function useRoomsRepoIdentity(d: RoomsRepoIdentityDeps) {
 	// history rewrite). The daemon stores the folder's identity and lifts the
 	// gate (the card goes when `room.gate` clears), or refuses; nothing is
 	// lifted here.
-	const confirmSameRepo = async (id: string) => {
+	const confirmSameRepo = async (key: RoomKey) => {
 		try {
-			await sendConfirmSameRepo(id);
+			await sendConfirmSameRepo(key);
 		} catch (err) {
-			console.warn(`[skein] confirming the same repo failed for room ${id}:`, err);
+			console.warn(`[skein] confirming the same repo failed for room ${key}:`, err);
 			const why = confirmRefusalNotice(err);
 			if (why === null) return;
 			reportActionFailure(
 				"confirm this is the same repo",
 				why,
-				roomsRef.current.find((r) => r.id === id),
+				roomsRef.current.find((r) => r.key === key),
 			);
 		}
 	};
@@ -142,18 +151,18 @@ export function useRoomsRepoIdentity(d: RoomsRepoIdentityDeps) {
 	// #418: the folder holds another repo and the room's history is
 	// what is left worth keeping: archive + retire (#417) without the
 	// close confirm, moving focus as closeRoom does.
-	const retireMismatchedRoom = async (id: string) => {
+	const retireMismatchedRoom = async (key: RoomKey) => {
 		try {
-			await requestArchiveAndRetireRoom(id);
+			await requestArchiveAndRetireRoom(key);
 		} catch (err) {
-			console.warn(`[skein] archive and retire failed for room ${id}:`, err);
+			console.warn(`[skein] archive and retire failed for room ${key}:`, err);
 			return;
 		}
-		if (id === activeRoomIdRef.current) {
-			const nextActive = nextActiveAfterClose(activeRooms, id, lastUsedByGroupRef.current);
-			setActiveRoomId(nextActive?.id ?? "");
+		if (key === activeRoomIdRef.current) {
+			const nextActive = nextActiveAfterClose(activeRooms, key, lastUsedByGroupRef.current);
+			setActiveRoomId(nextActive?.key ?? "");
 		}
-		setRenaming((cur) => (cur?.roomId === id ? null : cur));
+		setRenaming((cur) => (cur?.key === key ? null : cur));
 	};
 
 	return { recreateMissingWorktree, pickMissingFolder, confirmSameRepo, retireMismatchedRoom };

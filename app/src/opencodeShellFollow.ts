@@ -8,6 +8,7 @@
 // unit-tested; `startOpencodeShellFollow` is the thin wiring.
 
 import { invoke } from "@tauri-apps/api/core";
+import { type DaemonId, daemonOfHarness, type HarnessKey } from "./daemonKeys.ts";
 import { attachOpencodeEvents } from "./harnessEventsOpencode.ts";
 import { createShellClaimTracker, type ShellClaimSink } from "./opencodeShellClaim.ts";
 import { effectiveSessionId } from "./reportedSessions.ts";
@@ -191,6 +192,8 @@ export function createPortWait(now: () => number) {
 }
 
 export interface ShellFollowDeps {
+	/** The daemon the PTY lives on (#986). */
+	daemon: DaemonId;
 	ptyIdRef: { current: string | null };
 	getSessionId: () => string | undefined;
 	getPort: () => number | undefined;
@@ -223,7 +226,10 @@ export function startOpencodeShellFollow(deps: ShellFollowDeps): {
 		scan: async () => {
 			const id = deps.ptyIdRef.current;
 			if (id === null) return NO_SCAN;
-			const scan = await invoke<OpencodeScan | null>("pty_scan_opencode", { id });
+			const scan = await invoke<OpencodeScan | null>("pty_scan_opencode", {
+				daemon: deps.daemon,
+				id,
+			});
 			if (disposed || deps.ptyIdRef.current !== id) return NO_SCAN;
 			if (scan === null) {
 				proof.clear();
@@ -281,7 +287,7 @@ export interface OpencodeAdapter {
 }
 
 export interface PaneFollowParams {
-	harnessId: string;
+	harnessKey: HarnessKey;
 	roomId: string;
 	cwd: string;
 	ptyIdRef: { current: string | null };
@@ -305,21 +311,22 @@ export function followOpencodeShell(
 ) {
 	if (!isOpencodeShellSpawn(kind, program)) return null;
 	const follow: ReturnType<typeof startOpencodeShellFollow> = startOpencodeShellFollow({
+		daemon: daemonOfHarness(p.harnessKey),
 		ptyIdRef: p.ptyIdRef,
-		getSessionId: () => effectiveSessionId(p.harnessId, p.sessionIdRef.current),
+		getSessionId: () => effectiveSessionId(p.harnessKey, p.sessionIdRef.current),
 		getPort: () => p.adapter.current?.port,
 		onSessionFollowed: p.onSessionFollowed,
 		claim: p.claim,
 		repoint: (port) => {
 			p.adapter.current?.detach();
 			const detach = attachOpencodeEvents(
-				p.harnessId,
+				p.harnessKey,
 				p.roomId,
 				p.cwd,
 				port,
 				p.sessionIdRef.current,
 				p.onSessionCaptured,
-				() => effectiveSessionId(p.harnessId, p.sessionIdRef.current),
+				() => effectiveSessionId(p.harnessKey, p.sessionIdRef.current),
 				(sid) => follow.followed(sid),
 			);
 			p.adapter.current = { detach, port };

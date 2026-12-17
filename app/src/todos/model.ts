@@ -4,6 +4,13 @@
 // todos live on `Room.todos`; global ones in their own store. Both use
 // this shape, so everything here takes plain lists.
 
+import {
+	type DaemonId,
+	type HarnessKey,
+	type RoomKey,
+	harnessKey as toHarnessKey,
+	roomKey as toRoomKey,
+} from "../daemonKeys.ts";
 import type { Harness, Room } from "../types.ts";
 
 export interface Todo {
@@ -27,6 +34,11 @@ export interface VisibleTodo {
 	todo: Todo;
 	/** Name of the linked room; null when unlinked, missing or archived. */
 	roomName: string | null;
+	/** The linked room's key, resolved by main (the stored `roomId` is bare and
+	 *  means the daemon that holds the todo); null when unlinked or unresolvable. */
+	roomKey: RoomKey | null;
+	/** The linked harness's key, same rule; null when the todo names no harness. */
+	harnessKey: HarnessKey | null;
 	/** True when `harnessId` no longer exists in the room: a click falls back to the room. */
 	harnessGone: boolean;
 }
@@ -87,25 +99,52 @@ export function mergeLoaded(rows: Todo[], current: Todo[]): Todo[] {
 	return [...rows, ...current.filter((c) => !rows.some((r) => r.id === c.id))];
 }
 
-function resolve(scope: TodoScope, todo: Todo, roomsById: Map<string, Room>): VisibleTodo {
-	const room = todo.roomId === undefined ? undefined : roomsById.get(todo.roomId);
+/** `daemon` is the daemon a stored todo's bare ids belong to: the holding
+ *  room's daemon for a room todo, the local daemon for a global one (null
+ *  until it has reported its id: then the todo resolves to no room). */
+function resolve(
+	scope: TodoScope,
+	todo: Todo,
+	daemon: DaemonId | null,
+	roomsByKey: Map<RoomKey, Room>,
+): VisibleTodo {
+	const key =
+		daemon === null || todo.roomId === undefined ? undefined : toRoomKey(daemon, todo.roomId);
+	const room = key === undefined ? undefined : roomsByKey.get(key);
 	const live = room && room.archived === undefined ? room : undefined;
 	const harnessGone =
 		todo.harnessId !== undefined &&
 		live !== undefined &&
 		!live.harnesses.some((h) => h.id === todo.harnessId);
-	return { scope, todo, roomName: live ? live.name : null, harnessGone };
+	return {
+		scope,
+		todo,
+		roomName: live ? live.name : null,
+		roomKey: live && key !== undefined ? key : null,
+		harnessKey:
+			live && daemon !== null && todo.harnessId !== undefined
+				? toHarnessKey(daemon, todo.harnessId)
+				: null,
+		harnessGone,
+	};
 }
 
 /** Open first (newest first), then done (most recently done first). */
-export function visibleTodos(rooms: Room[], globalTodos: Todo[], now: number): VisibleTodo[] {
-	const roomsById = new Map(rooms.map((r) => [r.id, r]));
+export function visibleTodos(
+	rooms: Room[],
+	globalTodos: Todo[],
+	now: number,
+	localDaemon: DaemonId | null,
+): VisibleTodo[] {
+	const roomsByKey = new Map(rooms.map((r) => [r.key, r]));
 	const out: VisibleTodo[] = [];
 	for (const room of rooms) {
 		if (room.archived !== undefined) continue;
-		for (const t of pruneDone(room.todos ?? [], now)) out.push(resolve("room", t, roomsById));
+		for (const t of pruneDone(room.todos ?? [], now))
+			out.push(resolve("room", t, room.daemon, roomsByKey));
 	}
-	for (const t of pruneDone(globalTodos, now)) out.push(resolve("global", t, roomsById));
+	for (const t of pruneDone(globalTodos, now))
+		out.push(resolve("global", t, localDaemon, roomsByKey));
 	const open = out.filter((v) => v.todo.doneMs === undefined);
 	const done = out.filter((v) => v.todo.doneMs !== undefined);
 	open.sort((a, b) => b.todo.createdMs - a.todo.createdMs);

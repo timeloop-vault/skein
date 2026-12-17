@@ -1,3 +1,4 @@
+import type { HarnessKey } from "./daemonKeys.ts";
 import type { DesignDevice } from "./designDevice.ts";
 
 // The Harness record and its sub-types. Re-exported from ./types.ts.
@@ -34,7 +35,8 @@ export interface RemoteSpec {
 	dir?: string;
 }
 
-export interface Harness {
+/** The harness as the daemon sends it and as commands send it back: no key (#986). */
+export interface WireHarness {
 	id: string;
 	kind: HarnessKind;
 	name: string;
@@ -134,6 +136,11 @@ export interface Harness {
 	// unknown / never probed, which means v1. Resume needs it because v1 and
 	// v2 session ids look alike. Not structural for the save scheduler.
 	opencodeVersion?: OpencodeVersion;
+}
+
+/** The client harness (#986): the wire harness plus the daemon-qualified key. */
+export interface Harness extends WireHarness {
+	key: HarnessKey;
 }
 
 export interface OpencodeVersion {

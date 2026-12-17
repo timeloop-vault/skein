@@ -11,10 +11,12 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef } from "react";
+import type { DaemonId } from "../daemonKeys.ts";
 import { pageGenArg } from "../pageBoot.ts";
 import { spanAsync } from "../perfTelemetry.ts";
 
 export function useGitBranchWatcher(
+	daemon: DaemonId,
 	cwd: string,
 	visible: boolean,
 	onBranchChange?: (branch: string | null) => void,
@@ -29,13 +31,13 @@ export function useGitBranchWatcher(
 		const refreshBranch = () => spanAsync("branchWatch.tick", refreshBranchInner);
 		const refreshBranchInner = async () => {
 			try {
-				const repo = await invoke<boolean>("git_is_repo", { path: cwd });
+				const repo = await invoke<boolean>("git_is_repo", { daemon, path: cwd });
 				if (cancelled) return;
 				if (!repo) {
 					cbRef.current?.(null);
 					return;
 				}
-				const branch = await invoke<string | null>("git_head_branch", { path: cwd });
+				const branch = await invoke<string | null>("git_head_branch", { daemon, path: cwd });
 				if (!cancelled) cbRef.current?.(branch);
 			} catch (err: unknown) {
 				const msg = err instanceof Error ? err.message : String(err);
@@ -51,11 +53,16 @@ export function useGitBranchWatcher(
 			void refreshBranch();
 		};
 		let watchId: string | null = null;
-		invoke<string | null>("git_head_watch_start", { path: cwd, onChange: channel, ...pageGenArg() })
+		invoke<string | null>("git_head_watch_start", {
+			daemon,
+			path: cwd,
+			onChange: channel,
+			...pageGenArg(),
+		})
 			.then((id) => {
 				if (id === null) return;
 				if (cancelled) {
-					void invoke("git_watch_stop", { id });
+					void invoke("git_watch_stop", { daemon, id });
 					return;
 				}
 				watchId = id;
@@ -68,9 +75,9 @@ export function useGitBranchWatcher(
 		return () => {
 			cancelled = true;
 			refreshRef.current = null;
-			if (watchId) void invoke("git_watch_stop", { id: watchId });
+			if (watchId) void invoke("git_watch_stop", { daemon, id: watchId });
 		};
-	}, [cwd]);
+	}, [daemon, cwd]);
 
 	// Re-sync whenever the room becomes visible. The mount refresh is the
 	// effect above; skip the first run here so it is not doubled.

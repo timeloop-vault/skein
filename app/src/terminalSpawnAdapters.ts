@@ -1,6 +1,7 @@
 // L2c event-adapter attach for a freshly live PTY, split out of
 // useTerminalSpawn.ts (#459).
 
+import type { HarnessKey } from "./daemonKeys.ts";
 import {
 	attachClaudeEvents,
 	attachOpencodeEvents,
@@ -12,7 +13,7 @@ import { effectiveSessionId } from "./reportedSessions.ts";
 import type { HarnessKind } from "./types.ts";
 
 export interface AdapterAttach {
-	harnessId: string;
+	harnessKey: HarnessKey;
 	roomId: string;
 	cwd: string;
 	harnessKind: HarnessKind;
@@ -44,7 +45,7 @@ export interface AdapterAttach {
  *  detach (the Claude one lives in `claudeAdapterRef` so the #116
  *  re-point effect can swap it), or null. */
 export function attachAdapters(a: AdapterAttach): (() => void) | null {
-	const { harnessId, roomId, cwd, harnessKind, sessionId, opencodePort } = a;
+	const { harnessKey, roomId, cwd, harnessKind, sessionId, opencodePort } = a;
 	// L2c-1 attach point: after PTY is alive, hook into the
 	// Claude session log for authoritative running/waiting
 	// signals. Only fires for Claude harnesses that own a
@@ -57,7 +58,7 @@ export function attachAdapters(a: AdapterAttach): (() => void) | null {
 		const attachedSessionId = a.sessionIdRef.current;
 		a.claudeAdapterRef.current = {
 			// #336: a process just spawned cannot be mid-turn; a re-attached one can.
-			detach: attachClaudeEvents(harnessId, roomId, attachedSessionId, cwd, a.freshProcess),
+			detach: attachClaudeEvents(harnessKey, roomId, attachedSessionId, cwd, a.freshProcess),
 			sessionId: attachedSessionId,
 		};
 	}
@@ -71,7 +72,7 @@ export function attachAdapters(a: AdapterAttach): (() => void) | null {
 	const v2Generation = a.opencodeSidecarGeneration;
 	if (harnessKind === "opencode" && (opencodePort !== undefined || v2Generation !== undefined)) {
 		return attachOpencodeEvents(
-			harnessId,
+			harnessKey,
 			roomId,
 			cwd,
 			opencodePort ?? 0,
@@ -80,7 +81,7 @@ export function attachAdapters(a: AdapterAttach): (() => void) | null {
 			// #116: live, not the `sessionId` closed over above —
 			// this harness's session id can change under a
 			// long-lived adapter (`/new`, a `/sessions` pick).
-			() => effectiveSessionId(harnessId, a.sessionIdRef.current),
+			() => effectiveSessionId(harnessKey, a.sessionIdRef.current),
 			a.onSessionFollowed,
 			v2Generation,
 		);
@@ -91,11 +92,11 @@ export function attachAdapters(a: AdapterAttach): (() => void) | null {
 		// #625: hooks give the phase (L2c-3) and, at the first prompt, the id.
 		const detachHooks = a.hermesHooks
 			? attachHermesEvents({
-					harnessId,
+					harnessKey,
 					roomId,
 					hermesProfile: a.hermesProfile,
 					boundSessionId: bound,
-					getSessionId: () => effectiveSessionId(harnessId, a.sessionIdRef.current),
+					getSessionId: () => effectiveSessionId(harnessKey, a.sessionIdRef.current),
 					onSessionCaptured: a.onSessionCaptured,
 				})
 			: null;
@@ -103,7 +104,7 @@ export function attachAdapters(a: AdapterAttach): (() => void) | null {
 		const stopCapture = bound
 			? null
 			: startHermesCapture({
-					harnessId,
+					harnessKey,
 					cwd,
 					spawnedAtMs: a.spawnedAtMs,
 					profile: a.hermesProfile ?? null,

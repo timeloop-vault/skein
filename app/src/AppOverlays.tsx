@@ -6,6 +6,7 @@
 import { CommandPalette, type PaletteItem } from "./CommandPalette.tsx";
 import { ConfirmDialogHost } from "./ConfirmDialog.tsx";
 import type { CreationOutcome } from "./creationOutcome.ts";
+import type { RoomKey } from "./daemonKeys.ts";
 import { NewRoomDialog } from "./NewRoomDialog.tsx";
 import type { CreateRoomArgs } from "./NewRoomDialogTypes.ts";
 import { Toast, type ToastEntry } from "./notifications.tsx";
@@ -69,11 +70,11 @@ export const AppOverlays = ({
 	// #411: every room, for the "closed by <room>" attribution — see
 	// ReopenRoomModal's `allRooms` doc comment.
 	allRooms: Room[];
-	reopenRoom: (id: string) => void;
-	deleteRoomsForever: (ids: readonly string[]) => void;
+	reopenRoom: (key: RoomKey) => void;
+	deleteRoomsForever: (keys: readonly RoomKey[]) => void;
 	restoreRooms: (rooms: Room[]) => void;
-	retireRooms: (ids: readonly string[]) => void;
-	unretireRooms: (ids: readonly string[]) => void;
+	retireRooms: (keys: readonly RoomKey[]) => void;
+	unretireRooms: (keys: readonly RoomKey[]) => void;
 	setShowReopen: (show: boolean) => void;
 	toasts: ToastEntry[];
 	jumpToToast: (toast: ToastEntry) => void;

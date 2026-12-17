@@ -17,6 +17,7 @@ import { useVersionNotice } from "./claudeVersionStore.ts";
 import { restartMenuLabel } from "./claudeVersionText.ts";
 import { useCustomNudges } from "./customNudgeStore.ts";
 import { customNudgeDefs } from "./customNudges.ts";
+import { asDaemonId, daemonOfHarness, type HarnessKey, harnessKey } from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import { EnvProfileMenuSection } from "./EnvProfileMenuSection.tsx";
 import { staleLine } from "./envProfileMenu.ts";
@@ -39,6 +40,9 @@ interface TextDto {
 	content: string;
 }
 
+// The hooks below take a key; with no active harness they read this one, which no record has.
+const NO_HARNESS = harnessKey(asDaemonId("none"), "none");
+
 export const HarnessActionsMenu = ({
 	activeHarness,
 	cwd,
@@ -55,14 +59,14 @@ export const HarnessActionsMenu = ({
 	cwd: string | undefined;
 	// #490: re-checks its own gate against live state and refuses with a
 	// reason, so a stale enabled item is harmless.
-	onRestart: (harnessId: string) => Promise<GateResult>;
+	onRestart: (harness: HarnessKey) => Promise<GateResult>;
 	// #491: with a notice showing, Restart is worded as the update.
 	versionMode: VersionNoticeMode;
 	// #410: manual recovery for a Claude harness whose Rust-side JSONL
 	// tail died — only ever called for a harness that passes
 	// `hasClaudeTranscriptTail` below, same as the automatic attach in
 	// `useTerminalSpawn.ts`.
-	onReattachTelemetry: (harnessId: string) => void;
+	onReattachTelemetry: (harness: HarnessKey) => void;
 }) => {
 	const [open, setOpen] = useState(false);
 	const [error, setError] = useState<string | undefined>(undefined);
@@ -70,12 +74,12 @@ export const HarnessActionsMenu = ({
 	const skillsSeq = useRef(0);
 	const rootRef = useRef<HTMLDivElement | null>(null);
 
-	const activity = useHarnessActivity(activeHarness?.id ?? null);
+	const activity = useHarnessActivity(activeHarness?.key ?? null);
 	// A display hint for the disabled-item tooltips only (the daemon decides
 	// at send time, #733); asked only while the menu is open.
-	const sendHint = useSendGateHint(activeHarness?.id ?? null, open);
-	const versionNotice = useVersionNotice(activeHarness?.id ?? "").notice;
-	const mailHeld = useMailHold(activeHarness?.id ?? "").held;
+	const sendHint = useSendGateHint(activeHarness?.key ?? null, open);
+	const versionNotice = useVersionNotice(activeHarness?.key ?? NO_HARNESS).notice;
+	const mailHeld = useMailHold(activeHarness?.key ?? NO_HARNESS).held;
 	// The composer draft has no change subscription (only "cleared"), so
 	// while the menu is open re-render on a short tick to keep the restart
 	// gate's draft check live. Closed menu = no ticking.
@@ -88,9 +92,10 @@ export const HarnessActionsMenu = ({
 	const overrides = useNudgeOverrides();
 	const customNudges = useCustomNudges();
 	const envProfiles = useEnvProfiles();
-	const spawnedEnv = useSpawnedProfile(activeHarness?.id ?? "");
+	const spawnedEnv = useSpawnedProfile(activeHarness?.key ?? NO_HARNESS);
 	const capabilities = activeHarness ? HARNESS_KINDS[activeHarness.kind].capabilities : null;
 	const skillInvocation = activeHarness ? HARNESS_KINDS[activeHarness.kind].skillInvocation : null;
+	const skillsHarness = activeHarness?.key;
 
 	// Reload the room's repo skills fresh every time the menu opens — no
 	// caching, since a skill directory can appear or change between
@@ -101,17 +106,19 @@ export const HarnessActionsMenu = ({
 	useEffect(() => {
 		if (!open) return;
 		const seq = ++skillsSeq.current;
-		if (!cwd || skillInvocation === null) {
+		if (!cwd || skillInvocation === null || !skillsHarness) {
 			setSkills([]);
 			return;
 		}
+		// The skills are files in the harness's room: its own daemon reads them (#986).
+		const daemon = daemonOfHarness(skillsHarness);
 		loadRepoSkills(cwd, {
-			listDir: (path) => invoke("list_dir", { path }),
-			readFile: async (path) => (await invoke<TextDto>("read_file_text", { path })).content,
+			listDir: (path) => invoke("list_dir", { daemon, path }),
+			readFile: async (path) => (await invoke<TextDto>("read_file_text", { daemon, path })).content,
 		}).then((loaded) => {
 			if (seq === skillsSeq.current) setSkills(loaded);
 		});
-	}, [open, cwd, skillInvocation]);
+	}, [open, cwd, skillInvocation, skillsHarness]);
 
 	// Close on outside click / Escape, same affordance as any other
 	// lightweight popover in this app.
@@ -148,7 +155,7 @@ export const HarnessActionsMenu = ({
 					capabilities,
 					phase: activity?.phase ?? null,
 					mailHeld,
-					draft: harnessInput.draft(activeHarness.id),
+					draft: harnessInput.draft(activeHarness.key),
 				})
 			: undefined,
 	);
@@ -156,13 +163,13 @@ export const HarnessActionsMenu = ({
 	const onRestartClick = async () => {
 		if (!activeHarness) return;
 		setOpen(false);
-		const result = await onRestart(activeHarness.id);
+		const result = await onRestart(activeHarness.key);
 		setError(result.ok ? undefined : result.reason);
 	};
 
 	const onChoose = (item: ActionsMenuItem) => {
 		if (!activeHarness || !item.gate.ok) return;
-		void sendPrompt(activeHarness.id, item.body).then((result) => {
+		void sendPrompt(activeHarness.key, item.body).then((result) => {
 			if (!result.ok) setError(result.reason);
 		});
 		setOpen(false);
@@ -183,7 +190,7 @@ export const HarnessActionsMenu = ({
 			: null;
 	const onReattach = () => {
 		if (!activeHarness) return;
-		onReattachTelemetry(activeHarness.id);
+		onReattachTelemetry(activeHarness.key);
 		setOpen(false);
 	};
 

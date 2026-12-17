@@ -15,13 +15,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { BackgroundTaskEntry } from "./backgroundTasks.ts";
+import { type DaemonId, type HarnessKey, harnessKey } from "./daemonKeys.ts";
 import { logToRust } from "./frontendLog.ts";
 import type { ActivityPhase, HarnessActivity, TransitionSource } from "./harnessActivityTypes.ts";
+import { resolveLocalDaemonId } from "./resolveLocalDaemonId.ts";
 import type { SubagentEntry } from "./subagents.ts";
 
 export const HARNESS_PHASE_EVENT = "skein://harness-phase";
 
-/// One phase change the daemon reports in an update, oldest first.
+/// One phase change the daemon reports in an update, oldest first (the wire
+/// form: `harnessId` is the daemon's bare id; listeners get a `HarnessKey`).
 export interface PhaseTransition {
 	harnessId: string;
 	from: ActivityPhase;
@@ -33,6 +36,9 @@ export interface PhaseTransition {
 
 /// Mirror of `PhaseUpdate` in skein-daemon `harness_phase/stream.rs`.
 export interface PhaseUpdate {
+	/// Top-level on every event the app forwards (#985); absent on a snapshot
+	/// reply, which `applySnapshot` tags. An untagged update is dropped.
+	daemon?: string;
 	seq: number;
 	harnessId: string;
 	roomId: string;
@@ -45,30 +51,32 @@ export interface PhaseUpdate {
 }
 
 type TransitionCb = (
-	id: string,
+	key: HarnessKey,
 	from: ActivityPhase,
 	to: ActivityPhase,
 	source: TransitionSource,
 ) => void;
 
-const records = new Map<string, HarnessActivity>();
-const subagentLists = new Map<string, readonly SubagentEntry[]>();
-const taskLists = new Map<string, readonly BackgroundTaskEntry[]>();
-const lastSeq = new Map<string, number>();
-/// `harnessId` -> task ids a ceiling notice has already announced. Client
+const records = new Map<HarnessKey, HarnessActivity>();
+const subagentLists = new Map<HarnessKey, readonly SubagentEntry[]>();
+const taskLists = new Map<HarnessKey, readonly BackgroundTaskEntry[]>();
+/// Per key, so each daemon's seq counts on its own (seqs of two daemons are
+/// unrelated numbers).
+const lastSeq = new Map<HarnessKey, number>();
+/// Harness key -> task ids a ceiling notice has already announced. Client
 /// side bookkeeping only; the daemon never sets `overdueReported`.
-const announcedOverdue = new Map<string, Set<string>>();
+const announcedOverdue = new Map<HarnessKey, Set<string>>();
 
-const harnessListeners = new Map<string, Set<() => void>>();
-const subagentListeners = new Map<string, Set<() => void>>();
-const taskListeners = new Map<string, Set<() => void>>();
+const harnessListeners = new Map<HarnessKey, Set<() => void>>();
+const subagentListeners = new Map<HarnessKey, Set<() => void>>();
+const taskListeners = new Map<HarnessKey, Set<() => void>>();
 const transitionListeners = new Set<TransitionCb>();
-const deferralListeners = new Set<(id: string) => void>();
+const deferralListeners = new Set<(key: HarnessKey) => void>();
 const permissionListeners = new Set<() => void>();
 
 const EMPTY_SUBAGENTS: readonly SubagentEntry[] = [];
 const EMPTY_TASKS: readonly BackgroundTaskEntry[] = [];
-let permissionIds: ReadonlySet<string> = new Set();
+let permissionIds: ReadonlySet<HarnessKey> = new Set();
 
 function safely(fn: () => void): void {
 	try {
@@ -78,8 +86,8 @@ function safely(fn: () => void): void {
 	}
 }
 
-function fire(map: Map<string, Set<() => void>>, id: string): void {
-	for (const cb of [...(map.get(id) ?? [])]) safely(cb);
+function fire(map: Map<HarnessKey, Set<() => void>>, key: HarnessKey): void {
+	for (const cb of [...(map.get(key) ?? [])]) safely(cb);
 }
 
 function addTo<K, V>(map: Map<K, Set<V>>, key: K, cb: V): () => void {
@@ -100,27 +108,44 @@ function addTo<K, V>(map: Map<K, Set<V>>, key: K, cb: V): () => void {
 const sameJson = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 function recomputePermissionIds(): void {
-	const next = new Set<string>();
-	for (const [id, a] of records) if (a.phase === "permission") next.add(id);
-	if (next.size === permissionIds.size && [...next].every((id) => permissionIds.has(id))) return;
+	const next = new Set<HarnessKey>();
+	for (const [key, a] of records) if (a.phase === "permission") next.add(key);
+	if (next.size === permissionIds.size && [...next].every((key) => permissionIds.has(key))) return;
 	permissionIds = next;
 	for (const cb of [...permissionListeners]) safely(cb);
 }
 
-function dispatchEvents(u: PhaseUpdate): void {
+/// The key an update belongs to, or null (with one warning) when the update
+/// names no daemon: it cannot be told apart from another daemon's harness.
+function keyOf(u: PhaseUpdate): HarnessKey | null {
+	if (typeof u.daemon !== "string" || u.daemon === "") {
+		console.warn("[skein] phase update without a daemon id dropped", u.harnessId);
+		return null;
+	}
+	return harnessKey(u.daemon as DaemonId, u.harnessId);
+}
+
+function dispatchEvents(u: PhaseUpdate, key: HarnessKey): void {
 	for (const t of u.transitions) {
-		for (const cb of [...transitionListeners])
-			safely(() => cb(t.harnessId, t.from, t.to, t.source));
+		for (const cb of [...transitionListeners]) safely(() => cb(key, t.from, t.to, t.source));
 	}
 	if (u.delegationArmed) {
-		for (const cb of [...deferralListeners]) safely(() => cb(u.harnessId));
+		for (const cb of [...deferralListeners]) safely(() => cb(key));
 	}
+}
+
+/// Announce the transitions of an update whose state is already covered (a
+/// buffered event the snapshot passed); touches no state.
+function announceOnly(u: PhaseUpdate): void {
+	const key = keyOf(u);
+	if (key !== null) dispatchEvents(u, key);
 }
 
 /// Apply one update from the stream or a snapshot. Returns false when its
 /// state was stale (`seq` not above the last applied for the harness).
 export function applyUpdate(u: PhaseUpdate): boolean {
-	const id = u.harnessId;
+	const id = keyOf(u);
+	if (id === null) return false;
 	const seen = lastSeq.get(id);
 	if (seen !== undefined && u.seq <= seen) {
 		// Built before a snapshot that already holds its state, but delivered
@@ -129,7 +154,7 @@ export function applyUpdate(u: PhaseUpdate): boolean {
 		// snapshot carries none. The protocol is one ordered stream with no
 		// redelivery, so each transition arrives here at most once and this
 		// cannot fire twice.
-		dispatchEvents(u);
+		dispatchEvents(u, id);
 		return false;
 	}
 	lastSeq.set(id, u.seq);
@@ -166,24 +191,27 @@ export function applyUpdate(u: PhaseUpdate): boolean {
 	if (tasksChanged) fire(taskListeners, id);
 	recomputePermissionIds();
 
-	dispatchEvents(u);
+	dispatchEvents(u, id);
 	return true;
 }
 
-export function applySnapshot(us: readonly PhaseUpdate[]): void {
-	for (const u of us) applyUpdate(u);
+/// Apply one daemon's snapshot. Only that daemon's keys are touched: another
+/// daemon's records, lists and seqs stay as they are.
+export function applySnapshot(daemon: DaemonId, us: readonly PhaseUpdate[]): void {
+	for (const u of us) applyUpdate({ ...u, daemon });
 }
 
 export const phaseMirror = {
-	get: (id: string): HarnessActivity | null => records.get(id) ?? null,
-	ids: (): string[] => [...records.keys()],
-	subagents: (id: string): readonly SubagentEntry[] => subagentLists.get(id) ?? EMPTY_SUBAGENTS,
-	backgroundTasks: (id: string): readonly BackgroundTaskEntry[] => taskLists.get(id) ?? EMPTY_TASKS,
-	permissionIds: (): ReadonlySet<string> => permissionIds,
-	subscribe: (id: string, cb: () => void): (() => void) => addTo(harnessListeners, id, cb),
-	subscribeSubagents: (id: string, cb: () => void): (() => void) =>
+	get: (id: HarnessKey): HarnessActivity | null => records.get(id) ?? null,
+	ids: (): HarnessKey[] => [...records.keys()],
+	subagents: (id: HarnessKey): readonly SubagentEntry[] => subagentLists.get(id) ?? EMPTY_SUBAGENTS,
+	backgroundTasks: (id: HarnessKey): readonly BackgroundTaskEntry[] =>
+		taskLists.get(id) ?? EMPTY_TASKS,
+	permissionIds: (): ReadonlySet<HarnessKey> => permissionIds,
+	subscribe: (id: HarnessKey, cb: () => void): (() => void) => addTo(harnessListeners, id, cb),
+	subscribeSubagents: (id: HarnessKey, cb: () => void): (() => void) =>
 		addTo(subagentListeners, id, cb),
-	subscribeTasks: (id: string, cb: () => void): (() => void) => addTo(taskListeners, id, cb),
+	subscribeTasks: (id: HarnessKey, cb: () => void): (() => void) => addTo(taskListeners, id, cb),
 	subscribePermissionIds(cb: () => void): () => void {
 		permissionListeners.add(cb);
 		return () => {
@@ -196,7 +224,7 @@ export const phaseMirror = {
 			transitionListeners.delete(cb);
 		};
 	},
-	subscribeDelegationDeferred(cb: (id: string) => void): () => void {
+	subscribeDelegationDeferred(cb: (key: HarnessKey) => void): () => void {
 		deferralListeners.add(cb);
 		return () => {
 			deferralListeners.delete(cb);
@@ -204,7 +232,7 @@ export const phaseMirror = {
 	},
 	/// Overdue tasks (attach-only excluded) no earlier ceiling notice has
 	/// announced; marks them announced. Silent.
-	takeUnreportedOverdue(id: string): number {
+	takeUnreportedOverdue(id: HarnessKey): number {
 		let seen = announcedOverdue.get(id);
 		let n = 0;
 		for (const t of taskLists.get(id) ?? EMPTY_TASKS) {
@@ -232,7 +260,10 @@ export function resetPhaseMirror(): void {
 
 export interface MirrorDeps {
 	listen: (cb: (u: PhaseUpdate) => void) => Promise<UnlistenFn>;
+	/// The local daemon's snapshot (no `daemon` argument), untagged.
 	snapshot: () => Promise<PhaseUpdate[]>;
+	/// The id the snapshot is tagged with.
+	localDaemon: () => Promise<DaemonId>;
 	delay: (ms: number) => Promise<void>;
 	log: (message: string) => void;
 	/// Clock for the log throttle; defaults to `Date.now`.
@@ -242,6 +273,7 @@ export interface MirrorDeps {
 const defaultDeps: MirrorDeps = {
 	listen: (cb) => listen<PhaseUpdate>(HARNESS_PHASE_EVENT, (e) => cb(e.payload)),
 	snapshot: () => invoke<PhaseUpdate[]>("harness_phase_snapshot"),
+	localDaemon: resolveLocalDaemonId,
 	delay: (ms) => new Promise((r) => setTimeout(r, ms)),
 	log: (m) => logToRust("warn", "skein::phase_mirror", m),
 };
@@ -329,7 +361,8 @@ async function run(deps: MirrorDeps): Promise<void> {
 		} catch (e) {
 			logFailure("listen", `phase listen failed (attempt ${attempt}): ${String(e)}`);
 			try {
-				applySnapshot(await deps.snapshot());
+				const daemon = await deps.localDaemon();
+				applySnapshot(daemon, await deps.snapshot());
 				markSnapshotApplied();
 			} catch (err) {
 				logFailure(
@@ -343,17 +376,19 @@ async function run(deps: MirrorDeps): Promise<void> {
 	// Listening now: this snapshot covers everything before the listener.
 	for (let attempt = 1; ; attempt++) {
 		try {
+			const daemon = await deps.localDaemon();
 			const snap = await deps.snapshot();
+			// This daemon's own seq; events of other daemons are not compared to it.
 			const snapSeq = snap.reduce((m, u) => Math.max(m, u.seq), -1);
-			applySnapshot(snap);
+			applySnapshot(daemon, snap);
 			const held = buffer ?? [];
 			buffer = null;
 			// An update the snapshot already covers keeps its transitions (the
 			// snapshot carries none) but must not touch state: its harness may
 			// have been forgotten since, and applying it would bring it back.
 			for (const u of held) {
-				if (u.seq > snapSeq) applyUpdate(u);
-				else dispatchEvents(u);
+				if (u.daemon !== daemon || u.seq > snapSeq) applyUpdate(u);
+				else announceOnly(u);
 			}
 			markSnapshotApplied();
 			return;

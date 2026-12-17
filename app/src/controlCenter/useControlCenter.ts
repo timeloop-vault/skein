@@ -2,16 +2,10 @@
 // button, Mod+0, and the palette. The workspace stays mounted
 // underneath (PTYs live there); App only hides it.
 
-import {
-	type Dispatch,
-	type SetStateAction,
-	useCallback,
-	useEffect,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { HarnessKey, RoomKey } from "../daemonKeys.ts";
 import type { StripSegment } from "../roomGroups.ts";
+import type { ActiveRoomKey } from "../roomKeys.ts";
 import type { TodosApi } from "../todos/useTodos.ts";
 import type { Room } from "../types.ts";
 import type { ControlCenterProps } from "./ControlCenter.tsx";
@@ -21,17 +15,17 @@ import { useControlCenterPopout } from "./useControlCenterPopout.ts";
 export function useControlCenter(
 	rooms: Room[],
 	segments: StripSegment[],
-	activeRoomId: string,
-	setActiveRoomId: Dispatch<SetStateAction<string>>,
+	activeRoomId: ActiveRoomKey,
+	setActiveRoomId: (room: RoomKey) => void,
 	roomSelectSeq: number,
-	selectHarness: (roomId: string, harnessId: string) => void,
+	selectHarness: (room: RoomKey, harness: HarnessKey) => void,
 	todos: TodosApi,
 ) {
 	const [open, setOpen] = useState(false);
 	const onFocus = useCallback(
-		(roomId: string, harnessId?: string) => {
-			setActiveRoomId(roomId);
-			if (harnessId) selectHarness(roomId, harnessId);
+		(room: RoomKey, harness?: HarnessKey) => {
+			setActiveRoomId(room);
+			if (harness) selectHarness(room, harness);
 			setOpen(false);
 		},
 		[setActiveRoomId, selectHarness],
@@ -80,7 +74,7 @@ export function useControlCenter(
 	const props: ControlCenterProps = {
 		rooms,
 		segments,
-		activeRoomId,
+		activeRoomKey: activeRoomId,
 		visible: open,
 		onFocus,
 		todos: visibleTodos,

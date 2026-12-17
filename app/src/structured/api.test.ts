@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { asDaemonId, harnessKey, roomKey } from "../daemonKeys.ts";
 import type { CommandDeps } from "../roomCommands.ts";
 import {
 	answerStructuredPermission,
@@ -13,6 +14,10 @@ import {
 	subscribeStructured,
 } from "./api.ts";
 import type { StructuredStreamItem } from "./types.ts";
+
+const DA = asDaemonId("da");
+const DB = asDaemonId("db");
+const H1 = harnessKey(DA, "h1");
 
 type Call = { command: string; args: Record<string, unknown> };
 
@@ -57,11 +62,11 @@ const attached: StructuredStreamItem = {
 describe("subscribeStructured", () => {
 	it("attaches with the harness id, a channel and the page generation", async () => {
 		const f = fakeDeps({ structured_attach: { attachId: 9 } });
-		await subscribeStructured("h1", () => {}, f.deps);
+		await subscribeStructured(H1, () => {}, f.deps);
 		expect(f.calls).toEqual([
 			{
 				command: "structured_attach",
-				args: { harnessId: "h1", onItem: f.channel, pageGen: 4 },
+				args: { harnessId: "h1", daemon: "da", onItem: f.channel, pageGen: 4 },
 			},
 		]);
 	});
@@ -69,7 +74,7 @@ describe("subscribeStructured", () => {
 	it("delivers items in order", async () => {
 		const f = fakeDeps({ structured_attach: { attachId: 9 } });
 		const got: StructuredStreamItem[] = [];
-		await subscribeStructured("h1", (i) => got.push(i), f.deps);
+		await subscribeStructured(H1, (i) => got.push(i), f.deps);
 		f.channel.onmessage(attached);
 		f.channel.onmessage({ kind: "ended", seq: 1, reason: "x" });
 		f.channel.onmessage(live);
@@ -80,7 +85,7 @@ describe("subscribeStructured", () => {
 		const f = fakeDeps({ structured_attach: { attachId: 9 } });
 		f.hold();
 		const got: StructuredStreamItem[] = [];
-		const pending = subscribeStructured("h1", (i) => got.push(i), f.deps);
+		const pending = subscribeStructured(H1, (i) => got.push(i), f.deps);
 		f.channel.onmessage(attached);
 		f.release();
 		await pending;
@@ -90,7 +95,7 @@ describe("subscribeStructured", () => {
 	it("unsubscribe silences later items and detaches once with the attach id", async () => {
 		const f = fakeDeps({ structured_attach: { attachId: 9 } });
 		const got: StructuredStreamItem[] = [];
-		const unsubscribe = await subscribeStructured("h1", (i) => got.push(i), f.deps);
+		const unsubscribe = await subscribeStructured(H1, (i) => got.push(i), f.deps);
 		f.channel.onmessage(attached);
 		const first = unsubscribe();
 		f.channel.onmessage(live);
@@ -99,7 +104,7 @@ describe("subscribeStructured", () => {
 		expect(got).toEqual([attached]);
 		const detaches = f.calls.filter((c) => c.command === "structured_detach");
 		expect(detaches).toEqual([
-			{ command: "structured_detach", args: { harnessId: "h1", attachId: 9 } },
+			{ command: "structured_detach", args: { harnessId: "h1", daemon: "da", attachId: 9 } },
 		]);
 	});
 });
@@ -107,43 +112,48 @@ describe("subscribeStructured", () => {
 describe("permissions and cancel", () => {
 	it("lists dialogs", async () => {
 		const f = fakeDeps({ structured_permissions: [] });
-		expect(await listStructuredPermissions("h1", f.deps)).toEqual([]);
-		expect(f.calls).toEqual([{ command: "structured_permissions", args: { harnessId: "h1" } }]);
+		expect(await listStructuredPermissions(H1, f.deps)).toEqual([]);
+		expect(f.calls).toEqual([
+			{ command: "structured_permissions", args: { harnessId: "h1", daemon: "da" } },
+		]);
 	});
 
 	it("answers with the request id as given", async () => {
 		const f = fakeDeps();
-		await answerStructuredPermission("h1", 7, { outcome: "selected", optionId: "allow" }, f.deps);
-		await answerStructuredPermission("h1", "7", { outcome: "cancelled" }, f.deps);
+		await answerStructuredPermission(H1, 7, { outcome: "selected", optionId: "allow" }, f.deps);
+		await answerStructuredPermission(H1, "7", { outcome: "cancelled" }, f.deps);
 		expect(f.calls).toEqual([
 			{
 				command: "structured_permission_answer",
 				args: {
 					harnessId: "h1",
+					daemon: "da",
 					requestId: 7,
 					outcome: { outcome: "selected", optionId: "allow" },
 				},
 			},
 			{
 				command: "structured_permission_answer",
-				args: { harnessId: "h1", requestId: "7", outcome: { outcome: "cancelled" } },
+				args: { harnessId: "h1", daemon: "da", requestId: "7", outcome: { outcome: "cancelled" } },
 			},
 		]);
 	});
 
 	it("cancels the turn", async () => {
 		const f = fakeDeps();
-		await cancelStructuredTurn("h1", f.deps);
-		expect(f.calls).toEqual([{ command: "structured_cancel_turn", args: { harnessId: "h1" } }]);
+		await cancelStructuredTurn(H1, f.deps);
+		expect(f.calls).toEqual([
+			{ command: "structured_cancel_turn", args: { harnessId: "h1", daemon: "da" } },
+		]);
 	});
 
 	it("sets a config option", async () => {
 		const f = fakeDeps();
-		await setStructuredConfigOption("h1", "model", "opus", f.deps);
+		await setStructuredConfigOption(H1, "model", "opus", f.deps);
 		expect(f.calls).toEqual([
 			{
 				command: "structured_set_config_option",
-				args: { harnessId: "h1", configId: "model", value: "opus" },
+				args: { harnessId: "h1", daemon: "da", configId: "model", value: "opus" },
 			},
 		]);
 	});
@@ -166,12 +176,22 @@ describe("front end command", () => {
 		});
 	});
 
-	it("sends it through executeRoomCommands", async () => {
+	it("sends it through executeRoomCommands, to the room's daemon with bare ids", async () => {
 		const execute = vi.fn(async () => ({ refused: [], revisions: [] }));
 		const deps: CommandDeps = { execute };
-		await setHarnessFrontEnd("r", "h", "pty", deps);
-		expect(execute).toHaveBeenCalledWith([
+		await setHarnessFrontEnd(roomKey(DB, "r"), harnessKey(DB, "h"), "pty", deps);
+		expect(execute).toHaveBeenCalledWith(DB, [
 			{ type: "setHarnessFrontEnd", roomId: "r", harnessId: "h", frontEnd: "pty" },
 		]);
+	});
+});
+
+describe("two daemons holding the same harness id", () => {
+	it("each call names its own daemon", async () => {
+		const f = fakeDeps();
+		await cancelStructuredTurn(harnessKey(DA, "h1"), f.deps);
+		await cancelStructuredTurn(harnessKey(DB, "h1"), f.deps);
+		expect(f.calls.map((c) => c.args.daemon)).toEqual(["da", "db"]);
+		expect(f.calls.map((c) => c.args.harnessId)).toEqual(["h1", "h1"]);
 	});
 });

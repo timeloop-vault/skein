@@ -1,6 +1,7 @@
 // Pure helpers for env profiles (#615). Kept free of React so the
 // Settings editor and a later status-bar switch share one set of rules.
 
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import type { EnvProfile, SpawnSettings } from "./types.ts";
 
 type ProfileSettings = Pick<SpawnSettings, "envProfiles" | "activeEnvProfile">;
@@ -152,15 +153,15 @@ export const finalRenames = (renames: Renames, savedNames: readonly string[]): R
 /** Every harness whose `envProfile` is a renamed profile, with its new name
  *  (#758 batch 3: sent as `patchHarness`, not written locally). */
 export const harnessProfileRenames = (
-	rooms: { id: string; harnesses: { id: string; envProfile?: string | undefined }[] }[],
+	rooms: { key: RoomKey; harnesses: { key: HarnessKey; envProfile?: string | undefined }[] }[],
 	renames: Renames,
-): { roomId: string; harnessId: string; envProfile: string }[] => {
-	const out: { roomId: string; harnessId: string; envProfile: string }[] = [];
+): { room: RoomKey; harness: HarnessKey; envProfile: string }[] => {
+	const out: { room: RoomKey; harness: HarnessKey; envProfile: string }[] = [];
 	for (const r of rooms) {
 		for (const h of r.harnesses) {
 			if (h.envProfile === undefined || !hasKey(renames, h.envProfile)) continue;
 			const envProfile = renames[h.envProfile];
-			if (envProfile !== undefined) out.push({ roomId: r.id, harnessId: h.id, envProfile });
+			if (envProfile !== undefined) out.push({ room: r.key, harness: h.key, envProfile });
 		}
 	}
 	return out;

@@ -22,7 +22,13 @@ use crate::db::Room;
 pub(super) fn take_and_resolve(
     load_rooms: impl FnOnce() -> Result<Vec<Room>, String>,
 ) -> Result<Option<OpenTarget>, String> {
-    resolve_taken(take_pending(), load_rooms)
+    resolve_taken(take_pending(), None, load_rooms)
+}
+
+/// The daemon a jump targets: the link's own, else the local daemon's.
+/// Never checked against the known daemons.
+pub(super) fn jump_daemon(link: Option<String>, local: Option<String>) -> Option<String> {
+    link.or(local)
 }
 
 /// Resolve a request already taken from the slot. The command takes
@@ -30,6 +36,7 @@ pub(super) fn take_and_resolve(
 /// after the take is never resolved against a list fetched for nothing.
 pub(super) fn resolve_taken(
     taken: Option<Pending>,
+    local_daemon: Option<String>,
     load_rooms: impl FnOnce() -> Result<Vec<Room>, String>,
 ) -> Result<Option<OpenTarget>, String> {
     let path = match taken {
@@ -38,11 +45,14 @@ pub(super) fn resolve_taken(
         Some(Pending::Room {
             room_id,
             harness_id,
+            daemon_id,
         }) => {
-            tracing::info!(room_id = %room_id, harness_id = ?harness_id, "open request: room jump");
+            let daemon = jump_daemon(daemon_id, local_daemon);
+            tracing::info!(room_id = %room_id, harness_id = ?harness_id, daemon = ?daemon, "open request: room jump");
             return Ok(Some(OpenTarget::Jump {
                 room_id,
                 harness_id,
+                daemon,
             }));
         }
         Some(Pending::Path(path)) => path,
@@ -88,6 +98,7 @@ pub(super) async fn fetch_rooms(set: &DaemonSet) -> Result<Vec<Room>, String> {
 pub(super) fn resolve_link(
     url: &str,
     schemes: &[String],
+    local_daemon: Option<String>,
     load_rooms: impl FnOnce() -> Result<Vec<Room>, String>,
 ) -> Result<Option<OpenTarget>, String> {
     let action = Url::parse(url)
@@ -102,9 +113,11 @@ pub(super) fn resolve_link(
         Some(LinkAction::Room {
             room_id,
             harness_id,
+            daemon_id,
         }) => Ok(Some(OpenTarget::Jump {
             room_id,
             harness_id,
+            daemon: jump_daemon(daemon_id, local_daemon),
         })),
         Some(LinkAction::Open(path)) => {
             let rooms = load_rooms()?;

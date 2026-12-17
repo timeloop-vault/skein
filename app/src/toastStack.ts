@@ -2,12 +2,16 @@
 // "expiry is fixed at entry, never restarted by a re-render or a
 // coalesce" rule is testable without a component.
 
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import type { HarnessKind } from "./types.ts";
 
 export interface ToastEntry {
 	id: string;
-	roomId: string;
-	harnessId: string;
+	/** The toast's click target (#986: keys, so two daemons' toasts never merge).
+	 *  Null when there is nothing to jump to: a link notice for a room that is
+	 *  gone, or a refusal with no harness. */
+	room: RoomKey | null;
+	harness: HarnessKey | null;
 	kind: HarnessKind;
 	roomName: string;
 	harnessName: string;
@@ -92,6 +96,13 @@ export function coalesceToast(
 	const next = [...prev];
 	next[index] = { ...existing, ...patch, id: existing.id, expiresAt: existing.expiresAt };
 	return next;
+}
+
+/// The index of the live error toast for `harness`, or -1. A retry burst on one
+/// harness coalesces onto it; another daemon's harness with the same bare id
+/// never matches (#986).
+export function findErrorToast(prev: readonly ToastEntry[], harness: HarnessKey): number {
+	return prev.findIndex((t) => t.state === "error" && t.harness === harness);
 }
 
 /// Milliseconds remaining until `expiresAt`, clamped so a toast whose

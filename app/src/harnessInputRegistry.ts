@@ -29,6 +29,7 @@
 
 import type { ComposerDraft, DraftEvent } from "./composerDraft.ts";
 import { CLEAN_DRAFT, describeDraftEvent, reduceDraft } from "./composerDraft.ts";
+import type { HarnessKey } from "./daemonKeys.ts";
 import { logBoth } from "./frontendLog.ts";
 import type { ComposerReading, ScreenSnapshot } from "./promptScreen.ts";
 import { readComposer } from "./promptScreen.ts";
@@ -60,7 +61,7 @@ export interface HarnessInputTarget {
 /// this check must avoid.
 export const SCREEN_SETTLE_MS = 1500;
 
-const targets = new Map<string, HarnessInputTarget>();
+const targets = new Map<HarnessKey, HarnessInputTarget>();
 
 /// #380: per-harness "did the user type anything" counter, bumped by
 /// `noteUserInput`. A counter rather than a timestamp — the daemon only ever
@@ -69,10 +70,10 @@ const targets = new Map<string, HarnessInputTarget>();
 /// Never cleared on unregister: a stale, never-again-read entry for a
 /// harness id that won't be reused costs one map slot, which is cheaper
 /// than adding a leak-prone lifecycle hook here for it.
-const userInputCounts = new Map<string, number>();
+const userInputCounts = new Map<HarnessKey, number>();
 
 /// Internal to this module; read through `harnessInput.userInputCount`.
-function userInputCount(id: string): number {
+function userInputCount(id: HarnessKey): number {
 	return userInputCounts.get(id) ?? 0;
 }
 
@@ -80,7 +81,7 @@ function userInputCount(id: string): number {
 /// above — see `composerDraft.ts` for the state machine and this file's
 /// header for how it's wired in. Missing entry reads as `CLEAN_DRAFT`,
 /// same convention as `userInputCounts`' missing-entry-is-0.
-const drafts = new Map<string, ComposerDraft>();
+const drafts = new Map<HarnessKey, ComposerDraft>();
 
 /// #413: why a draft is `unknown`, so the screen check can tell the user's
 /// own doing from the seam's. A `seamPaste` also sets `unknown`, but the
@@ -89,17 +90,17 @@ const drafts = new Map<string, ComposerDraft>();
 /// see `deliverySeam.ts`) or the user's next event resolves that. Reading an
 /// empty screen mid-flight (paste not yet echoed) must never release it, so
 /// the check runs only for a "user"-caused unknown.
-const unknownCause = new Map<string, "user" | "seam">();
+const unknownCause = new Map<HarnessKey, "user" | "seam">();
 /// #413: when the user last produced a draft event (key / userPaste).
-const lastUserDraftEventAt = new Map<string, number>();
+const lastUserDraftEventAt = new Map<HarnessKey, number>();
 /// #413: per-harness debounced screen-check timers.
-const screenTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const screenTimers = new Map<HarnessKey, ReturnType<typeof setTimeout>>();
 /// #413: the event class and time that last moved a draft to typed/unknown.
-const draftCauses = new Map<string, { event: string; at: number }>();
+const draftCauses = new Map<HarnessKey, { event: string; at: number }>();
 /// #413: last screen-check outcome logged per harness, to dedupe the timer.
-const lastScreenLog = new Map<string, string>();
+const lastScreenLog = new Map<HarnessKey, string>();
 
-function cancelScreenTimer(id: string): void {
+function cancelScreenTimer(id: HarnessKey): void {
 	const t = screenTimers.get(id);
 	if (t !== undefined) clearTimeout(t);
 	screenTimers.delete(id);
@@ -109,22 +110,22 @@ function cancelScreenTimer(id: string): void {
 /// changed — its draft (any `noteDraftEvent`, which includes the debounced
 /// screen check) or its user-input counter. They compare and report; this
 /// store does not know what changed.
-const factsSubscribers = new Set<(id: string) => void>();
-const notifyFacts = (id: string): void => {
+const factsSubscribers = new Set<(id: HarnessKey) => void>();
+const notifyFacts = (id: HarnessKey): void => {
 	for (const cb of factsSubscribers) cb(id);
 };
 
 /// #386: subscribers notified once `register` has finished setting up
 /// `id` — target published, respawn draft event noted. `clientFacts`
 /// reports once per registration from here (#733).
-const registeredSubscribers = new Set<(id: string) => void>();
+const registeredSubscribers = new Set<(id: HarnessKey) => void>();
 
 export const harnessInput = {
 	/// Publish `target` for `id`. Returns the unregister function —
 	/// call it on PTY exit, on unmount, and before a respawn re-registers
 	/// under the same harness id, so a dead or about-to-change terminal
 	/// is never still a nudge target.
-	register(id: string, target: HarnessInputTarget): () => void {
+	register(id: HarnessKey, target: HarnessInputTarget): () => void {
 		targets.set(id, target);
 		// #383: a fresh PTY means an empty composer, whatever the old one
 		// last read as.
@@ -145,22 +146,22 @@ export const harnessInput = {
 			}
 		};
 	},
-	isRegistered(id: string): boolean {
+	isRegistered(id: HarnessKey): boolean {
 		return targets.has(id);
 	},
 	/// The live target for `id`, or undefined — read accessor over the
 	/// module-private `targets` map for `harnessInputSend.ts`'s `insertText`,
 	/// which must act on exactly the registered terminal.
-	target(id: string): HarnessInputTarget | undefined {
+	target(id: HarnessKey): HarnessInputTarget | undefined {
 		return targets.get(id);
 	},
 	/// Read accessor over the module-private counter above — reported to the
 	/// daemon as `userInputSeq` (#733), so it can tell whether a human drove
 	/// the harness between its paste and its submit.
-	userInputCount(id: string): number {
+	userInputCount(id: HarnessKey): number {
 		return userInputCount(id);
 	},
-	bracketedPaste(id: string): boolean {
+	bracketedPaste(id: HarnessKey): boolean {
 		return targets.get(id)?.bracketedPaste() ?? false;
 	},
 	/// Record that the user typed (or pasted) into `id`'s terminal just
@@ -169,13 +170,13 @@ export const harnessInput = {
 	/// Ctrl+Shift+V paste path in `terminalInteractions.ts` — both are a
 	/// human driving the terminal, which the daemon's delivery needs to tell
 	/// apart from its own writes (its seam events never come through here).
-	noteUserInput(id: string): void {
+	noteUserInput(id: HarnessKey): void {
 		userInputCounts.set(id, userInputCount(id) + 1);
 		notifyFacts(id);
 	},
 	/// #383: fold `ev` into `id`'s inferred composer draft, then tell the
 	/// `subscribeFacts` subscribers.
-	noteDraftEvent(id: string, ev: DraftEvent, nowMs: number = Date.now()): void {
+	noteDraftEvent(id: HarnessKey, ev: DraftEvent, nowMs: number = Date.now()): void {
 		const prev = drafts.get(id) ?? CLEAN_DRAFT;
 		const next = reduceDraft(prev, ev);
 		drafts.set(id, next);
@@ -219,7 +220,7 @@ export const harnessInput = {
 	/// paste), settled for `SCREEN_SETTLE_MS`, and the screen confidently
 	/// reads an empty composer, fold `screenEmpty` (→ `clean`, which fires
 	/// the draft-cleared subscribers). Returns true iff it did. Never throws.
-	checkScreen(id: string, nowMs: number = Date.now()): boolean {
+	checkScreen(id: HarnessKey, nowMs: number = Date.now()): boolean {
 		if (harnessInput.draft(id).kind !== "unknown") return false;
 		if (unknownCause.get(id) !== "user") return false;
 		const target = targets.get(id);
@@ -247,14 +248,14 @@ export const harnessInput = {
 	/// #413: the event class and time that last moved `id`'s draft to
 	/// typed/unknown, or null while clean — never the typed content. For a
 	/// later health view (#414) and the "nudge refused" log line.
-	draftCause(id: string): { event: string; at: number } | null {
+	draftCause(id: HarnessKey): { event: string; at: number } | null {
 		return draftCauses.get(id) ?? null;
 	},
 	/// #413: a fresh screen reading right now, with NO settle window —
 	/// for a user click ("deliver now"), where the PTY echo has had time
 	/// to land. null when there is no target, screen or kind, or the read
 	/// throws. Never mutates the draft.
-	readComposerNow(id: string): ComposerReading | null {
+	readComposerNow(id: HarnessKey): ComposerReading | null {
 		const target = targets.get(id);
 		if (target?.screen === undefined || target.kind === undefined) return null;
 		try {
@@ -266,13 +267,13 @@ export const harnessInput = {
 	},
 	/// `id`'s current inferred composer draft — `CLEAN_DRAFT` for a
 	/// harness this store has never seen an event for.
-	draft(id: string): ComposerDraft {
+	draft(id: HarnessKey): ComposerDraft {
 		return drafts.get(id) ?? CLEAN_DRAFT;
 	},
 	/// #733: subscribe to "this harness's draft or user-input counter may
 	/// have changed" — `clientFacts.ts` compares and reports. Returns the
 	/// unsubscribe function.
-	subscribeFacts(cb: (id: string) => void): () => void {
+	subscribeFacts(cb: (id: HarnessKey) => void): () => void {
 		factsSubscribers.add(cb);
 		return () => {
 			factsSubscribers.delete(cb);
@@ -281,7 +282,7 @@ export const harnessInput = {
 	/// #386: subscribe to "a harness just finished registering in this
 	/// seam" — `clientFacts.ts` reports once per registration (#733).
 	/// Returns the unsubscribe function.
-	subscribeRegistered(cb: (id: string) => void): () => void {
+	subscribeRegistered(cb: (id: HarnessKey) => void): () => void {
 		registeredSubscribers.add(cb);
 		return () => {
 			registeredSubscribers.delete(cb);

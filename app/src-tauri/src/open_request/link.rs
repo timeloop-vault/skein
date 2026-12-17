@@ -11,10 +11,12 @@ pub(crate) enum LinkAction {
     Focus,
     /// `<scheme>://open?path=<absolute path>`.
     Open(PathBuf),
-    /// `<scheme>://room/<roomId>[?harness=<harnessId>]`: jump to a room.
+    /// `<scheme>://room/<roomId>[?daemon=<daemonId>][&harness=<harnessId>]`:
+    /// jump to a room. No `daemon` means the local daemon (D19).
     Room {
         room_id: String,
         harness_id: Option<String>,
+        daemon_id: Option<String>,
     },
 }
 
@@ -29,7 +31,7 @@ pub(super) fn valid_link_id(id: &str) -> bool {
 }
 
 /// Read a deep link. `None` for a scheme that isn't one of `schemes`,
-/// for any verb but `open` and `room`, for a malformed room or harness
+/// for any verb but `open` and `room`, for a malformed room, harness or daemon
 /// id (the whole link, not just the harness part), and for a relative `path` — a link carries
 /// no working directory to resolve one against, so guessing would open
 /// the wrong folder rather than none.
@@ -59,26 +61,37 @@ pub(crate) fn link_action(url: &Url, schemes: &[String]) -> Option<LinkAction> {
     }
 }
 
-/// `<scheme>://room/<roomId>[?harness=<harnessId>]`, `rest` being what
+/// `<scheme>://room/<roomId>[?daemon=<daemonId>][&harness=<harnessId>]`, `rest` being what
 /// follows the verb. One path segment, a trailing slash tolerated.
 pub(super) fn room_action(url: &Url, rest: &str) -> Option<LinkAction> {
     let room_id = rest.trim_matches('/');
     if !valid_link_id(room_id) {
         return None;
     }
-    let harness_id = match url.query_pairs().find(|(k, _)| k == "harness") {
-        Some((_, v)) if !v.is_empty() => {
-            if !valid_link_id(&v) {
-                return None;
-            }
-            Some(v.into_owned())
-        }
-        _ => None,
-    };
+    let harness_id = optional_id(url, "harness").ok()?;
+    let daemon_id = optional_id(url, "daemon").ok()?;
     Some(LinkAction::Room {
         room_id: room_id.to_owned(),
         harness_id,
+        daemon_id,
     })
+}
+
+/// A malformed id in a link's query; the whole link is refused.
+struct InvalidId;
+
+/// A query id: `Ok(None)` for an absent or empty parameter.
+fn optional_id(url: &Url, key: &str) -> Result<Option<String>, InvalidId> {
+    match url.query_pairs().find(|(k, _)| k == key) {
+        Some((_, v)) if !v.is_empty() => {
+            if valid_link_id(&v) {
+                Ok(Some(v.into_owned()))
+            } else {
+                Err(InvalidId)
+            }
+        }
+        _ => Ok(None),
+    }
 }
 
 /// `<scheme>://open[?path=<absolute path>]`.

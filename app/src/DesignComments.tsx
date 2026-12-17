@@ -3,6 +3,7 @@
 // string here came from the page or the comment author and is rendered
 // as text.
 
+import type { RoomKey } from "./daemonKeys.ts";
 import {
 	displayState,
 	type ElementThread,
@@ -86,7 +87,7 @@ const ElementThreadItem = ({
 };
 
 export const DesignComments = ({
-	roomId,
+	room,
 	entry,
 	ready,
 	threads,
@@ -100,7 +101,7 @@ export const DesignComments = ({
 	onSubmitDraft,
 	onCancelDraft,
 }: {
-	roomId: string;
+	room: RoomKey;
 	entry: string | undefined;
 	ready: boolean;
 	threads: ElementThread[];
@@ -145,11 +146,11 @@ export const DesignComments = ({
 				selected={selected?.id === t.id}
 				busy={busy}
 				onSelect={() => onSelect(t.id)}
-				onReply={(body) => void act(() => replyToThread(roomId, t.id, body))}
-				onResolve={(r) => void act(() => resolveThread(roomId, t.id, r))}
-				onDelete={() => void act(() => deleteThread(roomId, t.id))}
-				onEditComment={(id, body) => void act(() => editComment(roomId, id, body))}
-				onDeleteComment={(id) => void act(() => deleteComment(roomId, id))}
+				onReply={(body) => void act(() => replyToThread(room, t.id, body))}
+				onResolve={(r) => void act(() => resolveThread(room, t.id, r))}
+				onDelete={() => void act(() => deleteThread(room, t.id))}
+				onEditComment={(id, body) => void act(() => editComment(room, id, body))}
+				onDeleteComment={(id) => void act(() => deleteComment(room, id))}
 			/>
 		))}
 	</div>

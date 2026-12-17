@@ -33,6 +33,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type { ILink, ILinkProvider, Terminal } from "@xterm/xterm";
+import type { RoomKey } from "./daemonKeys.ts";
 import { openInRoomDesign } from "./designOpen.ts";
 import { openInRoomFiles } from "./filesControl.ts";
 import { inRoomTarget, pathClickAction } from "./pathClick.ts";
@@ -42,7 +43,7 @@ export function pathLinkProvider(
 	term: Terminal,
 	cwd: string,
 	isMac: boolean,
-	roomId: string,
+	roomKey: RoomKey,
 ): ILinkProvider {
 	const openExternal = (path: string) => {
 		console.info("[skein] open path:", path);
@@ -60,7 +61,7 @@ export function pathLinkProvider(
 		}
 		const target = inRoomTarget(path);
 		const openIn = target === "design" ? openInRoomDesign : openInRoomFiles;
-		openIn(roomId, path)
+		openIn(roomKey, path)
 			.then((opened) => {
 				if (!opened) openExternal(path);
 			})

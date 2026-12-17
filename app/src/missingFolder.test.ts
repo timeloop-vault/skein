@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { recoveryOptions, sessionsToClearOnRepoint } from "./missingFolder.ts";
+import { harnessKeys, roomKeys } from "./testDaemon.ts";
 import type { Harness, Room } from "./types.ts";
 
 const room = (over: Partial<Room> = {}): Room => ({
 	id: "r1",
+	...roomKeys("r1"),
 	name: "room",
 	task: "task",
 	status: "idle",
@@ -16,6 +18,7 @@ const room = (over: Partial<Room> = {}): Room => ({
 
 const harness = (over: Partial<Harness> = {}): Harness => ({
 	id: "h1",
+	...harnessKeys("h1"),
 	kind: "claude",
 	name: "CC-1",
 	status: "idle",

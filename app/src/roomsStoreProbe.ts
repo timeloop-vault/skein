@@ -3,15 +3,16 @@
 // judgements are the daemon's since #842 (`Room.gate`).
 
 import { invoke } from "@tauri-apps/api/core";
+import { daemonOfHarness } from "./daemonKeys.ts";
 import { isOpencodeV2 } from "./harnessCmd.ts";
-import type { Harness, Room } from "./types.ts";
+import type { Harness, WireRoom } from "./types.ts";
 
 /** Wire shape of `db_load_rooms` (#167): the rooms that parsed plus
  *  any rows the backend quarantined instead of failing the load.
  *  `backupRooms` arrives only when the live table was empty but the
  *  skein.db.bak snapshot still holds rooms. */
 export interface DbLoadOutcome {
-	rooms: Room[];
+	rooms: WireRoom[];
 	skipped: { id: string; error: string }[];
 	backupRooms?: number;
 	/** Event seq the rooms reflect: every rooms-changed at or below it is in. */
@@ -30,21 +31,23 @@ export interface DbLoadOutcome {
 // rusqlite or fs hiccup.
 export async function stillExists(h: Harness): Promise<boolean> {
 	if (!h.sessionId) return true;
+	const daemon = daemonOfHarness(h.key);
 	try {
 		if (h.kind === "claude") {
-			return await invoke<boolean>("claude_session_exists", { id: h.sessionId });
+			return await invoke<boolean>("claude_session_exists", { daemon, id: h.sessionId });
 		}
 		if (h.kind === "opencode") {
 			// #679: a recorded-v2 harness counts an id in either opencode table
 			// (the spawn does the exact check and explains a v1-only id);
 			// everything else is probed in v1's `session`.
 			const args = isOpencodeV2(h.opencodeVersion)
-				? { id: h.sessionId, v2: true }
-				: { id: h.sessionId };
+				? { daemon, id: h.sessionId, v2: true }
+				: { daemon, id: h.sessionId };
 			return await invoke<boolean>("opencode_session_exists", args);
 		}
 		if (h.kind === "hermes") {
 			return await invoke<boolean>("hermes_session_exists", {
+				daemon,
 				id: h.sessionId,
 				profile: h.hermesProfile ?? null,
 			});

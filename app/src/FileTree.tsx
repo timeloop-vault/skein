@@ -15,11 +15,14 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { DaemonId } from "./daemonKeys.ts";
 import { joinRootRel as joinPath } from "./filesControl.ts";
 import { type DirEntryDto, visibleEntries } from "./fileTreeEntries.ts";
 import { pageGenArg } from "./pageBoot.ts";
 
 interface FileTreeProps {
+	/** The daemon whose disk `cwd` is on (#986). */
+	daemon: DaemonId;
 	cwd: string;
 	/** False while this body is hidden (inactive harness tab / room).
 	 *  Hidden trees run no watcher and fetch nothing — a user with N
@@ -57,6 +60,7 @@ const formatSize = (bytes: number): string => {
 };
 
 export const FileTree = ({
+	daemon,
 	cwd,
 	visible,
 	activePath,
@@ -80,7 +84,7 @@ export const FileTree = ({
 		const seq = ++refreshSeq.current;
 		setError(null);
 		try {
-			const list = await invoke<DirEntryDto[]>("list_dir", { path: currentDir });
+			const list = await invoke<DirEntryDto[]>("list_dir", { daemon, path: currentDir });
 			if (seq !== refreshSeq.current) return;
 			setEntries(visibleEntries(list));
 		} catch (err: unknown) {
@@ -89,7 +93,7 @@ export const FileTree = ({
 			setError(msg);
 			setEntries([]);
 		}
-	}, [currentDir]);
+	}, [daemon, currentDir]);
 
 	// Refresh when the directory changes. Fetching is skipped while
 	// hidden (navigation only happens while visible anyway; the
@@ -119,10 +123,15 @@ export const FileTree = ({
 		let watchId: string | null = null;
 		let cancelled = false;
 
-		invoke<string>("git_watch_start", { path: currentDir, onChange: channel, ...pageGenArg() })
+		invoke<string>("git_watch_start", {
+			daemon,
+			path: currentDir,
+			onChange: channel,
+			...pageGenArg(),
+		})
 			.then((id) => {
 				if (cancelled) {
-					void invoke("git_watch_stop", { id });
+					void invoke("git_watch_stop", { daemon, id });
 					return;
 				}
 				watchId = id;
@@ -135,10 +144,10 @@ export const FileTree = ({
 		return () => {
 			cancelled = true;
 			if (watchId) {
-				void invoke("git_watch_stop", { id: watchId });
+				void invoke("git_watch_stop", { daemon, id: watchId });
 			}
 		};
-	}, [currentDir, refresh, visible]);
+	}, [daemon, currentDir, refresh, visible]);
 
 	const breadcrumbSegments = useMemo(() => {
 		// Build breadcrumb pieces from `subPath`. Each segment can be

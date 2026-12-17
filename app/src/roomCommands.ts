@@ -10,12 +10,19 @@
 // the event's origin, which is informational only.
 
 import { invoke } from "@tauri-apps/api/core";
+import {
+	type DaemonId,
+	type HarnessKey,
+	type RoomKey,
+	splitHarnessKey,
+	splitRoomKey,
+} from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
-import type { Harness, RepoIdentity, Room } from "./types.ts";
+import type { RepoIdentity, Room, WireHarness, WireRoom } from "./types.ts";
 
 /** The subset of `RoomCommand` the webview sends. */
 export type RoomCommand =
-	| { type: "createRoom"; room: Room }
+	| { type: "createRoom"; room: WireRoom }
 	| { type: "renameRoom"; roomId: string; name: string }
 	| { type: "archiveRoom"; roomId: string }
 	| { type: "unarchiveRoom"; roomId: string }
@@ -36,7 +43,7 @@ export type RoomCommand =
 			/** A JSON null value removes the key. */
 			fields: Record<string, unknown>;
 	  }
-	| { type: "addHarness"; roomId: string; harness: Harness; activate: boolean }
+	| { type: "addHarness"; roomId: string; harness: WireHarness; activate: boolean }
 	| { type: "closeHarness"; roomId: string; harnessId: string }
 	| { type: "renameHarness"; roomId: string; harnessId: string; name: string }
 	| { type: "setActiveHarness"; roomId: string; harnessId: string }
@@ -84,12 +91,17 @@ function commandsClientId(): string {
 }
 
 export interface CommandDeps {
-	execute: (commands: RoomCommand[]) => Promise<RoomsExecuteOutcome>;
+	/** One call addresses one daemon (#986); ids inside the commands are bare. */
+	execute: (daemon: DaemonId, commands: RoomCommand[]) => Promise<RoomsExecuteOutcome>;
 }
 
 export const defaultCommandDeps: CommandDeps = {
-	execute: (commands) =>
-		invoke<RoomsExecuteOutcome>("rooms_execute", { clientId: commandsClientId(), commands }),
+	execute: (daemon, commands) =>
+		invoke<RoomsExecuteOutcome>("rooms_execute", {
+			clientId: commandsClientId(),
+			commands,
+			daemon,
+		}),
 };
 
 export const restartCommand = (roomId: string, harnessId: string): RoomCommand => ({
@@ -109,19 +121,24 @@ export const restartCommandsFor = (room: Room): RoomCommand[] =>
  *  without awaiting each other (release a claim, then set one). */
 let chain: Promise<unknown> = Promise.resolve();
 
-function runRoomCommands(commands: RoomCommand[], deps: CommandDeps): Promise<RoomsExecuteOutcome> {
-	return deps.execute(commands);
+function runRoomCommands(
+	daemon: DaemonId,
+	commands: RoomCommand[],
+	deps: CommandDeps,
+): Promise<RoomsExecuteOutcome> {
+	return deps.execute(daemon, commands);
 }
 
 /** Like `executeRoomCommands`, but returns the outcome (refusals included)
  *  instead of throwing on a refusal. Same serialisation. An empty
  *  batch sends nothing. */
 export function executeRoomCommandsOutcome(
+	daemon: DaemonId,
 	commands: RoomCommand[],
 	deps: CommandDeps = defaultCommandDeps,
 ): Promise<RoomsExecuteOutcome> {
 	if (commands.length === 0) return Promise.resolve({ refused: [], revisions: [] });
-	const result = chain.then(() => runRoomCommands(commands, deps));
+	const result = chain.then(() => runRoomCommands(daemon, commands, deps));
 	chain = result.catch(() => undefined);
 	return result;
 }
@@ -129,22 +146,57 @@ export function executeRoomCommandsOutcome(
 /** Executes the commands in one batch. Throws when any is refused. Serialised
  *  with every other call (see `chain`); a failed call does not affect later ones. */
 export async function executeRoomCommands(
+	daemon: DaemonId,
 	commands: RoomCommand[],
 	deps: CommandDeps = defaultCommandDeps,
 ): Promise<void> {
-	const outcome = await executeRoomCommandsOutcome(commands, deps);
+	const outcome = await executeRoomCommandsOutcome(daemon, commands, deps);
 	if (outcome.refused.length > 0) {
 		const why = outcome.refused.map((r) => `${commands[r.index]?.type ?? "?"}: ${r.reason}`);
 		throw new Error(`the daemon refused ${why.join("; ")}`);
 	}
 }
 
+/** Groups keys by their daemon, in first-seen order: a batch never mixes
+ *  daemons, so a caller with keys from several sends one call per daemon. */
+export function groupByDaemon<K>(
+	keys: readonly K[],
+	daemonOf: (key: K) => DaemonId,
+): Map<DaemonId, K[]> {
+	const groups = new Map<DaemonId, K[]>();
+	for (const key of keys) {
+		const d = daemonOf(key);
+		const g = groups.get(d);
+		if (g) g.push(key);
+		else groups.set(d, [key]);
+	}
+	return groups;
+}
+
+/** Sends `build(group)` once per daemon the room keys belong to, in order. */
+export async function executeForRooms(
+	roomKeys: readonly RoomKey[],
+	build: (roomIds: string[]) => RoomCommand[],
+	deps: CommandDeps = defaultCommandDeps,
+): Promise<void> {
+	for (const [daemon, group] of groupByDaemon(roomKeys, (k) => splitRoomKey(k).daemon)) {
+		await executeRoomCommands(daemon, build(group.map((k) => splitRoomKey(k).roomId)), deps);
+	}
+}
+
 /** Restart one harness: exactly one `restartHarness` command. */
 export const requestRestart = (
-	roomId: string,
-	harnessId: string,
+	room: RoomKey,
+	harness: HarnessKey,
 	deps: CommandDeps = defaultCommandDeps,
-): Promise<void> => executeRoomCommands([restartCommand(roomId, harnessId)], deps);
+): Promise<void> => {
+	const { daemon, roomId } = splitRoomKey(room);
+	return executeRoomCommands(
+		daemon,
+		[restartCommand(roomId, splitHarnessKey(harness).harnessId)],
+		deps,
+	);
+};
 
 /** #758: the post-exit shell. The daemon sets `launch`, clears the claim and
  *  bumps `restartGen`, so the pane remounts when the record comes back. */
@@ -176,23 +228,43 @@ export const releaseShellClaimCommand = (roomId: string, harnessId: string): Roo
 });
 
 export const requestStartShell = (
-	roomId: string,
-	harnessId: string,
+	room: RoomKey,
+	harness: HarnessKey,
 	argv: string[],
 	deps: CommandDeps = defaultCommandDeps,
-): Promise<void> => executeRoomCommands([startShellCommand(roomId, harnessId, argv)], deps);
+): Promise<void> => {
+	const { daemon, roomId } = splitRoomKey(room);
+	return executeRoomCommands(
+		daemon,
+		[startShellCommand(roomId, splitHarnessKey(harness).harnessId, argv)],
+		deps,
+	);
+};
 
 export const requestSetShellClaim = (
-	roomId: string,
-	harnessId: string,
+	room: RoomKey,
+	harness: HarnessKey,
 	sessionId: string,
 	port?: number,
 	deps: CommandDeps = defaultCommandDeps,
-): Promise<void> =>
-	executeRoomCommands([setShellClaimCommand(roomId, harnessId, sessionId, port)], deps);
+): Promise<void> => {
+	const { daemon, roomId } = splitRoomKey(room);
+	return executeRoomCommands(
+		daemon,
+		[setShellClaimCommand(roomId, splitHarnessKey(harness).harnessId, sessionId, port)],
+		deps,
+	);
+};
 
 export const requestReleaseShellClaim = (
-	roomId: string,
-	harnessId: string,
+	room: RoomKey,
+	harness: HarnessKey,
 	deps: CommandDeps = defaultCommandDeps,
-): Promise<void> => executeRoomCommands([releaseShellClaimCommand(roomId, harnessId)], deps);
+): Promise<void> => {
+	const { daemon, roomId } = splitRoomKey(room);
+	return executeRoomCommands(
+		daemon,
+		[releaseShellClaimCommand(roomId, splitHarnessKey(harness).harnessId)],
+		deps,
+	);
+};

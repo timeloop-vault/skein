@@ -14,14 +14,16 @@ import { claudeVersionStore } from "./claudeVersionStore.ts";
 import type { RenameTarget } from "./RoomStrip.tsx";
 import { goneHarnessIds, repairedActiveRoomId } from "./remoteRoomEffects.ts";
 import { forgetReported } from "./reportedSessions.ts";
+import type { LastUsedByGroup } from "./roomGroups.ts";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 import type { Room } from "./types.ts";
 
 export function useRemoteRoomRepair(
 	rooms: Room[],
 	loaded: boolean,
-	activeRoomId: string,
-	lastUsedByGroupRef: MutableRefObject<Map<string, string>>,
-	setActiveRoomId: Dispatch<SetStateAction<string>>,
+	activeRoomId: ActiveRoomKey,
+	lastUsedByGroupRef: MutableRefObject<LastUsedByGroup>,
+	setActiveRoomId: Dispatch<SetStateAction<ActiveRoomKey>>,
 	setRenaming: Dispatch<SetStateAction<RenameTarget | null>>,
 ) {
 	const prevRef = useRef<Room[] | null>(null);
@@ -39,6 +41,6 @@ export function useRemoteRoomRepair(
 		const next = repairedActiveRoomId(rooms, activeRoomId, lastUsedByGroupRef.current);
 		if (next === null) return;
 		setActiveRoomId(next);
-		setRenaming((cur) => (cur?.roomId === activeRoomId ? null : cur));
+		setRenaming((cur) => (cur?.key === activeRoomId ? null : cur));
 	}, [rooms, loaded, activeRoomId, lastUsedByGroupRef, setActiveRoomId, setRenaming]);
 }

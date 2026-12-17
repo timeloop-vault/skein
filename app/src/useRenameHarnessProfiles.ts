@@ -1,4 +1,5 @@
 import { type MutableRefObject, useEffect } from "react";
+import type { RoomKey } from "./daemonKeys.ts";
 import { onProfilesRenamed } from "./envProfileStore.ts";
 import { harnessProfileRenames } from "./envProfiles.ts";
 import { patchSequentially } from "./patchSequentially.ts";
@@ -13,12 +14,12 @@ export function useRenameHarnessProfiles(roomsRef: MutableRefObject<Room[]>) {
 	useEffect(
 		() =>
 			onProfilesRenamed((renames) => {
-				const localRevision = (roomId: string) =>
-					roomsRef.current.find((r) => r.id === roomId)?.revision;
+				const localRevision = (room: RoomKey) =>
+					roomsRef.current.find((r) => r.key === room)?.revision;
 				void patchSequentially(
 					harnessProfileRenames(roomsRef.current, renames),
-					({ roomId, harnessId, envProfile }) =>
-						patchHarness(roomId, harnessId, { envProfile }, { localRevision }),
+					({ room, harness, envProfile }) =>
+						patchHarness(room, harness, { envProfile }, { localRevision }),
 					(err) => console.warn("[skein] env profile rename patch failed:", err),
 				);
 			}),

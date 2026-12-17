@@ -3,6 +3,7 @@
 // Callers that use the new id right away (switch to it, open a file in it)
 // wait here, bounded, for the record to show up. No local echo.
 
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import type { Room } from "./types.ts";
 
 export interface WaitDeps {
@@ -21,15 +22,15 @@ const POLL_MS = 25;
 /** Resolves true once `getRooms()` holds the harness, false after `timeoutMs`. */
 export async function waitForHarness(
 	getRooms: () => Room[],
-	roomId: string,
-	harnessId: string,
+	room: RoomKey,
+	harness: HarnessKey,
 	timeoutMs: number = HARNESS_WAIT_MS,
 	deps: WaitDeps = defaultWaitDeps,
 ): Promise<boolean> {
 	const has = () =>
 		getRooms()
-			.find((r) => r.id === roomId)
-			?.harnesses.some((h) => h.id === harnessId) ?? false;
+			.find((r) => r.key === room)
+			?.harnesses.some((h) => h.key === harness) ?? false;
 	const deadline = deps.now() + timeoutMs;
 	while (!has()) {
 		if (deps.now() >= deadline) return false;

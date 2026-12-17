@@ -107,12 +107,14 @@ fn links_open_absolute_paths_and_refuse_everything_else() {
 fn room_links_carry_a_room_and_optionally_a_harness() {
     let schemes = vec!["skein-dev".to_owned()];
     let parse = |s: &str| link_action(&Url::parse(s).unwrap(), &schemes);
-    let room = |r: &str, h: Option<&str>| {
+    let room_on = |r: &str, h: Option<&str>, d: Option<&str>| {
         Some(LinkAction::Room {
             room_id: r.to_owned(),
             harness_id: h.map(str::to_owned),
+            daemon_id: d.map(str::to_owned),
         })
     };
+    let room = |r: &str, h: Option<&str>| room_on(r, h, None);
     let long_ok = "a".repeat(64);
 
     for (link, want) in [
@@ -129,6 +131,27 @@ fn room_links_carry_a_room_and_optionally_a_harness() {
         ("skein-dev:room/abc", room("abc", None)),
         ("skein-dev:///room/abc?harness=h", room("abc", Some("h"))),
         (&format!("skein-dev://room/{long_ok}"), room(&long_ok, None)),
+        // The daemon id, alone or either side of the harness.
+        (
+            "skein-dev://room/abc?daemon=d-1",
+            room_on("abc", None, Some("d-1")),
+        ),
+        ("skein-dev://room/abc?daemon=", room("abc", None)),
+        (
+            "skein-dev://room/abc?daemon=d-1&harness=h-1",
+            room_on("abc", Some("h-1"), Some("d-1")),
+        ),
+        (
+            "skein-dev://room/abc?harness=h-1&daemon=d-1",
+            room_on("abc", Some("h-1"), Some("d-1")),
+        ),
+        // A bad daemon id spoils the whole link.
+        ("skein-dev://room/abc?daemon=a%20b", None),
+        ("skein-dev://room/abc?daemon=a%2Fb&harness=h", None),
+        (
+            &format!("skein-dev://room/abc?daemon={}", "d".repeat(65)),
+            None,
+        ),
         // Bad room ids.
         ("skein-dev://room", None),
         ("skein-dev://room/", None),
@@ -165,18 +188,20 @@ fn jump_serializes_with_camel_case_ids() {
     let with = OpenTarget::Jump {
         room_id: "r".to_owned(),
         harness_id: Some("h".to_owned()),
+        daemon: Some("d".to_owned()),
     };
     assert_eq!(
         serde_json::to_value(&with).unwrap(),
-        serde_json::json!({"kind": "jump", "roomId": "r", "harnessId": "h"})
+        serde_json::json!({"kind": "jump", "roomId": "r", "harnessId": "h", "daemon": "d"})
     );
     let without = OpenTarget::Jump {
         room_id: "r".to_owned(),
         harness_id: None,
+        daemon: None,
     };
     assert_eq!(
         serde_json::to_value(&without).unwrap(),
-        serde_json::json!({"kind": "jump", "roomId": "r", "harnessId": null})
+        serde_json::json!({"kind": "jump", "roomId": "r", "harnessId": null, "daemon": null})
     );
 }
 
@@ -451,16 +476,17 @@ fn take_and_resolve_survives_a_failed_load() {
     // A room request is taken without loading rooms, and latest wins
     // across both kinds.
     set_pending(PathBuf::from("/a/path"));
-    set_pending_room("r1".to_owned(), Some("h1".to_owned()));
+    set_pending_room("r1".to_owned(), Some("h1".to_owned()), None);
     let jump = take_and_resolve(|| Err("must not load".to_owned()));
     assert_eq!(
         jump,
         Ok(Some(OpenTarget::Jump {
             room_id: "r1".to_owned(),
             harness_id: Some("h1".to_owned()),
+            daemon: None,
         }))
     );
-    set_pending_room("r2".to_owned(), None);
+    set_pending_room("r2".to_owned(), None, None);
     set_pending(PathBuf::from("/later"));
     assert_eq!(
         *PENDING.lock(),
@@ -471,6 +497,7 @@ fn take_and_resolve_survives_a_failed_load() {
     restore_pending(Pending::Room {
         room_id: "r3".to_owned(),
         harness_id: None,
+        daemon_id: None,
     });
     assert!(matches!(*PENDING.lock(), Some(Pending::Room { .. })));
 
@@ -481,14 +508,14 @@ fn take_and_resolve_survives_a_failed_load() {
     set_pending(tmp.path().to_path_buf());
     let taken = take_pending();
     assert_eq!(*PENDING.lock(), None);
-    let owned = resolve_taken(taken, || Ok(vec![room("r", &cwd, None)]));
+    let owned = resolve_taken(taken, None, || Ok(vec![room("r", &cwd, None)]));
     assert!(matches!(owned, Ok(Some(OpenTarget::Room { .. }))));
-    assert_eq!(resolve_taken(None, must_not_load), Ok(None));
+    assert_eq!(resolve_taken(None, None, must_not_load), Ok(None));
 
     // A failed fetch restores the taken request...
     set_pending(tmp.path().to_path_buf());
     let taken = take_pending();
-    let err = resolve_taken(taken, || Err("down".to_owned()));
+    let err = resolve_taken(taken, None, || Err("down".to_owned()));
     assert_eq!(err, Err("down".to_owned()));
     assert_eq!(
         *PENDING.lock(),
@@ -498,7 +525,7 @@ fn take_and_resolve_survives_a_failed_load() {
     // ...but not over a newer request that arrived during the fetch.
     let taken = take_pending();
     set_pending(PathBuf::from("/newer"));
-    let err = resolve_taken(taken, || Err("down".to_owned()));
+    let err = resolve_taken(taken, None, || Err("down".to_owned()));
     assert_eq!(err, Err("down".to_owned()));
     assert_eq!(
         *PENDING.lock(),
@@ -517,19 +544,81 @@ fn must_not_load() -> Result<Vec<Room>, String> {
 fn resolve_link_jumps_to_a_room_without_loading_rooms() {
     let schemes = vec!["skein-dev".to_owned()];
     assert_eq!(
-        resolve_link("skein-dev://room/r1", &schemes, must_not_load),
+        resolve_link("skein-dev://room/r1", &schemes, None, must_not_load),
         Ok(Some(OpenTarget::Jump {
             room_id: "r1".to_owned(),
             harness_id: None,
+            daemon: None,
         }))
     );
     assert_eq!(
-        resolve_link("skein-dev://room/r1?harness=h1", &schemes, must_not_load),
+        resolve_link(
+            "skein-dev://room/r1?harness=h1",
+            &schemes,
+            Some("local".to_owned()),
+            must_not_load
+        ),
         Ok(Some(OpenTarget::Jump {
             room_id: "r1".to_owned(),
             harness_id: Some("h1".to_owned()),
+            daemon: Some("local".to_owned()),
         }))
     );
+}
+
+#[test]
+fn a_jump_names_the_links_daemon_else_the_local_one() {
+    let schemes = vec!["skein-dev".to_owned()];
+    let local = || Some("local".to_owned());
+    let jump_daemon = |link: &str| match resolve_link(link, &schemes, local(), must_not_load) {
+        Ok(Some(OpenTarget::Jump { daemon, .. })) => Some(daemon),
+        _ => None,
+    };
+    // The link's own daemon wins, even one this app does not know.
+    assert_eq!(
+        jump_daemon("skein-dev://room/r1?daemon=other&harness=h"),
+        Some(Some("other".to_owned()))
+    );
+    assert_eq!(
+        jump_daemon("skein-dev://room/r1?harness=h&daemon=other"),
+        Some(Some("other".to_owned()))
+    );
+    // Absent or empty is the local daemon.
+    assert_eq!(
+        jump_daemon("skein-dev://room/r1"),
+        Some(Some("local".to_owned()))
+    );
+    assert_eq!(
+        jump_daemon("skein-dev://room/r1?daemon="),
+        Some(Some("local".to_owned()))
+    );
+    // Malformed is refused.
+    assert_eq!(jump_daemon("skein-dev://room/r1?daemon=a%20b"), None);
+    // Before the local daemon's first hello it is unknown.
+    assert_eq!(
+        resolve_link("skein-dev://room/r1", &schemes, None, must_not_load),
+        Ok(Some(OpenTarget::Jump {
+            room_id: "r1".to_owned(),
+            harness_id: None,
+            daemon: None,
+        }))
+    );
+}
+
+#[test]
+fn a_pending_room_jump_takes_the_links_daemon_or_the_local_one() {
+    let pending = |daemon_id: Option<&str>| Pending::Room {
+        room_id: "r".to_owned(),
+        harness_id: None,
+        daemon_id: daemon_id.map(str::to_owned),
+    };
+    let daemon_of =
+        |p: Pending| match resolve_taken(Some(p), Some("local".to_owned()), must_not_load) {
+            Ok(Some(OpenTarget::Jump { daemon, .. })) => daemon,
+            other => panic!("{other:?}"),
+        };
+    assert_eq!(daemon_of(pending(Some("d-1"))), Some("d-1".to_owned()));
+    assert_eq!(daemon_of(pending(None)), Some("local".to_owned()));
 }
 
 #[test]
@@ -543,7 +632,7 @@ fn resolve_link_ignores_what_skein_does_not_handle() {
         "skein-dev://close?path=%2Fx",
     ] {
         assert_eq!(
-            resolve_link(link, &schemes, must_not_load),
+            resolve_link(link, &schemes, None, must_not_load),
             Ok(None),
             "{link}"
         );
@@ -561,11 +650,16 @@ fn resolve_link_resolves_an_open_path_against_the_rooms() {
     let rooms = vec![room("r1", &path.to_string_lossy(), None)];
     let want = resolve(&rooms, &path);
     assert_eq!(
-        resolve_link(link.as_str(), &schemes, || Ok(rooms.clone())),
+        resolve_link(link.as_str(), &schemes, None, || Ok(rooms.clone())),
         Ok(Some(want))
     );
     assert_eq!(
-        resolve_link(link.as_str(), &schemes, || Err("db locked".to_owned())),
+        resolve_link(
+            link.as_str(),
+            &schemes,
+            None,
+            || Err("db locked".to_owned())
+        ),
         Err("db locked".to_owned())
     );
 }

@@ -3,6 +3,7 @@
 // #732). See harnessActivity.ts for the module this belongs to.
 
 import { useCallback, useSyncExternalStore } from "react";
+import type { HarnessKey } from "./daemonKeys.ts";
 import { harnessActivity } from "./harnessActivity.ts";
 import type { RoomHarnessRef } from "./harnessActivityLabels.ts";
 import { aggregateRoomStatus } from "./harnessActivityLabels.ts";
@@ -14,7 +15,7 @@ import type { Status } from "./types.ts";
 /// harness and returns its current state. Returns `null` for
 /// unknown ids (e.g. archived harnesses) so callers can fall
 /// back gracefully.
-export function useHarnessActivity(id: string | null): HarnessActivity | null {
+export function useHarnessActivity(id: HarnessKey | null): HarnessActivity | null {
 	return useSyncExternalStore(
 		(cb) => {
 			if (id === null) return () => {};
@@ -30,7 +31,7 @@ export function useHarnessActivity(id: string | null): HarnessActivity | null {
 /// to each harness in every room individually. The returned Set is
 /// referentially stable across renders that don't change membership,
 /// as `useSyncExternalStore` requires.
-export function usePermissionHarnessIds(): ReadonlySet<string> {
+export function usePermissionHarnessIds(): ReadonlySet<HarnessKey> {
 	return useSyncExternalStore(
 		(cb) => phaseMirror.subscribePermissionIds(cb),
 		() => phaseMirror.permissionIds(),
@@ -54,7 +55,7 @@ export function usePermissionHarnessIds(): ReadonlySet<string> {
 export function useRoomActivity(harnesses: readonly RoomHarnessRef[]): Status {
 	const subscribe = useCallback(
 		(cb: () => void) => {
-			const unsubs = harnesses.map((h) => harnessActivity.subscribe(h.id, cb));
+			const unsubs = harnesses.map((h) => harnessActivity.subscribe(h.key, cb));
 			return () => {
 				for (const u of unsubs) u();
 			};
@@ -62,7 +63,7 @@ export function useRoomActivity(harnesses: readonly RoomHarnessRef[]): Status {
 		[harnesses],
 	);
 	const getSnapshot = useCallback(
-		() => aggregateRoomStatus(harnesses, (id) => phaseMirror.get(id)),
+		() => aggregateRoomStatus(harnesses, (key) => phaseMirror.get(key)),
 		[harnesses],
 	);
 	return useSyncExternalStore(subscribe, getSnapshot);

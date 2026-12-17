@@ -25,6 +25,7 @@
 import type { FitAddon } from "@xterm/addon-fit";
 import type { Terminal } from "@xterm/xterm";
 import { useEffect, useRef, useState } from "react";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import type { ShellClaimSink } from "./opencodeShellClaim.ts";
 import type { FrameView } from "./terminalFrames.ts";
 import type { HarnessKind, LaunchMode } from "./types.ts";
@@ -46,9 +47,13 @@ interface LiveTerminalProps {
 	// up as a fresh `spawning → running` transition rather than a
 	// new ghost record. Epic #50.
 	harnessId: string;
+	// The same harness as a mirror key (#986).
+	harnessKey: HarnessKey;
 	// Stamped on every `harness_actions` row this harness emits
 	// (issue #80). The Live Context cards query per-room.
 	roomId: string;
+	// The same room as a key (#986).
+	roomKey: RoomKey;
 	// Used to decide whether the L2c-1 Claude JSONL adapter should
 	// attach. Only `kind === "claude"` with a non-empty `sessionId`
 	// (from chapter 5's `--session-id <uuid>` pre-allocation) gets
@@ -120,7 +125,9 @@ export const LiveTerminal = ({
 	cwd,
 	mountKey,
 	harnessId,
+	harnessKey,
 	roomId,
+	roomKey,
 	harnessKind,
 	sessionId,
 	agent,
@@ -211,7 +218,9 @@ export const LiveTerminal = ({
 		cwd,
 		mountKey,
 		harnessId,
+		harnessKey,
 		roomId,
+		roomKey,
 		harnessKind,
 		sessionId,
 		agent,
@@ -292,7 +301,7 @@ export const LiveTerminal = ({
 	}, [fontSize]);
 
 	// #41: file drop onto the pane (visible only); the overlay shows the gate answer.
-	const dropGate = useTerminalDrop(harnessId, harnessKind, visible, containerRef, termRef);
+	const dropGate = useTerminalDrop(harnessKey, harnessKind, visible, containerRef, termRef);
 
 	return (
 		<div className="sk-terminal-drop-host">

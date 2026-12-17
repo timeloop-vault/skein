@@ -4,6 +4,8 @@
 // never reaches the OS-notification path.
 
 import type { MutableRefObject } from "react";
+import type { HarnessKey, RoomKey } from "../daemonKeys.ts";
+import type { ActiveRoomKey } from "../roomKeys.ts";
 import type { NewToast } from "../toastStack.ts";
 import type { Room } from "../types.ts";
 import type { TodoScope } from "./model.ts";
@@ -13,23 +15,25 @@ export function todoAddMessage(scope: TodoScope, added: boolean): string {
 	return added ? `Added to ${list} todos` : `Already in ${list} todos`;
 }
 
-export type AddTodoWithFeedback = (scope: TodoScope, roomId: string, harnessId?: string) => void;
+export type AddTodoWithFeedback = (scope: TodoScope, room: RoomKey, harness?: HarnessKey) => void;
 
 export function makeAddTodoWithFeedback(
 	roomsRef: MutableRefObject<Room[]>,
-	add: (scope: TodoScope, roomId: string, harnessId?: string) => boolean,
+	add: (scope: TodoScope, room: RoomKey, harness?: HarnessKey) => boolean,
 	pushToast: (entry: NewToast) => void,
 ): AddTodoWithFeedback {
-	return (scope, roomId, harnessId) => {
-		const room = roomsRef.current.find((r) => r.id === roomId);
+	return (scope, roomKey, harnessKey) => {
+		const room = roomsRef.current.find((r) => r.key === roomKey);
 		if (!room) return;
-		const added = add(scope, roomId, harnessId);
+		const added = add(scope, roomKey, harnessKey);
 		const harness =
-			room.harnesses.find((h) => h.id === (harnessId ?? room.activeHarnessId)) ?? room.harnesses[0];
+			(harnessKey === undefined
+				? room.harnesses.find((h) => h.id === room.activeHarnessId)
+				: room.harnesses.find((h) => h.key === harnessKey)) ?? room.harnesses[0];
 		pushToast({
 			id: `t_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-			roomId,
-			harnessId: harness?.id ?? "",
+			room: room.key,
+			harness: harness?.key ?? null,
 			kind: harness?.kind ?? "byoh",
 			roomName: room.name,
 			harnessName: harness?.name ?? "",
@@ -43,10 +47,10 @@ export function makeAddTodoWithFeedback(
  *  harness, or room-only when it has none. */
 export function activeTodoTarget(
 	rooms: readonly Room[],
-	activeRoomId: string,
-): { roomId: string; harnessId?: string } | null {
-	const room = rooms.find((r) => r.id === activeRoomId);
+	activeRoomId: ActiveRoomKey,
+): { room: RoomKey; harness?: HarnessKey } | null {
+	const room = rooms.find((r) => r.key === activeRoomId);
 	if (!room) return null;
 	const harness = room.harnesses.find((h) => h.id === room.activeHarnessId);
-	return harness ? { roomId: room.id, harnessId: harness.id } : { roomId: room.id };
+	return harness ? { room: room.key, harness: harness.key } : { room: room.key };
 }

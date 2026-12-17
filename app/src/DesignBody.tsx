@@ -10,6 +10,7 @@ import { DesignDeviceControl } from "./DesignDeviceControl.tsx";
 import { DesignDeviceStage } from "./DesignDeviceStage.tsx";
 import { type DesignDock, DesignDockButton } from "./DesignDockButton.tsx";
 import { DesignEditPanel } from "./DesignEditPanel.tsx";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import { type DesignDevice, deviceParams } from "./designDevice.ts";
 import {
 	type Beacon,
@@ -31,8 +32,8 @@ import "./FilesBody.css";
 const READY_TIMEOUT_MS = 3000;
 
 interface DesignBodyProps {
-	harnessId: string;
-	roomId: string;
+	harnessKey: HarnessKey;
+	room: RoomKey;
 	cwd: string;
 	visible: boolean;
 	entry: string | undefined;
@@ -44,8 +45,8 @@ interface DesignBodyProps {
 }
 
 export const DesignBody = ({
-	harnessId,
-	roomId,
+	harnessKey,
+	room,
 	cwd,
 	visible,
 	entry,
@@ -54,7 +55,7 @@ export const DesignBody = ({
 	onDeviceChange,
 	dock,
 }: DesignBodyProps) => {
-	const { base, entries, error, version, retry, reload } = useDesignPreview(roomId);
+	const { base, entries, error, version, retry, reload } = useDesignPreview(room);
 	const [beacons, setBeacons] = useState<Beacon[]>([]);
 	const [ready, setReady] = useState(false);
 	const [noReady, setNoReady] = useState(false);
@@ -69,8 +70,8 @@ export const DesignBody = ({
 	}, []);
 
 	const c = useDesignComments({
-		harnessId,
-		roomId,
+		harnessKey,
+		room,
 		cwd,
 		visible,
 		entry,
@@ -80,11 +81,11 @@ export const DesignBody = ({
 		readyCount,
 	});
 	const { setDraft, setSelected, relocate, onLocated, clearPlacements } = c;
-	const edit = useDesignEdit({ roomId, cwd, entry, post });
+	const edit = useDesignEdit({ room, cwd, entry, post });
 	const { onBeacon: onEditBeacon, reset: resetEdit } = edit;
 	const { onBeacon: onControlBeacon, reset: resetControl } = useDesignControl({
-		harnessId,
-		roomId,
+		harnessKey,
+		room,
 		entry,
 		device,
 		ready,
@@ -234,7 +235,7 @@ export const DesignBody = ({
 	return (
 		<div
 			className="dp-body"
-			data-harness={harnessId}
+			data-harness={harnessKey}
 			data-visible={visible}
 			style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0 }}
 		>
@@ -329,7 +330,7 @@ export const DesignBody = ({
 					{edit.target === null &&
 						(c.draft !== null || c.threads.length > 0 || c.commentError !== null) && (
 							<DesignComments
-								roomId={roomId}
+								room={room}
 								entry={entry}
 								ready={ready}
 								threads={c.threads}

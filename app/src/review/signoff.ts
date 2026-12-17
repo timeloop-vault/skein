@@ -16,6 +16,7 @@
 // own approval stale rather than silently extending it.
 
 import { invoke } from "@tauri-apps/api/core";
+import { type RoomKey, splitRoomKey } from "../daemonKeys.ts";
 
 export interface SignoffStatus {
 	/** Approved, and HEAD is still what was approved. The only field a
@@ -43,16 +44,21 @@ export interface SignoffStatus {
 	canSignOff: boolean;
 }
 
-export const fetchSignoff = (roomId: string, cwd: string): Promise<SignoffStatus> =>
-	invoke<SignoffStatus>("review_signoff_status", { roomId, cwd });
+export const fetchSignoff = (room: RoomKey, cwd: string): Promise<SignoffStatus> =>
+	invoke<SignoffStatus>("review_signoff_status", { ...splitRoomKey(room), cwd });
 
 export const setSignoff = (
-	roomId: string,
+	room: RoomKey,
 	cwd: string,
 	approved: boolean,
 	note?: string,
 ): Promise<SignoffStatus> =>
-	invoke<SignoffStatus>("review_set_signoff", { roomId, cwd, approved, note: note ?? null });
+	invoke<SignoffStatus>("review_set_signoff", {
+		...splitRoomKey(room),
+		cwd,
+		approved,
+		note: note ?? null,
+	});
 
 // ── derived helpers ───────────────────────────────────────────────
 

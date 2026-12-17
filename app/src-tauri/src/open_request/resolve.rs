@@ -32,12 +32,15 @@ pub(crate) enum OpenTarget {
     NewRoom { folder: String },
     /// The path does not exist (or cannot be read).
     Missing { path: String },
-    /// A room link (`<scheme>://room/<roomId>`): the ids exactly as the
-    /// link carried them. Not checked against the stored rooms here - the
-    /// frontend resolves them, and handles ids that no longer exist.
+    /// A room link (`<scheme>://room/<roomId>?daemon=<daemonId>`): the ids
+    /// exactly as the link carried them. `daemon` is the link's, else the
+    /// local daemon's id (`None` before its first hello). Not checked
+    /// against the stored rooms or the known daemons here - the frontend
+    /// resolves them, and handles ids that no longer exist.
     Jump {
         room_id: String,
         harness_id: Option<String>,
+        daemon: Option<String>,
     },
 }
 

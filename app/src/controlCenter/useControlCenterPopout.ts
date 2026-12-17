@@ -8,17 +8,16 @@ import { emitTo, listen } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { availableMonitors } from "@tauri-apps/api/window";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { HarnessKey, RoomKey } from "../daemonKeys.ts";
 import type { StripSegment } from "../roomGroups.ts";
+import type { ActiveRoomKey } from "../roomKeys.ts";
 import type { VisibleTodo } from "../todos/model.ts";
 import type { TodoActions } from "../todos/useTodos.ts";
 import type { Room } from "../types.ts";
+import { parseFocus, parseTodoRef } from "./popoutPayloads.ts";
 import { loadCcPopout, saveCcPopout } from "./popoutPrefs.ts";
 import {
-	type CcFocusPayload,
 	type CcSnapshotPayload,
-	type CcTodoDonePayload,
-	type CcTodoNotePayload,
-	type CcTodoRefPayload,
 	EV_DOCK,
 	EV_FOCUS,
 	EV_READY,
@@ -48,9 +47,9 @@ async function raiseWindow(w: WebviewWindow): Promise<void> {
 export function useControlCenterPopout(
 	rooms: Room[],
 	segments: StripSegment[],
-	activeRoomId: string,
+	activeRoomKey: ActiveRoomKey,
 	/** Activate a room (and harness) the way an in-app row click does. */
-	focusRoom: (roomId: string, harnessId?: string) => void,
+	focusRoom: (room: RoomKey, harness?: HarnessKey) => void,
 	/** "Dock back" from the pop-out: show the in-app view again. */
 	onDock: () => void,
 	/** The manual todo list (#335) and its mutations. */
@@ -62,8 +61,8 @@ export function useControlCenterPopout(
 	poppedOutRef.current = poppedOut;
 
 	const { sections, now } = useControlCenterSections(rooms, segments, poppedOut);
-	const latest = useRef<CcSnapshotPayload>({ sections, activeRoomId, now, todos });
-	latest.current = { sections, activeRoomId, now, todos };
+	const latest = useRef<CcSnapshotPayload>({ sections, activeRoomKey, now, todos });
+	latest.current = { sections, activeRoomKey, now, todos };
 	const throttle = useRef<Throttled<CcSnapshotPayload> | null>(null);
 	const lastSent = useRef<{ json: string; now: number } | null>(null);
 
@@ -164,7 +163,7 @@ export function useControlCenterPopout(
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the dependencies ARE the change triggers
 	useEffect(() => {
 		throttle.current?.push(latest.current);
-	}, [sections, now, activeRoomId, todos]);
+	}, [sections, now, activeRoomKey, todos]);
 
 	// Pop-out -> main: a fresh snapshot on ready, and row clicks.
 	const focusRef = useRef(focusRoom);
@@ -182,23 +181,28 @@ export function useControlCenterPopout(
 				t.push(latest.current);
 				t.flush();
 			}),
-			listen<CcFocusPayload>(EV_FOCUS, (e) => {
-				focusRef.current(e.payload.roomId, e.payload.harnessId);
+			listen<unknown>(EV_FOCUS, (e) => {
+				const f = parseFocus(e.payload);
+				if (f === null) return;
+				focusRef.current(f.room, f.harness);
 				void invoke("window_raise_main").catch((err: unknown) => {
 					console.warn("[skein] window_raise_main failed:", err);
 				});
 			}),
-			listen<CcTodoDonePayload>(EV_TODO_DONE, (e) => {
-				const p = e.payload;
-				todoRef.current.setDone(p.scope, p.id, p.done, p.roomId);
+			listen<unknown>(EV_TODO_DONE, (e) => {
+				const p = parseTodoRef(e.payload);
+				if (p === null || typeof p.rec.done !== "boolean") return;
+				todoRef.current.setDone(p.scope, p.id, p.rec.done, p.room);
 			}),
-			listen<CcTodoNotePayload>(EV_TODO_NOTE, (e) => {
-				const p = e.payload;
-				todoRef.current.setNote(p.scope, p.id, p.note, p.roomId);
+			listen<unknown>(EV_TODO_NOTE, (e) => {
+				const p = parseTodoRef(e.payload);
+				if (p === null || typeof p.rec.note !== "string") return;
+				todoRef.current.setNote(p.scope, p.id, p.rec.note, p.room);
 			}),
-			listen<CcTodoRefPayload>(EV_TODO_REMOVE, (e) => {
-				const p = e.payload;
-				todoRef.current.remove(p.scope, p.id, p.roomId);
+			listen<unknown>(EV_TODO_REMOVE, (e) => {
+				const p = parseTodoRef(e.payload);
+				if (p === null) return;
+				todoRef.current.remove(p.scope, p.id, p.room);
 			}),
 			listen(EV_DOCK, () => {
 				dockRef.current();

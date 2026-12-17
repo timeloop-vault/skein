@@ -2,6 +2,7 @@
 // {kind, status, agent, …} the one-line popover prints. Pure DOM reads
 // plus the live harness stores; split out of statusPopover.ts (#460).
 
+import { type HarnessKey, parseHarnessKey } from "./daemonKeys.ts";
 import { activityToStatus, harnessActivity } from "./harnessActivity.ts";
 import type { VisibleReport } from "./reportedStatus/model.ts";
 import { resolveTasks, type TaskState } from "./statusPopoverTasks.ts";
@@ -12,11 +13,11 @@ import { getHarnessContextSize } from "./useHarnessContextSizes.ts";
 // chip, so the dot can borrow that chip for its kind (harness tab, feed
 // row, status-bar seg). The room tab is excluded: its dot is the room
 // *aggregate* and the chip's state comes from the store, not the dot.
-// #331: an AGGREGATE dot (room tab, group tab — carries `data-room-ids`,
+// #331: an AGGREGATE dot (room tab, group tab — carries `data-room-keys`,
 // see `StatusDot`) never goes through this one-line path at all; it
 // gets its own multi-row breakdown popover instead, built fresh from
 // `getRooms()` and kept live while shown. A harness-tab/chip dot has no
-// `data-room-ids` and is unaffected.
+// `data-room-keys` and is unaffected.
 export const ROW_SEL = ".sk-harness-tab, .lc-row, .sk-statusbar .seg";
 
 export interface Resolved {
@@ -53,7 +54,7 @@ export interface Resolved {
 	/** #368: this harness's context size in tokens, when known. */
 	contextTokens: number | null;
 	/** The live harness this resolved from, when it has one. */
-	harnessId: string | null;
+	harnessKey: HarnessKey | null;
 	/** #913: the room's reported status, set by statusPopover.ts (it has the rooms). */
 	reported: VisibleReport | null;
 }
@@ -102,16 +103,18 @@ export const resolve = (el: HTMLElement): Resolved | null => {
 			? chips?.[0]
 			: undefined;
 	if (stateChip?.dataset.harnessId) {
-		const a = harnessActivity.get(stateChip.dataset.harnessId);
+		// Every read goes by the mirror key.
+		const key = parseHarnessKey(stateChip.dataset.harnessKey ?? "");
+		const a = key ? harnessActivity.get(key) : null;
 		if (a) {
 			status = activityToStatus(a);
 			tool = a.permissionTool;
 			agentType = a.permissionAgentType;
 			question = a.question;
 		}
-		workingCount = subagents.workingCount(stateChip.dataset.harnessId);
-		tasks = resolveTasks(stateChip.dataset.harnessId);
-		contextTokens = getHarnessContextSize(stateChip.dataset.harnessId) ?? null;
+		workingCount = key ? subagents.workingCount(key) : 0;
+		tasks = key ? resolveTasks(key) : { workingCount: 0, text: null };
+		contextTokens = key ? (getHarnessContextSize(key) ?? null) : null;
 	}
 	// A lone status dot (or the mail marker) borrows its row's chip for
 	// the kind (harness tab etc.); skipped for the room dot, which is
@@ -159,7 +162,7 @@ export const resolve = (el: HTMLElement): Resolved | null => {
 				mailFrom,
 				update,
 				contextTokens,
-				harnessId: stateChip?.dataset.harnessId ?? null,
+				harnessKey: parseHarnessKey(stateChip?.dataset.harnessKey ?? ""),
 				reported: null,
 			}
 		: null;

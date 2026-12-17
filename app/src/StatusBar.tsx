@@ -3,11 +3,13 @@
 // locals they replace so the JSX body didn't need to change.
 
 import { HChip } from "./components.tsx";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import { EnvProfileChip } from "./EnvProfileChip.tsx";
 import { AgentStatusBarSeg, LiveStatusBarChip } from "./HarnessColumn.tsx";
 import { harnessActivity, statusLabel } from "./harnessActivity.ts";
 import { PlanUsageSeg } from "./PlanUsageSeg.tsx";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 import type { Harness, Room } from "./types.ts";
 import "./StatusBar.css";
 
@@ -25,13 +27,13 @@ export const StatusBar = ({
 }: {
 	activeHarness: Harness;
 	room: Room;
-	liveBranches: Record<string, string | null>;
+	liveBranches: Record<RoomKey, string | null>;
 	notifyUrgent: boolean;
 	activeRooms: Room[];
-	activeRoomId: string;
-	permissionHarnessIds: ReadonlySet<string>;
-	jumpToHarness: (roomId: string, harnessId: string) => void;
-	switchRoom: (id: string) => void;
+	activeRoomId: ActiveRoomKey;
+	permissionHarnessIds: ReadonlySet<HarnessKey>;
+	jumpToHarness: (room: RoomKey, harness: HarnessKey) => void;
+	switchRoom: (key: RoomKey) => void;
 	onSwitchEnvProfile: (name: string | null) => void;
 }) => {
 	return (
@@ -52,7 +54,7 @@ export const StatusBar = ({
 				// Prefer the live branch (updated on every watcher tick) but
 				// fall back to room.branch on first render before LiveStatus
 				// has had a chance to refresh. Issue #18.
-				const live = liveBranches[room.id];
+				const live = liveBranches[room.key];
 				const branch = live === undefined ? room.branch : (live ?? undefined);
 				if (!branch) return null;
 				const drifted = live !== undefined && live !== null && room.branch && live !== room.branch;
@@ -78,19 +80,19 @@ export const StatusBar = ({
 					// harder stop, and the room order it's found in
 					// breaks ties the same way L5d's own scan does.
 					for (const r of activeRooms) {
-						if (r.id === activeRoomId) continue;
-						const h = r.harnesses.find((hh) => permissionHarnessIds.has(hh.id));
+						if (r.key === activeRoomId) continue;
+						const h = r.harnesses.find((hh) => permissionHarnessIds.has(hh.key));
 						if (!h) continue;
 						// #298: name the subagent when the dialog belongs to
 						// one, same wording as `statusLabel` (tool omitted
 						// here, as before this change).
-						const permActivity = harnessActivity.get(h.id);
+						const permActivity = harnessActivity.get(h.key);
 						const permAgentType = permActivity?.permissionAgentType;
 						return (
 							<span
 								className="seg sk-statusbar-urgent"
 								title={`Jump to ${r.name}`}
-								onClick={() => jumpToHarness(r.id, h.id)}
+								onClick={() => jumpToHarness(r.key, h.key)}
 							>
 								<span className="dot-tiny st-permission" />
 								{r.name} · {h.name}{" "}
@@ -112,7 +114,7 @@ export const StatusBar = ({
 					// or when the surface is disabled in Settings (L5e).
 					let target: { room: Room; total: number } | null = null;
 					for (const r of activeRooms) {
-						if (r.id === activeRoomId) continue;
+						if (r.key === activeRoomId) continue;
 						const total = r.harnesses.reduce((acc, h) => acc + (h.pendingNotifications ?? 0), 0);
 						if (total === 0) continue;
 						if (!target || total > target.total) target = { room: r, total };
@@ -131,8 +133,8 @@ export const StatusBar = ({
 										.sort(
 											(a, b) => (b.pendingNotifications ?? 0) - (a.pendingNotifications ?? 0),
 										)[0] ?? target.room.harnesses[0];
-								if (winner) jumpToHarness(target.room.id, winner.id);
-								else switchRoom(target.room.id);
+								if (winner) jumpToHarness(target.room.key, winner.key);
+								else switchRoom(target.room.key);
 							}}
 						>
 							<span className="dot-tiny st-waiting" />

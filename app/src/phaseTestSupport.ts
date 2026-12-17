@@ -2,9 +2,11 @@
 // `PhaseUpdate` and apply it, the way the daemon's stream would.
 
 import type { BackgroundTaskEntry } from "./backgroundTasks.ts";
+import { type DaemonId, type HarnessKey, harnessKey, splitHarnessKey } from "./daemonKeys.ts";
 import type { ActivityPhase, HarnessActivity, TransitionSource } from "./harnessActivityTypes.ts";
 import { applyUpdate, type PhaseTransition, type PhaseUpdate } from "./phaseMirror.ts";
 import type { SubagentEntry } from "./subagents.ts";
+import { TEST_DAEMON } from "./testDaemon.ts";
 
 export type WireActivity = HarnessActivity;
 
@@ -67,9 +69,11 @@ export function transitionOf(
 	return { harnessId, from, to, source, atMs: 0, hasUserInput: false };
 }
 
-/// An update with the next global seq. `view: null` forgets the harness.
+/// An update with the next global seq, from `TEST_DAEMON` unless `over.daemon`
+/// says otherwise. `view: null` forgets the harness. `id` is the bare wire id.
 export function phaseUpdate(id: string, over: Partial<PhaseUpdate> = {}): PhaseUpdate {
 	return {
+		daemon: TEST_DAEMON,
 		seq: ++seq,
 		harnessId: id,
 		roomId: "room",
@@ -84,15 +88,22 @@ export function phaseUpdate(id: string, over: Partial<PhaseUpdate> = {}): PhaseU
 
 /// Put a harness in `phase` in the mirror, replacing its record and lists.
 export function mirrorSet(
-	id: string,
+	key: HarnessKey,
 	phase: ActivityPhase,
 	over: Partial<WireActivity> = {},
 	extra: Partial<PhaseUpdate> = {},
 ): void {
-	applyUpdate(phaseUpdate(id, { view: wireActivity(phase, over), ...extra }));
+	const { daemon, harnessId } = splitHarnessKey(key);
+	applyUpdate(phaseUpdate(harnessId, { daemon, view: wireActivity(phase, over), ...extra }));
 }
 
 /// Remove a harness from the mirror, as a daemon "forgotten" update does.
-export function mirrorForget(id: string): void {
-	applyUpdate(phaseUpdate(id, { view: null }));
+export function mirrorForget(key: HarnessKey): void {
+	const { daemon, harnessId } = splitHarnessKey(key);
+	applyUpdate(phaseUpdate(harnessId, { daemon, view: null }));
+}
+
+/// The key of bare id `id` on `TEST_DAEMON` (or `daemon`), as the mirror keys it.
+export function hk(id: string, daemon: DaemonId = TEST_DAEMON): HarnessKey {
+	return harnessKey(daemon, id);
 }

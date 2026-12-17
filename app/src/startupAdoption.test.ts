@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { roomKey } from "./daemonKeys.ts";
+import { hk } from "./phaseTestSupport.ts";
 import { adoptionDecision, startupAdoption, startupCandidate } from "./startupAdoption";
+import { TEST_DAEMON } from "./testDaemon.ts";
 
 describe("startupCandidate", () => {
 	const cases: Array<[string, string | undefined, object, string | null]> = [
@@ -35,41 +38,45 @@ describe("startupAdoption registry", () => {
 	});
 
 	it("is empty by default", () => {
-		expect(startupAdoption.pending("h")).toBeNull();
+		expect(startupAdoption.pending(hk("h"))).toBeNull();
 		expect(startupAdoption.harnessIds()).toEqual([]);
 	});
 
 	it("notes and dedupes candidates", () => {
-		startupAdoption.note("h", "r", "A", "B");
-		startupAdoption.note("h", "r", "A", "B");
-		startupAdoption.note("h", "r", "A", "C");
-		expect(startupAdoption.pending("h")).toEqual({
-			roomId: "r",
+		startupAdoption.note(hk("h"), roomKey(TEST_DAEMON, "r"), "A", "B");
+		startupAdoption.note(hk("h"), roomKey(TEST_DAEMON, "r"), "A", "B");
+		startupAdoption.note(hk("h"), roomKey(TEST_DAEMON, "r"), "A", "C");
+		expect(startupAdoption.pending(hk("h"))).toEqual({
+			room: roomKey(TEST_DAEMON, "r"),
 			bound: "A",
 			candidates: ["B", "C"],
 		});
-		expect(startupAdoption.harnessIds()).toEqual(["h"]);
+		expect(startupAdoption.harnessIds()).toEqual([hk("h")]);
 	});
 
 	it("replaces the entry when bound differs", () => {
-		startupAdoption.note("h", "r", "A", "B");
-		startupAdoption.note("h", "r", "X", "C");
-		expect(startupAdoption.pending("h")).toEqual({ roomId: "r", bound: "X", candidates: ["C"] });
+		startupAdoption.note(hk("h"), roomKey(TEST_DAEMON, "r"), "A", "B");
+		startupAdoption.note(hk("h"), roomKey(TEST_DAEMON, "r"), "X", "C");
+		expect(startupAdoption.pending(hk("h"))).toEqual({
+			room: roomKey(TEST_DAEMON, "r"),
+			bound: "X",
+			candidates: ["C"],
+		});
 	});
 
 	it("drop removes one candidate and the entry when empty", () => {
-		startupAdoption.note("h", "r", "A", "B");
-		startupAdoption.note("h", "r", "A", "C");
-		startupAdoption.drop("h", "B");
-		expect(startupAdoption.pending("h")?.candidates).toEqual(["C"]);
-		startupAdoption.drop("h", "C");
-		expect(startupAdoption.pending("h")).toBeNull();
-		startupAdoption.drop("h", "C");
+		startupAdoption.note(hk("h"), roomKey(TEST_DAEMON, "r"), "A", "B");
+		startupAdoption.note(hk("h"), roomKey(TEST_DAEMON, "r"), "A", "C");
+		startupAdoption.drop(hk("h"), "B");
+		expect(startupAdoption.pending(hk("h"))?.candidates).toEqual(["C"]);
+		startupAdoption.drop(hk("h"), "C");
+		expect(startupAdoption.pending(hk("h"))).toBeNull();
+		startupAdoption.drop(hk("h"), "C");
 	});
 
 	it("forget removes the entry", () => {
-		startupAdoption.note("h", "r", "A", "B");
-		startupAdoption.forget("h");
-		expect(startupAdoption.pending("h")).toBeNull();
+		startupAdoption.note(hk("h"), roomKey(TEST_DAEMON, "r"), "A", "B");
+		startupAdoption.forget(hk("h"));
+		expect(startupAdoption.pending(hk("h"))).toBeNull();
 	});
 });

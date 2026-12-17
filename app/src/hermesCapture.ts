@@ -10,6 +10,7 @@
 // (live, unbound harnesses) and `claimed` (ids already bound).
 
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
+import { type DaemonId, daemonOfHarness, type HarnessKey, splitHarnessKey } from "./daemonKeys.ts";
 
 interface PendingEntry {
 	cwd: string;
@@ -17,9 +18,9 @@ interface PendingEntry {
 	profile: string | null;
 }
 
-const pending = new Map<string, PendingEntry>();
+const pending = new Map<HarnessKey, PendingEntry>();
 const claimed = new Set<string>();
-const loops = new Map<string, () => void>();
+const loops = new Map<HarnessKey, () => void>();
 
 /** Record an id already bound to some harness (e.g. a resumed one). */
 export const markClaimed = (sessionId: string): void => {
@@ -29,7 +30,7 @@ export const markClaimed = (sessionId: string): void => {
 /** Stop this harness's capture loop (idempotent). Used once the hook adapter
  *  has the id from `on_session_start`: the loop must not poll on, or the Rust
  *  claim rule could hand that id to another pending harness in the same cwd. */
-export const releaseHermesCapture = (harnessId: string): void => {
+export const releaseHermesCapture = (harnessId: HarnessKey): void => {
 	loops.get(harnessId)?.();
 };
 
@@ -39,6 +40,8 @@ export type ClaimInvoke = (
 		cwd: string;
 		/** #627: the Hermes profile whose store to read; null = root. */
 		profile: string | null;
+		/** The daemon whose harnesses `pending` lists (#986); ids are its bare ids. */
+		daemon: DaemonId;
 		harnessId: string;
 		pending: { harnessId: string; spawnedAtMs: number }[];
 		claimed: string[];
@@ -47,7 +50,7 @@ export type ClaimInvoke = (
 ) => Promise<string | null>;
 
 export interface HermesCaptureParams {
-	harnessId: string;
+	harnessKey: HarnessKey;
 	cwd: string;
 	spawnedAtMs: number;
 	/** #627: the harness's Hermes profile (`-p`), null = none. */
@@ -63,28 +66,29 @@ export const hermesPollDelay = (elapsedMs: number): number => (elapsedMs < 120_0
 
 /** Start polling for this harness's session; returns an idempotent stop. */
 export const startHermesCapture = (p: HermesCaptureParams): (() => void) => {
-	const { harnessId, cwd, spawnedAtMs, onCapture } = p;
+	const { harnessKey, cwd, spawnedAtMs, onCapture } = p;
+	const { daemon, harnessId } = splitHarnessKey(harnessKey);
 	const profile = p.profile ?? null;
 	const call = p.invoke ?? (tauriInvoke as ClaimInvoke);
 	const setTimer = p.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
 	const clearTimer = p.clearTimer ?? ((h) => clearTimeout(h as ReturnType<typeof setTimeout>));
 	// A re-attach for the same harness (respawn) replaces the old loop.
-	loops.get(harnessId)?.();
+	loops.get(harnessKey)?.();
 
 	let stopped = false;
 	let timer: unknown = null;
 	const startedAt = Date.now();
-	pending.set(harnessId, { cwd, spawnedAtMs, profile });
+	pending.set(harnessKey, { cwd, spawnedAtMs, profile });
 
 	const stop = (): void => {
 		if (stopped) return;
 		stopped = true;
 		if (timer !== null) clearTimer(timer);
 		timer = null;
-		pending.delete(harnessId);
-		if (loops.get(harnessId) === stop) loops.delete(harnessId);
+		pending.delete(harnessKey);
+		if (loops.get(harnessKey) === stop) loops.delete(harnessKey);
 	};
-	loops.set(harnessId, stop);
+	loops.set(harnessKey, stop);
 
 	const schedule = (): void => {
 		if (stopped) return;
@@ -98,10 +102,17 @@ export const startHermesCapture = (p: HermesCaptureParams): (() => void) => {
 			const id = await call("hermes_claim_session", {
 				cwd,
 				profile,
+				daemon,
 				harnessId,
+				// Only this daemon's harnesses compete for a row of its own store.
 				pending: [...pending]
-					.filter(([, e]) => e.cwd === cwd && e.profile === profile)
-					.map(([hid, e]) => ({ harnessId: hid, spawnedAtMs: e.spawnedAtMs })),
+					.filter(
+						([k, e]) => daemonOfHarness(k) === daemon && e.cwd === cwd && e.profile === profile,
+					)
+					.map(([k, e]) => ({
+						harnessId: splitHarnessKey(k).harnessId,
+						spawnedAtMs: e.spawnedAtMs,
+					})),
 				claimed: [...claimed],
 				localMinusUtcMinutes: -new Date(spawnedAtMs).getTimezoneOffset(),
 			});
@@ -120,7 +131,7 @@ export const startHermesCapture = (p: HermesCaptureParams): (() => void) => {
 		schedule();
 	};
 
-	console.info(`[skein] hermes capture started for ${harnessId} in ${cwd}`);
+	console.info(`[skein] hermes capture started for ${harnessKey} in ${cwd}`);
 	schedule();
 	return stop;
 };

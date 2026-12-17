@@ -23,6 +23,8 @@
 // read as main.
 
 export interface HermesHookEvent {
+	/** The daemon that sent it (#986). */
+	daemon?: string;
 	roomId: string;
 	harnessId: string;
 	/** The raw Hermes hook name (`pre_llm_call`, `on_session_end`, …). */

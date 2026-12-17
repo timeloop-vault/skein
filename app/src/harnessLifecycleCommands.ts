@@ -2,6 +2,7 @@
 // (crates/skein-proto/src/room_commands.rs). Pure builders, plus `request*`
 // helpers that send one batch through `executeRoomCommands`.
 
+import { type HarnessKey, type RoomKey, splitHarnessKey, splitRoomKey } from "./daemonKeys.ts";
 import { type RequestedActiveHarness, requestedActive } from "./requestedActiveHarness.ts";
 import {
 	type CommandDeps,
@@ -9,11 +10,11 @@ import {
 	executeRoomCommands,
 	type RoomCommand,
 } from "./roomCommands.ts";
-import type { Harness, Room } from "./types.ts";
+import type { Room, WireHarness } from "./types.ts";
 
 export const addHarnessCommand = (
 	roomId: string,
-	harness: Harness,
+	harness: WireHarness,
 	activate: boolean,
 ): RoomCommand => ({ type: "addHarness", roomId, harness, activate });
 
@@ -44,17 +45,24 @@ export const setActiveHarnessCommand = (roomId: string, harnessId: string): Room
 });
 
 export const requestSetActiveHarness = (
-	roomId: string,
-	harnessId: string,
+	room: RoomKey,
+	harness: HarnessKey,
 	deps: CommandDeps = defaultCommandDeps,
-) => executeRoomCommands([setActiveHarnessCommand(roomId, harnessId)], deps);
+) => {
+	const { daemon, roomId } = splitRoomKey(room);
+	return executeRoomCommands(
+		daemon,
+		[setActiveHarnessCommand(roomId, splitHarnessKey(harness).harnessId)],
+		deps,
+	);
+};
 
 export interface SwitchOpts {
 	/** The requested-harness memory (default: the webview's one). */
 	memory?: RequestedActiveHarness;
 	now?: () => number;
 	/** Called after a refusal or failure, once the memory is cleared. */
-	onRefused?: (roomId: string) => void;
+	onRefused?: (room: RoomKey) => void;
 }
 
 /** The switch the views make: no write, no echo; `activeHarnessId` follows
@@ -64,47 +72,68 @@ export interface SwitchOpts {
  *  (`unknown_harness`: closing or closed) is logged, never thrown. */
 export function switchActiveHarness(
 	rooms: readonly Room[],
-	roomId: string,
-	harnessId: string,
+	roomKey: RoomKey,
+	harnessKey: HarnessKey,
 	deps: CommandDeps = defaultCommandDeps,
 	opts: SwitchOpts = {},
 ): Promise<void> {
 	const memory = opts.memory ?? requestedActive;
 	const now = opts.now ?? Date.now;
-	const room = rooms.find((r) => r.id === roomId);
-	if (room && memory.effectiveActive(room, now()) === harnessId) {
+	const room = rooms.find((r) => r.key === roomKey);
+	if (room && memory.effectiveActive(room, now()) === harnessKey) {
 		return Promise.resolve();
 	}
-	memory.note(roomId, harnessId, now());
-	return requestSetActiveHarness(roomId, harnessId, deps).catch((err: unknown) => {
-		memory.clear(roomId, harnessId);
+	memory.note(roomKey, harnessKey, now());
+	return requestSetActiveHarness(roomKey, harnessKey, deps).catch((err: unknown) => {
+		memory.clear(roomKey, harnessKey);
 		console.warn("[skein] set active harness refused:", err);
-		opts.onRefused?.(roomId);
+		opts.onRefused?.(roomKey);
 	});
 }
 
 export const requestAddHarness = (
-	roomId: string,
-	harness: Harness,
+	room: RoomKey,
+	harness: WireHarness,
 	activate: boolean,
 	deps: CommandDeps = defaultCommandDeps,
-) => executeRoomCommands([addHarnessCommand(roomId, harness, activate)], deps);
+) => {
+	const { daemon, roomId } = splitRoomKey(room);
+	return executeRoomCommands(daemon, [addHarnessCommand(roomId, harness, activate)], deps);
+};
 
 export const requestCloseHarness = (
-	roomId: string,
-	harnessId: string,
+	room: RoomKey,
+	harness: HarnessKey,
 	deps: CommandDeps = defaultCommandDeps,
-) => executeRoomCommands([closeHarnessCommand(roomId, harnessId)], deps);
+) => {
+	const { daemon, roomId } = splitRoomKey(room);
+	return executeRoomCommands(
+		daemon,
+		[closeHarnessCommand(roomId, splitHarnessKey(harness).harnessId)],
+		deps,
+	);
+};
 
 export const requestRenameHarness = (
-	roomId: string,
-	harnessId: string,
+	room: RoomKey,
+	harness: HarnessKey,
 	name: string,
 	deps: CommandDeps = defaultCommandDeps,
-) => executeRoomCommands([renameHarnessCommand(roomId, harnessId, name)], deps);
+) => {
+	const { daemon, roomId } = splitRoomKey(room);
+	return executeRoomCommands(
+		daemon,
+		[renameHarnessCommand(roomId, splitHarnessKey(harness).harnessId, name)],
+		deps,
+	);
+};
 
+/** `harnessIds` are the bare ids of the room's harnesses, in the new order. */
 export const requestReorderHarnesses = (
-	roomId: string,
+	room: RoomKey,
 	harnessIds: string[],
 	deps: CommandDeps = defaultCommandDeps,
-) => executeRoomCommands([reorderHarnessesCommand(roomId, harnessIds)], deps);
+) => {
+	const { daemon, roomId } = splitRoomKey(room);
+	return executeRoomCommands(daemon, [reorderHarnessesCommand(roomId, harnessIds)], deps);
+};

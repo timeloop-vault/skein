@@ -3,11 +3,13 @@
 // rooms/toasts reductions the badge and clear-on-view effects apply.
 // No React, no Tauri — table-testable.
 
+import { type HarnessKey, type RoomKey, splitHarnessKey } from "./daemonKeys.ts";
 import {
 	type ActivityPhase,
 	TRANSITION_SOURCE,
 	type TransitionSource,
 } from "./harnessActivityTypes.ts";
+import type { OsNotifyTarget } from "./osNotifyClick.ts";
 import type { ToastEntry } from "./toastStack.ts";
 import type { Room } from "./types.ts";
 
@@ -91,6 +93,15 @@ export function osNotificationLabel(
 			: state;
 }
 
+/** What an OS notification for `harness` of `room` carries (#986): the bare ids
+ *  and the daemon they belong to, which the click turns back into keys. */
+export function osNotifyTargetOf(
+	room: Pick<Room, "id" | "daemon">,
+	harness: HarnessKey,
+): OsNotifyTarget {
+	return { daemon: room.daemon, roomId: room.id, harnessId: splitHarnessKey(harness).harnessId };
+}
+
 export function newToastId(): string {
 	return `t_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -99,41 +110,41 @@ export function newToastId(): string {
 // #758 batch 4: the decision only; the daemon writes it and the state
 // follows `rooms-changed`.
 export interface PendingPatch {
-	roomId: string;
-	harnessId: string;
+	room: RoomKey;
+	harness: HarnessKey;
 	fields: { pendingNotifications: 0 | 1 };
 }
 
-/** The patch that moves `harnessId`'s badge to `target`, or null when the
+/** The patch that moves `harness`'s badge to `target`, or null when the
  *  current state already is there (set: already >= 1; clear: already 0/absent)
  *  or the harness is not in `rooms`. `force` skips the state check, for a
  *  clear that must follow a set the state does not show yet. */
 export function pendingPatch(
 	rooms: Room[],
-	harnessId: string,
+	harness: HarnessKey,
 	target: 0 | 1,
-	roomId?: string,
+	room?: RoomKey,
 	force = false,
 ): PendingPatch | null {
 	const owner = rooms.find((r) =>
-		roomId === undefined
-			? r.harnesses.some((h) => h.id === harnessId)
-			: r.id === roomId && r.harnesses.some((h) => h.id === harnessId),
+		room === undefined
+			? r.harnesses.some((h) => h.key === harness)
+			: r.key === room && r.harnesses.some((h) => h.key === harness),
 	);
-	const harness = owner?.harnesses.find((h) => h.id === harnessId);
-	if (!owner || !harness) return null;
-	const cur = harness.pendingNotifications ?? 0;
+	const found = owner?.harnesses.find((h) => h.key === harness);
+	if (!owner || !found) return null;
+	const cur = found.pendingNotifications ?? 0;
 	if (!force && (target === 1 ? cur >= 1 : cur === 0)) return null;
-	return { roomId: owner.id, harnessId, fields: { pendingNotifications: target } };
+	return { room: owner.key, harness, fields: { pendingNotifications: target } };
 }
 
 // Return the same array when nothing matches so we don't trigger a
 // needless re-render.
 export function dropToastsFor(
 	toasts: ToastEntry[],
-	roomId: string,
-	harnessId: string,
+	room: RoomKey,
+	harness: HarnessKey,
 ): ToastEntry[] {
-	const next = toasts.filter((t) => !(t.roomId === roomId && t.harnessId === harnessId));
+	const next = toasts.filter((t) => !(t.room === room && t.harness === harness));
 	return next.length === toasts.length ? toasts : next;
 }

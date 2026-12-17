@@ -8,6 +8,7 @@
 
 import type { ComposerDraft } from "./composerDraft.ts";
 import { checkDraft } from "./composerDraft.ts";
+import type { HarnessKey } from "./daemonKeys.ts";
 
 /// The `draft` argument of `harness_client_facts`. `reason` only when held.
 type DraftFact = { held: false } | { held: true; reason: string };
@@ -37,16 +38,16 @@ function sameFacts(a: ClientFacts, b: ClientFacts): boolean {
 /// is worth sending. `force` (a terminal registering) sends even when
 /// identical, since the daemon may have dropped what it knew with the old PTY.
 export function createFactsDiffer() {
-	const lastSent = new Map<string, ClientFacts>();
+	const lastSent = new Map<HarnessKey, ClientFacts>();
 	return {
 		/// The facts to send now, or null when identical to the last send.
-		next(harnessId: string, facts: ClientFacts, force = false): ClientFacts | null {
+		next(harnessId: HarnessKey, facts: ClientFacts, force = false): ClientFacts | null {
 			const prev = lastSent.get(harnessId);
 			if (!force && prev !== undefined && sameFacts(prev, facts)) return null;
 			lastSent.set(harnessId, facts);
 			return facts;
 		},
-		forget(harnessId: string): void {
+		forget(harnessId: HarnessKey): void {
 			lastSent.delete(harnessId);
 		},
 	};

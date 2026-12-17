@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { hk } from "./phaseTestSupport.ts";
+import { TEST_DAEMON } from "./testDaemon.ts";
 
 const invoke = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
@@ -40,19 +42,26 @@ describe("sendPrompt / deliverMailNow", () => {
 
 	it("sendPrompt invokes harness_send_prompt and maps the answer", async () => {
 		invoke.mockResolvedValue({ ok: false, code: "gate", reason: "turn running" });
-		const r = await sendPrompt("h1", "do it");
-		expect(invoke).toHaveBeenCalledWith("harness_send_prompt", { harnessId: "h1", body: "do it" });
+		const r = await sendPrompt(hk("h1"), "do it");
+		expect(invoke).toHaveBeenCalledWith("harness_send_prompt", {
+			daemon: TEST_DAEMON,
+			harnessId: "h1",
+			body: "do it",
+		});
 		expect(r).toEqual({ ok: false, reason: "turn running" });
 	});
 
 	it("sendPrompt maps a rejected invoke to a refusal", async () => {
 		invoke.mockImplementation(() => Promise.reject(new Error("no such command")));
-		expect(await sendPrompt("h1", "x")).toEqual({ ok: false, reason: "no such command" });
+		expect(await sendPrompt(hk("h1"), "x")).toEqual({ ok: false, reason: "no such command" });
 	});
 
 	it("deliverMailNow invokes mail_deliver_now", async () => {
 		invoke.mockResolvedValue({ ok: true });
-		expect(await deliverMailNow("h2")).toEqual({ ok: true });
-		expect(invoke).toHaveBeenCalledWith("mail_deliver_now", { harnessId: "h2" });
+		expect(await deliverMailNow(hk("h2"))).toEqual({ ok: true });
+		expect(invoke).toHaveBeenCalledWith("mail_deliver_now", {
+			daemon: TEST_DAEMON,
+			harnessId: "h2",
+		});
 	});
 });

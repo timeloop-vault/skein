@@ -3,6 +3,6 @@
 import { createHeldMirror } from "./mailHeldMirror.ts";
 import { mailHold } from "./mailHold.ts";
 
-export const mailHeldMirror = createHeldMirror((harnessId, held) => {
-	mailHold.set(harnessId, held);
+export const mailHeldMirror = createHeldMirror((key, held) => {
+	mailHold.set(key, held);
 });

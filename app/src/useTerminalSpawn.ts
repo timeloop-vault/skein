@@ -7,6 +7,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { useEffect } from "react";
 import { claimSettled } from "./claudeRepointPlan.ts";
+import { daemonOfHarness } from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import { defaultEnsureDeps, detachHarness, ensureRunning, type PtyEvent } from "./harnessEnsure.ts";
 import { showSessionNotice } from "./opencodeSessionNotice.ts";
@@ -48,7 +49,9 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 		cwd,
 		mountKey,
 		harnessId,
+		harnessKey,
 		roomId,
+		roomKey,
 		harnessKind,
 		sessionId,
 		agent,
@@ -91,7 +94,7 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 
 		const caps = HARNESS_KINDS[harnessKind].capabilities;
 		const linkPolicy: LinkPolicy = { mouseClicksDisabled: false };
-		const { term, fit } = createXterm(host, fontSize, caps, linkPolicy, cwd, roomId);
+		const { term, fit } = createXterm(host, fontSize, caps, linkPolicy, cwd, roomKey);
 		termRef.current = term;
 		fitRef.current = fit;
 		// #592: every xterm write goes through this gate (hidden = buffered).
@@ -101,6 +104,7 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 		// #808: the widget follows the daemon's grid; it only proposes sizes.
 		const frameView = createViewFrames({
 			term,
+			daemon: daemonOfHarness(harnessKey),
 			gate,
 			propose: () => proposeFit(term, fit),
 			ptyIdRef,
@@ -108,8 +112,8 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 			invoke,
 		});
 		frameViewRef.current = frameView;
-		const unregisterRedraw = registerRedrawTarget(harnessId, frameView);
-		const detachComposition = attachCompositionNote(term, harnessId); // #383
+		const unregisterRedraw = registerRedrawTarget(harnessKey, frameView);
+		const detachComposition = attachCompositionNote(term, harnessKey); // #383
 		// Initial focus: the `visible` effect in LiveTerminal.tsx.
 
 		// Post-exit prompt state.
@@ -120,7 +124,7 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 		// `cancelled` are read there through getters since they're
 		// plain closure locals owned by this effect.
 		const detachInteractions = attachTerminalInteractions(term, host, {
-			harnessId,
+			harnessKey,
 			imagePaste: caps.imagePaste,
 			getPhase: () => phase,
 			isCancelled: () => cancelled,
@@ -182,12 +186,12 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 
 		const startPty = async (cmdToSpawn: string[]) => {
 			if (cancelled) return;
-			shellClaim.noteSpawn(harnessId, harnessKind, cmdToSpawn[0]); // #318
+			shellClaim.noteSpawn(harnessKey, harnessKind, cmdToSpawn[0]); // #318
 			const resolved = await agentResolves({
 				agent,
 				cmdToSpawn,
 				harnessKind,
-				harnessId,
+				harnessKey,
 				cwd,
 				out: gate,
 				isCancelled: () => cancelled,
@@ -208,6 +212,7 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 				// swaps the argv itself. A failure comes back as this call's rejection.
 				const result = await ensureRunning(
 					{
+						daemon: daemonOfHarness(harnessKey),
 						roomId,
 						harnessId,
 						rows,
@@ -221,7 +226,7 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 				);
 				if (!result || cancelled) {
 					// Detach, never kill: the daemon decides when the process stops.
-					if (result) detachHarness(harnessId, result.attachId);
+					if (result) detachHarness(harnessKey, result.attachId);
 					return;
 				}
 				const { id, hermesHooks, mouseClicksDisabled } = result;
@@ -235,17 +240,17 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 					// prompt); nothing live to feed, so register no input/adapter.
 					return;
 				}
-				const applied = applyEnsureResult({ result, harnessId, spawnStartedAt });
+				const applied = applyEnsureResult({ result, harnessKey, spawnStartedAt });
 				const { sidecarGeneration: generation, port, freshProcess } = applied;
 				sidecarGeneration = generation;
 				showSessionNotice(result, freshProcess, { setHint, hintTimerRef }); // #679
 				linkPolicy.mouseClicksDisabled = mouseClicksDisabled;
 				// #238: publish this harness to the `harnessInput` seam now
 				// that its PTY is live.
-				detachInputTarget = registerInputTarget(term, harnessId, harnessKind, gate);
+				detachInputTarget = registerInputTarget(term, harnessKey, harnessKind, gate);
 				// L2c attach point — see terminalSpawnAdapters.ts.
 				const detach = attachAdapters({
-					harnessId,
+					harnessKey,
 					roomId,
 					cwd,
 					harnessKind,
@@ -269,7 +274,7 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 					stopOtherAdapter = detach;
 				shellFollow?.dispose();
 				shellFollow = followOpencodeShell(harnessKind, cmdToSpawn[0], {
-					harnessId,
+					harnessKey,
 					roomId,
 					cwd,
 					ptyIdRef,
@@ -281,7 +286,7 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 					setHint,
 					hintTimerRef,
 				});
-				dataDisposable = attachPtyInput(term, harnessId, id, attachIdRef);
+				dataDisposable = attachPtyInput(term, harnessKey, id, attachIdRef);
 				if (!resizeObserver) resizeObserver = observeResize(host, frameView);
 			} catch (err: unknown) {
 				if (cancelled) return;
@@ -289,7 +294,7 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 				phase = "exited";
 				// The daemon produced no child: tell it, so the status bar / tab
 				// dot don't sit on spawning.
-				sendPhaseInput(harnessId, { kind: "startFailed" });
+				sendPhaseInput(harnessKey, { kind: "startFailed" });
 			}
 		};
 
@@ -315,7 +320,7 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 			if (id) forgetLatency(id); // #639
 			// Detach, never kill (#731): the daemon stops a harness when its record
 			// goes away or its room is archived; a restart is the daemon's (#759).
-			if (attached) detachHarness(harnessId, attached.attachId);
+			if (attached) detachHarness(harnessKey, attached.attachId);
 			detachGate();
 			term.dispose();
 			termRef.current = null;
@@ -327,7 +332,7 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 			spawnedRef.current = null;
 			ptyIdRef.current = null;
 			liveRef.current = false;
-			forgetViewState(harnessId);
+			forgetViewState(harnessKey);
 		};
 	}, [mountKey]);
 	// #116 re-point effect: see useClaudeRepoint.ts.
@@ -337,7 +342,7 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 		runsTool,
 		claimSessionId,
 		liveRef,
-		harnessId,
+		harnessKey,
 		roomId,
 		cwd,
 		claudeAdapterRef,
