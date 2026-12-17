@@ -27,7 +27,7 @@ import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useCallback, useRef } from "react";
 import { claudeVersionStore } from "./claudeVersionStore.ts";
 import { confirmDialog } from "./confirmDialog.ts";
-import { type HarnessKey, harnessKey, type RoomKey } from "./daemonKeys.ts";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import type { DesignDevice } from "./designDevice.ts";
 import { filesRegistry } from "./filesRegistry.ts";
@@ -46,7 +46,7 @@ import type { RenameTarget } from "./RoomStrip.tsx";
 import { forgetReported } from "./reportedSessions.ts";
 import { requestedActive } from "./requestedActiveHarness.ts";
 import { requestRestart, requestStartShell } from "./roomCommands.ts";
-import type { ActiveRoomKey } from "./roomKeys.ts";
+import { type ActiveRoomKey, activeHarnessKeyOf } from "./roomKeys.ts";
 import { requestRenameRoom } from "./roomLifecycleCommands.ts";
 import { patchHarness } from "./roomPatch.ts";
 import { stillExists } from "./roomsStoreProbe.ts";
@@ -93,9 +93,8 @@ export function useHarnessActions(
 				if (rk !== activeRoomIdLive.current) return;
 				const r = roomsRef.current.find((x) => x.key === rk);
 				// `activeHarnessId` is the daemon's bare id: key it with the room's daemon.
-				if (r?.activeHarnessId) {
-					void writePending(roomsRef, harnessKey(r.daemon, r.activeHarnessId), 0, rk);
-				}
+				const shown = r ? activeHarnessKeyOf(r) : null;
+				if (shown) void writePending(roomsRef, shown, 0, rk);
 			},
 		});
 	};
@@ -170,7 +169,7 @@ export function useHarnessActions(
 		if (next) jumpToHarness(next.room, next.harness);
 	};
 
-	const closeHarness = (roomKey: RoomKey, harnessKey: HarnessKey) => {
+	const closeHarness = (roomKey: RoomKey, harness: HarnessKey) => {
 		// The daemon's CloseHarness does not refuse a room's last harness, so
 		// the guard stays here, read from live state before sending.
 		const room = roomsRef.current.find((r) => r.key === roomKey);
@@ -178,10 +177,10 @@ export function useHarnessActions(
 		const proceed = () => {
 			// #758 batch 3: the daemon closes it; the record leaves state on
 			// rooms-changed. Local forgets only once it succeeded.
-			requestCloseHarness(roomKey, harnessKey)
+			requestCloseHarness(roomKey, harness)
 				.then(() => {
-					claudeVersionStore.forget(harnessKey);
-					forgetReported(harnessKey);
+					claudeVersionStore.forget(harness);
+					forgetReported(harness);
 				})
 				.catch((err: unknown) => {
 					console.warn("[skein] close harness refused:", err);
@@ -189,7 +188,7 @@ export function useHarnessActions(
 		};
 		// #185: a files harness may hold unsaved buffers (memory-only).
 		// #242: in-app confirm, not plugin-dialog's native one.
-		const dirty = filesRegistry.dirtyNames(harnessKey);
+		const dirty = filesRegistry.dirtyNames(harness);
 		if (dirty.length > 0) {
 			void confirmDialog({
 				title: "Unsaved changes",

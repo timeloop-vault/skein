@@ -14,10 +14,10 @@
 
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useEffect } from "react";
-import { type HarnessKey, harnessKey, type RoomKey } from "./daemonKeys.ts";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import { cycleTarget, requestedActive } from "./requestedActiveHarness.ts";
 import { type LastUsedByGroup, type StripSegment, topLevelTarget } from "./roomGroups.ts";
-import type { ActiveRoomKey } from "./roomKeys.ts";
+import { type ActiveRoomKey, activeHarnessKeyOf } from "./roomKeys.ts";
 import { matchShortcut } from "./shortcuts.ts";
 import type { Room } from "./types.ts";
 import { FONT_MAX, FONT_MIN } from "./useAppSettings.ts";
@@ -97,8 +97,8 @@ export function useKeyboardShortcuts(
 					// #307: the same path as the tab ×, so the confirm prompt
 					// and the filesRegistry dirty-buffer check apply.
 					const room = activeRoomsRef.current.find((r) => r.key === active);
-					if (room?.activeHarnessId)
-						closeHarnessRef.current(room.key, harnessKey(room.daemon, room.activeHarnessId));
+					const shown = room ? activeHarnessKeyOf(room) : null;
+					if (room && shown) closeHarnessRef.current(room.key, shown);
 					break;
 				}
 				case "palette":

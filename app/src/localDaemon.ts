@@ -6,11 +6,24 @@ import { asDaemonId, type DaemonId } from "./daemonKeys.ts";
 
 export function createLocalDaemonStore() {
 	let id: DaemonId | null = null;
+	let warned = false;
 	return {
 		get: (): DaemonId | null => id,
-		/** Remember the id from a local state payload; null and later values are ignored. */
+		/**
+		 * Remember the id from a local state payload; null and later values are
+		 * ignored. A malformed id is ignored with one warning, never thrown: the
+		 * caller's connection state update must not depend on it.
+		 */
 		note(raw: string | null | undefined): void {
-			if (id === null && raw !== null && raw !== undefined) id = asDaemonId(raw);
+			if (id !== null || raw === null || raw === undefined) return;
+			try {
+				id = asDaemonId(raw);
+			} catch {
+				if (!warned) {
+					warned = true;
+					console.warn("[skein] ignoring a malformed local daemon id");
+				}
+			}
 		},
 	};
 }

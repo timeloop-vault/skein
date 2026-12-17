@@ -19,12 +19,11 @@ export type RoomsUpdater = (prev: readonly Room[]) => Room[];
 
 export interface RoomsProjection {
 	/**
-	 * Start buffering events (call before the load). With no argument it resets
-	 * every daemon and buffers everything; with one it resets that daemon only.
-	 * Clears the queue and the watermark, so calling it again is the retry of a
-	 * failed load.
+	 * Start buffering `daemon`'s events (call before its load). Resets that
+	 * daemon only: clears its queue and watermark, so calling it again is the
+	 * retry of a failed load. Other daemons' slots are untouched.
 	 */
-	begin(daemon?: DaemonId): void;
+	begin(daemon: DaemonId): void;
 	/**
 	 * `rows` as `daemon` returned them, `seq` the load's event seq. Ends that
 	 * daemon's buffering and returns a pure updater that replaces the daemon's
@@ -52,28 +51,26 @@ interface DaemonSlot {
 }
 
 export function createRoomsProjection(): RoomsProjection {
-	// A daemon with no slot has not finished a load: its events are buffered,
-	// whether or not `begin` was called for it.
+	// A slot exists from `begin` or `finish`. Events are queued only while a
+	// load is in flight (between begin and finish). An event from a daemon with
+	// no slot is dropped: any load for it is requested after its own `begin`,
+	// so the snapshot is taken after the event and covers it. Nothing is held
+	// for a daemon that never loads, so no buffer is unbounded.
 	const slots = new Map<DaemonId, DaemonSlot>();
-	const slotOf = (daemon: DaemonId): DaemonSlot => {
-		let s = slots.get(daemon);
-		if (s === undefined) {
-			s = { hydrating: true, queued: [], watermark: 0 };
-			slots.set(daemon, s);
-		}
-		return s;
-	};
 	const covered = (s: DaemonSlot, seq: number | undefined): boolean =>
 		seq !== undefined && seq > 0 && seq <= s.watermark;
 	let warned = false;
 
 	return {
 		begin(daemon) {
-			if (daemon === undefined) slots.clear();
-			else slots.set(daemon, { hydrating: true, queued: [], watermark: 0 });
+			slots.set(daemon, { hydrating: true, queued: [], watermark: 0 });
 		},
 		finish(daemon, rows, seq) {
-			const s = slotOf(daemon);
+			let s = slots.get(daemon);
+			if (s === undefined) {
+				s = { hydrating: false, queued: [], watermark: 0 };
+				slots.set(daemon, s);
+			}
 			s.watermark = seq ?? 0;
 			const changes = s.queued.filter((q) => !covered(s, q.seq)).flatMap((q) => q.changes);
 			s.queued = [];
@@ -108,7 +105,8 @@ export function createRoomsProjection(): RoomsProjection {
 				console.warn("[skein] rooms-changed with an invalid daemon id dropped");
 				return null;
 			}
-			const s = slotOf(daemon);
+			const s = slots.get(daemon);
+			if (s === undefined) return null;
 			if (s.hydrating) {
 				s.queued.push({ seq: payload.seq ?? 0, changes: payload.changes });
 				return null;

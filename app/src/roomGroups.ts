@@ -161,8 +161,8 @@ export function nextActiveAfterClose(
 			if (seg.lead && seg.lead.key !== closedKey) {
 				return seg.lead;
 			}
-			const closedKeyx = row.findIndex((r) => r.key === closedKey);
-			return row[closedKeyx - 1] ?? row[closedKeyx + 1] ?? null;
+			const closedIdx = row.findIndex((r) => r.key === closedKey);
+			return row[closedIdx - 1] ?? row[closedIdx + 1] ?? null;
 		}
 	}
 

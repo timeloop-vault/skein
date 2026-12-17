@@ -14,9 +14,11 @@ import {
 import { pollUntil, revealDecision, revealPane } from "./designReveal.ts";
 import type { ElementDescriptor } from "./elementAnchor.ts";
 import { hk } from "./phaseTestSupport.ts";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 import { TEST_DAEMON } from "./testDaemon.ts";
 
 const R = roomKey(TEST_DAEMON, "r");
+const X = roomKey(TEST_DAEMON, "x");
 
 const el: ElementDescriptor = {
 	selector: "p",
@@ -96,15 +98,15 @@ describe("invoke answer shaping", () => {
 
 describe("reveal decision and wait", () => {
 	it("switches only the room in front", () => {
-		expect(revealDecision("r", "r")).toBe("switch");
-		expect(revealDecision("x", "r")).toBe("other_room");
-		expect(revealDecision(null, "r")).toBe("other_room");
+		expect(revealDecision(R, R)).toBe("switch");
+		expect(revealDecision(X, R)).toBe("other_room");
+		expect(revealDecision(null, R)).toBe("other_room");
 	});
 	it.each([
-		["r", "r", true, "show_docked"],
-		["r", "r", false, "switch"],
-		["x", "r", true, "other_room"],
-		[null, "r", true, "other_room"],
+		[R, R, true, "show_docked"],
+		[R, R, false, "switch"],
+		[X, R, true, "other_room"],
+		[null, R, true, "other_room"],
 	] as const)("decision %s/%s docked=%s -> %s", (active, room, docked, want) => {
 		expect(revealDecision(active, room, docked)).toBe(want);
 	});
@@ -168,7 +170,7 @@ describe("reveal decision and wait", () => {
 			await revealPane(
 				{ whenVisible },
 				{
-					activeRoomId: () => "x",
+					activeRoomId: () => X,
 					switchRoom: vi.fn(),
 					switchHarness,
 					showDocked: vi.fn(),
@@ -208,7 +210,7 @@ describe("handleDesignRequest reveal", () => {
 			visible: true,
 		}),
 	});
-	const run = async (kind: string, args: object, active: string | null) => {
+	const run = async (kind: string, args: object, active: ActiveRoomKey | null) => {
 		const dispose = registerDesignPane(hk("h"), mkPane());
 		const complete = vi.fn(async () => {});
 		const switchHarness = vi.fn();
@@ -233,7 +235,7 @@ describe("handleDesignRequest reveal", () => {
 		const away = await run(
 			"design.invoke_element",
 			{ ...base, selector: "p", action: "tap", reveal: true },
-			"other",
+			X,
 		);
 		expect(away.ok.revealed).toBe(false);
 		expect(away.switchHarness).not.toHaveBeenCalled();

@@ -25,7 +25,7 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useEffect } from "react";
 import { backgroundTasks } from "./backgroundTasks.ts";
-import { type HarnessKey, harnessKey } from "./daemonKeys.ts";
+import type { HarnessKey } from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import { harnessActivity, TRANSITION_SOURCE } from "./harnessActivity.ts";
 import { waitingNote } from "./harnessActivityLabels.ts";
@@ -38,7 +38,7 @@ import {
 	toastState,
 } from "./harnessNotifyLogic.ts";
 import { BADGE_COALESCE_MS, enqueueOsNotification } from "./notifications.tsx";
-import type { ActiveRoomKey } from "./roomKeys.ts";
+import { type ActiveRoomKey, activeHarnessKeyOf } from "./roomKeys.ts";
 import { appendToast, type NewToast, type ToastEntry } from "./toastStack.ts";
 import type { Room } from "./types.ts";
 import type { NotificationPermission } from "./useWindowFocusPermission.ts";
@@ -88,9 +88,7 @@ export function useTransitionNotifications(
 			// `→ waiting` and `→ permission` are both unconditional.
 			if (!cls.becameWaiting && !cls.becamePermission && !a.hasUserInput) return;
 			const activeRoom = roomsRef.current.find((r) => r.key === activeRoomIdRef.current);
-			const isViewedHarness = Boolean(
-				activeRoom && harnessKey(activeRoom.daemon, activeRoom.activeHarnessId) === key,
-			);
+			const isViewedHarness = Boolean(activeRoom && activeHarnessKeyOf(activeRoom) === key);
 			const isWindowFocused = windowFocusedRef.current;
 			const owningRoom = roomsRef.current.find((r) => r.harnesses.some((h) => h.key === key));
 			// #127: shells aren't agents — an idle/exited shell is just a

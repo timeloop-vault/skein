@@ -97,17 +97,17 @@ export function useRoomStripNav(
 	};
 
 	const reorderHarness = (
-		roomKey: string,
+		room: RoomKey,
 		fromId: string,
 		targetId: string,
 		side: "before" | "after",
 	) => {
 		// #758 batch 3: the daemon owns the order; no local write.
-		const room = roomsRef.current.find((r) => r.key === roomKey);
-		if (!room) return;
-		const ids = reorderedHarnessIds(room.harnesses, fromId, targetId, side);
+		const found = roomsRef.current.find((r) => r.key === room);
+		if (!found) return;
+		const ids = reorderedHarnessIds(found.harnesses, fromId, targetId, side);
 		if (!ids) return;
-		requestReorderHarnesses(room.key, ids).catch((err) => {
+		requestReorderHarnesses(found.key, ids).catch((err) => {
 			console.warn("[skein] reorder harnesses refused:", err);
 		});
 	};

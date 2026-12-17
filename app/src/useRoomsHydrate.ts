@@ -11,6 +11,7 @@ import {
 	useCallback,
 	useEffect,
 } from "react";
+import type { DaemonId } from "./daemonKeys.ts";
 import { hydrateFailure } from "./hydrateFailure.ts";
 import { pickBootRoom } from "./lastActiveRoom.ts";
 import { loadLastActiveRoom } from "./prefs.ts";
@@ -46,12 +47,31 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 	// #758 batch 5: rooms state = the load + the daemon's change events.
 	const { beginHydrate, finishHydrate, flushRoomsSave } = useRoomsProjection({ setRooms });
 	const hydrateRooms = useCallback(() => {
-		// Buffer room events until the rooms are installed; finishHydrate
-		// replays the ones the load does not already cover.
-		beginHydrate();
-		// No `daemon` argument: none means the local daemon (#985).
-		invoke<DbLoadOutcome>("db_load_rooms")
-			.then(async (outcome) => ({ outcome, localId: await resolveLocalDaemonId() }))
+		// The local id first, then begin, then the load: events are queued only
+		// from `begin` on, and the snapshot is taken after it, so it covers
+		// anything that arrived earlier (which the projection dropped).
+		// Failure UX as before #986: with no id the load is still called, so a
+		// daemon that is down fails with the same message and retry card.
+		const loadWithId = async (): Promise<{ outcome: DbLoadOutcome; localId: DaemonId }> => {
+			let localId: DaemonId | null = null;
+			try {
+				localId = await resolveLocalDaemonId();
+			} catch (err) {
+				console.warn("[skein] local daemon id not resolved before the load:", err);
+			}
+			if (localId !== null) beginHydrate(localId);
+			// No `daemon` argument: none means the local daemon (#985).
+			const outcome = await invoke<DbLoadOutcome>("db_load_rooms");
+			if (localId === null) {
+				// The load worked without an id; ask once more, never install
+				// rooms without one (resolve throws a clear message).
+				localId = await resolveLocalDaemonId();
+				beginHydrate(localId);
+				return { outcome: await invoke<DbLoadOutcome>("db_load_rooms"), localId };
+			}
+			return { outcome, localId };
+		};
+		loadWithId()
 			.then(({ outcome: { rooms: rows, skipped, backupRooms, seq }, localId }) => {
 				hydratedOnceRef.current = true;
 				// Clear any failure from a concurrent sibling call —

@@ -1,9 +1,9 @@
 import { type MouseEvent as ReactMouseEvent, useMemo } from "react";
 import { ContextMark } from "./ContextMarks.tsx";
 import { contextHarnessRefs } from "./contextHarnessIds.ts";
-import { harnessKey } from "./daemonKeys.ts";
 import type { DragProps } from "./dragProps.ts";
 import { HChip, StatusDot } from "./HChip.tsx";
+import { activeHarnessKeyOf } from "./roomKeys.ts";
 import { TabNameInput } from "./TabNameInput.tsx";
 import { useTodoMenu } from "./todos/TodoMenuProvider.tsx";
 import type { Room } from "./types.ts";
@@ -60,11 +60,7 @@ export const RoomTab = ({
 					e.target instanceof HTMLTextAreaElement
 				)
 					return;
-				openTodoMenu(
-					e,
-					r.key,
-					r.activeHarnessId ? harnessKey(r.daemon, r.activeHarnessId) : undefined,
-				);
+				openTodoMenu(e, r.key, activeHarnessKeyOf(r) ?? undefined);
 			}}
 			onClick={() => {
 				// #271: a real drag's pointerup is followed by a click on the

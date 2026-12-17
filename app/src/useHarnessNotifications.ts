@@ -13,7 +13,7 @@
 
 import type { MutableRefObject } from "react";
 import { useEffect, useRef, useState } from "react";
-import { type HarnessKey, harnessKey, type RoomKey } from "./daemonKeys.ts";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import { dropToastsFor } from "./harnessNotifyLogic.ts";
 import {
 	recheckDelay,
@@ -22,7 +22,7 @@ import {
 	shouldClearDisplayedBadge,
 	shouldClearOnRecheck,
 } from "./requestedActiveHarness.ts";
-import type { ActiveRoomKey } from "./roomKeys.ts";
+import { type ActiveRoomKey, activeHarnessKeyOf } from "./roomKeys.ts";
 import { appendToast, type NewToast, type ToastEntry } from "./toastStack.ts";
 import type { Room } from "./types.ts";
 import { useApiErrorToasts } from "./useApiErrorToasts.ts";
@@ -166,8 +166,8 @@ export function useHarnessNotifications(
 				),
 				() => {
 					const r = roomsRef.current.find((x) => x.key === activeRoomId);
-					if (!r?.activeHarnessId) return;
-					const shown = harnessKey(r.daemon, r.activeHarnessId);
+					const shown = r ? activeHarnessKeyOf(r) : null;
+					if (!r || !shown) return;
 					const stillActive = activeRoomIdRef.current === activeRoomId;
 					const pend = requestedActive.pending(r, Date.now());
 					if (!shouldClearOnRecheck(stillActive, pend, shown)) return;

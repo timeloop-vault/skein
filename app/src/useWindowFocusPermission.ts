@@ -13,9 +13,8 @@ import {
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { MutableRefObject } from "react";
 import { useEffect } from "react";
-import { harnessKey } from "./daemonKeys.ts";
 import { requestedActive, shouldClearDisplayedBadge } from "./requestedActiveHarness.ts";
-import type { ActiveRoomKey } from "./roomKeys.ts";
+import { type ActiveRoomKey, activeHarnessKeyOf } from "./roomKeys.ts";
 import type { Room } from "./types.ts";
 import { writePending } from "./viewFieldWrites.ts";
 
@@ -41,8 +40,8 @@ export function useWindowFocusPermission(
 		const clearDisplayedHarnessPending = () => {
 			const room = roomsRef.current.find((r) => r.key === activeRoomIdRef.current);
 			if (!room) return;
-			if (!room.activeHarnessId) return;
-			const displayedH = harnessKey(room.daemon, room.activeHarnessId);
+			const displayedH = activeHarnessKeyOf(room);
+			if (!displayedH) return;
 			// Same rule as the on-view effect: mid-jump the displayed harness is unseen.
 			const req = requestedActive.pending(room, Date.now());
 			// A skip here needs no re-check of its own: the on-view effect in

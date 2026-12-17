@@ -26,9 +26,9 @@ export function useRoomsProjection(d: RoomsProjectionDeps) {
 	const projRef = useRef<RoomsProjection | null>(null);
 	if (projRef.current === null) projRef.current = createRoomsProjection();
 
-	/** Buffer every daemon's events from before the load until finishHydrate. */
-	const beginHydrate = useCallback(() => {
-		projRef.current?.begin();
+	/** Buffer `daemon`'s events from here until its finishHydrate. */
+	const beginHydrate = useCallback((daemon: DaemonId) => {
+		projRef.current?.begin(daemon);
 	}, []);
 
 	/**

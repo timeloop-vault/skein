@@ -18,11 +18,12 @@ import { buildSettingsProps } from "./buildSettingsProps.ts";
 import type { PaletteItem } from "./CommandPalette.tsx";
 import { StatusDot } from "./components.tsx";
 import { ControlCenter } from "./controlCenter/ControlCenter.tsx";
-import { harnessKey, type RoomKey } from "./daemonKeys.ts";
+import type { RoomKey } from "./daemonKeys.ts";
 import { usePermissionHarnessIds } from "./harnessActivity.ts";
 import { buildPaletteItems } from "./paletteItems.ts";
 import { RoomTabStrip } from "./RoomTabStrip.tsx";
 import { RoomWorkspace } from "./RoomWorkspace.tsx";
+import { activeHarnessKeyOf } from "./roomKeys.ts";
 import { StatusBar } from "./StatusBar.tsx";
 import { TodoMenuProvider } from "./todos/TodoMenuProvider.tsx";
 import { useTodoWiring } from "./todos/useTodoWiring.ts";
@@ -177,9 +178,7 @@ export default function App() {
 	// and session-start listeners, transition logging) — see
 	// useHarnessNotifications.ts. `displayedHarness` is the (active room,
 	// active harness) tuple its clear-pending-on-view effect watches.
-	const displayedHarness = room?.activeHarnessId
-		? harnessKey(room.daemon, room.activeHarnessId)
-		: null;
+	const displayedHarness = room ? activeHarnessKeyOf(room) : null;
 	const { toasts, dismissToast, jumpToToast, pushToast } = useHarnessNotifications(
 		roomsRef,
 		activeRoomIdRef,

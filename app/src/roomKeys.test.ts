@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { harnessKey, roomKey } from "./daemonKeys.ts";
-import { toClientRoom, toWireHarness, toWireRoom } from "./roomKeys.ts";
+import { activeHarnessKeyOf, toClientRoom, toWireHarness, toWireRoom } from "./roomKeys.ts";
 import { TEST_DAEMON } from "./testDaemon.ts";
 import type { WireRoom } from "./types.ts";
 
@@ -36,5 +36,17 @@ describe("room key converters", () => {
 	it("toWireHarness drops only the key", () => {
 		const h = toClientRoom(TEST_DAEMON, wire).harnesses[0];
 		expect(h && toWireHarness(h)).toEqual(wire.harnesses[0]);
+	});
+});
+
+describe("activeHarnessKeyOf", () => {
+	it("keys the active harness with the room's daemon", () => {
+		expect(activeHarnessKeyOf({ daemon: TEST_DAEMON, activeHarnessId: "h1" })).toBe(
+			harnessKey(TEST_DAEMON, "h1"),
+		);
+	});
+
+	it("is null for a room with no harnesses instead of throwing", () => {
+		expect(activeHarnessKeyOf({ daemon: TEST_DAEMON, activeHarnessId: "" })).toBeNull();
 	});
 });

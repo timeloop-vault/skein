@@ -5,7 +5,7 @@
 //
 // Pure: no React, no Tauri.
 
-import { type DaemonId, harnessKey, type RoomKey, roomKey } from "./daemonKeys.ts";
+import { type DaemonId, type HarnessKey, harnessKey, type RoomKey, roomKey } from "./daemonKeys.ts";
 import type { Harness, Room, WireHarness, WireRoom } from "./types.ts";
 
 export function toClientHarness(daemon: DaemonId, wire: WireHarness): Harness {
@@ -29,6 +29,15 @@ export function toWireHarness(harness: Harness): WireHarness {
 export function toWireRoom(room: Room): WireRoom {
 	const { key: _key, daemon: _daemon, harnesses, ...rest } = room;
 	return { ...rest, harnesses: harnesses.map(toWireHarness) };
+}
+
+/** The room's active harness as a key, or null when it has none: a room with no
+ *  harnesses keeps `activeHarnessId === ""`, and `harnessKey` throws on that. */
+export function activeHarnessKeyOf(room: {
+	daemon: DaemonId;
+	activeHarnessId: string;
+}): HarnessKey | null {
+	return room.activeHarnessId === "" ? null : harnessKey(room.daemon, room.activeHarnessId);
 }
 
 /** The active room: a key, or "" before any room is chosen (boot, none left). */

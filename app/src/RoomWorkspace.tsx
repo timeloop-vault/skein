@@ -99,7 +99,7 @@ const useRoomHandlers = (p: RoomWorkspaceProps): RoomHandlers => {
 				publishDesignFocus({ roomId: room, harnessId: harness, entry, threadId });
 			},
 			dragStart: (e, room, harnessId) =>
-				latest.current.drag.startDrag(e, { kind: "harness", roomId: room, id: harnessId }),
+				latest.current.drag.startDrag(e, { kind: "harness", room, id: harnessId }),
 			dragMove: (e) => latest.current.drag.dragHandlers.onPointerMove(e),
 			dragUp: (e) => latest.current.drag.dragHandlers.onPointerUp(e),
 			dragCancel: (e) => latest.current.drag.dragHandlers.onPointerCancel(e),
@@ -127,9 +127,9 @@ export const RoomWorkspace = (p: RoomWorkspaceProps) => {
 			minFirst={320}
 			minSecond={320}
 			first={p.activeRooms.map((r) => {
-				const dragHere = drag?.kind === "harness" && drag.roomId === r.key ? drag : null;
+				const dragHere = drag?.kind === "harness" && drag.room === r.key ? drag : null;
 				const dropHere =
-					dropTarget?.kind === "harness" && dropTarget.roomId === r.key ? dropTarget : null;
+					dropTarget?.kind === "harness" && dropTarget.room === r.key ? dropTarget : null;
 				return (
 					<div
 						key={r.key}

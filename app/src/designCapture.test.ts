@@ -12,9 +12,11 @@ import {
 } from "./designCapture.ts";
 import { type DesignPaneApi, registerDesignPane } from "./designControl.ts";
 import { hk } from "./phaseTestSupport.ts";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 import { TEST_DAEMON } from "./testDaemon.ts";
 
 const R = roomKey(TEST_DAEMON, "r");
+const X = roomKey(TEST_DAEMON, "x");
 
 const rect = { x: 10, y: 20, width: 300, height: 600 };
 const raw = (o: Partial<PaneCaptureRaw> = {}): PaneCaptureRaw => ({
@@ -50,24 +52,24 @@ describe("intersectClips", () => {
 
 describe("notVisibleReason", () => {
 	it("is null only when everything lines up", () => {
-		expect(notVisibleReason("r", "r", raw())).toBeNull();
+		expect(notVisibleReason(R, R, raw())).toBeNull();
 	});
 	it.each([
-		["other room wins", "x", raw({ visible: false }), "other_room"],
+		["other room wins", X, raw({ visible: false }), "other_room"],
 		["no active room", null, raw(), "other_room"],
-		["tab not shown", "r", raw({ visible: false }), "hidden_tab"],
-		["visibility hidden", "r", raw({ cssHidden: true }), "hidden_tab"],
-		["not laid out", "r", raw({ laidOut: false }), "not_laid_out"],
-		["zero rect", "r", raw({ rect: { ...rect, width: 0 } }), "not_laid_out"],
-		["no rect", "r", raw({ rect: null }), "not_laid_out"],
+		["tab not shown", R, raw({ visible: false }), "hidden_tab"],
+		["visibility hidden", R, raw({ cssHidden: true }), "hidden_tab"],
+		["not laid out", R, raw({ laidOut: false }), "not_laid_out"],
+		["zero rect", R, raw({ rect: { ...rect, width: 0 } }), "not_laid_out"],
+		["no rect", R, raw({ rect: null }), "not_laid_out"],
 	] as const)("%s -> %s", (_n, active, r, want) => {
-		expect(notVisibleReason(active, "r", r)).toBe(want);
+		expect(notVisibleReason(active, R, r)).toBe(want);
 	});
 });
 
 describe("captureTargetResult", () => {
 	it("reports rect, dpr and entry when painted", () => {
-		expect(captureTargetResult("r", "r", raw(), "a.html")).toEqual({
+		expect(captureTargetResult(R, R, raw(), "a.html")).toEqual({
 			visible: true,
 			rect,
 			devicePixelRatio: 2,
@@ -75,7 +77,7 @@ describe("captureTargetResult", () => {
 		});
 	});
 	it("reports a reason and no rect otherwise", () => {
-		const r = captureTargetResult("x", "r", raw(), "a.html");
+		const r = captureTargetResult(X, R, raw(), "a.html");
 		expect(r).toEqual({ visible: false, devicePixelRatio: 2, reason: "other_room" });
 	});
 });
@@ -91,12 +93,12 @@ describe("parseHarnessIdArgs", () => {
 
 describe("showPaneDecision", () => {
 	it.each([
-		["r", "r", false, true, "already", false, null],
-		["r", "r", false, false, "switch", false, "switch"],
-		["r", "r", true, false, "show_docked", false, "show_docked"],
-		["x", "r", false, false, "room", true, "switch"],
-		["x", "r", true, false, "room", true, "show_docked"],
-		[null, "r", false, false, "room", true, "switch"],
+		[R, R, false, true, "already", false, null],
+		[R, R, false, false, "switch", false, "switch"],
+		[R, R, true, false, "show_docked", false, "show_docked"],
+		[X, R, false, false, "room", true, "switch"],
+		[X, R, true, false, "room", true, "show_docked"],
+		[null, R, false, false, "room", true, "switch"],
 	] as const)("%s/%s docked=%s visible=%s -> %s", (active, room, docked, vis, how, sw, h) => {
 		expect(showPaneDecision(active, room, docked, vis)).toEqual({
 			how,
@@ -107,7 +109,7 @@ describe("showPaneDecision", () => {
 });
 
 describe("showDesignPane", () => {
-	const mk = (active: string | null, docked: boolean) => ({
+	const mk = (active: ActiveRoomKey | null, docked: boolean) => ({
 		activeRoomId: () => active,
 		switchRoom: vi.fn(),
 		switchHarness: vi.fn(),
@@ -115,7 +117,7 @@ describe("showDesignPane", () => {
 		showDocked: vi.fn(),
 	});
 	it("switches room, then the harness, and reports shown", async () => {
-		const a = mk("x", false);
+		const a = mk(X, false);
 		const out = await showDesignPane({ roomId: R, whenVisible: async () => true }, a, hk("h"));
 		expect(out).toEqual({ shown: true, switchedRoom: true, revealed: "room" });
 		expect(a.switchRoom).toHaveBeenCalledWith(R);
@@ -171,7 +173,12 @@ describe("handleDesignRequest capture / show", () => {
 			throw new Error("unused");
 		},
 	});
-	const run = async (kind: string, args: object, mounted: boolean, active: string | null) => {
+	const run = async (
+		kind: string,
+		args: object,
+		mounted: boolean,
+		active: ActiveRoomKey | null,
+	) => {
 		const dispose = mounted ? registerDesignPane(hk("h"), pane()) : () => {};
 		const complete = vi.fn(async () => {});
 		await handleDesignRequest(TEST_DAEMON, kind, "id", args, [], vi.fn(), vi.fn(), complete, {
@@ -187,7 +194,7 @@ describe("handleDesignRequest capture / show", () => {
 	it("capture_target answers visible, other_room and no_pane", async () => {
 		const ok = (await run("design.capture_target", { harnessId: "h" }, true, R))[1];
 		expect(ok).toMatchObject({ visible: true, rect, entry: "a.html" });
-		const away = (await run("design.capture_target", { harnessId: "h" }, true, "x"))[1];
+		const away = (await run("design.capture_target", { harnessId: "h" }, true, X))[1];
 		expect(away).toMatchObject({ visible: false, reason: "other_room" });
 		const none = (await run("design.capture_target", { harnessId: "h" }, false, R))[1];
 		expect(none).toMatchObject({ visible: false, reason: "no_pane" });

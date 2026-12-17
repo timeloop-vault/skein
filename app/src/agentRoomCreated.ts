@@ -64,7 +64,7 @@ export function agentRoomCreatedToast(p: AgentRoomCreated, id: string): NewToast
 	return {
 		id,
 		room: p.daemon === null || p.roomId === "" ? null : roomKey(p.daemon, p.roomId),
-		harness: p.daemon === null ? null : harnessKey(p.daemon, p.harnessId),
+		harness: p.daemon === null || p.harnessId === "" ? null : harnessKey(p.daemon, p.harnessId),
 		kind: p.kind,
 		roomName: p.roomName,
 		harnessName: p.harnessName,

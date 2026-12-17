@@ -145,6 +145,19 @@ fn room_links_carry_a_room_and_optionally_a_harness() {
             "skein-dev://room/abc?harness=h-1&daemon=d-1",
             room_on("abc", Some("h-1"), Some("d-1")),
         ),
+        // The first `daemon` wins, as with `harness`, even when it is empty.
+        (
+            "skein-dev://room/abc?daemon=d-1&daemon=d-2",
+            room_on("abc", None, Some("d-1")),
+        ),
+        ("skein-dev://room/abc?daemon=&daemon=d-2", room("abc", None)),
+        // A daemon id of exactly 64 valid characters is accepted.
+        (
+            &format!("skein-dev://room/abc?daemon={long_ok}"),
+            room_on("abc", None, Some(&long_ok)),
+        ),
+        // An empty daemon does not save a malformed harness.
+        ("skein-dev://room/abc?daemon=&harness=a%20b", None),
         // A bad daemon id spoils the whole link.
         ("skein-dev://room/abc?daemon=a%20b", None),
         ("skein-dev://room/abc?daemon=a%2Fb&harness=h", None),

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { asDaemonId, roomKey } from "./daemonKeys.ts";
 import {
 	cancel,
 	DRAG_THRESHOLD_PX,
@@ -13,6 +14,9 @@ import {
 	type TabDragState,
 } from "./tabDrag.ts";
 
+const R1 = roomKey(asDaemonId("d"), "r1");
+const R2 = roomKey(asDaemonId("d"), "r2");
+
 // Pure state-machine tests — no DOM, no React. `move`'s `hit` is built by
 // hand to stand in for whatever `elementFromPoint` + `closest()` would
 // have found in the browser. `order` stands in for the same-kind sibling
@@ -20,9 +24,9 @@ import {
 // strip (same room, for a harness drag), left to right.
 
 const roomHit = (id: string, side: "before" | "after"): TabDragHit => ({ kind: "room", id, side });
-const harnessHit = (roomId: string, id: string, side: "before" | "after"): TabDragHit => ({
+const harnessHit = (room: typeof R1, id: string, side: "before" | "after"): TabDragHit => ({
 	kind: "harness",
-	roomId,
+	room,
 	id,
 	side,
 });
@@ -59,21 +63,21 @@ describe("tabDrag", () => {
 	it("reorders a harness within the same room", () => {
 		// Same non-adjacency note as the room case above — h1 is already
 		// immediately before h2, so this targets h3 instead.
-		let state = press({ kind: "harness", roomId: "r1", id: "h1" }, 1, 0, 0, ["h1", "h2", "h3"]);
-		state = move(state, 1, 50, 0, harnessHit("r1", "h3", "before"));
+		let state = press({ kind: "harness", room: R1, id: "h1" }, 1, 0, 0, ["h1", "h2", "h3"]);
+		state = move(state, 1, 50, 0, harnessHit(R1, "h3", "before"));
 		expect(state.status).toBe("dragging");
 		if (state.status === "dragging") expect(state.refused).toBe(false);
 		const { reorder } = release(state);
 		expect(reorder).toEqual({
-			info: { kind: "harness", roomId: "r1", id: "h1" },
+			info: { kind: "harness", room: R1, id: "h1" },
 			targetId: "h3",
 			side: "before",
 		});
 	});
 
 	it("refuses a cross-room harness target and yields no reorder on release", () => {
-		let state = press({ kind: "harness", roomId: "r1", id: "h1" }, 1, 0, 0, ["h1", "h2"]);
-		state = move(state, 1, 50, 0, harnessHit("r2", "h9", "after"));
+		let state = press({ kind: "harness", room: R1, id: "h1" }, 1, 0, 0, ["h1", "h2"]);
+		state = move(state, 1, 50, 0, harnessHit(R2, "h9", "after"));
 		expect(state.status).toBe("dragging");
 		if (state.status === "dragging") {
 			expect(state.refused).toBe(true);
@@ -86,7 +90,7 @@ describe("tabDrag", () => {
 
 	it("ignores a cross-kind hit (room drag over a harness tab) without refusing", () => {
 		let state = press({ kind: "room", id: "r1" }, 1, 0, 0, ["r1"]);
-		state = move(state, 1, 50, 0, harnessHit("r1", "h1", "after"));
+		state = move(state, 1, 50, 0, harnessHit(R1, "h1", "after"));
 		expect(state.status).toBe("dragging");
 		if (state.status === "dragging") {
 			expect(state.target).toBeNull();
@@ -95,7 +99,7 @@ describe("tabDrag", () => {
 	});
 
 	it("ignores a cross-kind hit (harness drag over a room tab) without refusing", () => {
-		let state = press({ kind: "harness", roomId: "r1", id: "h1" }, 1, 0, 0, ["h1"]);
+		let state = press({ kind: "harness", room: R1, id: "h1" }, 1, 0, 0, ["h1"]);
 		state = move(state, 1, 50, 0, roomHit("r1", "before"));
 		expect(state.status).toBe("dragging");
 		if (state.status === "dragging") {
@@ -188,8 +192,8 @@ describe("tabDrag — no-op gaps (#271)", () => {
 	});
 
 	it("a same-room harness no-op suppresses the indicator too", () => {
-		let state = press({ kind: "harness", roomId: "r1", id: "h1" }, 1, 0, 0, ["h1", "h2"]);
-		state = move(state, 1, 50, 0, harnessHit("r1", "h1", "after"));
+		let state = press({ kind: "harness", room: R1, id: "h1" }, 1, 0, 0, ["h1", "h2"]);
+		state = move(state, 1, 50, 0, harnessHit(R1, "h1", "after"));
 		expect(state.status).toBe("dragging");
 		if (state.status === "dragging") {
 			expect(state.target).toBeNull();

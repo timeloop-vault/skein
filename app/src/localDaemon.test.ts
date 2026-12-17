@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createLocalDaemonStore } from "./localDaemon.ts";
 
 describe("local daemon store", () => {
@@ -16,5 +16,17 @@ describe("local daemon store", () => {
 		s.note("d-2");
 		s.note(null);
 		expect(s.get()).toBe("d-1");
+	});
+
+	it("ignores a malformed id with one warning and does not throw", () => {
+		const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+		const s = createLocalDaemonStore();
+		expect(() => s.note("")).not.toThrow();
+		expect(() => s.note("")).not.toThrow();
+		expect(s.get()).toBeNull();
+		expect(warn).toHaveBeenCalledTimes(1);
+		s.note("d-1");
+		expect(s.get()).toBe("d-1");
+		warn.mockRestore();
 	});
 });

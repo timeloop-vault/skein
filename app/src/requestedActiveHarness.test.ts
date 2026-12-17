@@ -156,3 +156,27 @@ describe("expiry re-check", () => {
 		}
 	});
 });
+
+describe("a room with no harnesses (activeHarnessId is empty)", () => {
+	const empty = { ...room(""), harnesses: [] };
+
+	it("never throws: nothing pending, no effective active", () => {
+		const m = new RequestedActiveHarness();
+		expect(m.pending(empty, 0)).toBeNull();
+		expect(m.expiresIn(empty, 0)).toBeNull();
+		expect(m.effectiveActive(empty, 0)).toBeNull();
+		expect(cycleTarget(m, empty, 1, 0)).toBeNull();
+	});
+
+	it("a request still pends over the empty state and then expires", () => {
+		const m = new RequestedActiveHarness();
+		m.note(R("r1"), H("a"), 0);
+		expect(m.effectiveActive(empty, 1)).toBe(H("a"));
+		expect(m.effectiveActive(empty, REQUESTED_EXPIRY_MS)).toBeNull();
+	});
+
+	it("cycling from an empty active with harnesses present starts at the first", () => {
+		const m = new RequestedActiveHarness();
+		expect(cycleTarget(m, room(""), 1, 0)).toBe(H("b"));
+	});
+});

@@ -32,7 +32,11 @@ if (isPopout) {
 	// Main window only: close the previous page's streams before App opens any.
 	// Then rewrite prefs that still hold bare room ids to keys (#986), before
 	// any component reads them; it never throws and waits for the next boot
-	// when the local daemon's id is not known yet.
+	// when the local daemon's id is not known yet. That wait is a reload, not
+	// a lost session: a page whose first daemon state was not `connected` has
+	// no bootGeneration, so the first `connected` is a "resync" (daemonState.ts
+	// decideDaemon) and daemonStateMirror.ts reloads, which runs this again
+	// with the id known, before the rooms load.
 	void resetPageStreams()
 		.then(() => migratePrefKeysAtBoot({ storage: localStorage, resolveId: resolveLocalDaemonId }))
 		.then(render);

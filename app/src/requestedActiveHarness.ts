@@ -10,7 +10,8 @@
 // moved the active harness meanwhile). Expiry and the state check are lazy,
 // on read, so nothing runs on a timer.
 
-import { type DaemonId, type HarnessKey, harnessKey, type RoomKey } from "./daemonKeys.ts";
+import type { DaemonId, HarnessKey, RoomKey } from "./daemonKeys.ts";
+import { activeHarnessKeyOf } from "./roomKeys.ts";
 
 export const REQUESTED_EXPIRY_MS = 3000;
 
@@ -26,7 +27,7 @@ interface Entry {
 	at: number;
 }
 
-const activeKey = (room: RoomLike): HarnessKey => harnessKey(room.daemon, room.activeHarnessId);
+const activeKey = (room: RoomLike): HarnessKey | null => activeHarnessKeyOf(room);
 
 export class RequestedActiveHarness {
 	private readonly entries = new Map<RoomKey, Entry>();
@@ -62,7 +63,7 @@ export class RequestedActiveHarness {
 	}
 
 	/** What the user has made active: the pending request, else the state. */
-	effectiveActive(room: RoomLike, now: number): HarnessKey {
+	effectiveActive(room: RoomLike, now: number): HarnessKey | null {
 		return this.pending(room, now) ?? activeKey(room);
 	}
 }

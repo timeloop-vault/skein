@@ -67,7 +67,8 @@ const run = (up: RoomsUpdater | null, prev: readonly Room[]): Room[] => {
  *  event at seq 3 is covered by its load, the one at 6 is not and applies. */
 function loadBoth() {
 	const p = createRoomsProjection();
-	p.begin();
+	p.begin(A);
+	p.begin(B);
 	expect(p.apply(ev(B, 3, [put(wroom("covered"))]))).toBeNull();
 	expect(p.apply(ev(B, 6, [put(wroom("b-buffered"))]))).toBeNull();
 	let state = p.finish(A, [wroom("a-room")], 100)([]);

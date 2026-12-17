@@ -7,13 +7,14 @@
 
 import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import type { DesignPaneApi } from "./designControl.ts";
+import type { ActiveRoomKey } from "./roomKeys.ts";
 
 export const REVEAL_TIMEOUT_MS = 1500;
 const POLL_MS = 25;
 
 /** What the request handler needs from the app to reveal a pane. */
 export interface DesignReveal {
-	activeRoomId(): string | null;
+	activeRoomId(): ActiveRoomKey | null;
 	/** #552: switch the active room; used only by `show_design_pane`. */
 	switchRoom(room: RoomKey): void;
 	switchHarness(room: RoomKey, harness: HarnessKey): void;
@@ -27,8 +28,8 @@ export interface DesignReveal {
  *  shown in the right pane (the active harness is left alone); otherwise
  *  the room's active harness is switched. Nothing is ever docked. */
 export const revealDecision = (
-	activeRoomId: string | null,
-	roomId: string,
+	activeRoomId: ActiveRoomKey | null,
+	roomId: RoomKey,
 	docked = false,
 ): "switch" | "show_docked" | "other_room" => {
 	if (activeRoomId !== roomId) return "other_room";
