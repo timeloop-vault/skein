@@ -200,6 +200,7 @@ where
         sub.close(&shared.events);
     }
     conn.table.clear();
+    shared.handler.client_closed(conn.table.client_id());
     if hard {
         // The client is gone or too slow to be written to: do not wait.
         writer_task.abort();
@@ -270,11 +271,17 @@ impl Conn {
             },
         };
         if now {
-            let response = self.shared.handler.request_now(request, stream);
+            let response =
+                self.shared
+                    .handler
+                    .request_now_from(self.table.client_id(), request, stream);
             self.respond(channel, &response, permit);
             return;
         }
-        let pending = self.shared.handler.request(request, stream);
+        let pending = self
+            .shared
+            .handler
+            .request_from(self.table.client_id(), request, stream);
         let outbox = Arc::clone(&self.outbox);
         tokio::spawn(async move {
             let response = pending.await;

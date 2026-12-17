@@ -5,6 +5,7 @@
 
 mod client_calls;
 mod client_failure;
+mod client_ids;
 mod e2e_disconnect;
 mod e2e_events;
 mod e2e_frames;

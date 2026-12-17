@@ -131,7 +131,11 @@ impl PhaseMachine {
         if cur.phase == ActivityPhase::Exited {
             return;
         }
-        if self.mute_until.get(id).is_some_and(|mute| now_ms < *mute) {
+        if self
+            .mute_until
+            .get(id)
+            .is_some_and(|m| m.values().any(|until| now_ms < *until))
+        {
             return;
         }
         if cur.authoritative {
@@ -214,9 +218,27 @@ impl PhaseMachine {
     /// whole screen in response, which we don't want counted as the
     /// child being "active": the child only redrew because we
     /// poked it.
-    pub fn mute_induced_output(&mut self, id: &str, now_ms: i64) {
-        self.mute_until
-            .insert(id.to_owned(), now_ms + INDUCED_MUTE_MS);
+    ///
+    /// The window is per `client` (a socket connection id, `None` for a
+    /// caller with no connection): output stays muted while any client's
+    /// window is live, and [`Self::drop_client`] ends one client's.
+    pub fn mute_induced_output(&mut self, id: &str, client: Option<u64>, now_ms: i64) {
+        let windows = self.mute_until.entry(id.to_owned()).or_default();
+        // Expired windows are dead weight; the new one replaces this client's.
+        windows.retain(|_, until| now_ms < *until);
+        windows.insert(client, now_ms + INDUCED_MUTE_MS);
+    }
+
+    /// A client's connection closed: end its mute windows on every harness,
+    /// and prune every window that has expired by `now_ms` (for all clients),
+    /// so no entry outlives its effect. Windows of `None` (no connection) are
+    /// never dropped here; they expire.
+    pub fn drop_client(&mut self, client: u64, now_ms: i64) {
+        self.mute_until.retain(|_, windows| {
+            windows.remove(&Some(client));
+            windows.retain(|_, until| now_ms < *until);
+            !windows.is_empty()
+        });
     }
 }
 

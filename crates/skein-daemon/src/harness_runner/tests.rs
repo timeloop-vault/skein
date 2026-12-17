@@ -25,6 +25,7 @@ use crate::transport::InProcessTransport;
 
 mod acceptance;
 mod client_input;
+mod client_mute;
 mod daemon_start;
 mod derived;
 mod derived_boot;

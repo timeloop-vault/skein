@@ -589,12 +589,12 @@ fn the_delivery_port_reaches_the_session() {
 fn start_failed_from_a_client_is_dropped_for_a_structured_record_only() {
     let (fx, _state) = structured_fixture();
     fx.runner()
-        .client_phase_input("h1", ClientPhaseInput::StartFailed);
+        .client_phase_input("h1", None, ClientPhaseInput::StartFailed);
     assert_eq!(phase(&fx), None, "structured: dropped");
 
     front_end(&fx, FrontEnd::Pty);
     fx.runner()
-        .client_phase_input("h1", ClientPhaseInput::StartFailed);
+        .client_phase_input("h1", None, ClientPhaseInput::StartFailed);
     assert_eq!(phase(&fx), Some(ActivityPhase::Exited), "pty: honoured");
 }
 

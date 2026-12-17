@@ -68,6 +68,7 @@ impl Rig {
         move |s| {
             s.client_input(
                 "h",
+                None,
                 ClientPhaseInput::Input {
                     data,
                     empty_composer: false,

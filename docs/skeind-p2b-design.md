@@ -268,10 +268,12 @@ the socket mode are tested per OS.
 - The tray helper's behaviour on Linux desktops. Its toolkit is decided,
   see "Slice 10 as built (#799)"; no Linux desktop has been tried yet.
 - Where the stop-on-quit option is stored (see "Settings and state").
-- How phase inputs from several clients combine. Proposed: a keystroke
-  from any client counts; focus mute holds while any client reports
-  that harness focused; Hermes screen reading moves to the daemon's
-  engine, so no client reports it.
+- (Closed in #983: see D15 in skeind-p3-design.md. A keystroke from any
+  client counts. The focus mute is the 800 ms induced-output mute, kept
+  per client connection: output is muted while any client's window is
+  live, and a connection's windows are dropped when it closes. Hermes
+  screen reading moved to the daemon's engine, so no client reports
+  it.) How phase inputs from several clients combine.
 - Whether #583 closes before the dispatcher slice starts.
 - (Closed in #842: 24x80 when nothing is stored, see "Slice 3 remainder
   as built (#842)".) The default terminal size of a harness the daemon
@@ -441,7 +443,7 @@ the connection and names both versions.
 Client inputs. Each `harness_phase_input` (keystroke, screen reading,
 focus mute and the rest) is stamped by the daemon with the connection's
 client id, as the P2a doc assumed. How inputs from several clients
-combine is open (see "Still open").
+combine was settled in #983 (see D15 in skeind-p3-design.md).
 
 Capabilities say which daemon-to-client requests this client can
 answer. The set is the design pane, the webview capture, and Files

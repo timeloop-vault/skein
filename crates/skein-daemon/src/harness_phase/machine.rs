@@ -60,8 +60,10 @@ pub struct PhaseMachine {
     /// Ids in `Map` insertion order (re-setting an existing id keeps its
     /// place; deleting and re-adding moves it to the end).
     pub(super) order: Vec<String>,
-    /// Per-harness end of the induced-output mute window (epoch ms).
-    pub(super) mute_until: HashMap<String, i64>,
+    /// Per-harness, per-client end of the induced-output mute window (epoch
+    /// ms). The client is a socket connection id, `None` for a caller with no
+    /// connection. Output is muted while any of a harness's deadlines is live.
+    pub(super) mute_until: HashMap<String, HashMap<Option<u64>, i64>>,
     transitions: Vec<Transition>,
     changed: BTreeSet<String>,
     /// #381: harnesses whose #277 deferral just armed (null -> non-null).

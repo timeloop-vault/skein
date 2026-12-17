@@ -56,7 +56,7 @@ impl Rig {
     }
 
     fn input(&self, id: &str, i: ClientPhaseInput) {
-        self.svc.client_input(id, i);
+        self.svc.client_input(id, None, i);
     }
 }
 
