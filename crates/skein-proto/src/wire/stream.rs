@@ -93,6 +93,7 @@ impl Request {
             | Self::Todos(_)
             | Self::Daemon(_)
             | Self::PlanUsage(_)
+            | Self::Workspaces(_)
             | Self::AgentApi(_) => None,
         }
     }

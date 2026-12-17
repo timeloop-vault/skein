@@ -109,6 +109,8 @@ impl FakeDaemon {
             link,
             HelloInfo {
                 build: build.to_owned(),
+                daemon_id: "test-daemon".to_owned(),
+                host_name: "test-host".to_owned(),
             },
             Arc::clone(&events),
         )

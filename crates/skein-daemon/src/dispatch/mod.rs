@@ -4,8 +4,8 @@
 //!
 //! Groups: rooms, git, fs, spawn env, resume, hermes profile, harness argv,
 //! review surface, review, phase, delivery, runner, pty, harness events,
-//! hermes actions, harness log, todos, agent API, design, daemon, plan usage
-//! and structured.
+//! hermes actions, harness log, todos, agent API, design, daemon, plan usage,
+//! structured and workspaces.
 //!
 //! Adding a command group: a file in `skein-proto`'s `request/`, a module
 //! here that takes the group's request enum and has a `yields` fn beside its
@@ -66,6 +66,7 @@ mod runner;
 mod spawn_env;
 mod structured;
 mod todos;
+mod workspaces;
 
 #[cfg(test)]
 mod agent_log_todos_tests;
@@ -153,6 +154,10 @@ pub struct Dispatcher {
     pub(crate) agent_api: Option<Arc<AgentApiState>>,
     /// The stop signal (the same `Arc`; #798).
     pub(crate) lifecycle: Arc<Lifecycle>,
+    /// The daemon id and host name (#976), for the status reply.
+    pub(crate) identity: crate::daemon_id::DaemonIdentity,
+    /// The optional workspace root (#981).
+    pub(crate) workspaces: crate::workspaces::Workspaces,
 }
 
 impl Dispatcher {
@@ -184,6 +189,8 @@ impl Dispatcher {
             agent_endpoint: d.agent_endpoint.clone(),
             agent_api: d.agent_api.clone(),
             lifecycle: Arc::clone(&d.lifecycle),
+            identity: d.identity.clone(),
+            workspaces: d.workspaces.clone(),
         }
     }
 
@@ -216,6 +223,7 @@ impl Dispatcher {
             Request::Daemon(r) => daemon::yields(r),
             Request::PlanUsage(r) => plan_usage::yields(r),
             Request::Structured(r) => structured::yields(r),
+            Request::Workspaces(r) => workspaces::yields(r),
         }
     }
 
@@ -315,6 +323,10 @@ impl Dispatcher {
                     plan_usage::dispatch(&this, &r)
                 }
                 Request::Structured(r) => structured::dispatch(&this, name, r, stream).await,
+                Request::Workspaces(r) => {
+                    reject_stream(name, stream.as_ref())?;
+                    workspaces::dispatch(&this, r).await
+                }
             }
         }
         .boxed()

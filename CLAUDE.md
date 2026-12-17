@@ -137,7 +137,8 @@ will tell you:
     │                                #   the `rooms` requests recheckGate and confirmSameRepo, and
     │                                #   harness_started.rs (`HarnessStarted`, the `skein://harness-started` event);
     │                                #   #970 removed in the same bump the `rooms` request `apply`
-    │                                #   and the ensure request's `run_shell`).
+    │                                #   and the ensure request's `run_shell`),
+    │                                #   13 since #976/#981: `HelloReply::Ok.daemonId`/`hostName` (persistent id in `<data_dir>/daemon-id`), and the `workspaces` group (list, browse),
     │                                #   #900 added plan_usage.rs (PlanUsage, PlanUsageWindow)
     │                                #   #937 added `FrontEnd` on the Harness record (rooms.rs),
     │                                #   the `SetHarnessFrontEnd` room command, structured.rs
@@ -377,6 +378,11 @@ will tell you:
     │                                #   reconcile worker), started.rs (the harness-started event)
     │                                #   and refusal.rs (`note_gate_refusal`, PTY and structured)
     │                                #   See docs/structured-mode.md
+    │                                #   #976 added daemon_id.rs (`DaemonIdentity`: the persistent id in
+    │                                #   `<data_dir>/daemon-id`, garbage fails startup; hello reply and status)
+    │                                #   #981 added workspaces/ (`Workspaces`: the optional root, canonical; `list` = main
+    │                                #   checkouts (`.git` a dir, 3 levels, cap 500), `browse` = sub-dirs, bare refusal codes) and
+    │                                #   dispatch/workspaces.rs; skeind takes `--workspace-root` / `SKEIND_WORKSPACE_ROOT`
     │                                #   See docs/skeind-crates.md
     ├── crates/skein-review/         # The review model (#211 D3/D4, #212 D6). Tauri-free, pure.
     │   └── src/{content,hunks,      #   content+hunks: classify what is on disk
@@ -451,7 +457,7 @@ will tell you:
     │                                #   (calls.rs), a CallReceiver of IncomingCalls, each
     │                                #   answered once with `reply` (a dropped one answers an error)
     ├── crates/skeind/               # The daemon binary (#795): a thin main. args.rs (--identifier,
-    │                                #   --data-dir, --resource-dir, --log-dir (#798), all required, no defaults),
+    │                                #   --data-dir, --resource-dir, --log-dir (#798), all required, no defaults; optional --workspace-root, #981),
     │                                #   run.rs (takes the lock, then claims the socket first, attaches once built, and calls
     │                                #   `start_rooms` at its own start, #800),
     │                                #   seams.rs (DroppedEvents, only the in-process sink under

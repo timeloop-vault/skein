@@ -65,6 +65,8 @@ pub fn test_endpoint() -> TestEndpoint {
 pub fn info() -> HelloInfo {
     HelloInfo {
         build: "build-under-test".to_owned(),
+        daemon_id: "daemon-under-test".to_owned(),
+        host_name: "host-under-test".to_owned(),
     }
 }
 

@@ -39,7 +39,7 @@ use crate::ignore_filter::{IgnoreCache, IgnoreQuery};
 /// too: it then reads as fully added on its first harness edit
 /// (over-reporting, the safe direction per #211), and branch scope still
 /// shows it. Add an entry here to extend.
-const DEFAULT_IGNORED_DIRS: &[&str] = &[
+pub(crate) const DEFAULT_IGNORED_DIRS: &[&str] = &[
     "target",
     "build",
     "dist",

@@ -58,6 +58,53 @@ fn unit_stream() -> ClientStream {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn workspaces_requests_answer_through_the_dispatcher() {
+    use skein_proto::request::WorkspacesRequest;
+
+    let data = TempDir::new().unwrap();
+    let mut d = test_dispatcher(data.path());
+    let none = d
+        .dispatch(Request::Workspaces(WorkspacesRequest::List), None)
+        .await;
+    assert_eq!(
+        json_of(none),
+        json!({"root": null, "entries": [], "truncated": false})
+    );
+    let refused = d
+        .dispatch(
+            Request::Workspaces(WorkspacesRequest::Browse { path: "/".into() }),
+            None,
+        )
+        .await;
+    assert_eq!(refused.unwrap_err(), "no_workspace_root");
+
+    let root = TempDir::new().unwrap();
+    git2::Repository::init(root.path().join("repo")).unwrap();
+    std::fs::create_dir_all(root.path().join("plain")).unwrap();
+    Arc::get_mut(&mut d).unwrap().workspaces =
+        crate::workspaces::Workspaces::configure(root.path()).unwrap();
+    let listed = json_of(
+        d.dispatch(Request::Workspaces(WorkspacesRequest::List), None)
+            .await,
+    );
+    assert_eq!(listed["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["entries"][0]["name"], "repo");
+    let browsed = json_of(
+        d.dispatch(
+            Request::Workspaces(WorkspacesRequest::Browse {
+                path: listed["root"].as_str().unwrap().to_owned(),
+            }),
+            None,
+        )
+        .await,
+    );
+    assert_eq!(browsed["entries"].as_array().unwrap().len(), 2);
+    assert!(Dispatcher::yields(&Request::Workspaces(
+        WorkspacesRequest::List
+    )));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn git_requests_answer_through_the_dispatcher() {
     let repo_dir = TempDir::new().unwrap();
     git2::Repository::init(repo_dir.path()).unwrap();

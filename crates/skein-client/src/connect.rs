@@ -19,6 +19,8 @@ const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 pub struct DaemonInfo {
     pub build: String,
     pub instance_id: String,
+    pub daemon_id: String,
+    pub host_name: String,
 }
 
 /// Opens the endpoint's stream and handshakes.
@@ -128,8 +130,17 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
     }
     match parse_hello_reply(&frame.payload) {
         Ok(HelloReply::Ok {
-            build, instance_id, ..
-        }) => Ok(DaemonInfo { build, instance_id }),
+            build,
+            instance_id,
+            daemon_id,
+            host_name,
+            ..
+        }) => Ok(DaemonInfo {
+            build,
+            instance_id,
+            daemon_id,
+            host_name,
+        }),
         Ok(HelloReply::Refused {
             proto_version,
             client_proto_version,

@@ -46,6 +46,10 @@ pub(super) const MAX_IN_FLIGHT: usize = 256;
 pub struct HelloInfo {
     /// The build version string.
     pub build: String,
+    /// The persistent daemon id (#976).
+    pub daemon_id: String,
+    /// The display host name (#976).
+    pub host_name: String,
 }
 
 /// What every connection of a server shares.
@@ -359,6 +363,8 @@ where
         proto_version: PROTO_VERSION,
         build: shared.info.build.clone(),
         instance_id: shared.events.instance_id().to_owned(),
+        daemon_id: shared.info.daemon_id.clone(),
+        host_name: shared.info.host_name.clone(),
     };
     if !send_hello_reply(writer, &reply).await {
         return None;

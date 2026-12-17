@@ -153,6 +153,8 @@ impl Daemon {
     pub fn status(&self) -> DaemonStatus {
         DaemonStatus {
             pid: std::process::id(),
+            daemon_id: self.identity.daemon_id.clone(),
+            host_name: self.identity.host_name.clone(),
             running: running_harnesses(&self.rooms, &self.harness_runner),
         }
     }

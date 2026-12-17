@@ -149,6 +149,8 @@ impl TestServer {
             .unwrap();
         let info = HelloInfo {
             build: "test".to_owned(),
+            daemon_id: "test-daemon".to_owned(),
+            host_name: "test-host".to_owned(),
         };
         let guard = runtime.enter();
         let server = SocketServer::bind(

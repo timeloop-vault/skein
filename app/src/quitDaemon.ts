@@ -12,6 +12,8 @@ export interface RunningHarness {
 
 export interface DaemonStatus {
 	pid: number;
+	daemonId?: string;
+	hostName?: string;
 	running: RunningHarness[];
 }
 
