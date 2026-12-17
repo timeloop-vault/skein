@@ -134,6 +134,43 @@ async fn pair_devices_and_revoke_against_a_running_daemon() {
     stop_cleanly(&client, &mut daemon).await;
 }
 
+/// The null device as stdout: the check must refuse before a pairing opens.
+/// The test file has no way to ask the daemon whether a pairing is open, so
+/// this asserts the exit code and the message only.
+#[cfg(unix)]
+#[tokio::test]
+async fn pair_refuses_a_discarding_stdout() {
+    use std::process::Stdio;
+
+    let data = tempfile::TempDir::new().unwrap();
+    let id = identifier("devices_cli_null");
+    let endpoint = Endpoint::for_profile(&id, data.path());
+    let mut daemon = Daemon::start(&id, data.path());
+    let client = connect_when_ready(&endpoint, &mut daemon).await;
+
+    let out = skeind()
+        .arg("pair")
+        .arg("--identifier")
+        .arg(&id)
+        .arg("--data-dir")
+        .arg(data.path())
+        .stdout(Stdio::null())
+        .output()
+        .expect("run skeind");
+    // `output()` pipes stdout only when it was left unset, so the null device
+    // configured above is what the child saw.
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(out.stdout, b"");
+    let err = stderr(&out);
+    assert!(err.contains("stdout is closed or discards output"), "{err}");
+    assert!(
+        !err.contains("skeinpair1"),
+        "stderr carries a pairing string"
+    );
+
+    stop_cleanly(&client, &mut daemon).await;
+}
+
 #[test]
 fn pair_without_a_daemon_says_so() {
     let data = tempfile::TempDir::new().unwrap();

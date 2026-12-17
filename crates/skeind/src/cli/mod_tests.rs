@@ -28,6 +28,12 @@ impl Write for FailFlush {
 }
 
 #[test]
+fn the_unusable_stdout_message_names_stdout_and_carries_no_secret() {
+    assert!(!STDOUT_UNUSABLE.contains("skeinpair1"));
+    assert!(STDOUT_UNUSABLE.contains("stdout"));
+}
+
+#[test]
 fn a_failing_write_is_an_error() {
     assert!(write_line(&mut FailWrite, "line").is_err());
 }

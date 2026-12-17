@@ -5,6 +5,7 @@
 
 mod parse;
 mod render;
+mod stdout_check;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -21,6 +22,7 @@ pub use parse::{is_subcommand, parse};
 const PAIRING_NOT_WRITTEN: &str =
     "could not write the pairing string to stdout; run skeind pair again";
 const STDOUT_FAILED: &str = "could not write the result to stdout";
+const STDOUT_UNUSABLE: &str = "stdout is closed or discards output, so the pairing string could not be shown; run skeind pair with stdout on a terminal, a pipe or a file";
 
 /// How long one request may wait for the daemon's answer.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -94,6 +96,11 @@ fn unreadable<E>(_: E) -> String {
 /// One line for stderr: the failed connect, a refusal or an unreadable reply.
 pub async fn run(inv: Invocation) -> Result<(), String> {
     let Invocation { conn, action } = inv;
+    // Before anything is opened in the daemon: a pairing nobody can read would
+    // only void the earlier one.
+    if matches!(action, Action::Pair { .. }) && !stdout_check::stdout_usable() {
+        return Err(STDOUT_UNUSABLE.to_owned());
+    }
     let endpoint = Endpoint::for_profile(&conn.identifier, &conn.data_dir);
     let client = Client::connect(&endpoint, Hello::new(ClientKind::Cli, vec![]))
         .await

@@ -209,6 +209,21 @@ async fn a_failed_open_does_not_void_an_open_pairing() {
     d.devices.redeem(&code, None, now()).unwrap();
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tls_failure_does_not_void_an_open_pairing() {
+    let data = TempDir::new().unwrap();
+    let d = test_dispatcher(data.path());
+    let code = code_of(&open(&d).await);
+
+    std::fs::write(data.path().join("tls").join("skeind-key.pem"), b"not a key").unwrap();
+
+    let refused = d.dispatch(open_req(None, None), None).await.unwrap_err();
+    assert!(refused.starts_with("tls_identity_unavailable"), "{refused}");
+    assert!(!refused.contains("-----"), "{refused}");
+
+    d.devices.redeem(&code, None, now()).unwrap();
+}
+
 #[test]
 fn a_local_context_is_local_and_yields_is_true() {
     let ctx = RequestContext::local(None);

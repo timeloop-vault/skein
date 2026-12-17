@@ -1605,6 +1605,11 @@ devices. Nothing listens on the network yet. `PROTO_VERSION` is 14.
 `parse_pairing_string` ignores surrounding whitespace and accepts nothing
 but this shape.
 
+`skeind pair` prints the string alone on stdout. Before it asks the daemon
+for a pairing it checks that stdout can deliver the string. A closed stdout
+or the null device is refused with exit code 1, so no pairing is opened and
+an earlier one is not voided. A failed write also exits 1.
+
 ### Refusals
 
 - `local_only`: `openPairing` from a non-local origin. It is checked
