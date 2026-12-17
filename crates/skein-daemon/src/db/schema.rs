@@ -437,6 +437,23 @@ impl Database {
         )
         .map_err(|e| e.to_string())?;
 
+        // Issue #977: paired remote devices. Only the SHA-256 of a device
+        // token is stored (lowercase hex), never the token. The table has
+        // no `room_id`: a device belongs to the daemon, not to a room.
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS devices (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                created_ms INTEGER NOT NULL,
+                last_used_ms INTEGER,
+                expires_ms INTEGER,
+                revoked_ms INTEGER
+            )",
+            [],
+        )
+        .map_err(|e| e.to_string())?;
+
         Ok(())
     }
 }

@@ -1299,7 +1299,7 @@ each other except where a dependency says otherwise.
    (128 random bits, 5 minutes, single use, one open pairing at a time);
    the `devices` request group (`openPairing`, `list`, `revoke`;
    PROTO_VERSION bump with golden tests); a connection origin value on
-   the dispatch context (`Local` by default; slice 3 sets `Remote`);
+   the dispatch context (no default; local callers name `Local`, slice 3 sets `Remote`);
    `skeind pair` and `skeind devices` over the local socket as a `cli`
    client, finding the daemon by flags or environment variables (D16);
    the expiry check function; generate the key pair and self-signed
@@ -1557,6 +1557,104 @@ Each Scope bullet of #585 maps to a section of this doc and to slices:
 | Host-bound state | Host-bound state | 9, 16 |
 | Client-local things stay client-local | What stays client-local | 16 |
 | Files harness and `fs.rs` reachable by a remote client | Files and path scope, D1 | 7 |
+
+## Slice 2 as built (#977)
+
+The daemon can now mint device tokens, open a pairing and list and revoke
+devices. Nothing listens on the network yet. `PROTO_VERSION` is 14.
+
+### Where it lives
+
+- `skein-proto` `request/devices.rs`: the `devices` group, with
+  `openPairing {name?, expiresInSecs?}`, `list` and `revoke {deviceId}`.
+  `devices.rs` holds the replies (`PairingOpened {pairing, expiresMs,
+  keyHash}`, `DeviceEntry`, `DeviceList`) and `format_pairing_string` and
+  `parse_pairing_string`. `PairingOpened` prints its pairing as redacted
+  in `Debug`.
+- `skein-daemon` `devices/`: `Devices`. A token is 256 random bits and
+  only its SHA-256 is stored. The lookup is by hash. The open pairing
+  lives in memory only: a 128 bit code, 5 minutes, single use, one open
+  at a time (a new one voids the old one). Only the code's hash is kept,
+  and it is compared in constant time.
+- `skein-daemon` `db/devices.rs`: the `devices` table. It is excluded
+  from the db snapshots, so a restored snapshot cannot bring back a
+  device revoked since.
+- `skein-daemon` `tls_identity/`: `TlsIdentity::load_or_create` makes an
+  ECDSA key and a self-signed certificate the first time `openPairing`
+  needs them. The files are `<data_dir>/tls/skeind-key.pem` and
+  `<data_dir>/tls/skeind-cert.pem`. The key file is owner-only
+  (`skein-pipe` `create_owner_only_file` and `file_is_owner_only` on
+  Windows, mode 0600 elsewhere). The key hash is the SHA-256 of the
+  certificate's public key (SPKI), lowercase hex.
+- `skein-daemon` `dispatch/context.rs`: `ConnectionOrigin`
+  (`Local` or `Remote {device_id}`), `RequestContext` and
+  `Dispatcher::dispatch_with`. The origin has no default: a context is
+  built with `RequestContext::local` or `RequestContext::remote`.
+  `dispatch` and `dispatch_from` are the local-socket entry points and use
+  `Local`; slice 3 must pass `Remote` through `dispatch_with`.
+- `skein-daemon` `dispatch/devices.rs`: the three commands.
+- `skeind` `cli/`: `skeind pair [--name <device>] [--expires <duration>]`,
+  `skeind devices` and `skeind devices revoke <id>`. They connect to the
+  local socket through `skein-client` (now a normal dependency of
+  `skeind`) and find the daemon as in D16.
+
+### The pairing string
+
+`skeinpair1.<code>.<key hash>`. The code is URL-safe base64 characters
+(letters, digits, `_`, `-`). The key hash is 64 lowercase hex characters.
+`parse_pairing_string` ignores surrounding whitespace and accepts nothing
+but this shape.
+
+`skeind pair` prints the string alone on stdout. Before it asks the daemon
+for a pairing it checks that stdout can deliver the string. A closed stdout
+or the null device is refused with exit code 1, so no pairing is opened and
+an earlier one is not voided. A failed write also exits 1.
+
+### Refusals
+
+- `local_only`: `openPairing` from a non-local origin. It is checked
+  before any key is made or pairing opened.
+- `unknown_device`: `revoke` of an id that does not exist. Revoking a
+  revoked device succeeds and keeps its first revoke time.
+- `invalid_name`: a name that is empty, longer than 64 characters or
+  holds a control character or an invisible or bidirectional format
+  character (such as U+200B or U+202E).
+- `invalid_expiry`: `expiresInSecs` of 0 or more than 10 years.
+- `tls_identity_unavailable: <cause>`: the key or certificate could not be
+  loaded or made. The open pairing is not voided in that case.
+
+### Redeeming
+
+`Devices::redeem` is not reachable from the wire yet; slice 4 (#979)
+calls it from `/pair`. Its rules:
+
+- A wrong code does not consume the pairing.
+- An expired pairing is cleared and refused.
+- A correct code with an invalid client name is refused before the code is
+  spent.
+- The name given at `openPairing` wins over the client's. Without either,
+  the device is named `device`.
+- After the checks the pairing is spent, even if storing the device fails.
+- `--expires` is the lifetime of the device token, counted from the
+  redeem. It is not the lifetime of the code, which is always 5 minutes.
+
+A bad name or expiry in `openPairing` is refused before any key is created.
+
+`list` marks the row of the caller's own device (`own`), which no caller
+can be yet. `revoke` is allowed from any origin (D11).
+
+### Left for later
+
+- The network listener and the `/pair` endpoint (#978, #979).
+- Closing live connections on revoke and expiry. `connections` in a
+  `DeviceEntry` is always 0 until the per-device registry exists (#979).
+- The `skeind pair` error when the daemon runs without `--listen`. No
+  `--listen` exists yet, so the command opens a pairing regardless.
+- Any UI.
+- On Windows the owner-only check compares the SDDL text with the account's
+  SID string, so an account Windows renders as an alias (a service account
+  such as SYSTEM) would have its own key file refused. Windows hosts are not
+  in this phase (D8), so this waits for the slice that adds them.
 
 ## Child issues
 

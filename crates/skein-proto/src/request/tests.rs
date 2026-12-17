@@ -290,6 +290,42 @@ fn workspaces_requests_round_trip() {
 }
 
 #[test]
+fn devices_requests_round_trip() {
+    let req = Request::Devices(DevicesRequest::OpenPairing {
+        name: None,
+        expires_in_secs: None,
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "devices", "request": {"type": "openPairing"}})
+    );
+    assert_eq!(req.name(), "devices.openPairing");
+    let req = Request::Devices(DevicesRequest::OpenPairing {
+        name: Some("phone".into()),
+        expires_in_secs: Some(3600),
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "devices", "request": {"type": "openPairing",
+            "name": "phone", "expiresInSecs": 3600}})
+    );
+    let req = Request::Devices(DevicesRequest::List);
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "devices", "request": {"type": "list"}})
+    );
+    assert_eq!(req.name(), "devices.list");
+    let req = Request::Devices(DevicesRequest::Revoke {
+        device_id: "d1".into(),
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "devices", "request": {"type": "revoke", "deviceId": "d1"}})
+    );
+    assert_eq!(req.name(), "devices.revoke");
+}
+
+#[test]
 fn delivery_requests_round_trip_with_camel_case_fields() {
     let req = Request::Delivery(DeliveryRequest::GateCheck {
         harness_id: "h".into(),

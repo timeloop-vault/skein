@@ -18,6 +18,15 @@ pub fn break_room_writes(db: &Database) {
         .unwrap();
 }
 
+/// Make every later device write fail: drops the `devices` table.
+#[allow(dead_code)] // used by the devices tests only
+pub fn break_device_writes(db: &Database) {
+    db.conn
+        .lock()
+        .execute_batch("DROP TABLE IF EXISTS devices")
+        .unwrap();
+}
+
 /// Undo `break_room_writes`: the table is back, empty.
 #[allow(dead_code)] // used by the rooms-load tests only
 pub fn repair_room_writes(db: &Database) {

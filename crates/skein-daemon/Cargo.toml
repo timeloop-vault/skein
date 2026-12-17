@@ -25,6 +25,17 @@ axum = "0.8"
 uuid = { version = "1", features = ["v4"] }
 # PNG bytes into the agent API's MCP image block / JSON mirror (#582).
 base64 = "0.22"
+# Device tokens and pairing codes (#977): OS CSPRNG + SHA-256 from ring, and a
+# constant-time compare from subtle. Both already in the lockfile.
+ring = "0.17"
+subtle = "2"
+# The daemon's self-signed TLS identity (#977): ring-based key generation and PEM
+# output only; the default features would pull aws-lc-rs, which needs a C toolchain.
+rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pem"] }
+# Read the SubjectPublicKeyInfo back out of a stored certificate; both already
+# locked through rustls, std only (no crypto backend).
+rustls-webpki = { version = "0.103", default-features = false, features = ["std"] }
+rustls-pki-types = "1"
 # Reqwest 0.13 + rustls 0.23 need a crypto provider installed explicitly at
 # startup (see `tls::install_rustls_provider`); ring is already in the lockfile.
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
@@ -60,6 +71,8 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync"
 # The socket server's tests drive it through the real client (#795).
 skein-client = { path = "../skein-client" }
 anyhow = "1"
+# An independent X.509 parser for the tls_identity SPKI cross-check (#977); locked already (optional rcgen dep).
+x509-parser = { version = "0.18", default-features = false }
 reqwest = { version = "0.13", default-features = false, features = ["stream"] }
 
 [lints.rust]

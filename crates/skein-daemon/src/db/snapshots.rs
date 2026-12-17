@@ -41,6 +41,9 @@ pub(super) const SNAPSHOT_EXCLUDED: &[&str] = &[
     "harness_messages",
     // Tokens are revoked on every boot.
     "agent_tokens",
+    // Paired devices (#977): losing them only means pairing again, while a
+    // restored snapshot could bring back a device revoked since.
+    "devices",
     // Re-derived from the newest turn_cost row on the next check (#689).
     "context_nudge_marks",
 ];
