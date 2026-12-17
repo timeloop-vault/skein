@@ -27,6 +27,7 @@ use super::outgoing::{MAX_STREAM_BACKLOG, Outbox, fit, write_loop};
 use super::shutdown::{CloseSignal, await_writer};
 use super::streams::{self, Entry, Table};
 use crate::client_router::ClientRouter;
+use crate::dispatch::{ConnectionOrigin, RequestContext};
 use crate::event_seq::SeqEventSink;
 
 /// How long a new connection has to send its hello.
@@ -91,8 +92,9 @@ struct Peer {
 }
 
 /// Serves one connection until it ends. A protocol error closes this
-/// connection only.
-pub(super) async fn serve_connection<S>(stream: S, shared: Arc<Shared>)
+/// connection only. `origin` is who is on the other end (the local socket
+/// passes `Local`); every request of the connection carries it (#978).
+pub(super) async fn serve_connection<S>(stream: S, shared: Arc<Shared>, origin: ConnectionOrigin)
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -126,6 +128,7 @@ where
         shared: Arc::clone(&shared),
         outbox: Arc::clone(&outbox),
         table: Arc::new(Table::default()),
+        origin,
     };
     let mut live: Option<LiveSub> = None;
     // Dropped with the rest of the teardown: pending calls then fail at once.
@@ -251,9 +254,19 @@ struct Conn {
     shared: Arc<Shared>,
     outbox: Arc<Outbox>,
     table: Arc<Table>,
+    /// Who is on the other end; no default.
+    origin: ConnectionOrigin,
 }
 
 impl Conn {
+    /// The context every request of this connection runs under.
+    fn context(&self) -> RequestContext {
+        RequestContext {
+            client: Some(self.table.client_id()),
+            origin: self.origin.clone(),
+        }
+    }
+
     /// Decodes one request and hands it to the handler NOW; its response is
     /// queued when it completes (at once for `now`).
     fn request(&self, channel: u32, payload: &[u8], permit: OwnedSemaphorePermit, now: bool) {
@@ -275,17 +288,17 @@ impl Conn {
             },
         };
         if now {
-            let response =
-                self.shared
-                    .handler
-                    .request_now_from(self.table.client_id(), request, stream);
+            let response = self
+                .shared
+                .handler
+                .request_now_with(self.context(), request, stream);
             self.respond(channel, &response, permit);
             return;
         }
         let pending = self
             .shared
             .handler
-            .request_from(self.table.client_id(), request, stream);
+            .request_with(self.context(), request, stream);
         let outbox = Arc::clone(&self.outbox);
         tokio::spawn(async move {
             let response = pending.await;

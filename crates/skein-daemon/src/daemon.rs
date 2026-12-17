@@ -219,9 +219,20 @@ pub struct Daemon {
     pub devices: crate::devices::Devices,
     /// Where the daemon keeps its files; the TLS identity is under it.
     pub data_dir: std::path::PathBuf,
+    /// The address the network listener is bound to (#978); none until
+    /// `with_listen`, and then no pairing can be opened.
+    pub listen: Option<std::net::SocketAddr>,
 }
 
 impl Daemon {
+    /// Records the bound address of the network listener (#978). Call before
+    /// `Dispatcher::from_daemon`.
+    #[must_use]
+    pub fn with_listen(mut self, listen: Option<std::net::SocketAddr>) -> Self {
+        self.listen = listen;
+        self
+    }
+
     /// Sets the workspace root (#981). Call before `Dispatcher::from_daemon`.
     #[must_use]
     pub fn with_workspaces(mut self, workspaces: crate::workspaces::Workspaces) -> Self {
@@ -614,6 +625,7 @@ impl Daemon {
             workspaces: crate::workspaces::Workspaces::none(),
             devices,
             data_dir: paths.data_dir.clone(),
+            listen: None,
         })
     }
 }

@@ -26,7 +26,12 @@ pub(super) async fn dispatch(
             if *origin != ConnectionOrigin::Local {
                 return Err("local_only".to_owned());
             }
-            // Second, still before any key is made: a bad name or expiry.
+            // Then, before any key is made: a daemon with no network
+            // listener has nobody to pair with (#978).
+            if d.listen.is_none() {
+                return Err("not_listening".to_owned());
+            }
+            // Next, still before any key is made: a bad name or expiry.
             Devices::validate_pairing_request(name.as_deref(), expires_in_secs)?;
             let devices = d.devices.clone();
             let data_dir = d.data_dir.clone();

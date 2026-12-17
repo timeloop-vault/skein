@@ -1656,6 +1656,192 @@ can be yet. `revoke` is allowed from any origin (D11).
   such as SYSTEM) would have its own key file refused. Windows hosts are not
   in this phase (D8), so this waits for the slice that adds them.
 
+## Slice 3 as built (#978)
+
+skeind can now listen on a TCP port, serve TLS and upgrade `GET /ws` to a
+WebSocket for a paired device. The connection runs the ordinary frame
+protocol with origin `Remote {device_id}`. `PROTO_VERSION` is still 14: no
+request, reply, event or frame changed shape, only the carrier is new.
+
+### Where it lives
+
+- `skein-daemon` `transport/net/`, re-exported from `transport` as
+  `NetListener`, `ClaimedNet`, `NetConfig`, `NetLimits` and `server_config`:
+  - `tls.rs`: `server_config`, the rustls `ServerConfig`.
+  - `listener.rs`: `NetListener::bind` (returns a `ClaimedNet`),
+    `ClaimedNet::attach`, `NetListener::serve_until`, the accept loop, the
+    unauthenticated slot (`Slot`) and the per-connection task.
+  - `upgrade.rs`: the axum router, the token check and the upgrade.
+  - `ws_stream.rs`: `pump`, the WebSocket as a byte stream.
+  - `mod.rs`: `NetLimits` and `MAX_WS_MESSAGE`. `net/tests.rs` holds the
+    listener tests, `transport/tests/origin.rs` the origin tests.
+- `skein-daemon` `transport/connection.rs`: `serve_connection` now takes the
+  origin as a third argument. There is no default: the local socket passes
+  `Local` and the upgrade passes `Remote`.
+- `skein-daemon` `transport/mod.rs`: `DaemonLink::request_with` and
+  `request_now_with` (below).
+- `skein-daemon` `daemon.rs`: `Daemon.listen` and `Daemon::with_listen`;
+  `Dispatcher::from_daemon` copies it.
+- `skeind` `net.rs`: `prepare` (bind and key), `PreparedNet::serve` and
+  `NetServer::close`; `args.rs`, `run.rs` and `shutdown.rs` wire it in.
+
+### `--listen`
+
+`--listen <addr:port>` is a flag only: there is no environment variable and
+no default. It takes an IPv4 or IPv6 `SocketAddr` (`100.64.0.5:7443`,
+`[::1]:7443`); a bare port, a host name or a repeated flag is refused at
+parse time. `net::prepare` runs in `run` after the local socket is claimed
+and before the daemon is built. It binds the port, then loads or creates the
+TLS identity under the data dir and builds the TLS configuration. A busy
+port, an unusable address or an unusable identity ends the start with an
+error naming the address, so the daemon is never half listening. Port 0 is
+allowed; the address actually bound is what `with_listen` records. An
+unspecified bound address (`0.0.0.0`, `[::]`) logs a warning that skeind is
+listening on every interface and that the address should be the private
+overlay network's. The start also logs the address and the key hash (public;
+the key never).
+
+### TLS
+
+`server_config` names the ring provider explicitly (no process default is
+needed), enables TLS 1.3 and 1.2, requires no client certificate and
+offers ALPN `http/1.1` only. The certificate and key are the slice 2
+`TlsIdentity`.
+
+### Routing and the upgrade
+
+Only `GET /ws` is served. Any other path gets 404 with no authentication
+step, and so does any method but GET on `/ws`. `POST /pair` is therefore 404
+until #979. Each connection serves one HTTP request (`keep_alive(false)`),
+so an unauthenticated peer cannot keep a connection by collecting 401s.
+
+The order on `/ws`:
+
+1. The method must be GET, else 404.
+2. `Authorization: Bearer <token>` is read: the scheme is compared without
+   case, one space, a non-empty token. A missing or malformed header is
+   401.
+3. `Devices::authenticate` runs on a blocking thread (sqlite). Unknown,
+   revoked and expired are 401. An internal error, or a blocking task that
+   did not finish, is 500 and is logged as an error.
+4. The token is good: the unauthenticated slot is freed. A request that is
+   not a WebSocket upgrade is then answered with axum's own rejection
+   (400 in the case of a plain GET).
+5. The upgrade is accepted, with the message and frame limit set.
+
+Every 401 is the same: `WWW-Authenticate: Bearer` and an empty body, never
+the cause. The cause (`missing`, `unknown`, `revoked` or `expired`) goes to
+the log only, with the peer address, as a warning. An accepted connection
+logs the peer and the device id at the start and at the end. The token and
+the `Authorization` header are never logged; the handler state has no
+`Debug` so it cannot print by accident.
+
+### The byte stream
+
+After the upgrade, `serve_connection` runs on one end of a
+`tokio::io::duplex` pipe and `pump` moves bytes between the other end and
+the WebSocket. One setting, `write_chunk` (default 64 KiB), is both the
+capacity of the pipe each way and the most bytes one outgoing binary message
+carries: the pump reads the pipe in pieces of at most that size and sends
+each as one message. It is used as `write_chunk.clamp(1, MAX_WS_MESSAGE)`
+(`NetLimits::chunk`), so never above the 4 MiB incoming cap, which a peer
+running the same limits would enforce. Incoming, binary messages are written to the pipe whatever their
+boundaries. The server accepts a message or frame of at most 4 MiB
+(`MAX_WS_MESSAGE`), far below the protocol's 64 MiB `MAX_FRAME_LEN`; a
+protocol frame larger than a message spans several. A Text message is closed
+with code 1003 ("binary only"). Backpressure holds both ways because the
+pipe is bounded. When either side ends, the pump sends a Close (bounded to
+2 s) and drops its pipe end, so `serve_connection` sees EOF and cleans up as
+for a local socket.
+
+### Keepalive
+
+The server pings every 20 s (`ping_interval`) and drops a peer from which
+nothing arrived for 60 s (`silence_timeout`). Data, ping and pong all
+restart the silence clock. Known limit: the clock restarts only when a whole
+WebSocket message has been received, so a peer sending one very large
+message slowly can be dropped as silent mid-message. Every send to the
+WebSocket (data, ping, close) is bounded by the same `silence_timeout`: a peer
+that keeps pinging but accepts no bytes for that long fills its TCP window and
+is dropped like a silent one. The pump also ends with the connection: when
+`serve_connection` ends first (a backlog overrun, say), the pump gets the 2 s
+close grace and is then dropped, closing the socket, so a stalled peer cannot
+hold the connection open.
+
+### Pre-auth limits
+
+These are starting values the design left open (`NetLimits::default`).
+Stefan confirmed 10 s, 10 s and 64 on 2026-12-17 as the values to ship, still
+subject to measurement:
+
+| Limit | Value |
+|---|---|
+| `tls_handshake_timeout` | 10 s |
+| `http_header_timeout` | 10 s, from the end of the handshake, for the complete request head whether the peer is silent or trickles bytes; once the handler has run, the response gets the same time again |
+| `max_unauthenticated` | 64 |
+
+The slot is taken at TCP accept, before the TLS handshake. Over the cap, the
+connection is closed at once with a warning. The slot is freed when the token
+is accepted (step 4 above) or when the connection task ends, whichever comes
+first. A connection still before its token when the daemon stops is dropped.
+
+### Shutdown
+
+`skeind` closes the network listener at the same point as the local socket
+and awaits both. `serve_until` stops accepting, fires the shared close on
+every live connection and waits for them, bounded by the local socket's
+flush time plus 0.5 s.
+
+### The connection origin
+
+`DaemonLink` gained `request_with` and `request_now_with`, which take the
+whole `RequestContext` (client id and origin). The defaults fail closed: a
+local context goes to the older `request_from`, `request`, `request_now_from`
+or `request_now`; a remote one is refused `remote_unsupported` without
+reaching them, so a link that knows nothing of origins never runs a remote
+request as local. `InProcessLink` overrides both and calls
+`Dispatcher::dispatch_with`. `serve_connection` builds the context once per
+request from the connection's origin. Remote connections register their hello
+capabilities like local ones, by decision (the remote app is a full client; a
+device token is a full login).
+
+### `not_listening`
+
+`devices.openPairing` is refused `not_listening` when the daemon was built
+without `with_listen`. The order is `local_only`, then `not_listening`, then
+the name and expiry checks, all before any key is made, so a daemon without
+`--listen` creates no TLS key. `skeind pair` prints "the daemon is not
+listening for other devices; start skeind with `--listen <addr:port>` before
+pairing" and exits 1 like the other refusals.
+
+### Dependencies
+
+`skein-daemon`: axum with `ws`, `hyper` (http1, server), `hyper-util`
+(tokio, service), `tokio-rustls` (ring, tls12), rustls with `std` and
+`tls12`, and `futures-util` with `sink`. The dev-dependency
+`tokio-tungstenite` is the tests' WebSocket client. `skeind` gains `rustls`.
+
+### Differences from the sections above
+
+- "Transport" says the adapter chunks writes under the WebSocket message
+  limit; as built one setting, `write_chunk` (64 KiB default, clamped to the
+  4 MiB incoming cap), is both the pipe size and the largest outgoing
+  message, and the server accepts 4 MiB messages, not tungstenite's default.
+- The 401 body and the 400, 404 and 500 answers were not named there.
+- "Pre-auth limits" lists the `/pair` rate limit; it is slice 4.
+
+### Left for later
+
+- `POST /pair` and the pairing rate limit (#979).
+- The per-device connection registry, closing live connections on revoke
+  and expiry, the rate limit on failed upgrades and the per-device
+  connection cap (#979). An open connection of a device revoked afterwards
+  stays open until it ends.
+- The client side and key-only pinning (#980).
+- Remote path rules (#982).
+- The app never passes `--listen` when it starts skeind, so only a skeind
+  started by hand or by a service listens.
+
 ## Child issues
 
 One per slice, filed on 2026-12-17 as children of #585:

@@ -66,7 +66,7 @@ async fn pair_devices_and_revoke_against_a_running_daemon() {
     let data = tempfile::TempDir::new().unwrap();
     let id = identifier("devices_cli");
     let endpoint = Endpoint::for_profile(&id, data.path());
-    let mut daemon = Daemon::start(&id, data.path());
+    let mut daemon = Daemon::start_with(&id, data.path(), &["--listen", "127.0.0.1:0"]);
     let client = connect_when_ready(&endpoint, &mut daemon).await;
 
     // Pair through the flags.
@@ -167,6 +167,27 @@ async fn pair_refuses_a_discarding_stdout() {
         !err.contains("skeinpair1"),
         "stderr carries a pairing string"
     );
+
+    stop_cleanly(&client, &mut daemon).await;
+}
+
+#[tokio::test]
+async fn pair_against_a_daemon_without_listen_says_so() {
+    let data = tempfile::TempDir::new().unwrap();
+    let id = identifier("devices_cli_nolisten");
+    let endpoint = Endpoint::for_profile(&id, data.path());
+    let mut daemon = Daemon::start(&id, data.path());
+    let client = connect_when_ready(&endpoint, &mut daemon).await;
+
+    let out = with_flags(&["pair"], &id, data.path());
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(stdout(&out), "");
+    assert!(
+        stderr(&out).contains("--listen <addr:port>"),
+        "{}",
+        stderr(&out)
+    );
+    assert!(!data.path().join("tls").exists());
 
     stop_cleanly(&client, &mut daemon).await;
 }

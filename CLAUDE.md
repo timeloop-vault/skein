@@ -389,8 +389,12 @@ will tell you:
     │                                #   5-minute single-use code, hash in memory), db/devices.rs (the `devices` table, left out of the db
     │                                #   snapshots), tls_identity/ (`TlsIdentity`: key + self-signed cert in `<data_dir>/tls/`, SPKI hash),
     │                                #   dispatch/context.rs (`ConnectionOrigin` Local|Remote, `RequestContext`, `Dispatcher::dispatch_with`;
-    │                                #   every caller is Local until #978) and dispatch/devices.rs (openPairing refused `local_only` off the
-    │                                #   local socket). Deps ring, subtle, rcgen, rustls-webpki, rustls-pki-types
+    │                                #   `Remote` only from the network listener) and dispatch/devices.rs (openPairing refused `local_only` off the
+    │                                #   local socket, `not_listening` without `Daemon::with_listen`). Deps ring, subtle, rcgen, rustls-webpki, rustls-pki-types
+    │                                #   #978 added transport/net/ (TLS + WebSocket listener: bearer check at the `/ws` upgrade, 401 uniform;
+    │                                #   a duplex-pipe pump feeds `serve_connection` with origin Remote; `NetLimits` pre-auth bounds) and
+    │                                #   `DaemonLink::request_with` (fail closed `remote_unsupported`); deps hyper, hyper-util, tokio-rustls,
+    │                                #   axum `ws`. See docs/skeind-p3-design.md, "Slice 3 as built (#978)"
     │                                #   See docs/skeind-crates.md
     ├── crates/skein-review/         # The review model (#211 D3/D4, #212 D6). Tauri-free, pure.
     │   └── src/{content,hunks,      #   content+hunks: classify what is on disk
@@ -482,6 +486,8 @@ will tell you:
     │                                #   another skeind has it. Since #977 cli/ (parse, render) runs `skeind pair [--name] [--expires]`,
     │                                #   `skeind devices` and `skeind devices revoke <id>` as a client of the local socket, finding the daemon by
     │                                #   `--identifier`/`--data-dir` or `SKEIND_IDENTIFIER`/`SKEIND_DATA_DIR`; skein-client is a normal dependency
+    │                                #   Since #978 optional `--listen <addr:port>` (flag only; net.rs binds it and the TLS key before the
+    │                                #   daemon is built); without it `skeind pair` is refused `not_listening`. The app never passes it
     ├── crates/skein-tray/           # The tray-icon helper (#799, D4): a `clientKind: tray` client of
     │                                #   skeind with no capabilities, its own binary `skein-tray`.
     │                                #   Pure lib modules (args, link, menu, state) plus session.rs

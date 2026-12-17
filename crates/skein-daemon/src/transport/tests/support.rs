@@ -219,6 +219,23 @@ pub trait RawStream: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> RawStream for T {}
 pub type Raw = Box<dyn RawStream>;
 
+/// Serves one in-memory connection of the given `origin` on a task and
+/// returns the client end (handshaken) and the task (#978).
+pub async fn serve_duplex(
+    handler: Arc<dyn DaemonLink>,
+    origin: crate::dispatch::ConnectionOrigin,
+) -> (Raw, JoinHandle<()>) {
+    let (client, server) = tokio::io::duplex(64 * 1024);
+    let task = tokio::spawn(crate::transport::connection::serve_connection(
+        server,
+        shared(handler),
+        origin,
+    ));
+    let mut raw: Raw = Box::new(client);
+    raw_handshake(&mut raw).await;
+    (raw, task)
+}
+
 /// Opens the OS stream with no hello and no checks of its own.
 pub async fn raw_connect(endpoint: &Endpoint) -> Raw {
     #[cfg(windows)]

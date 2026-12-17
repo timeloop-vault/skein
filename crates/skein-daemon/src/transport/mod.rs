@@ -19,7 +19,7 @@ use futures_util::future::BoxFuture;
 use skein_proto::{Request, Response};
 
 use crate::agent_api::client::{ClientRequests, WebviewCapture};
-use crate::dispatch::{ClientStream, Dispatcher, poll_once_now};
+use crate::dispatch::{ClientStream, ConnectionOrigin, Dispatcher, RequestContext, poll_once_now};
 use crate::event_sink::SharedEventSink;
 
 mod client_calls;
@@ -31,12 +31,14 @@ mod listener;
 mod listener_unix;
 #[cfg(windows)]
 mod listener_win;
+mod net;
 mod outgoing;
 mod shutdown;
 mod streams;
 
 pub use connection::HelloInfo;
 pub use listener::{ClaimedEndpoint, SocketServer};
+pub use net::{ClaimedNet, NetConfig, NetLimits, NetListener, server_config};
 
 #[cfg(test)]
 mod tests;
@@ -96,10 +98,50 @@ pub trait DaemonLink: Send + Sync + 'static {
         self.request_now(request, stream)
     }
 
+    /// `request` with the full context of the connection it arrived on (#978):
+    /// the origin travels with every request. The default fails closed: a
+    /// local context goes to `request_from` / `request`, anything else is
+    /// refused `remote_unsupported` without touching them, so a link that
+    /// does not know about origins never runs a remote request as local.
+    fn request_with(
+        &self,
+        ctx: RequestContext,
+        request: Request,
+        stream: Option<ClientStream>,
+    ) -> BoxFuture<'static, Response> {
+        match (&ctx.origin, ctx.client) {
+            (ConnectionOrigin::Local, Some(client)) => self.request_from(client, request, stream),
+            (ConnectionOrigin::Local, None) => self.request(request, stream),
+            (ConnectionOrigin::Remote { .. }, _) => {
+                Box::pin(std::future::ready(Err(REMOTE_UNSUPPORTED.to_owned())))
+            }
+        }
+    }
+
+    /// `request_now` with the full context; the default fails closed like
+    /// `request_with`.
+    fn request_now_with(
+        &self,
+        ctx: RequestContext,
+        request: Request,
+        stream: Option<ClientStream>,
+    ) -> Response {
+        match (&ctx.origin, ctx.client) {
+            (ConnectionOrigin::Local, Some(client)) => {
+                self.request_now_from(client, request, stream)
+            }
+            (ConnectionOrigin::Local, None) => self.request_now(request, stream),
+            (ConnectionOrigin::Remote { .. }, _) => Err(REMOTE_UNSUPPORTED.to_owned()),
+        }
+    }
+
     /// Socket connection `client` is gone (called once per connection that
     /// got past the handshake). The default does nothing (#983).
     fn client_closed(&self, _client: u64) {}
 }
+
+/// The refusal of a link that cannot serve a non-local origin.
+const REMOTE_UNSUPPORTED: &str = "remote_unsupported";
 
 /// The link to a daemon in this process.
 pub struct InProcessLink {
@@ -137,7 +179,25 @@ impl DaemonLink for InProcessLink {
         request: Request,
         stream: Option<ClientStream>,
     ) -> Response {
-        self.now(Some(client), request, stream)
+        self.now(RequestContext::local(Some(client)), request, stream)
+    }
+
+    fn request_with(
+        &self,
+        ctx: RequestContext,
+        request: Request,
+        stream: Option<ClientStream>,
+    ) -> BoxFuture<'static, Response> {
+        self.dispatcher.dispatch_with(ctx, request, stream)
+    }
+
+    fn request_now_with(
+        &self,
+        ctx: RequestContext,
+        request: Request,
+        stream: Option<ClientStream>,
+    ) -> Response {
+        self.now(ctx, request, stream)
     }
 
     fn client_closed(&self, client: u64) {
@@ -150,18 +210,18 @@ impl DaemonLink for InProcessLink {
     /// mis-flagged arm is caught by the backstop: blocking work is refused
     /// inside the poll, not queued.
     fn request_now(&self, request: Request, stream: Option<ClientStream>) -> Response {
-        self.now(None, request, stream)
+        self.now(RequestContext::local(None), request, stream)
     }
 }
 
 impl InProcessLink {
-    fn now(&self, client: Option<u64>, request: Request, stream: Option<ClientStream>) -> Response {
+    fn now(&self, ctx: RequestContext, request: Request, stream: Option<ClientStream>) -> Response {
         let name = request.name_parts();
         let would_yield = || Err(format!("{name} would yield; use request"));
         if Dispatcher::yields(&request) {
             return would_yield();
         }
-        let fut = self.dispatcher.dispatch_from(client, request, stream);
+        let fut = self.dispatcher.dispatch_with(ctx, request, stream);
         poll_once_now(name, fut).unwrap_or_else(|| {
             tracing::error!(request = %name, "request_now: the request yielded but its group's `yields` says it cannot; fix the table");
             would_yield()

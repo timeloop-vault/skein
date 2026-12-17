@@ -1,0 +1,21 @@
+//! The network listener (#978). `support` is the reusable client side: a
+//! running listener over a temp db, a TLS client that pins the daemon's
+//! certificate, and a WebSocket-as-bytes adapter for the frame helpers of
+//! `transport/tests/support.rs`; `support_http` has hand-written HTTP and
+//! WebSocket bytes, `support_ws` a frame-speaking WebSocket client and
+//! `support_log` an in-memory tracing capture.
+
+mod auth;
+mod chunking;
+mod keepalive;
+mod limits;
+mod logs;
+mod origin;
+mod protocol;
+mod shutdown;
+mod smoke;
+mod stalled;
+mod support;
+mod support_http;
+mod support_log;
+mod support_ws;

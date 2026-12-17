@@ -101,6 +101,9 @@ pub fn refusal_message(refusal: &str) -> String {
         "invalid_name" => "the device name is not valid".to_owned(),
         "invalid_expiry" => "the expiry is not valid".to_owned(),
         "local_only" => "this command is only allowed over the daemon's local socket".to_owned(),
+        "not_listening" => "the daemon is not listening for other devices; start skeind with \
+                            `--listen <addr:port>` before pairing"
+            .to_owned(),
         "tls_identity_unavailable" => format!(
             "the daemon has no TLS identity to pair with{}",
             refusal

@@ -3,7 +3,9 @@
 //! Every value is required and none has a default: nothing may start a daemon
 //! by accident against a real profile.
 
+use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::str::FromStr;
 
 /// What `skeind` was asked to do.
 #[derive(Debug, PartialEq, Eq)]
@@ -29,6 +31,9 @@ pub struct Args {
     /// The optional workspace root (#981): `--workspace-root`, else
     /// `SKEIND_WORKSPACE_ROOT`; none when both are absent or empty.
     pub workspace_root: Option<PathBuf>,
+    /// The network listener's address (#978): `--listen` only, no
+    /// environment variable and no default; none = no listener.
+    pub listen: Option<SocketAddr>,
 }
 
 /// The environment variable `--workspace-root` falls back to.
@@ -36,7 +41,7 @@ pub const WORKSPACE_ROOT_ENV: &str = "SKEIND_WORKSPACE_ROOT";
 
 pub const USAGE: &str =
     "Usage: skeind --identifier <bundle identifier> --data-dir <path> --resource-dir <path>
-              --log-dir <path> [--workspace-root <path>]
+              --log-dir <path> [--workspace-root <path>] [--listen <addr:port>]
        skeind pair [--name <device>] [--expires <duration>] [HOST OPTIONS]
        skeind devices [HOST OPTIONS]
        skeind devices revoke <device-id> [HOST OPTIONS]
@@ -55,6 +60,12 @@ All four are required and none has a default.
 
   --workspace-root  optional folder holding the checkouts clients may list and
                     browse; falls back to SKEIND_WORKSPACE_ROOT. It must exist.
+
+  --listen          optional address for other devices to connect to, e.g.
+                    100.64.0.5:7443 or [::1]:7443. Off by default, no default
+                    address; TLS, and a device must be paired first. An
+                    unspecified address (0.0.0.0, [::]) listens on every
+                    interface and is logged as a warning.
 
 The daemon holds an exclusive lock on <data-dir>/skeind.lock and refuses to
 start when a running Skein app or another skeind owns the data dir.
@@ -102,6 +113,7 @@ pub fn parse_with_env<I: IntoIterator<Item = String>>(
     let mut resource_dir = None;
     let mut log_dir = None;
     let mut workspace_root = None;
+    let mut listen = None;
     let mut it = args;
     while let Some(arg) = it.next() {
         let slot = match arg.as_str() {
@@ -112,6 +124,7 @@ pub fn parse_with_env<I: IntoIterator<Item = String>>(
             "--resource-dir" => &mut resource_dir,
             "--log-dir" => &mut log_dir,
             "--workspace-root" => &mut workspace_root,
+            "--listen" => &mut listen,
             other => return Err(format!("unknown argument `{other}`")),
         };
         let value = it
@@ -123,6 +136,13 @@ pub fn parse_with_env<I: IntoIterator<Item = String>>(
         }
     }
     let need = |v: Option<String>, name: &str| v.ok_or_else(|| format!("missing {name}"));
+    let listen = listen
+        .map(|v| {
+            SocketAddr::from_str(&v).map_err(|e| {
+                format!("`--listen` needs <addr:port> such as 100.64.0.5:7443 or [::1]:7443, got `{v}`: {e}")
+            })
+        })
+        .transpose()?;
     Ok(Command::Run(Args {
         identifier: need(identifier, "--identifier")?,
         data_dir: need(data_dir, "--data-dir")?.into(),
@@ -131,6 +151,7 @@ pub fn parse_with_env<I: IntoIterator<Item = String>>(
         workspace_root: workspace_root
             .or_else(|| env(WORKSPACE_ROOT_ENV).filter(|v| !v.is_empty()))
             .map(PathBuf::from),
+        listen,
     }))
 }
 
@@ -199,7 +220,52 @@ mod tests {
                 resource_dir: "r".into(),
                 log_dir: "l".into(),
                 workspace_root: None,
+                listen: None,
             })
+        );
+    }
+
+    fn listen_of(extra: &[&str]) -> Result<Option<SocketAddr>, String> {
+        let a: Vec<String> = REQUIRED
+            .iter()
+            .chain(extra)
+            .map(ToString::to_string)
+            .collect();
+        match parse_with_env(a, |_| None)? {
+            Command::Run(a) => Ok(a.listen),
+            _ => panic!("not a run"),
+        }
+    }
+
+    #[test]
+    fn listen_parses_v4_and_v6_and_is_off_when_absent() {
+        assert_eq!(listen_of(&[]).unwrap(), None);
+        assert_eq!(
+            listen_of(&["--listen", "127.0.0.1:7443"]).unwrap(),
+            Some("127.0.0.1:7443".parse().unwrap())
+        );
+        assert_eq!(
+            listen_of(&["--listen", "[::1]:7443"]).unwrap(),
+            Some("[::1]:7443".parse().unwrap())
+        );
+    }
+
+    #[test]
+    fn listen_rejects_anything_but_addr_and_port() {
+        for bad in ["7443", "127.0.0.1", "localhost:7443", "[::1]", "x:y", ""] {
+            let e = listen_of(&["--listen", bad]).unwrap_err();
+            assert!(e.contains("--listen"), "{bad}: {e}");
+        }
+        assert!(
+            listen_of(&["--listen", "nope"])
+                .unwrap_err()
+                .contains("<addr:port>")
+        );
+        assert!(listen_of(&["--listen"]).is_err());
+        assert!(
+            listen_of(&["--listen", "127.0.0.1:1", "--listen", "127.0.0.1:2"])
+                .unwrap_err()
+                .contains("given twice")
         );
     }
 

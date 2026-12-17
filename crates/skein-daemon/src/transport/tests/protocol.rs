@@ -13,6 +13,7 @@ use super::support::{
     FakeLink, Raw, connect, expect_closed, raw_connect, raw_handshake, read_response, serve,
     shared, within, write_frame, write_raw_frame, write_request,
 };
+use crate::dispatch::ConnectionOrigin;
 use crate::transport::connection::serve_connection;
 
 fn ping() -> Request {
@@ -201,7 +202,11 @@ async fn a_client_that_sends_no_hello_is_closed_after_the_hello_timeout() {
     let (mut client, server) = tokio::io::duplex(1024);
     let handler: Arc<dyn crate::transport::DaemonLink> =
         FakeLink::answering(Ok(Reply::Json(Value::Null)));
-    let task = tokio::spawn(serve_connection(server, shared(handler)));
+    let task = tokio::spawn(serve_connection(
+        server,
+        shared(handler),
+        ConnectionOrigin::Local,
+    ));
 
     let started = tokio::time::Instant::now();
     let mut rest = Vec::new();
@@ -220,7 +225,11 @@ async fn a_client_that_sends_no_hello_is_closed_after_the_hello_timeout() {
     let (mut client, server) = tokio::io::duplex(1024);
     let handler: Arc<dyn crate::transport::DaemonLink> =
         FakeLink::answering(Ok(Reply::Json(Value::Null)));
-    let task = tokio::spawn(serve_connection(server, shared(handler)));
+    let task = tokio::spawn(serve_connection(
+        server,
+        shared(handler),
+        ConnectionOrigin::Local,
+    ));
     client.write_all(&[0x01, 0, 0]).await.unwrap();
     let mut rest = Vec::new();
     client.read_to_end(&mut rest).await.unwrap();
@@ -255,7 +264,11 @@ impl crate::transport::DaemonLink for NeverLink {
 #[tokio::test(start_paused = true)]
 async fn a_half_closed_client_with_a_never_answered_request_is_dropped_after_the_drain_timeout() {
     let (mut client, server) = tokio::io::duplex(64 * 1024);
-    let task = tokio::spawn(serve_connection(server, shared(Arc::new(NeverLink))));
+    let task = tokio::spawn(serve_connection(
+        server,
+        shared(Arc::new(NeverLink)),
+        ConnectionOrigin::Local,
+    ));
 
     let frame = |kind: FrameKind, channel: u32, body: &[u8]| {
         let mut buf = vec![kind as u8];
