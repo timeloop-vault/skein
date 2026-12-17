@@ -2645,7 +2645,16 @@ A live run on WSL Debian under a systemd user unit, with packages built by
 - a downgrade was refused without `--version` and done with it;
 - no daemon gave the no-daemon error;
 - one request to the real github.com `latest.json` over HTTPS worked with
-  the system trust roots.
+  the system trust roots;
+- two updates started at once: one ran, the other was refused with "another
+  skeind update is running here";
+- an update to a build with `PROTO_VERSION` raised by one (built from a
+  scratch copy) ended with the other-protocol success line and exit 0, and
+  the new binary's `skeind devices` answered;
+- a host started by hand was updated, its daemon stopped, nobody restarted
+  it, and the command exited 3;
+- a lone `skeind` outside a host package install was refused and no lock
+  file was created.
 
 ### Not verified / limits
 
@@ -2653,11 +2662,7 @@ A live run on WSL Debian under a systemd user unit, with packages built by
   downloaded from GitHub.
 - macOS (launchd) was not run.
 - The repair of an interrupted rename is covered by unit tests only
-  (`guard.rs`, `install_tests.rs`), not by a live crash. A host started by
-  hand was not run live; its exit status 3 comes from the code path for "no
-  daemon came back", which no test here exercises end to end.
-- An update across a protocol bump was not run live; it is covered by unit
-  tests of the decision only (`wait.rs`).
+  (`guard.rs`, `install_tests.rs`), not by a live crash.
 - Not built: updating from the client (parked), Windows hosts, automatic
   rollback of an interrupted update and a local-file install mode.
 
