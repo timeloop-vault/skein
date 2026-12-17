@@ -480,7 +480,8 @@ impl HarnessRunner {
         phases.push(("attach_adapters", attach_began.elapsed().as_millis()));
         // The session answered its handshake: the same fact the SessionStart
         // hook reports for a PTY claude, and what the gate needs to see.
-        self.phase.client_input(id, ClientPhaseInput::LaunchSignal);
+        self.phase
+            .client_input(id, None, ClientPhaseInput::LaunchSignal);
         if let Some(end) = hooks.early.lock().take() {
             hooks.ended(end);
         }

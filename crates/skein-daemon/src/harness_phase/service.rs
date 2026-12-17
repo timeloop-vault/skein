@@ -442,13 +442,16 @@ impl PhaseService {
     // ---- client inputs --------------------------------------------------
 
     /// One input only the webview can observe. See [`ClientPhaseInput`].
-    pub fn client_input(&self, id: &str, input: ClientPhaseInput) {
+    ///
+    /// `client` is the socket connection that sent it (`None`: none). Only the
+    /// induced-output mute is kept per client; the rest counts from anyone.
+    pub fn client_input(&self, id: &str, client: Option<u64>, input: ClientPhaseInput) {
         self.with_for(id, |s, now| match input {
             ClientPhaseInput::Input {
                 data,
                 empty_composer,
             } => s.machine.record_input(id, &data, empty_composer, now),
-            ClientPhaseInput::MuteInducedOutput => s.machine.mute_induced_output(id, now),
+            ClientPhaseInput::MuteInducedOutput => s.machine.mute_induced_output(id, client, now),
             ClientPhaseInput::LaunchSignal => {
                 s.machine
                     .note_launch_signal(id, TransitionSource::L2c1ClaudeSessionStart, now);
@@ -466,6 +469,13 @@ impl PhaseService {
                 );
             }
         });
+    }
+
+    /// A client connection closed: end its induced-output mute windows. No
+    /// phase changes and no deadline depends on a mute, so nothing publishes.
+    pub fn client_disconnected(&self, client: u64) {
+        let now = (self.clock)();
+        self.lock().machine.drop_client(client, now);
     }
 
     /// The daemon's own reading of a harness's rendered screen; `None` clears

@@ -225,6 +225,19 @@ impl Dispatcher {
         request: Request,
         stream: Option<ClientStream>,
     ) -> BoxFuture<'static, Response> {
+        self.dispatch_from(None, request, stream)
+    }
+
+    /// Like `dispatch`, for a request that arrived on socket connection
+    /// `client` (`Table::client_id`, the id streams expose as
+    /// `ClientView.client`); `None` = no socket connection. Only the phase
+    /// group reads it (#983: the induced-output mute is per client).
+    pub fn dispatch_from(
+        self: &Arc<Self>,
+        client: Option<u64>,
+        request: Request,
+        stream: Option<ClientStream>,
+    ) -> BoxFuture<'static, Response> {
         let this = Arc::clone(self);
         async move {
             let name = request.name_parts();
@@ -264,7 +277,7 @@ impl Dispatcher {
                 }
                 Request::Phase(r) => {
                     reject_stream(name, stream.as_ref())?;
-                    phase::dispatch(&this, r).await
+                    phase::dispatch(&this, client, r).await
                 }
                 Request::Delivery(r) => {
                     reject_stream(name, stream.as_ref())?;

@@ -73,6 +73,32 @@ pub trait DaemonLink: Send + Sync + 'static {
         let response = self.request_now(request, None);
         Box::pin(async move { response })
     }
+
+    /// `request` for one that arrived on socket connection `client` (the
+    /// connection's id, the same number streams expose as
+    /// `ClientView.client`). The default ignores the id (#983).
+    fn request_from(
+        &self,
+        _client: u64,
+        request: Request,
+        stream: Option<ClientStream>,
+    ) -> BoxFuture<'static, Response> {
+        self.request(request, stream)
+    }
+
+    /// `request_now` for one that arrived on socket connection `client`.
+    fn request_now_from(
+        &self,
+        _client: u64,
+        request: Request,
+        stream: Option<ClientStream>,
+    ) -> Response {
+        self.request_now(request, stream)
+    }
+
+    /// Socket connection `client` is gone (called once per connection that
+    /// got past the handshake). The default does nothing (#983).
+    fn client_closed(&self, _client: u64) {}
 }
 
 /// The link to a daemon in this process.
@@ -96,18 +122,46 @@ impl DaemonLink for InProcessLink {
         self.dispatcher.dispatch(request, stream)
     }
 
+    fn request_from(
+        &self,
+        client: u64,
+        request: Request,
+        stream: Option<ClientStream>,
+    ) -> BoxFuture<'static, Response> {
+        self.dispatcher.dispatch_from(Some(client), request, stream)
+    }
+
+    fn request_now_from(
+        &self,
+        client: u64,
+        request: Request,
+        stream: Option<ClientStream>,
+    ) -> Response {
+        self.now(Some(client), request, stream)
+    }
+
+    fn client_closed(&self, client: u64) {
+        self.dispatcher.harness_runner.client_disconnected(client);
+    }
+
     /// Runs a request that cannot yield, in one poll. A request whose arm
     /// can yield (`Dispatcher::yields`) is refused before it runs, so a
     /// refusal has no effect and never depends on timing (#920). A
     /// mis-flagged arm is caught by the backstop: blocking work is refused
     /// inside the poll, not queued.
     fn request_now(&self, request: Request, stream: Option<ClientStream>) -> Response {
+        self.now(None, request, stream)
+    }
+}
+
+impl InProcessLink {
+    fn now(&self, client: Option<u64>, request: Request, stream: Option<ClientStream>) -> Response {
         let name = request.name_parts();
         let would_yield = || Err(format!("{name} would yield; use request"));
         if Dispatcher::yields(&request) {
             return would_yield();
         }
-        let fut = self.dispatcher.dispatch(request, stream);
+        let fut = self.dispatcher.dispatch_from(client, request, stream);
         poll_once_now(name, fut).unwrap_or_else(|| {
             tracing::error!(request = %name, "request_now: the request yielded but its group's `yields` says it cannot; fix the table");
             would_yield()

@@ -37,7 +37,7 @@ fn start_failed_for_a_running_harness_changes_nothing() {
     assert_eq!(phase_of(&fx, "h1"), Some(ActivityPhase::Spawning));
 
     fx.runner()
-        .client_phase_input("h1", ClientPhaseInput::StartFailed);
+        .client_phase_input("h1", None, ClientPhaseInput::StartFailed);
     assert_eq!(phase_of(&fx, "h1"), Some(ActivityPhase::Spawning));
 
     // The translator survived: an adapter event still moves the phase.
@@ -52,7 +52,7 @@ fn start_failed_for_a_running_harness_changes_nothing() {
 fn start_failed_for_an_unknown_harness_creates_no_record() {
     let fx = Fx::with_shell("byoh");
     fx.runner()
-        .client_phase_input("ghost", ClientPhaseInput::StartFailed);
+        .client_phase_input("ghost", None, ClientPhaseInput::StartFailed);
     assert_eq!(phase_of(&fx, "ghost"), None);
     assert_eq!(fx.daemon.phase.stream_snapshot().len(), 0);
     assert_eq!(rows(&fx, "ghost").len(), 0);
@@ -62,7 +62,7 @@ fn start_failed_for_an_unknown_harness_creates_no_record() {
 fn start_failed_for_a_stored_harness_with_no_process_reads_exited() {
     let fx = Fx::with_shell("byoh");
     fx.runner()
-        .client_phase_input("h1", ClientPhaseInput::StartFailed);
+        .client_phase_input("h1", None, ClientPhaseInput::StartFailed);
     assert_eq!(phase_of(&fx, "h1"), Some(ActivityPhase::Exited));
     let got = rows(&fx, "h1");
     assert_eq!(got.len(), 1, "{got:?}");
@@ -75,6 +75,7 @@ fn restart_requested_for_an_unknown_harness_writes_no_row() {
     let fx = Fx::with_shell("byoh");
     fx.runner().client_phase_input(
         "ghost",
+        None,
         ClientPhaseInput::RestartRequested {
             source: RestartSource::UserRestart,
         },
@@ -86,9 +87,10 @@ fn restart_requested_for_an_unknown_harness_writes_no_row() {
 /// input may create a record or a row for them.
 fn assert_both_inputs_dropped(fx: &Fx, id: &str) {
     fx.runner()
-        .client_phase_input(id, ClientPhaseInput::StartFailed);
+        .client_phase_input(id, None, ClientPhaseInput::StartFailed);
     fx.runner().client_phase_input(
         id,
+        None,
         ClientPhaseInput::RestartRequested {
             source: RestartSource::UserRestart,
         },
@@ -130,6 +132,7 @@ fn restart_requested_for_a_stored_harness_logs_the_stored_room_id() {
     let fx = Fx::with_shell("byoh");
     fx.runner().client_phase_input(
         "h1",
+        None,
         ClientPhaseInput::RestartRequested {
             source: RestartSource::UserRestart,
         },

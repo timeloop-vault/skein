@@ -53,6 +53,11 @@ impl Default for Table {
 }
 
 impl Table {
+    /// This connection's id (#983).
+    pub(super) fn client_id(&self) -> u64 {
+        self.client_id
+    }
+
     /// Claims `channel` for `entry`; `false` when it is in use.
     pub(super) fn claim(&self, channel: u32, entry: Entry) -> bool {
         match self.channels.lock().entry(channel) {

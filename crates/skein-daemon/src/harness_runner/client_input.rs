@@ -12,7 +12,14 @@ impl HarnessRunner {
     /// run under the STORED room id, never one the client names;
     /// `StartFailed` is also dropped while the harness has a live process or
     /// a spawn is in progress. Everything else passes straight through.
-    pub fn client_phase_input(&self, harness_id: &str, input: ClientPhaseInput) {
+    /// `client` is the sending socket connection's id (`None`: none); the
+    /// induced-output mute is kept per client.
+    pub fn client_phase_input(
+        &self,
+        harness_id: &str,
+        client: Option<u64>,
+        input: ClientPhaseInput,
+    ) {
         match input {
             ClientPhaseInput::StartFailed => {
                 let Some(room_id) = self.stored_room_of(harness_id) else {
@@ -56,8 +63,13 @@ impl HarnessRunner {
                     None => not_stored(harness_id, "restartRequested"),
                 }
             }
-            other => self.phase.client_input(harness_id, other),
+            other => self.phase.client_input(harness_id, client, other),
         }
+    }
+
+    /// A client connection closed: drop its induced-output mute windows.
+    pub fn client_disconnected(&self, client: u64) {
+        self.phase.client_disconnected(client);
     }
 
     /// The id of the room whose stored record holds `harness_id`, if the

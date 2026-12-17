@@ -381,12 +381,18 @@ harness focused. This settles the item that
 
 **Reason.** It needs no per-client state beyond "focused".
 
+**As built (#983).** "Reports that harness focused" means the 800 ms
+induced-output mute (`MuteInducedOutput`); the daemon keeps it per
+client connection.
+
 **Rejected.**
 - None put forward.
 
 **Consequences.**
-- A harness left focused on an idle second machine keeps notifications
-  muted on all clients until that client disconnects or changes focus.
+- As built (#983), the mute is 800 ms of ignored PTY output per client
+  connection, dropped when that connection closes. Notifications are
+  decided in each client, so a harness left focused on an idle second
+  machine does not mute them on the other clients.
 - This is daemon code (the `harness_phase` inputs) and gets its own
   small slice (8).
 
@@ -988,10 +994,16 @@ is not running gets none. Push is #587.
 ("Still open" in [skeind-p2b-design.md](skeind-p2b-design.md)). P3
 settles it: a keystroke from any client counts as user input for that
 harness, and the focus mute holds while any attached client reports that
-harness focused. A harness left focused on an idle second machine keeps
-notifications muted on all clients until that client disconnects or
-changes focus. This is daemon code (the `harness_phase` inputs) and has
-its own small slice (8).
+harness focused. As built (#983), the "focus mute" is the existing
+`MuteInducedOutput` input: a client sends it when its terminal gains or
+loses focus, and the daemon ignores that harness's PTY output for 800 ms
+so the redraw does not count as activity. The daemon keeps one deadline
+per client connection and harness, output is muted while any client's
+deadline is live, and a connection's deadlines are dropped when it
+closes. Whether a notification is suppressed by window focus is decided
+in each client, so a harness left focused on an idle second machine does
+not mute notifications on the other clients. This is daemon code (the
+`harness_phase` inputs) and has its own small slice (8).
 
 **Settings.** The daemon-backed settings (spawn environment, tool
 groups, default agents, context limits) are per daemon. Those panels get

@@ -1203,7 +1203,11 @@ will tell you:
   session switch, startFailed, restartRequested; six inputs since #810,
   which moved the Hermes screen reading and its launch stand-in into the
   daemon; the daemon records its own prompt submits) go back through
-  `harness_phase_input`. Each source feeds two consumers:
+  `harness_phase_input`. Since #983 the induced-output mute is kept per
+  client connection: output is muted while any client's 800 ms window is
+  live, and a connection's windows are dropped when it closes
+  (`drop_client`, `DaemonLink::client_closed`). A keystroke from any
+  client counts as user input. Each source feeds two consumers:
   (a) semantic events → the daemon's phase sinks (the adapter's own, and
   the webview's teed channel, which `harnessEvents.ts` keeps for the
   non-phase effects: Claude `cli_version`, opencode session capture and

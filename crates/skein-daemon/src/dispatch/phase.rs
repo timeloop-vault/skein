@@ -9,12 +9,17 @@ use crate::harness_phase::ClientPhaseInput;
 
 // Async only to match the other groups' arms; nothing here yields.
 #[allow(clippy::unused_async)]
-pub(super) async fn dispatch(d: &Dispatcher, request: PhaseRequest) -> Response {
+pub(super) async fn dispatch(
+    d: &Dispatcher,
+    client: Option<u64>,
+    request: PhaseRequest,
+) -> Response {
     match request {
         // Fire-and-forget: a short mutex section, so no blocking pool.
         PhaseRequest::Input { harness_id, input } => {
             let input: ClientPhaseInput = arg("harness_phase_input", "input", input)?;
-            d.harness_runner.client_phase_input(&harness_id, input);
+            d.harness_runner
+                .client_phase_input(&harness_id, client, input);
             json(&())
         }
         // Every known harness's phase state, each at the stream's current

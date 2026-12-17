@@ -18,6 +18,7 @@ mod invariants_state;
 mod launch_watch;
 mod lifecycle;
 mod machine;
+mod mute_clients;
 mod output_panic;
 mod patterns;
 mod screen;
