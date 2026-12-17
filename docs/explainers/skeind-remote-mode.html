@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skeind remote mode: how it will work</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #fbfaf7;
+    --fg: #1f2328;
+    --muted: #57606a;
+    --accent: #0b5fc4;
+    --accent-2: #b35900;
+    --surface: #ffffff;
+    --border: #c9ced6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171c;
+      --fg: #e6e8eb;
+      --muted: #a3acb8;
+      --accent: #6cb0ff;
+      --accent-2: #ffb454;
+      --surface: #1d2229;
+      --border: #3a424d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 2rem 1rem 4rem;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 1.125rem;
+    line-height: 1.6;
+    text-align: left;
+  }
+  main { max-width: 64rem; margin: 0 auto; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 .25rem; }
+  h2 { font-size: 1.4rem; margin: 2.5rem 0 1rem; }
+  .lede { color: var(--muted); margin: 0 0 1rem; }
+  .banner {
+    margin: 1rem 0 0;
+    padding: .75rem 1rem;
+    background: var(--surface);
+    border: 1px solid var(--accent-2);
+    border-radius: .75rem;
+  }
+  .scene { display: grid; grid-template-columns: 1fr; gap: 1.5rem; align-items: start; }
+  @media (min-width: 52rem) { .scene { grid-template-columns: 3fr 2fr; } }
+  figure {
+    margin: 0;
+    padding: 1rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: .75rem;
+  }
+  figure svg { width: 100%; height: auto; display: block; color: var(--fg); }
+  figcaption { margin-top: .75rem; font-weight: 600; }
+  .source { margin: .5rem 0 0; font-size: .9rem; color: var(--muted); }
+  ol.steps { margin: 0; padding-left: 1.5rem; }
+  ol.steps li { margin-bottom: .9rem; padding-left: .25rem; }
+  ol.steps li::marker { color: var(--accent); font-weight: 700; }
+  ul.plain { margin: 0 0 1rem; padding-left: 1.5rem; }
+  ul.plain li { margin-bottom: .4rem; }
+  code { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: .95em; }
+
+  .box { fill: var(--surface); stroke: var(--accent); stroke-width: 2.5; }
+  .box.host { stroke: var(--accent-2); }
+  .box.later { stroke-dasharray: 7 5; }
+  .group { fill: none; stroke: var(--border); stroke-width: 2; stroke-dasharray: 3 5; }
+  .badge { fill: var(--accent); }
+  .badge-n { fill: var(--bg); font: 700 16px system-ui, sans-serif; text-anchor: middle; }
+  .label { fill: currentColor; font: 600 16px system-ui, sans-serif; text-anchor: middle; }
+  .small { fill: currentColor; font: 400 14px system-ui, sans-serif; text-anchor: middle; }
+  .gtitle { fill: var(--muted); font: 600 14px system-ui, sans-serif; text-anchor: start; }
+  .note { fill: var(--accent-2); font: 600 14px system-ui, sans-serif; text-anchor: middle; }
+  .arrow { stroke: var(--accent-2); color: var(--accent-2); stroke-width: 3; fill: none; }
+  .arrow.dash { stroke-dasharray: 7 5; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .arrow { animation: fade-in .8s ease-out both; }
+  }
+  @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Skeind remote mode: how it will work</h1>
+  <p class="lede">The app on your machine can work in rooms that run on another machine.</p>
+  <p class="banner">This is a design. Nothing here is built yet. The decisions were made on 2026-12-17. The design doc is authoritative: <a href="../skeind-p3-design.md">docs/skeind-p3-design.md</a> (issue #585).</p>
+
+  <h2>The picture: one app, several daemons</h2>
+  <section class="scene">
+    <div>
+      <figure>
+        <svg viewBox="0 0 780 370" role="img" aria-label="One client app talks to a local daemon over the local socket and to a remote daemon over a TLS WebSocket inside a private overlay network; the remote host runs the terminals, review, files and the agent API.">
+          <defs>
+            <marker id="head1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 z" fill="currentColor"/>
+            </marker>
+          </defs>
+          <rect class="group" x="5" y="5" width="260" height="360" rx="14"/>
+          <text class="gtitle" x="20" y="28">Client machine</text>
+          <rect class="box" x="25" y="45" width="220" height="60" rx="14"/>
+          <text class="label" x="135" y="80">Skein app</text>
+          <rect class="box" x="25" y="135" width="220" height="56" rx="14"/>
+          <text class="label" x="135" y="159">Local skeind</text>
+          <text class="small" x="135" y="178">same machine</text>
+          <rect class="box" x="25" y="220" width="220" height="56" rx="14"/>
+          <text class="label" x="135" y="244">OS keychain</text>
+          <text class="small" x="135" y="263">device tokens</text>
+          <rect class="box" x="25" y="296" width="220" height="56" rx="14"/>
+          <text class="label" x="135" y="320">Preview forwarder</text>
+          <text class="small" x="135" y="339">loopback, in the app</text>
+
+          <rect class="group" x="515" y="5" width="260" height="360" rx="14"/>
+          <text class="gtitle" x="530" y="28">Remote host</text>
+          <rect class="box host" x="535" y="45" width="220" height="56" rx="14"/>
+          <text class="label" x="645" y="69">Remote skeind</text>
+          <text class="small" x="645" y="88">the listener</text>
+          <rect class="box host" x="535" y="120" width="220" height="40" rx="12"/>
+          <text class="small" x="645" y="145">Harness terminals</text>
+          <rect class="box host" x="535" y="170" width="220" height="40" rx="12"/>
+          <text class="small" x="645" y="195">Transcript tail</text>
+          <rect class="box host" x="535" y="220" width="220" height="40" rx="12"/>
+          <text class="small" x="645" y="245">Review, git and files</text>
+          <rect class="box host" x="535" y="270" width="220" height="40" rx="12"/>
+          <text class="small" x="645" y="295">Agent API, host loopback</text>
+          <rect class="box host" x="535" y="320" width="220" height="40" rx="12"/>
+          <text class="small" x="645" y="345">Preview server, host loopback</text>
+
+          <line class="arrow" x1="135" y1="107" x2="135" y2="131" marker-end="url(#head1)"/>
+          <text class="small" x="150" y="124" style="text-anchor:start">local socket</text>
+          <line class="arrow" x1="247" y1="75" x2="531" y2="75" marker-end="url(#head1)"/>
+          <text class="note" x="390" y="58">TLS WebSocket</text>
+          <text class="small" x="390" y="97">inside the private overlay network</text>
+          <path class="arrow dash" d="M247 324 L390 324 L390 112" marker-end="url(#head1)"/>
+          <text class="small" x="395" y="215" style="text-anchor:start">preview requests</text>
+          <text class="small" x="395" y="233" style="text-anchor:start">ride the same link</text>
+
+          <circle class="badge" cx="25" cy="45" r="15"/><text class="badge-n" x="25" y="51">1</text>
+          <circle class="badge" cx="25" cy="135" r="15"/><text class="badge-n" x="25" y="141">2</text>
+          <circle class="badge" cx="300" cy="75" r="15"/><text class="badge-n" x="300" y="81">3</text>
+          <circle class="badge" cx="535" cy="120" r="15"/><text class="badge-n" x="535" y="126">4</text>
+          <circle class="badge" cx="25" cy="296" r="15"/><text class="badge-n" x="25" y="302">5</text>
+        </svg>
+        <figcaption>One app, a local daemon and a remote daemon.</figcaption>
+      </figure>
+      <p class="source">Source. Renders: docs/skeind-p3-design.md, sections "Target", "Transport" and "Design preview tunnel". Non-normative: the text is authoritative.</p>
+    </div>
+    <ol class="steps">
+      <li>The app holds a set of daemons, not one. A room belongs to exactly one daemon and never moves.</li>
+      <li>The local daemon is reached over the local socket, as today. Nothing changes for it.</li>
+      <li>A remote daemon is reached over a TLS WebSocket inside a private overlay network, for example Tailscale. It speaks the same frames as the local one. Only the carrier differs.</li>
+      <li>The harness terminals, the transcript tail, the watcher, git, review and files all run on the host, next to the worktrees. The agent API and the preview server stay on the host's own loopback. The only port the host opens is the listener, and it serves only the WebSocket and pairing.</li>
+      <li>The OS keychain, the host list, the preview forwarder, notifications and the clipboard stay on the client.</li>
+    </ol>
+  </section>
+  <p>The listener is off unless skeind is started with <code>--listen</code>. The link is always TLS. The overlay is never the only protection.</p>
+
+  <h2>Pairing a device</h2>
+  <section class="scene">
+    <div>
+      <figure>
+        <svg viewBox="0 0 700 300" role="img" aria-label="The host prints a one-time pairing string, the user pastes it into the client, the client checks the hash of the daemon's public key, trades the code for a token, stores it in the keychain and connects with it.">
+          <defs>
+            <marker id="head2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 z" fill="currentColor"/>
+            </marker>
+          </defs>
+          <rect class="box host" x="10" y="40" width="150" height="70" rx="14"/>
+          <text class="label" x="85" y="70">Host shell</text>
+          <text class="small" x="85" y="91">skeind pair</text>
+          <rect class="box host" x="270" y="40" width="160" height="70" rx="14"/>
+          <text class="label" x="350" y="70">Remote skeind</text>
+          <text class="small" x="350" y="91">keeps a hash only</text>
+          <rect class="box" x="540" y="40" width="150" height="70" rx="14"/>
+          <text class="label" x="615" y="70">Client app</text>
+          <text class="small" x="615" y="91">Settings, Hosts</text>
+          <rect class="box" x="540" y="200" width="150" height="70" rx="14"/>
+          <text class="label" x="615" y="230">OS keychain</text>
+          <text class="small" x="615" y="251">token</text>
+
+          <line class="arrow" x1="268" y1="75" x2="164" y2="75" marker-end="url(#head2)"/>
+          <text class="small" x="216" y="64">pairing string</text>
+          <line class="arrow" x1="538" y1="58" x2="432" y2="58" marker-end="url(#head2)"/>
+          <text class="small" x="485" y="48">code</text>
+          <line class="arrow" x1="432" y1="95" x2="538" y2="95" marker-end="url(#head2)"/>
+          <text class="small" x="485" y="115">token</text>
+          <line class="arrow" x1="615" y1="112" x2="615" y2="196" marker-end="url(#head2)"/>
+          <path class="arrow dash" d="M560 112 L560 160 L350 160 L350 114" marker-end="url(#head2)"/>
+          <text class="small" x="455" y="180">connect with the token</text>
+
+          <circle class="badge" cx="24" cy="40" r="15"/><text class="badge-n" x="24" y="46">1</text>
+          <circle class="badge" cx="554" cy="40" r="15"/><text class="badge-n" x="554" y="46">2</text>
+          <circle class="badge" cx="446" cy="58" r="15"/><text class="badge-n" x="446" y="64">3</text>
+          <circle class="badge" cx="446" cy="95" r="15"/><text class="badge-n" x="446" y="101">4</text>
+          <circle class="badge" cx="615" cy="154" r="15"/><text class="badge-n" x="615" y="160">5</text>
+          <circle class="badge" cx="350" cy="160" r="15"/><text class="badge-n" x="350" y="166">6</text>
+        </svg>
+        <figcaption>Pairing, then the first connection.</figcaption>
+      </figure>
+      <p class="source">Source. Renders: docs/skeind-p3-design.md, section "Device tokens and pairing" (Figure 2) and decisions D2 and D3. Non-normative: the text is authoritative.</p>
+    </div>
+    <ol class="steps">
+      <li>On the host, you run <code>skeind pair</code>. It prints one pasteable string: a one-time code and the hash of the daemon's public key (the fingerprint). The fingerprint comes from the host's own terminal, so you do not trust the network for it.</li>
+      <li>On the client, you paste the string into Settings, Hosts, with the address and port.</li>
+      <li>The client connects over TLS and compares the hash of the certificate's public key with the fingerprint in the string. It ignores the certificate's name and dates, so an expired certificate never forces a new pairing. A mismatch stops here.</li>
+      <li>The client sends the code and a device name. The daemon spends the code and mints a token. It stores only a hash of the token. It returns the device id, the token, its own id and its host name.</li>
+      <li>The client keeps the token in the OS keychain. The non-secret host entry goes in the app's settings.</li>
+      <li>The client connects with the token in the request header. The daemon checks the hash and the normal hello runs. The reply carries the daemon's id, so the client can confirm it reached the daemon it paired with.</li>
+    </ol>
+  </section>
+  <p>The string is pasted, never typed, so the code is long (128 random bits). It lasts 5 minutes and works once. Only one pairing is open at a time: opening a new one voids the old one. There is no limit on failed attempts, because that would let any peer on the overlay burn the code. Failed pairing calls are rate limited per source address instead.</p>
+  <p>A pairing can be opened only from a shell on the host, never over the network. <code>skeind pair</code> talks to the running daemon over its local socket, so it needs shell access as the daemon user. Host commands (<code>skeind pair</code>, <code>skeind devices</code>, <code>skeind update</code>) find the daemon with <code>--identifier</code> and <code>--data-dir</code>, or with the <code>SKEIND_IDENTIFIER</code> and <code>SKEIND_DATA_DIR</code> variables. A missing or wrong value gives a "no daemon found" error, and <code>skeind pair</code> also errors if the daemon runs without <code>--listen</code>.</p>
+  <p>The fingerprint is pinned. A restored or cloned data folder carries the same daemon id, key and device table, so never clone one to a second host. A fresh data folder gets a new key, which the client sees as a different host: remove the old entry and pair again.</p>
+  <p>A Linux desktop with no secret service cannot store a token. The client says so and never writes the token to a plain file.</p>
+
+  <h2>Revoking a device</h2>
+  <ul class="plain">
+    <li>Any paired client, or the host command line (<code>skeind devices</code> and <code>skeind devices revoke &lt;id&gt;</code>), can list devices and revoke any of them, itself included. Only the host shell can open a new pairing, so a stolen device cannot add devices.</li>
+    <li>The cost: a stolen device can revoke the others and lock them out until someone runs the host command.</li>
+    <li>The list shows each device's name, when it was created, when it was last used, any expiry, and whether it is revoked.</li>
+    <li>Revoke closes that device's open connections at once. The next connect gets a refusal, and the client shows a "revoked" card.</li>
+    <li>A token has no fixed expiry unless you set one when pairing.</li>
+  </ul>
+
+  <h2>What a device token grants</h2>
+  <p>A device token is a full login on the host, as the daemon user. It is all or nothing.</p>
+  <p>This is deliberate. A harness is an agent with a shell. A client can prompt it, choose the command a new harness runs and change the spawn settings. So any narrower promise would be false. Only pair devices you would trust with a shell on that host.</p>
+  <p>As defence in depth, for a remote connection every folder or path in a request must, after symlinks are resolved, lie under a stored room's folder or under the host's workspace root. A remote client can create or repoint rooms only under the workspace root. Local connections are unchanged. The command a harness runs, the spawn settings and prompts are not restricted. Revoke is the one control that matters.</p>
+  <p>Out of scope: hosts shared by several users, and protecting a host from its own token holders.</p>
+
+  <h2>Creating a room on a host</h2>
+  <ol class="steps">
+    <li>In New room, pick a host. The list shows the enabled hosts that are connected. The default is the host of the room you are in. A host with no workspace root is listed but disabled, with the reason "no workspace root on this host".</li>
+    <li>Rooms on the local daemon keep the native folder dialog. The folder picker for a remote host is not the system dialog. It shows the workspace list first: the main checkouts under the host's workspace root. Worktrees are not listed.</li>
+    <li>If the checkout is not in the list, choose Browse. It lists the sub-folders under the workspace root, and refuses anything outside it.</li>
+    <li>The checks that follow, such as folder inspection, the agent list and the worktree path, and the one write, adding a worktree and branch, all go to that host. The proposed worktree path must also fall under the workspace root. Skein adds no commit, push or merge.</li>
+  </ol>
+  <p>In the room strip, rooms are grouped by host: the local daemon's rooms first, then each host's rooms in the order of the host list. Each host keeps its own room order, remote rooms carry a host badge, and dragging reorders within one host only.</p>
+  <p>The host sets its workspace root with <code>--workspace-root</code> or the <code>SKEIND_WORKSPACE_ROOT</code> variable, for example <code>/srv/work</code>. Without a root, a remote client can open existing rooms but cannot create or repoint one. The request is refused as <code>no_workspace_root</code>.</p>
+  <p>The folder and paths you see for a remote room are the host's. The client never opens or checks them on its own disk. For a remote room, dropping a file onto the terminal is refused with a notice. Terminal path links open in the room's Files harness. The <code>skein</code> command and open-from-outside match only local rooms. Claude Code login on the host is yours to set up there. Skein forwards no credentials.</p>
+
+  <h2>When a host is not available</h2>
+  <section class="scene">
+    <div>
+      <figure>
+        <svg viewBox="0 0 700 360" role="img" aria-label="A connecting host ends up connected, offline, revoked, needing an update, refused for a changed public key, or disabled by the user; the user can disable a host from any state.">
+          <defs>
+            <marker id="head3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 z" fill="currentColor"/>
+            </marker>
+          </defs>
+          <rect class="box" x="10" y="115" width="150" height="70" rx="14"/>
+          <text class="label" x="85" y="145">Connecting</text>
+          <text class="small" x="85" y="166">a host in the list</text>
+
+          <rect class="box" x="390" y="10" width="300" height="48" rx="12"/>
+          <text class="label" x="540" y="30">Connected</text>
+          <text class="small" x="540" y="49">rooms are live</text>
+          <rect class="box host" x="390" y="68" width="300" height="48" rx="12"/>
+          <text class="label" x="540" y="88">Offline</text>
+          <text class="small" x="540" y="107">dimmed, retries by itself</text>
+          <rect class="box host" x="390" y="126" width="300" height="48" rx="12"/>
+          <text class="label" x="540" y="146">Revoked</text>
+          <text class="small" x="540" y="165">dimmed, pair again</text>
+          <rect class="box host" x="390" y="184" width="300" height="48" rx="12"/>
+          <text class="label" x="540" y="204">Needs update, or newer than the app</text>
+          <text class="small" x="540" y="223">dimmed, you retry after skeind update</text>
+          <rect class="box host" x="390" y="242" width="300" height="48" rx="12"/>
+          <text class="label" x="540" y="262">Public key changed</text>
+          <text class="small" x="540" y="281">dimmed, never trusted by itself</text>
+          <rect class="box later" x="390" y="300" width="300" height="48" rx="12"/>
+          <text class="label" x="540" y="320">Disabled</text>
+          <text class="small" x="540" y="339">not connecting; reachable from any state</text>
+
+          <line class="arrow" x1="162" y1="150" x2="386" y2="34" marker-end="url(#head3)"/>
+          <line class="arrow" x1="162" y1="150" x2="386" y2="92" marker-end="url(#head3)"/>
+          <line class="arrow" x1="162" y1="150" x2="386" y2="150" marker-end="url(#head3)"/>
+          <line class="arrow" x1="162" y1="150" x2="386" y2="208" marker-end="url(#head3)"/>
+          <line class="arrow" x1="162" y1="150" x2="386" y2="266" marker-end="url(#head3)"/>
+          <line class="arrow dash" x1="162" y1="150" x2="386" y2="324" marker-end="url(#head3)"/>
+
+          <circle class="badge" cx="404" cy="10" r="15"/><text class="badge-n" x="404" y="16">1</text>
+          <circle class="badge" cx="404" cy="68" r="15"/><text class="badge-n" x="404" y="74">2</text>
+          <circle class="badge" cx="404" cy="126" r="15"/><text class="badge-n" x="404" y="132">3</text>
+          <circle class="badge" cx="404" cy="184" r="15"/><text class="badge-n" x="404" y="190">4</text>
+          <circle class="badge" cx="404" cy="242" r="15"/><text class="badge-n" x="404" y="248">5</text>
+          <circle class="badge" cx="404" cy="300" r="15"/><text class="badge-n" x="404" y="306">6</text>
+        </svg>
+        <figcaption>Where a host connection can end up.</figcaption>
+      </figure>
+      <p class="source">Source. Renders: docs/skeind-p3-design.md, sections "The client with N daemons" (Figure 3), "Version skew and updating a host" and decision D6. Non-normative: the text is authoritative.</p>
+    </div>
+    <ol class="steps">
+      <li>Connected: the host answered the hello. Its rooms are live.</li>
+      <li>Offline: the host is unreachable or the link dropped. The client retries by itself, waiting longer each time. It is the only state that does.</li>
+      <li>Revoked: the host answered 401. You must pair again.</li>
+      <li>The protocol versions differ. The card says "needs update" when the host is older and "newer than this app" when the app is older. It names both versions and the command to run on the host. Nothing is automatic: the host leaves this state only when you retry, after running <code>skeind update</code> or updating the app.</li>
+      <li>The hash of the host's public key is not the pinned one. The client never trusts it automatically. You must pair again.</li>
+      <li>Disabled: you turned the host off. You can do this from any other state, and enabling it starts a new connect.</li>
+    </ol>
+  </section>
+  <p>In every one of these states except connected, the host's rooms stay in the strip, dimmed. They come from a small cache on the client: ids, names, order and repo group. A card says why. The terminal, feed, review and files show nothing. A sign-off is never shown from the cache. Local rooms and other hosts are not affected. The status bar shows a segment only when a host is not connected.</p>
+  <p>The app and a remote host must run the same protocol version. A different build is allowed and shown. To update a host, run <code>skeind update</code> on it. It fetches the release, verifies its signature and exits so the service manager restarts it. If the host cannot reach the download or has no service manager, unpack the release tarball by hand and restart; a host started by hand just stops and must be started again. Running harnesses on that host stop and their conversations resume. The app updates itself, so an app update that changes the protocol makes every remote host "needs update" until it is updated. Release notes will flag such updates.</p>
+
+  <h2>Design preview through the tunnel</h2>
+  <section class="scene">
+    <div>
+      <figure>
+        <svg viewBox="0 0 840 160" role="img" aria-label="A remote room's preview iframe asks a loopback forwarder in the app by a per-room token path; the forwarder pulls the content in chunks over the authenticated daemon connection from the host's preview handler.">
+          <defs>
+            <marker id="head4" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 z" fill="currentColor"/>
+            </marker>
+          </defs>
+          <rect class="box" x="10" y="40" width="130" height="70" rx="14"/>
+          <text class="label" x="75" y="70">Preview</text>
+          <text class="label" x="75" y="90">iframe</text>
+          <rect class="box" x="240" y="40" width="130" height="70" rx="14"/>
+          <text class="label" x="305" y="70">Forwarder</text>
+          <text class="small" x="305" y="90">loopback, app</text>
+          <text class="small" x="305" y="132">token per room</text>
+          <rect class="box host" x="470" y="40" width="130" height="70" rx="14"/>
+          <text class="label" x="535" y="70">Remote</text>
+          <text class="label" x="535" y="90">skeind</text>
+          <rect class="box host" x="700" y="40" width="130" height="70" rx="14"/>
+          <text class="label" x="765" y="70">Preview</text>
+          <text class="small" x="765" y="90">host loopback</text>
+          <line class="arrow" x1="142" y1="75" x2="236" y2="75" marker-end="url(#head4)"/>
+          <line class="arrow" x1="372" y1="75" x2="466" y2="75" marker-end="url(#head4)"/>
+          <line class="arrow" x1="602" y1="75" x2="696" y2="75" marker-end="url(#head4)"/>
+          <text class="small" x="189" y="64">/preview/token</text>
+          <text class="small" x="419" y="64">design.fetch</text>
+          <text class="small" x="419" y="100">pulled in chunks</text>
+          <text class="small" x="649" y="64">same handler</text>
+          <text class="note" x="420" y="140">one authenticated connection, no second port on the host</text>
+          <circle class="badge" cx="24" cy="40" r="15"/><text class="badge-n" x="24" y="46">1</text>
+          <circle class="badge" cx="254" cy="40" r="15"/><text class="badge-n" x="254" y="46">2</text>
+          <circle class="badge" cx="484" cy="40" r="15"/><text class="badge-n" x="484" y="46">3</text>
+          <circle class="badge" cx="714" cy="40" r="15"/><text class="badge-n" x="714" y="46">4</text>
+        </svg>
+        <figcaption>A remote preview rides the daemon connection.</figcaption>
+      </figure>
+      <p class="source">Source. Renders: docs/skeind-p3-design.md, section "Design preview tunnel" and decision D7. Non-normative: the text is authoritative.</p>
+    </div>
+    <ol class="steps">
+      <li>The remote room's preview iframe points at a small loopback server in the app, at <code>/preview/&lt;token&gt;/...</code>. The forwarder mints one unguessable token per daemon and room, maps the token to that room itself and checks the Host header is its own loopback address. The room and daemon never come from a path the page chose.</li>
+      <li>The forwarder turns each request into <code>design.fetch</code> requests on the daemon connection. It is a plain request, not a stream, and the path goes through the same normalization as the loopback route.</li>
+      <li>The remote daemon answers with the same handler its own preview route uses. A reply carries the status, a short list of headers, the total length and at most 1 MiB of body. The forwarder pulls further chunks by offset.</li>
+      <li>The preview server stays on the host's own loopback. The host opens no second port.</li>
+    </ol>
+  </section>
+  <p>The preview shares the link with terminal output, so large assets compete for it. Because the forwarder pulls chunk by chunk, they cannot trip the backlog cap that would close the connection. The per-room tokens matter because the existing loopback preview answers with open cross-origin headers. A local room's preview keeps its direct loopback address. Screenshots are taken on the client, as today. The forwarder is a loopback HTTP server in the app, with a per-room token in the path.</p>
+
+  <h2>What is not in this phase</h2>
+  <ul class="plain">
+    <li>Hosts shared by several users, and protecting a host from its own token holders.</li>
+    <li>Setting up checkouts, credentials or the Claude Code login on the host.</li>
+    <li>A <code>create_workspace</code> request.</li>
+    <li>Mobile and push notifications.</li>
+    <li>Uploading files from the client into a remote room.</li>
+    <li>Local echo prediction and link compression. Both go to the backlog as "measure first".</li>
+    <li>A headless Windows host. Hosts are Linux or macOS. Windows stays a client.</li>
+    <li>Updating a host from the client. You run <code>skeind update</code> on the host.</li>
+    <li>Finding hosts automatically. You add each host by hand, with an address and port.</li>
+  </ul>
+  <p>Full detail: <a href="../skeind-p3-design.md">docs/skeind-p3-design.md</a>.</p>
+</main>
+</body>
+</html>
