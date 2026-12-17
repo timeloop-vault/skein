@@ -173,6 +173,8 @@ pub struct Net {
     pub devices: Devices,
     pub link: Arc<RemoteLink>,
     pub cert_pem: String,
+    /// Lowercase hex SHA-256 of the identity's public key, as in a pairing string.
+    pub key_hash: String,
     stop: Option<oneshot::Sender<()>>,
     pub task: JoinHandle<()>,
     _dir: tempfile::TempDir,
@@ -237,6 +239,7 @@ pub async fn start_with_devices(
         devices,
         link,
         cert_pem: identity.cert_pem().to_owned(),
+        key_hash: identity.spki_sha256_hex().to_owned(),
         stop: Some(stop),
         task,
         _dir: dir,
@@ -264,6 +267,21 @@ impl Net {
             .redeem(opened.code.expose(), None, past)
             .unwrap();
         paired.token.expose().to_owned()
+    }
+
+    /// The listener's address as the `host:port` string a client takes.
+    pub fn host_port(&self) -> String {
+        self.addr.to_string()
+    }
+
+    /// Opens a pairing with the host's own name (if any) and returns its code.
+    pub fn open_pairing(&self, name: Option<&str>) -> String {
+        self.devices
+            .open_pairing(name.map(str::to_owned), None, crate::review::now_ms())
+            .unwrap()
+            .code
+            .expose()
+            .to_owned()
     }
 
     /// Asks the listener to shut down.

@@ -142,6 +142,8 @@ will tell you:
     │                                #   14 since #977: the `devices` group (openPairing, list, revoke); devices.rs holds its replies (`PairingOpened`,
     │                                #   `DeviceList`) and `format_pairing_string` / `parse_pairing_string` (`skeinpair1.<code>.<key hash>`);
     │                                #   #979 added `PairRequest` / `PairResponse` there, the HTTP bodies of `POST /pair` (no PROTO_VERSION change),
+    │                                #   #980 added `Endpoint::Remote(RemoteEndpoint {addr, key_hash, token})` in wire/endpoint.rs (token redacted in Debug; never
+    │                                #   serialized, no PROTO_VERSION change),
     │                                #   #900 added plan_usage.rs (PlanUsage, PlanUsageWindow)
     │                                #   #937 added `FrontEnd` on the Harness record (rooms.rs),
     │                                #   the `SetHarnessFrontEnd` room command, structured.rs
@@ -400,6 +402,8 @@ will tell you:
     │                                #   them, `devices.list` counts them) and transport/net/{pair,rate_limit,refusal}.rs (`POST /pair`, the
     │                                #   per-address failure limiter shared with `/ws`, the 401/429 answers, a per-device connection cap, a per-address share of the unauthenticated slots).
     │                                #   See docs/skeind-p3-design.md, "Slice 4 as built (#979)"
+    │                                #   #980: transport/net/tests/{client,client_pair}.rs are the skein-client-to-daemon loopback wss tests (connect, pair;
+    │                                #   they live here because this crate dev-depends on skein-client). See "Slice 5 as built (#980)"
     │                                #   #982 added dispatch/remote_scope/ (`RemoteScope`: the workspace root and the stored room folders;
     │                                #   claims.rs = the exhaustive request-to-paths-and-ids table (`invalid_id` for ids that become file names; review paths go
     │                                #   through the handlers' own `relative_key`/`abs_path`; a room folder that is a filesystem root is skipped), gate.rs = the check) called once in
@@ -481,6 +485,12 @@ will tell you:
     │                                #   (an EventReceiver) and closed(). Since #797: take_calls
     │                                #   (calls.rs), a CallReceiver of IncomingCalls, each
     │                                #   answered once with `reply` (a dropped one answers an error)
+    │                                #   Since #980 `Client::connect` also takes `Endpoint::Remote`: TCP, TLS pinned to one public key (tls.rs: SHA-256 of the
+    │                                #   SPKI, no name/date/chain check, handshake signatures still verified, ring), the WebSocket upgrade with the bearer
+    │                                #   token (remote.rs) and the hello over a byte-stream pump (ws_stream.rs); `Client::close_reason` (`revoked`/`expired`,
+    │                                #   readable once `closed()` resolves); `pair` (pair.rs: one pinned `POST /pair`, typed `PairError`, no retry); new
+    │                                #   `ConnectError` variants (KeyMismatch, Unauthorized, RateLimited, DeviceLimit, ...). Still MUST NOT depend on
+    │                                #   skein-daemon. See docs/skeind-p3-design.md, "Slice 5 as built (#980)"
     ├── crates/skeind/               # The daemon binary (#795): a thin main. args.rs (--identifier,
     │                                #   --data-dir, --resource-dir, --log-dir (#798), all required, no defaults; optional --workspace-root, #981),
     │                                #   run.rs (takes the lock, then claims the socket first, attaches once built, and calls

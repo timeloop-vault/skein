@@ -7,6 +7,8 @@
 
 mod auth;
 mod chunking;
+mod client;
+mod client_pair;
 mod keepalive;
 mod limits;
 mod logs;
