@@ -27,6 +27,11 @@ pub struct Daemon {
 
 impl Daemon {
     pub fn start(identifier: &str, data_dir: &Path) -> Self {
+        Self::start_with(identifier, data_dir, &[])
+    }
+
+    /// [`Self::start`] with extra arguments, such as `--listen`.
+    pub fn start_with(identifier: &str, data_dir: &Path, extra: &[&str]) -> Self {
         // app/src-tauri holds harness-config/, what the manual smoke run used.
         let resource_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../app/src-tauri");
         let child = Command::new(env!("CARGO_BIN_EXE_skeind"))
@@ -38,6 +43,7 @@ impl Daemon {
             .arg(resource_dir)
             .arg("--log-dir")
             .arg(data_dir.join("logs"))
+            .args(extra)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())

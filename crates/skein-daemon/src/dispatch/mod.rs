@@ -168,6 +168,8 @@ pub struct Dispatcher {
     pub(crate) devices: crate::devices::Devices,
     /// The data dir, where the TLS identity lives (#977); loaded on first need.
     pub(crate) data_dir: std::path::PathBuf,
+    /// The bound network listener address (#978); none = not listening.
+    pub(crate) listen: Option<std::net::SocketAddr>,
 }
 
 impl Dispatcher {
@@ -203,6 +205,7 @@ impl Dispatcher {
             workspaces: d.workspaces.clone(),
             devices: d.devices.clone(),
             data_dir: d.data_dir.clone(),
+            listen: d.listen,
         }
     }
 

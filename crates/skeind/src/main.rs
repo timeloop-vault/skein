@@ -15,6 +15,7 @@ mod args;
 mod build;
 mod cli;
 mod logging;
+mod net;
 mod run;
 mod seams;
 mod shutdown;

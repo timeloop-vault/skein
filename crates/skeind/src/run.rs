@@ -70,6 +70,13 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     let endpoint = Endpoint::for_profile(&args.identifier, &args.data_dir);
     let claimed = SocketServer::claim(&endpoint)?;
 
+    // The network listener (#978), only when asked for: bound and keyed
+    // before the daemon is built, so a busy port or a bad key stops the start.
+    let net = match args.listen {
+        Some(addr) => Some(crate::net::prepare(addr, &args.data_dir).await?),
+        None => None,
+    };
+
     let paths = Paths {
         data_dir: args.data_dir.clone(),
         resource_dir: Ok(args.resource_dir.clone()),
@@ -88,23 +95,22 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         transport,
         tokio::runtime::Handle::current(),
     )?
-    .with_workspaces(workspaces);
+    .with_workspaces(workspaces)
+    .with_listen(net.as_ref().map(crate::net::PreparedNet::addr));
 
     // Before anything serves: a stop request must never be refused.
     let mut stop_requests = d.lifecycle.listen();
 
     let link: Arc<dyn DaemonLink> =
         Arc::new(InProcessLink::new(Arc::new(Dispatcher::from_daemon(&d))));
+    let info = || HelloInfo {
+        build: build_info::version().to_string(),
+        daemon_id: d.identity.daemon_id.clone(),
+        host_name: d.identity.host_name.clone(),
+    };
+    let net_server = net.map(|n| n.serve(Arc::clone(&link), info(), &d));
     let server = claimed
-        .attach(
-            link,
-            HelloInfo {
-                build: build_info::version().to_string(),
-                daemon_id: d.identity.daemon_id.clone(),
-                host_name: d.identity.host_name.clone(),
-            },
-            Arc::clone(&d.event_seq),
-        )
+        .attach(link, info(), Arc::clone(&d.event_seq))
         .with_clients(Arc::clone(&d.clients));
 
     if let Some(s) = d.agent_api_server.take() {
@@ -132,5 +138,5 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     };
     // `signals` stays alive to the end of `run`, so a second signal during
     // the shutdown is swallowed, not handed to the default action.
-    shutdown::run(Stop { reason }, d, close_socket, serving).await
+    shutdown::run(Stop { reason }, d, close_socket, serving, net_server).await
 }

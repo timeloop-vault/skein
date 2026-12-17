@@ -48,6 +48,12 @@ impl WebviewCapture for NoClient {
 /// and the runner, phase service and the rest see the same data. The room
 /// store is never loaded, so the runner's worker starts nothing.
 pub(crate) fn test_dispatcher(data_dir: &Path) -> Arc<Dispatcher> {
+    test_dispatcher_listening(data_dir, true)
+}
+
+/// [`test_dispatcher`] for a daemon that does (`true`, a made-up bound
+/// address) or does not (`false`) run the network listener (#978).
+pub(crate) fn test_dispatcher_listening(data_dir: &Path, listening: bool) -> Arc<Dispatcher> {
     let paths = Paths {
         data_dir: data_dir.to_path_buf(),
         resource_dir: Err("no bundle in tests".to_owned()),
@@ -66,7 +72,8 @@ pub(crate) fn test_dispatcher(data_dir: &Path) -> Arc<Dispatcher> {
         },
         test_runtime(),
     )
-    .unwrap();
+    .unwrap()
+    .with_listen(listening.then(|| std::net::SocketAddr::from(([127, 0, 0, 1], 7443))));
     Arc::new(Dispatcher::from_daemon(&daemon))
 }
 

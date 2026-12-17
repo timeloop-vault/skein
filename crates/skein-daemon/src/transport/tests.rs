@@ -15,13 +15,14 @@ mod e2e_reattach;
 mod in_flight;
 mod lifecycle;
 mod ordered;
+mod origin;
 mod perms;
 mod protocol;
 mod shutdown;
 mod streams;
 mod subscribe;
 mod subscribe_raw;
-mod support;
+pub(super) mod support;
 mod support_e2e;
 mod support_streams;
 

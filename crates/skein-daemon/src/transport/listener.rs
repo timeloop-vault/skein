@@ -17,6 +17,7 @@ use super::listener_unix::Bound;
 use super::listener_win::Bound;
 use super::shutdown::SHUTDOWN_FLUSH_TIMEOUT;
 use crate::client_router::ClientRouter;
+use crate::dispatch::ConnectionOrigin;
 use crate::event_seq::SeqEventSink;
 
 /// A bound endpoint plus what each connection needs.
@@ -122,7 +123,7 @@ impl SocketServer {
                     let shared = Arc::clone(&shared);
                     let alive = alive.clone();
                     tokio::spawn(async move {
-                        serve_connection(stream, shared).await;
+                        serve_connection(stream, shared, ConnectionOrigin::Local).await;
                         drop(alive);
                     });
                 }

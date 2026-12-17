@@ -8,7 +8,7 @@ use skein_proto::request::DevicesRequest;
 use skein_proto::{Reply, Request, Response};
 use tempfile::TempDir;
 
-use super::test_support::test_dispatcher;
+use super::test_support::{test_dispatcher, test_dispatcher_listening};
 use super::{ConnectionOrigin, Dispatcher, RequestContext};
 use crate::devices::{RedeemRefusal, TokenCheck};
 use crate::tls_identity::TlsIdentity;
@@ -91,6 +91,31 @@ async fn open_pairing_from_a_remote_origin_is_refused_before_anything_happens() 
         d.devices.redeem("anything", None, now()).unwrap_err(),
         RedeemRefusal::NoOpenPairing
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn open_pairing_without_a_listener_is_refused_and_leaves_nothing() {
+    let data = TempDir::new().unwrap();
+    let d = test_dispatcher_listening(data.path(), false);
+    let r = d.dispatch(open_req(None, None), None).await;
+    assert_eq!(r.unwrap_err(), "not_listening");
+    assert!(!data.path().join("tls").exists());
+    assert_eq!(
+        d.devices.redeem("anything", None, now()).unwrap_err(),
+        RedeemRefusal::NoOpenPairing
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remote_origin_still_gets_local_only_without_a_listener() {
+    let data = TempDir::new().unwrap();
+    let d = test_dispatcher_listening(data.path(), false);
+    let ctx = RequestContext {
+        client: Some(1),
+        origin: remote("dev"),
+    };
+    let r = d.dispatch_with(ctx, open_req(None, None), None).await;
+    assert_eq!(r.unwrap_err(), "local_only");
 }
 
 #[tokio::test(flavor = "multi_thread")]

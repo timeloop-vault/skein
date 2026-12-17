@@ -11,7 +11,8 @@
 //!    the rooms are flushed again.
 //! 2. The socket server: it stops accepting and gives open connections up to
 //!    2 s to flush (the reply to a stop request is already queued on its
-//!    connection and goes out in that window), then closes them.
+//!    connection and goes out in that window), then closes them. The network
+//!    listener (#978), when there is one, is closed the same way, together.
 //!
 //! A second signal while this runs is ignored on every OS: `run` keeps the
 //! `StopSignals` alive until it returns, and nothing polls them.
@@ -19,6 +20,8 @@
 use skein_daemon::daemon::Daemon;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
+
+use crate::net::NetServer;
 
 /// Why the process is stopping.
 pub struct Stop {
@@ -34,6 +37,7 @@ pub async fn run(
     d: Daemon,
     close_socket: oneshot::Sender<()>,
     serving: JoinHandle<()>,
+    net: Option<NetServer>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!(reason = %stop.reason, "skeind stopping");
 
@@ -43,10 +47,21 @@ pub async fn run(
     d.announce_stopping(&stop.reason);
     let harnesses = tokio::task::spawn_blocking(move || d.shutdown());
     let _ = close_socket.send(());
-    let (report, served) = tokio::join!(harnesses, serving);
+    // The network listener closes at the same point, with the same bounds.
+    let net_serving = net.map(NetServer::close);
+    let net_served = async {
+        match net_serving {
+            Some(h) => h.await,
+            None => Ok(()),
+        }
+    };
+    let (report, served, net_served) = tokio::join!(harnesses, serving, net_served);
 
     if let Err(e) = served {
         tracing::warn!(error = %e, "the socket server ended abnormally");
+    }
+    if let Err(e) = net_served {
+        tracing::warn!(error = %e, "the network listener ended abnormally");
     }
     let report = report.map_err(|e| format!("the shutdown thread failed: {e}"))?;
     tracing::info!(

@@ -124,6 +124,8 @@ fn refusal_messages() {
     assert!(refusal_message("invalid_name").contains("name is not valid"));
     assert!(refusal_message("invalid_expiry").contains("expiry is not valid"));
     assert!(refusal_message("local_only").contains("local socket"));
+    let nl = refusal_message("not_listening");
+    assert!(nl.contains("not listening") && nl.contains("--listen <addr:port>"));
     assert_eq!(
         refusal_message("tls_identity_unavailable: disk full"),
         "the daemon has no TLS identity to pair with: disk full"
