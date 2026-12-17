@@ -1,0 +1,1505 @@
+# skeind P3: remote mode (#585)
+
+Status: design, decided by Stefan on 2026-12-17 (D1 to D20 below). One
+detail, the keepalive numbers, is parked in "Proposed decisions not put
+to the user". Nothing is built. The child issues in "Proposed child issues" are
+not filed yet.
+
+Epic: #575. Design: [skeind-design.md](skeind-design.md). P2a:
+[skeind-p2-design.md](skeind-p2-design.md) (#583). P2b:
+[skeind-p2b-design.md](skeind-p2b-design.md) (#584). Terminal:
+[skeind-terminal-design.md](skeind-terminal-design.md). Events:
+[skeind-event-sink.md](skeind-event-sink.md). Explainer:
+[explainers/skeind-remote-mode.html](explainers/skeind-remote-mode.html).
+
+P2b made the daemon a separate process that outlives the app. P3 lets
+the app on one machine use a daemon on another. An always-on host runs
+the harnesses. The desktop client attaches over a private overlay
+network (for example Tailscale) and works in a room as if the daemon
+were local.
+
+It depends on #584 (P2b), which is built. It leaves three things alone:
+mobile (#589), push notifications (#587) and provisioning checkouts or
+credentials on the host. The ssh and tmux `remote` harness kind
+([remote-harness.md](remote-harness.md), #568) coexists: skeind remote
+mode neither replaces it nor depends on it.
+
+## Goals and non-goals
+
+Goals:
+
+- A client on one machine creates a room against a workspace on another
+  host and works in it: terminal, feed, review, files and design
+  preview.
+- One client holds N daemon connections. A room belongs to exactly one
+  daemon. Rooms are keyed by `(daemonId, id)`, never by a bare id.
+- Per-device tokens that the daemon issues, lists and revokes. A
+  revoked token is refused on the next request and its open connections
+  close.
+- The link is encrypted and authenticated even when the overlay is
+  misconfigured. Reachability is never the only protection.
+- A stated policy for version skew between a client and a remote
+  daemon.
+- The daemon host needs nothing from the client machine: not its paths,
+  not its credentials.
+
+Non-goals:
+
+- Multi-user hosts, and protecting a host from its own token holders
+  (D1).
+- Provisioning checkouts, credentials or Claude Code login on the host.
+- A `create_workspace` verb.
+- Mobile (#589) and push notifications (#587).
+- Uploading files from the client into a remote room (no file upload on
+  drop).
+- Automatic host discovery (D5): hosts are added by hand.
+- Local echo prediction and link compression. Both go to
+  `docs/backlog.md` as "measure first".
+- A headless Windows host (D8).
+- Updating a host from the client (D4).
+
+## Decisions
+
+Each was asked of the user and decided on 2026-12-17. The rest of this
+doc follows from them.
+
+### D1. A device token is a login, plus path hygiene
+
+Decided by Stefan, 2026-12-17.
+
+**Decision.** A device token is a full login on the host as the daemon
+user. Tokens are all-or-nothing. As defence in depth, a remote client
+may name only folders under a stored room or the workspace root, and
+may create or repoint rooms only under the workspace root. D12 fixes
+the exact rule.
+
+**Reason.** A harness is an agent with a shell. A client can prompt it,
+set its `cmd` in a new record and rewrite the spawn settings, so any
+narrower promise about what a token can do would be false. The hygiene
+limits accidents and cuts the surface a network peer reaches.
+
+**Rejected.**
+- No extra path work. Roughly twenty requests accept any folder from the
+  caller today (see "Files and path scope"), and from the network that
+  is too many.
+- Scoped role tokens. They need a permission table over about 100
+  requests, and an "operate" role still equals a login.
+
+**Consequences.**
+- "Files and path scope" lists the three rules of D12 and the tests.
+- `cmd`, spawn settings and prompts are deliberately not restricted.
+  The threat model says so.
+- Revoke is the one control that matters, so it closes live connections
+  (D3).
+
+### D2. TLS always, pinned at pairing
+
+Decided by Stefan, 2026-12-17.
+
+**Decision.** The listener speaks TLS only. The daemon uses its own
+self-signed certificate. The client pins the SHA-256 hash of the
+certificate's public key (SPKI) at pairing and accepts nothing else for
+that host. A custom rustls verifier accepts exactly that key and
+ignores the name and the validity dates, so certificate expiry never
+forces re-pairing.
+
+**Reason.** The device token must never travel in clear, even with a
+wrong bind address or a misconfigured overlay. #585 says reachability
+must never be the only protection.
+
+**Rejected.**
+- Plain `ws` on the overlay only.
+- Certificates issued by the overlay. They tie Skein to one overlay
+  product.
+
+**Consequences.**
+- The daemon generates a certificate and key on first need (`skeind
+  pair` or a `--listen` start). The key file is owner-only. Rotating the key means re-pairing
+  every device.
+- A change of the public key hash is never trusted automatically
+  (Figure 3, refused-certificate).
+- A data folder must not be cloned to a second host (see "Restored or
+  cloned data folder" under Transport).
+
+### D3. One-time code at pairing, token in the OS keychain
+
+Decided by Stefan, 2026-12-17.
+
+**Decision.** On the host, `skeind pair` prints a one-time, short-lived
+pairing string. The client exchanges it once for a long-lived device
+token and keeps the token in the OS keychain (a new `keyring`
+dependency in `app/src-tauri`). The daemon stores only a hash. A token
+has no fixed expiry by default; its last use is recorded; an expiry is
+optional. Any paired client or the host command line can list and
+revoke devices (D11).
+
+**Reason.** The app has no secret storage today. A keychain is the
+smallest honest answer, and a hash on the host means a copied database
+yields no tokens.
+
+**Rejected.**
+- The token in an owner-only file on the client.
+- Printing the long-lived token on the host.
+
+**Consequences.**
+- Pairing needs shell access to the host as the daemon user, because
+  `skeind pair` talks to the running daemon over its local socket and
+  a pairing cannot be opened over the network (D11).
+- Linux desktops with no secret service cannot store a token. The
+  client refuses with a clear message and never falls back to a
+  plaintext file (see Risks).
+
+### D4. Exact protocol match, update on the host
+
+Decided by Stefan, 2026-12-17.
+
+**Decision.** The exact `PROTO_VERSION` match stays. A mismatched host
+shows as "needs update" or "newer than this app", with its rooms
+unavailable. Local rooms and other hosts are unaffected. A host is
+updated by running `skeind update` on it, which fetches the release for
+a given version and verifies its signature.
+
+**Reason.** One rule for every transport, no compatibility code for
+every wire change, and no update path that has to work across
+mismatched versions.
+
+**Rejected.**
+- An update triggered from the client. It needs an update path that
+  works across mismatched versions.
+- A supported version range. It needs compatibility code for every
+  wire change.
+
+**Consequences.**
+- The app auto-updates by itself, so an app update that bumps the
+  protocol makes every remote host "needs update" until `skeind update`
+  runs there. This is the accepted cost of D4. Release notes must flag
+  protocol bumps.
+- The backlog's "Remote release policy" entry is about app releases
+  fetching a policy JSON at boot. It does not cover client versus
+  remote daemon skew, and D4 does not depend on it.
+
+### D5. A manual host list
+
+Decided by Stefan, 2026-12-17.
+
+**Decision.** Hosts are added by hand in Settings: a name or address
+plus a port, then pair. An overlay DNS name works as the address.
+
+**Reason.** It is the simplest thing that works and it asks nothing of
+the network.
+
+**Rejected.**
+- Overlay peer lookup.
+- mDNS. It does not cross overlays and it advertises the daemon to the
+  local network.
+
+**Consequences.** No discovery code. The list lives in the app's own
+settings (see "The client with N daemons").
+
+### D6. Offline hosts keep their rooms, dimmed
+
+Decided by Stefan, 2026-12-17.
+
+**Decision.** When a host is offline or refused, its rooms stay in the
+strip, dimmed, from a small client cache of the room list (ids, names,
+order and repo group). A card says why: offline, revoked or needs
+update. Terminal, feed, review and files show nothing. Sign-off is
+never shown from the cache.
+
+**Reason.** Review data, terminals and files live on the host, and
+nothing of them is cached on the client today. A room list is cheap and
+keeps the strip steady. Showing a stale sign-off would present an
+approval nobody can check.
+
+**Rejected.**
+- Hiding the rooms.
+- A read-only review cache.
+
+**Consequences.** The cache holds no content. Figure 3 and "The client
+with N daemons" define the states.
+
+### D7. The preview is tunnelled through the daemon connection
+
+Decided by Stefan, 2026-12-17.
+
+**Decision.** The app runs a small loopback HTTP forwarder. A remote
+room's iframe points at it. Each request becomes a request on the
+authenticated connection. The host opens no second port.
+
+**Reason.** The preview server listens only on the host's `127.0.0.1`
+and is guarded only by an unguessable path token. A second port on the
+overlay address would be guarded by that token alone, and an iframe
+cannot easily trust a self-signed certificate.
+
+**Rejected.**
+- Serving the preview on the overlay address.
+- Deferring the remote preview.
+
+**Consequences.** A new plain request `design.fetch`, paged by offset.
+See "Design preview tunnel".
+
+### D8. Linux and macOS hosts
+
+Decided by Stefan, 2026-12-17.
+
+**Decision.** A headless remote host is Linux or macOS in this phase.
+That means a standalone package, systemd and launchd units, and
+non-interactive environment capture. Windows stays a client. A headless
+Windows host is a later issue.
+
+**Reason.** The login-shell environment capture never runs on Windows,
+and a headless host needs a service start and a release artifact that
+does not need the desktop app.
+
+**Rejected.**
+- Linux only.
+- All three systems.
+
+**Consequences.** Slice 18 builds the package. A backlog entry records
+the Windows host.
+
+### D9. WebSocket as a byte stream
+
+Decided by Stefan, 2026-12-17.
+
+**Decision.** An adapter presents the WebSocket as a plain byte
+stream. Message boundaries mean nothing, and the frame code is reused
+unchanged. The adapter chunks its writes to stay under the WebSocket
+message size limit (tungstenite's default limit is below the 64 MiB
+`MAX_FRAME_LEN`), so one frame may span several messages.
+
+**Reason.** `serve_connection` and the client handshake are already
+generic over a byte stream. Reuse keeps one framing rule and the
+existing golden tests.
+
+**Rejected.**
+- One frame per message. It is cleaner for a browser client but adds a
+  second framing rule with its own tests.
+
+**Consequences.** The adapter needs a test where a frame larger than one
+message round-trips.
+
+### D10. The token is checked at the HTTP upgrade
+
+Decided by Stefan, 2026-12-17.
+
+**Decision.** The client sends `Authorization: Bearer <device token>` on
+the upgrade request. A bad token gets 401 before any frame is parsed.
+The hello is identical for local and remote connections.
+
+**Reason.** An unauthenticated peer never reaches the frame parser, and
+the hello needs no second form.
+
+**Rejected.**
+- A token field in the hello. It gives one handshake for both
+  transports, but unauthenticated peers reach the frame parser.
+
+**Consequences.** The origin of a connection (local or remote device) is
+known before the hello runs.
+
+### D11. Device rights: pair on the host only, any device revokes
+
+Decided by Stefan, 2026-12-17.
+
+**Decision.** A pairing can be opened only from a shell on the host
+(`skeind pair`), never over the network. Any paired device can list
+devices and revoke any of them, itself included.
+
+**Reason.** It matches "a token is a full login" (D1), while a stolen
+device cannot mint new devices.
+
+**Rejected.**
+- Revoke only on the host or for oneself.
+- Clients opening pairings.
+
+**Consequences.**
+- A stolen device can lock the other devices out until someone runs the
+  host command. This is accepted.
+- The request `devices.openPairing` is refused for a remote origin.
+
+### D12. Path rule for remote connections
+
+Decided by Stefan, 2026-12-17.
+
+**Decision.** For a remote connection every folder or path in any
+request must, after resolving symlinks (the same canonicalization as
+`ensure_room_scope`), lie under a stored room's folder or under the
+workspace root. Creating or repointing a room must be under the
+workspace root. Local connections are unchanged. No existing request
+changes on the wire.
+
+**Reason.** The review, git, watcher and probe requests carry only a
+folder string and no room id, and the same requests run before a room
+exists (New room probes), so "bind the folder to the stored room" cannot
+be done as written.
+
+**Rejected.**
+- Adding room ids to about twenty requests.
+
+**Consequences.** "Files and path scope" has the three rules and the
+tests.
+
+### D13. Strip order grouped by host
+
+Decided by Stefan, 2026-12-17.
+
+**Decision.** The local daemon's rooms come first, then each host's
+rooms in host-list order, each keeping its daemon's own order. Drag
+reorders within one host only. Remote rooms carry a host badge.
+
+**Reason.** Each daemon owns the order of its rooms today.
+
+**Rejected.**
+- One global client-side order.
+
+**Consequences.** No global order is stored on the client; the offline
+cache keeps each daemon's own order (D6).
+
+### D14. Local rooms keep the native folder dialog
+
+Decided by Stefan, 2026-12-17.
+
+**Decision.** Rooms on the local daemon keep the native folder dialog.
+Only rooms on a remote host use the in-app browser.
+
+**Reason.** Local use stays unchanged.
+
+**Rejected.**
+- The in-app browser everywhere. One code path, but the OS dialog is
+  lost.
+
+**Consequences.** Both pickers exist and the call sites choose by the
+daemon.
+
+### D15. Phase inputs with several clients
+
+Decided by Stefan, 2026-12-17.
+
+**Decision.** A keystroke from any client counts as user input for that
+harness. The focus mute holds while any attached client reports that
+harness focused. This settles the item that
+[skeind-p2b-design.md](skeind-p2b-design.md) left under "Still open".
+
+**Reason.** It needs no per-client state beyond "focused".
+
+**Rejected.**
+- None put forward.
+
+**Consequences.**
+- A harness left focused on an idle second machine keeps notifications
+  muted on all clients until that client disconnects or changes focus.
+- This is daemon code (the `harness_phase` inputs) and gets its own
+  small slice (8).
+
+### D16. Host commands find the daemon by flags or environment
+
+Decided by Stefan, 2026-12-17.
+
+**Decision.** `skeind pair`, `skeind devices` and `skeind update` accept
+`--identifier` and `--data-dir`, or read `SKEIND_IDENTIFIER` and
+`SKEIND_DATA_DIR`. The host setup guide puts the variables in the
+user's login profile and in the service unit. A missing or wrong value
+gives a clear "no daemon found" error. `skeind pair` errors when the
+daemon runs without `--listen`. `skeind update` also needs the host to
+reach the release download and a service manager to restart the daemon
+(see "Version skew and updating a host").
+
+**Reason.** The commands must find the running daemon, and today skeind
+takes its identifier and data folder only as required flags.
+
+**Rejected.**
+- A config file.
+- Built-in defaults. They would share a desktop app's data folder.
+
+**Consequences.** These commands are Unix-socket flows on Linux and
+macOS hosts in this phase (D8).
+
+### D17. The pairing endpoint shares the WebSocket port
+
+Decided by Stefan, 2026-12-17.
+
+**Decision.** `POST /pair` is served on the same listener and port as
+`GET /ws`.
+
+**Reason.** One address to type and one overlay or firewall rule. The
+unauthenticated call is guarded by the one-time 128-bit code, its 5
+minute life and the rate limit.
+
+**Rejected.**
+- A separate port open only while pairing. It is a second port to allow
+  and to type.
+
+**Consequences.** The listener serves exactly two routes (see
+"Transport"), and the pre-auth limits cover both.
+
+### D18. A host with no workspace root is listed but disabled
+
+Decided by Stefan, 2026-12-17.
+
+**Decision.** A connected host with no workspace root appears in the New
+room host picker, disabled, with the reason "no workspace root on this
+host".
+
+**Reason.** Without a root a remote client cannot create rooms there,
+and the reason tells the user what to fix.
+
+**Rejected.**
+- Hiding the host. It gives no hint about the cause.
+
+**Consequences.** The picker needs the host's workspace state from the
+`workspaces` group (see "The client with N daemons").
+
+### D19. Room links name the daemon as a query
+
+Decided by Stefan, 2026-12-17.
+
+**Decision.** A room link is
+`<scheme>://room/<id>?daemon=<daemonId>`, with `harness` beside it as
+today. A link without `daemon` resolves against the local daemon.
+
+**Reason.** Existing links, in terminals and notes, keep working with no
+compatibility rule.
+
+**Rejected.**
+- The daemon id in the path. Old links need a compatibility rule, and
+  older builds cannot parse it.
+
+**Consequences.** The daemon's link builder always emits `daemon`.
+
+### D20. The preview forwarder is a loopback HTTP server in the app
+
+Decided by Stefan, 2026-12-17.
+
+**Decision.** The forwarder that D7 describes is a loopback HTTP server
+in the app, with the per-room token in the path, the same shape as
+today's local preview. D7 stays; this fixes its form.
+
+**Reason.** The iframe, its sandbox and the injected scripts behave the
+same on every OS.
+
+**Rejected.**
+- A custom URI scheme. Cross-origin iframe and fetch behaviour differs
+  between webview engines.
+
+**Consequences.** The app binds one loopback port for remote previews
+(see "Design preview tunnel").
+
+## Today
+
+What exists at design time, with pointers. Everything here was read in
+the tree on 2026-12-17.
+
+**The wire is generic over a byte stream.** `serve_connection` in
+`crates/skein-daemon/src/transport/connection.rs` is generic over
+`S: AsyncRead + AsyncWrite + Unpin + Send + 'static`. Only the
+listeners (`listener_win.rs`, `listener_unix.rs`) are OS-specific. The
+client handshake is generic too. `Endpoint`
+(`crates/skein-proto/src/wire/endpoint.rs`) has two variants, `Pipe` and
+`Socket`.
+
+**Framing and limits.** A frame header is 9 bytes (kind u8, channel u32
+big-endian, length u32 big-endian). `MAX_FRAME_LEN` is 64 MiB and a
+hello is at most 64 KiB (`crates/skein-proto/src/wire/frame.rs`). The
+hello must arrive within 5 s (`HELLO_TIMEOUT`). At most 256 requests are
+in flight per connection (`MAX_IN_FLIGHT`). `MAX_STREAM_BACKLOG` is
+64 MiB, and past it the connection is closed
+(`crates/skein-daemon/src/transport/outgoing.rs`). There is no ping
+frame and no idle timeout.
+
+**The hello.** `Hello {protoVersion, clientKind (app|tray|cli),
+capabilities (design|capture|filesDirty)}`. `HelloReply` is `ok
+{protoVersion, build, instanceId}` or `refused {protoVersion,
+clientProtoVersion, message}`
+(`crates/skein-proto/src/wire/hello.rs`). `PROTO_VERSION` is 12
+(`crates/skein-proto/src/lib.rs`). A mismatch is refused by name, with a
+two-step parse so it can be named whatever else changed. There is no
+authentication in the hello. Local authentication is the owner-only pipe
+or the 0700 directory with a 0600 socket (P2b D7).
+
+**No persistent daemon id.** `instanceId` is a new UUID per daemon run
+(`crates/skein-daemon/src/event_seq.rs`). It names a run for event
+replay and says nothing about which daemon this is.
+
+**One link in the app.** The app holds exactly one link, the
+`Arc<SwapLink>` managed state
+(`app/src-tauri/src/daemon_conn/swap_link.rs`,
+`app/src-tauri/src/commands/link.rs`). About 100 forwarder commands
+carry no daemon selector. Events are forwarded with name and payload
+unchanged (`app/src-tauri/src/socket_events.rs`), with no daemon field.
+`adopt` also requires the daemon's build string to equal the app's
+(`app/src-tauri/src/daemon_conn/supervisor.rs:297`).
+
+**Frontend stores are keyed by bare ids.** `phaseMirror.ts`,
+`harnessInputRegistry.ts`, `mailStore.ts`, `filesRegistry.ts`,
+`designControl.ts`, `roomsProjection.ts` and about 25 more modules key
+by harness id or room id. Room ids are `s` plus 5 base36 characters and
+harness ids are `h` plus 5. Ids are minted by whichever side creates
+the record: the webview (`app/src/harnessCreation.ts` `newId`) or the
+daemon for agent verbs
+(`crates/skein-daemon/src/agent_api/verbs/harness_build.rs`).
+`CreateRoom` carries a whole client-built Room record. Two daemons can
+therefore hold the same id.
+
+**The folder dialog.** The native dialog is called at exactly three
+places: `app/src/useNewRoomForm.tsx` (`browse`),
+`app/src/MissingFolderCard.tsx` and `app/src/RepoMismatchCard.tsx`. The
+New room flow then calls `git_inspect_folder`, `list_harness_agents`,
+`git_propose_worktree_path`, `git_add_worktree` and `default_cwd` with
+that path.
+
+**Client-local path uses.** The terminal file drop inserts the client's
+local paths (`app/src/useTerminalDrop.ts`). Terminal path links stat the
+local disk (`app/src-tauri/src/terminal_paths.rs`:
+`resolve_terminal_paths`, `open_terminal_path`, `files_path_in_room`).
+Open-from-outside matches local paths (`open_request/`). `cli_shim.rs`
+installs the `skein` command.
+
+**Path scope.** `ensure_room_scope` (`crates/skein-daemon/src/fs.rs:66`)
+canonicalizes the path and requires some stored room's cwd as a
+component-wise prefix. `room_cwds` reads every stored room, so active,
+archived and retired rooms all count. It is called only by the four fs
+requests. Review (`dispatch/review.rs`: pending, accept, reject,
+discoveryStart), reviewSurface, `git.*` (status, diff, inspectFolder,
+repoIdentity, watchStart, headWatchStart, addWorktree, restoreWorktree,
+proposeWorktreePath), the resume probes, `spawnEnv.listHarnessAgents`
+and `harnessEvents` attach all take a `cwd` or `path` string from the
+client with no check against stored rooms. `CreateRoom` and
+`RepointRoom` accept any cwd, which then widens the fs scope. A new
+`AddHarness` or `CreateRoom` record carries any `cmd`.
+`spawnEnv.settingsSave` rewrites the shell, PATH and the structured
+adapter path. Existing tests cover a room and its children, a path
+outside, and a symlink escape (Unix only). Missing: `..`, a
+shared-prefix sibling, a nonexistent path, a Windows junction or
+directory symlink, a write through a symlink, and an archived room as
+scope.
+
+**The design preview.** One `127.0.0.1:<ephemeral>` listener per
+skeind, route `GET /preview/{token}/{*path}`
+(`crates/skein-daemon/src/design/serve.rs`). The per-room token lives in
+memory and is the only authentication. Responses carry
+`Access-Control-Allow-Origin: *` (`serve.rs:3`), so the per-room token
+is what keeps a page from reading another room's preview. The iframe src is built in
+`app/src/DesignBody.tsx`.
+
+**The agent API.** It binds `127.0.0.1` only
+(`crates/skein-daemon/src/agent_api/http.rs`). Per-room agent tokens are
+stored in plaintext in sqlite (`agent_tokens`,
+`crates/skein-daemon/src/db/agent_tokens.rs`), about 244 random bits
+(two UUID v4 values), looked up by value.
+
+**skeind arguments.** `--identifier --data-dir --resource-dir
+--log-dir`, all required, with no config file and no environment
+variable (`crates/skeind/src/args.rs`). The harness-config bundle is
+found under `--resource-dir`.
+
+**The login-shell probe.** `crates/skein-daemon/src/pty/probe.rs` and
+`spawn_env.rs`. It runs once at daemon start. The shell is the
+`shell` setting, else `$SHELL`, else a hard-coded `/bin/zsh` (macOS) or
+`/bin/bash`. The account database is never read. It runs `-l -i -c`
+with stdin null, stdout to a spool file, stderr null and a 5 s
+deadline. It never probes on Windows. No test covers an unset `$SHELL`
+or a start with no TTY.
+
+**No secret storage.** The app has no keyring or stronghold crate.
+
+**No host update.** The updater updates the app bundle. `skeind` and
+`skein-tray` ride along as external binaries. Nothing updates a daemon
+on another host.
+
+**Terminal sizing and pacing.** The last active client owns the PTY
+size. Each viewer has at most one pending frame, so a slow viewer skips
+states ([skeind-terminal-design.md](skeind-terminal-design.md)). No
+local echo prediction exists anywhere.
+
+## Target
+
+One client, a set of daemons. The local daemon is reached over the pipe
+or Unix socket exactly as today. Each remote daemon is reached over
+`wss` inside the overlay network. Everything that runs a harness stays
+on the host that owns the room.
+
+```mermaid
+flowchart LR
+  subgraph client["Client machine"]
+    app["Skein app: daemon set"]
+    keychain["OS keychain: device tokens"]
+    fwd["Loopback preview forwarder"]
+    app --- keychain
+    app --- fwd
+  end
+  local["Local skeind"]
+  app -- "pipe or Unix socket" --> local
+  subgraph net["Overlay network"]
+    tls["wss with pinned public key"]
+  end
+  app -- "wss, bearer token" --> tls
+  subgraph host["Remote host"]
+    rd["Remote skeind: listener on --listen"]
+    pty["Harness PTYs"]
+    tail["Transcript tail and opencode SSE"]
+    api["Agent API on 127.0.0.1"]
+    prev["Preview server on 127.0.0.1"]
+    db["sqlite and worktrees"]
+    rd --- pty
+    rd --- tail
+    rd --- api
+    rd --- prev
+    rd --- db
+  end
+  tls --> rd
+  fwd -. "design.fetch over the connection" .-> rd
+```
+
+Figure 1: The client with a daemon set, the local daemon and one remote
+daemon. Renders sections "Target", "Transport" and "Design preview
+tunnel"; the text is authoritative (non-normative).
+
+The shape in words:
+
+- The app owns a set of daemon entries instead of one link. Each entry
+  has a link, a connection state, an event subscription and its own
+  reconnect.
+- The remote daemon speaks the same frames as the local one. Only the
+  byte carrier differs.
+- The agent API and the preview server stay on the host's `127.0.0.1`.
+  No port other than `--listen` is opened, and it serves only `/ws` and
+  `/pair`.
+- Harnesses, the transcript tail, opencode SSE, the watcher, git and
+  review run on the host, next to the worktrees they read. The client
+  gets events and frames, not file contents it must interpret locally.
+- Resizing reaches the remote PTY in one hop, client to daemon, with the
+  last-active-client rule unchanged. This needs no new code; it is a
+  live check in the acceptance pass.
+
+## Transport
+
+**One byte stream, WebSocket carrier.** WebSocket binary messages carry
+the same byte stream as the local socket. An adapter presents the
+WebSocket as `AsyncRead + AsyncWrite`. Message boundaries carry no
+meaning. `serve_connection` and the frame codec are reused unchanged.
+The adapter chunks its writes to stay under the WebSocket message size
+limit (tungstenite's default is below the 64 MiB `MAX_FRAME_LEN`), so a
+frame may span messages (D9).
+
+Why WebSocket and not raw TLS: it is a standing decision in
+[skeind-design.md](skeind-design.md) ("Transport"), axum is already the
+daemon's HTTP stack (enable its `ws` feature), the client side adds
+`tokio-tungstenite` with rustls, and WebSocket passes HTTP proxies.
+
+**The listener is off by default.** It starts only when skeind is
+started with `--listen <addr:port>`. The address is explicit, with no
+default. An unspecified address such as `0.0.0.0` is allowed but logged
+as a warning. The app-started local daemon never passes the flag in
+this phase. The routes are `GET /ws` (upgrade) and `POST /pair`.
+Nothing else is served on that port: not the agent API, not the
+preview.
+
+**TLS.** On first need (`skeind pair` or a `--listen` start) the daemon
+generates a self-signed certificate and key in the data dir. The key
+file is owner-only. They are reused afterwards. The client pins the SHA-256
+hash of the certificate's public key (SPKI), not the certificate, and
+uses a custom rustls verifier that accepts exactly that key and ignores
+name and validity dates. Certificate expiry therefore never forces
+re-pairing. `skeind pair` shows the hash. Rotating the key means
+re-pairing every device. The daemon already links rustls
+(`crates/skein-daemon/Cargo.toml`).
+
+**Restored or cloned data folder.** A clone carries the same
+`daemonId`, key and device table, so two hosts would accept the same
+tokens. A data folder must not be cloned to a second host. A fresh data
+folder gets a new `daemonId` and key, which the client sees as a
+different host: the old host entry shows "certificate changed" and must
+be removed and re-paired.
+
+**Authentication sits at the HTTP upgrade.** The client sends
+`Authorization: Bearer <device token>`. A missing, unknown, expired or
+revoked token gets 401 before any frame is parsed. The hello then runs
+as today and is identical for local and remote connections (D10).
+
+**Pre-auth limits.** The listener has a TLS handshake timeout and an
+HTTP header timeout, a cap on concurrent unauthenticated connections,
+and the `/pair` rate limit. `/pair` shares the `/ws` port (D17).
+
+**Daemon identity.** A `daemonId` (UUID v4) is created once and stored
+in the data dir. `HelloReply::Ok` returns it next to `instanceId`,
+with a display `hostName`. Slice 1 bumps `PROTO_VERSION` to 13 for
+this. Every later slice that adds or changes a request, reply or event
+bumps it again in that slice, with golden tests: the `devices` group
+(slice 2), the `workspaces` group (slice 6), the terminal path resolve
+request (slice 16) and `design.fetch` (slice 17). `instanceId` keeps
+meaning "this run", for event replay. The `daemonId` is the key the client uses for the daemon
+everywhere (see "The client with N daemons").
+
+**Keepalive and reconnect.** Both sides send a WebSocket ping every 20
+s. A peer silent for 60 s is dropped. The client reconnects with
+exponential backoff from 1 s to 30 s with jitter, per daemon, forever
+while the host is enabled. These are starting points, confirmed by
+measurement in slice 20.
+
+**Connection origin.** Each connection carries an origin: `Local`
+(pipe or socket) or `Remote { deviceId }`. Local behaviour is unchanged.
+The origin is what the path rules (D12), the `daemon.stop` refusal and
+the `devices.openPairing` refusal read.
+
+**Backpressure.** It is today's. `MAX_STREAM_BACKLOG` closes a
+connection that cannot keep up, and terminal frames already coalesce per
+viewer. There is no local echo prediction and no compression in this
+phase. Both go to `docs/backlog.md` with "measure first".
+
+The keepalive and reconnect numbers above are parked as starting
+points, to be confirmed in slice 20 (see "Proposed decisions not put to
+the user").
+
+## Device tokens and pairing
+
+**The `devices` table.** A new sqlite table with: id, name, token hash,
+created, last used, optional expiry, revoked-at. The token is 256 bits
+of randomness (a device token, unlike the 244-bit agent tokens). The
+hash is SHA-256 of the token. The lookup is by hash, so no
+secret-dependent comparison happens. Agent tokens are untouched.
+
+**The pairing string.** `skeind pair [--name <device>] [--expires
+<duration>]` prints one pasteable string holding a one-time code and the
+hash of the daemon's public key. The string is pasted, never typed, so
+the code is 128 random bits. It is valid for 5 minutes and usable once.
+At most one pairing is open at a time: opening a new one voids the old
+one. There is no failed-attempt rule, because it would let any overlay
+peer burn the code. Failed `/pair` calls are still rate limited per
+source address.
+`skeind pair` reaches the running daemon over the local socket as a
+`clientKind: cli` client (`skein-client`), with the request
+`devices.openPairing`, which is refused for a remote origin (D11).
+Pairing therefore needs shell access to the host as the daemon user. The
+command finds the daemon by `--identifier` and `--data-dir` or by
+`SKEIND_IDENTIFIER` and `SKEIND_DATA_DIR` (D16), and errors when the
+daemon runs without `--listen`.
+
+**The client side.** Settings, Hosts, Add: an address, a port and the
+pairing string. The client connects with the public key hash pinned, sends
+`POST /pair {code, deviceName}` and receives `{deviceId, token,
+daemonId, hostName}`. It stores the token in the OS keychain under the
+`daemonId`. It stores the non-secret host entry (address, port,
+public key hash, `daemonId`, name) in the app's own settings.
+
+**Requests.** A new request group `devices` (`openPairing`, `list`,
+`revoke`):
+
+- `openPairing`: local origin only (D11), used by `skeind pair`.
+- `list`: id, name, created, last used, expiry, revoked, whether the row
+  is the caller's own, and the live connection count.
+- `revoke {deviceId}`: any paired device may revoke any device, itself
+  included (D11).
+
+The host command line has `skeind devices` and `skeind devices revoke
+<id>`, which find the daemon as in D16. A stolen device can revoke the
+others and lock them out until someone runs the host command (D11).
+
+**Revoke closes connections.** Revoke marks the row and closes every
+live connection of that device at once, through a per-device connection
+registry. Expiry is checked at upgrade and by a sweep that closes
+expired live connections. A revoked client sees 401 on reconnect and
+shows the D6 card "revoked".
+
+**Rate limits.** Failed `/pair` calls and failed upgrades are counted
+per source address, with a growing delay. Tokens and pairing codes are
+never logged.
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant H as Host shell
+  participant D as Remote skeind
+  participant C as Client app
+  participant K as OS keychain
+  U->>H: 1. run skeind pair
+  H->>D: 2. open pairing over the local socket
+  D-->>H: 3. pairing string: code and public key hash
+  U->>C: 4. paste string, address and port
+  C->>D: 5. TLS connect, check pinned public key hash
+  C->>D: 6. POST /pair with code and device name
+  D-->>C: 7. deviceId, token, daemonId, hostName
+  C->>K: 8. store token under daemonId
+  C->>D: 9. GET /ws with Authorization bearer
+  D-->>C: 10. upgrade, then hello and hello reply with daemonId
+```
+
+Figure 2: Pairing, then the first connection. Renders section "Device
+tokens and pairing"; the text is authoritative (non-normative).
+
+The steps:
+
+1. The user runs `skeind pair` on the host.
+2. The command opens a pairing over the local socket as a `cli` client.
+3. The daemon returns the pairing string (code and public key hash),
+   which the command prints. The hash comes from the host's own
+   terminal, so the user does not trust the network for it.
+4. The user pastes the string into Settings, with the address and port.
+5. The client connects over TLS and compares the hash of the
+   certificate's public key with the one in the string. A mismatch
+   stops here.
+6. The client posts the one-time code and a device name.
+7. The daemon spends the code, mints a token, stores its hash and
+   returns the device id, the token, its `daemonId` and its host name.
+8. The client stores the token in the keychain under the `daemonId`.
+9. The client opens `GET /ws` with `Authorization: Bearer <token>`.
+10. The daemon checks the hash, upgrades, and the normal hello runs. The
+    reply carries `daemonId`, so the client can confirm it reached the
+    daemon it paired with.
+
+## Version skew and updating a host
+
+**The rule.** For a local daemon nothing changes: the app restarts its
+own daemon when the build differs (P2b D6). For a remote host only the
+protocol must match. Today `adopt` requires an exact build match
+(`app/src-tauri/src/daemon_conn/supervisor.rs:297`); for a remote host
+that check is relaxed to the protocol alone, and a different build
+string is allowed and shown. The local daemon keeps the exact build
+rule. The exact `PROTO_VERSION` match stays (D4), with the two-step
+parse that names both versions. The app daemon set slice (10) owns this
+change, with the acceptance line "a remote daemon with a different
+build string and the same protocol is adopted; the local daemon keeps
+the exact build rule".
+
+**The outcome.** A mismatched host moves to refused-version in Figure 3:
+its rooms stay in the strip, dimmed, and a card says "needs update" (the
+host is older) or "newer than this app" (the app is older). The card
+names both versions and the exact command to run on the host. Local
+rooms and other hosts are unaffected.
+
+**The host package.** `release.yml` also builds
+`skeind-<version>-<os>-<arch>.tar.gz` for Linux and macOS. It holds:
+
+- `skeind`;
+- the `harness-config/` bundle, so `--plugin-dir` and `OPENCODE_CONFIG`
+  resolve on the host (`--resource-dir` points at the unpacked
+  directory);
+- a systemd unit and a launchd plist template.
+
+It is signed with the same minisign key as the app updater.
+
+**`skeind update [--version X]`.** It downloads that artifact from the
+GitHub release, verifies the signature against the embedded public key,
+replaces the binary and the bundle, and exits so the service manager
+restarts it. Running harnesses on that host stop, as with a local update
+(P2b D6); conversations resume.
+
+**A stranded host.** `skeind update` needs the host to reach the release
+download and a service manager to restart it. The fallback is to unpack
+the release tarball by hand and restart. A host started by hand just
+stops and must be started again. A rotated signing key is covered by the
+manual path.
+
+**The accepted cost.** The app auto-updates on its own. An app update
+that bumps the protocol makes every remote host "needs update" until
+`skeind update` runs there. Release notes must flag protocol bumps.
+
+## The client with N daemons
+
+**Rust side.** A daemon set replaces the single `SwapLink`. For each
+daemon, keyed by `daemonId`, the set holds:
+
+- a link;
+- a connection state (Figure 3);
+- the event subscription, with its `instanceId` and last-seen seq;
+- reconnect.
+
+Every forwarder command gains a `daemon` argument. Every forwarded event
+payload gains a top-level `daemon` field. Stream forwarders are per
+daemon. Daemon-to-client calls (`design.*`, `files.dirty`, capture;
+`app/src-tauri/src/socket_calls.rs`) arrive per daemon and are answered
+to the daemon that asked. The frontend's event seq watermarks
+(`roomsProjection.ts` and the phase mirror) are per daemon. Reconnect per daemon is today's logic: subscribe with `since`,
+and on a gap re-read rooms, phase and the mail-held snapshots.
+
+**Frontend side.** Rooms and harnesses are keyed by `(daemonId, id)`
+everywhere, through branded TypeScript key types (`RoomKey`,
+`HarnessKey`), so the compiler finds every bare-id site. The local
+daemon is keyed by its own `daemonId` too. There is no special "local"
+value in keys; an `isLocal` flag lives on the daemon entry.
+localStorage prefs that contain a bare room id migrate once to the local
+daemon's id.
+
+**Deep links.** `<scheme>://room/<id>` gains `?daemon=<daemonId>`. The
+daemon's link builder (`crates/skein-daemon/src/agent_api/links.rs`)
+always emits it. A link without it resolves against the local daemon
+(D19).
+
+**The room strip.** Rooms of all connected daemons share one strip. The
+repo group key becomes `(daemonId, repoRoot)`. Remote rooms carry a host
+badge. Room order is per daemon, because each daemon owns its order. The
+strip is grouped by host (D13): the local daemon's rooms first, then
+each host's rooms in host-list order, each keeping its daemon's own
+order. Drag reorders within one host only.
+
+**Host picker.** New room lists the enabled, connected hosts. The
+default is the host of the active room. A remote host with no
+workspace root is listed but disabled, with the reason "no workspace
+root on this host" (D18). A room belongs to
+exactly one daemon and never moves.
+
+**Connection states.** Each host is in one state, shown in Figure 3. The
+status bar shows a segment only when a host is not connected.
+
+```mermaid
+stateDiagram-v2
+  [*] --> disabled
+  disabled --> connecting: enabled
+  connecting --> connected: hello ok
+  connecting --> offline: unreachable
+  connecting --> refused_revoked: 401
+  connecting --> refused_version: protocol differs
+  connecting --> refused_certificate: public key changed
+  connected --> offline: link lost
+  offline --> connecting: backoff 1 to 30 s
+  refused_revoked --> connecting: re-paired
+  refused_version --> connecting: user retries after skeind update
+  refused_certificate --> connecting: re-paired
+  connected --> disabled: disabled by user
+  offline --> disabled: disabled by user
+  connecting --> disabled: disabled by user
+  refused_revoked --> disabled: disabled by user
+  refused_version --> disabled: disabled by user
+  refused_certificate --> disabled: disabled by user
+```
+
+Figure 3: A host connection's states in the client. Renders section
+"The client with N daemons"; the text is authoritative (non-normative).
+
+State meanings:
+
+- disabled: in the list, not connecting. The user can disable a host
+  from any other state.
+- connecting: a connect or hello is in progress.
+- connected: hello ok. Rooms are live.
+- offline: unreachable or the link dropped. Rooms are dimmed and a
+  backoff timer runs. This is the only state that retries by itself.
+- refused-revoked: the host answered 401. Rooms are dimmed with the
+  card "revoked". The user must pair again.
+- refused-version: needs update, or newer than this app. Rooms are
+  dimmed. Nothing is automatic: it leaves the state only when the user
+  retries after the host (`skeind update`) or the app was updated.
+- refused-certificate: the public key hash is not the pinned one. The
+  client never trusts it automatically. The user must pair again.
+
+**Notifications.** Badges, toasts and OS notifications are produced on
+the client, per daemon, from the mirrored phase, as today. A client that
+is not running gets none. Push is #587.
+
+**Phase inputs from several clients (D15).** P2b left the rule open
+("Still open" in [skeind-p2b-design.md](skeind-p2b-design.md)). P3
+settles it: a keystroke from any client counts as user input for that
+harness, and the focus mute holds while any attached client reports that
+harness focused. A harness left focused on an idle second machine keeps
+notifications muted on all clients until that client disconnects or
+changes focus. This is daemon code (the `harness_phase` inputs) and has
+its own small slice (8).
+
+**Settings.** The daemon-backed settings (spawn environment, tool
+groups, default agents, context limits) are per daemon. Those panels get
+a host selector. UI prefs stay per client.
+
+## Workspaces and the folder browser
+
+**The workspace root.** `--workspace-root <dir>` or the environment
+variable `SKEIND_WORKSPACE_ROOT`; the flag wins. Without a root, a
+remote client can open existing rooms but cannot create or repoint one.
+Such a request is refused with `no_workspace_root`.
+
+**The `workspaces` requests.** A new request group:
+
+- `list` returns the main checkouts under the root. A main checkout is
+  a directory whose `.git` is a directory, so worktrees are not listed.
+  The scan goes 3 levels deep, is capped at 500 results, and skips
+  hidden directories and the default build-output directory names. Each
+  entry has a path, a name and the head branch.
+- `browse {path}` lists the sub-directories of a folder under the root.
+  It serves repoint, a missing folder, and a checkout the scan missed.
+  The path is canonicalized and refused outside the root.
+
+`list` also reports whether a workspace root is configured. An absent
+root is an answer, not an error, so the New room picker can disable the
+host (D18).
+
+**The UI.** A `HostFolderPicker` (workspace list first, "Browse" second)
+replaces the native dialog at the three call sites when the room's or
+the chosen daemon is remote. The local daemon keeps the native dialog,
+so local use is unchanged (D14).
+
+**The New room flow.** Its probes (inspect folder, agent list, worktree
+path proposal, default cwd) and its one write (add worktree, which
+exists today and creates a worktree and branch on the daemon's host) go
+to the chosen daemon. P3 adds no commit, push or merge anywhere (Skein
+performs no git mutations). The proposed worktree path
+`<repo>-wt/<slug>` must also fall under the root.
+Per-folder remembered choices are keyed by `(daemonId, path)`.
+`default_cwd` for a remote host is the workspace root.
+
+## Host-bound state
+
+`cwd`, `repoRoot`, `cmd`, worktree paths and `lastSize` are values of the
+daemon's host. The client displays them and sends them back unchanged.
+It never stats, opens, canonicalizes or compares them locally.
+
+For a remote room:
+
+- Terminal file drop is refused with a notice. Upload is out of scope.
+- Terminal path links are resolved by a new daemon request and open in
+  the room's Files harness, not the OS opener. `files_path_in_room`
+  moves to the daemon.
+- Open-from-outside and the `skein` CLI shim match only the local
+  daemon's rooms.
+
+**The harness-config bundle** comes from the host package (see "Version
+skew and updating a host").
+
+**Environment capture on a service-started daemon.** When `$SHELL` is
+unset, read the user's login shell from the account database before the
+hard-coded fallback. Add tests for an unset `$SHELL` and a start with no
+TTY. The tests are slice 9; the live check under systemd and launchd is
+slice 18.
+
+**Claude Code login on the host** is the user's: log in once there, or
+export the key in the login shell. Skein forwards no credentials. #585
+puts this out of scope.
+
+**What needs no change.** The transcript tail, opencode SSE, the
+watcher, git, review and the agent API (on the host's `127.0.0.1`)
+already run where the harness runs. `create_room` from an agent on a
+remote daemon works with no client attached (#734).
+
+## Design preview tunnel
+
+A new plain request, `design.fetch {roomId, path, query, offset}`, is
+answered by the same handler the loopback preview route uses. Its path
+goes through the same normalization as the loopback route, with a `..`
+test. The reply carries the status, a small allowlist of headers, the
+total length and at most 1 MiB of body. The forwarder pulls further
+chunks by offset.
+
+It is not a stream. A stream would share `MAX_STREAM_BACKLOG` with the
+terminal frames, so one large asset could close the whole connection.
+Pulling is its own flow control.
+
+The app runs a loopback forwarder, bound to `127.0.0.1`. It mints one
+unguessable token per (daemon, room) and serves
+`/preview/<token>/...` for remote rooms only. The forwarder maps the
+token to (daemon, room) itself, so the room and daemon never come from a
+page-chosen path. It also checks that the Host header is its own
+loopback address. Each request becomes one or more `design.fetch`
+calls. A remote room's iframe points at the forwarder. The local
+daemon's preview keeps its direct loopback URL. Screenshot capture is
+client-side and unchanged.
+
+The existing loopback preview already answers with
+`Access-Control-Allow-Origin: *` (`crates/skein-daemon/src/design/
+serve.rs:3`), which is why the per-room tokens matter.
+
+The tunnel shares the connection with terminal frames, but because it
+pulls in chunks, large assets compete for the link without being able to
+trip the backlog cap (see Risks).
+
+The forwarder is a loopback HTTP server, not a Tauri custom URI scheme
+(D20).
+
+## Files and path scope
+
+This is the D1 hygiene, fixed exactly by D12. It has three rules. Local
+connections are unchanged by all of them, and no existing request
+changes on the wire.
+
+**Rule 1, remote origin.** Every folder or path in a request must,
+after canonicalization (one shared function, the same as
+`ensure_room_scope`, so symlinks are resolved), lie under a stored
+room's folder or under the workspace root. Archived and retired rooms
+count as stored rooms. The request families are:
+
+- fs (list, read, write);
+- review (pending, accept, reject, discoveryStart);
+- reviewSurface;
+- git: watchStart, headWatchStart, status, diff, inspectFolder,
+  repoIdentity, proposeWorktreePath, addWorktree, restoreWorktree;
+- the resume probes;
+- `spawnEnv.listHarnessAgents`;
+- `harnessEvents` attach.
+
+**Rule 2, remote `CreateRoom` and `RepointRoom`.** The `cwd` and the
+`repoRoot` fields inside the client-built room record, and
+`RepointRoom`'s parameters, must be under the workspace root,
+canonicalized. `AddWorktree`'s client-supplied `worktree_path` and
+`repo_path` are checked too, not only the proposed path.
+
+**Rule 3.** `daemon.stop` and `devices.openPairing` are refused for a
+remote origin. Nothing could start the daemon again remotely, and a
+pairing opens only from the host (D11). Slice 2 owns the
+`devices.openPairing` refusal and slice 7 owns the `daemon.stop` one.
+
+**Not restricted, by D1.** `cmd`, the spawn settings and prompts. A
+token holder can still run any command as the daemon user.
+
+**Archived and retired rooms** keep counting as scope. Reopen needs
+them.
+
+**Tests.** Table tests for: `..`, a shared-prefix sibling (`/srv/work/a`
+against `/srv/work/ab`), a nonexistent path, a symlink escape on Unix, a
+junction and a directory symlink on Windows, a write through a symlink,
+and a relative room cwd. Plus one refusal test per request family in
+rule 1 and rule 2, a test that a symlink under the workspace root
+pointing outside it is refused for `CreateRoom`, and a test that a local
+origin still accepts a folder outside every room.
+
+## What stays client-local
+
+OS notifications, the clipboard, the opener (for URLs), the app updater,
+the `skein` CLI shim, open-from-outside, window state, UI prefs, the
+keychain entries and the host list.
+
+## Threat model
+
+**Assets.** The host and its files as the daemon user. Device tokens.
+The pairing code. The conversations and review data on the host.
+
+**Trust boundaries.** The overlay network, between client and host. The
+host's local socket, between the daemon and the harnesses it runs. The
+client's keychain and settings.
+
+| Actor | What they can try | What stops it | Residual risk |
+| --- | --- | --- | --- |
+| Network attacker off the overlay | Reach the port | The port is only reachable on the overlay; if the bind is wrong, TLS plus the token still hold | None beyond a wrong bind showing a TLS endpoint |
+| Another device on the overlay (shared network, compromised peer) | Read traffic, guess a pairing code, connect, open a pairing | Only TLS is visible; a token is needed; the code is 128 random bits, lives 5 minutes and works once; per-address rate limit on `/pair`; a pairing opens only from the host shell (D11) | A peer that already holds a token |
+| Pre-auth flood from a peer on the overlay | Hold or flood unauthenticated connections | A TLS handshake timeout and an HTTP header timeout on the listener, a cap on concurrent unauthenticated connections, the `/pair` rate limit | Brief slowdown while a flood lasts |
+| Man in the middle at first pairing | Substitute a certificate | The public key hash comes from the host's own terminal inside the pairing string | A user who pastes a string from an untrusted place |
+| Lost or stolen paired device | Use the stored token, revoke the other devices | The token is in the OS keychain; revoke closes live connections; a stolen device cannot mint devices (D11) | Until revoked it is a login (D1); it can lock the others out until someone runs the host command (D11) |
+| Any paired device revokes the others | Lock out the owner's other devices | Accepted under D11; the host command restores access | Lockout until someone runs the host command |
+| Leaked token | Connect as the device | Never logged; sent only in the Authorization header over TLS; the daemon stores a hash, so a copied database yields no tokens | The leaked token works until revoked |
+| Compromised or malicious daemon, against the client | Send commands, paths, markup | The client never executes host-supplied commands, never touches local files from host paths, draws only the VT-subset frames, shows the preview in the sandboxed iframe and sanitizes Markdown as today | The links and text it displays |
+| An agent harness on the host (same user) | Reach the local socket and the database, run `skeind pair` | Nothing new: this is today's accepted local risk | The pairing command widens it by one step. Sandboxing is the later runtime phase of epic #575 |
+| A harness on the host (same user) reads the TLS private key | Impersonate the host and capture device tokens | Nothing new: the same class as the same-user risk above; the key file is owner-only | Not solved in P3 |
+| Denial of service by a token holder | Flood or hold connections | The frame and hello caps, 256 requests in flight, the backlog cap, and a per-device connection cap added in P3 | A token holder can still use the host's CPU through harnesses (D1) |
+
+**Non-goals.** Multi-user hosts. Protecting the host from its own token
+holders. Hardening the overlay itself.
+
+## Proposed decisions not put to the user
+
+One item is parked. Everything else was put to Stefan and is D1 to D20.
+
+- Parked: a WebSocket ping every 20 s from both sides, a peer silent
+  for 60 s dropped, and reconnect backoff from 1 s to 30 s with jitter.
+  No alternative was costed. The values are starting points, to be
+  confirmed by measurement in the acceptance pass (slice 20).
+
+## Slices
+
+Each slice is one room and one child issue of #585. They are numbered in
+build order: no dependency points at a later number, except slice 20,
+which depends on all.
+
+**Wire versions.** Slice 1 bumps `PROTO_VERSION` to 13 for `daemonId`
+and `hostName`. Each later slice that adds or changes a request, reply
+or event bumps it again in that slice, with golden tests: slice 2 (the
+`devices` group), slice 6 (the `workspaces` group), slice 16 (the
+terminal path resolve request) and slice 17 (`design.fetch`). No other
+slice changes the wire.
+
+**Parallelism.** Slices 6, 8 and 9 have no dependency and can run beside
+1 to 5. Slices 10 and 11 can run beside 2 to 5, because slice 10 needs
+only slice 1. After slice 12 (hosts), slices 13 to 17 are independent of
+each other except where a dependency says otherwise.
+
+1. **Persistent daemon id in the hello (PROTO_VERSION 13).**
+   Scope: create a `daemonId` (UUID v4) once in the data dir, return it
+   in `HelloReply::Ok` next to `instanceId` with a display `hostName`,
+   show it in the daemon status, bump `PROTO_VERSION` to 13.
+   Depends on: none.
+   Acceptance:
+   - the id survives a restart and `instanceId` still changes per run;
+   - the golden wire tests are updated.
+2. **Device store and pairing, daemon side.**
+   Scope: the `devices` table (id, name, token hash, created, last used,
+   optional expiry, revoked-at); the token mint (256 random bits, stored
+   as a SHA-256 hash) and lookup by hash; the pairing code lifecycle
+   (128 random bits, 5 minutes, single use, one open pairing at a time);
+   the `devices` request group (`openPairing`, `list`, `revoke`;
+   PROTO_VERSION bump with golden tests); a connection origin value on
+   the dispatch context (`Local` by default; slice 3 sets `Remote`);
+   `skeind pair` and `skeind devices` over the local socket as a `cli`
+   client, finding the daemon by flags or environment variables (D16);
+   the expiry check function; generate the key pair and self-signed
+   certificate in the data dir (key file owner-only), reused
+   afterwards, so the pairing string printed by `skeind pair` can carry
+   the key hash. No network yet.
+   Depends on: 1.
+   Acceptance: tests for token issue, revoke and expiry, a single-use
+   code, a new pairing voiding the old one, and `devices.openPairing`
+   refused for a non-local origin (origin injected in the test); the key survives a restart; the
+   pairing string carries its hash.
+3. **Network listener.**
+   Scope: `--listen <addr:port>` (off by default; a warning for an
+   unspecified address); loading the key and certificate from slice 2 for
+   the TLS listener; the `/ws`
+   upgrade with bearer auth (401 before any frame is parsed); the
+   byte-stream adapter into `serve_connection` (it is `pub(super)` in
+   `transport/`, so the listener lives in that module), chunking writes
+   under the message size limit (D9); the connection origin set to
+   `Remote { deviceId }`; keepalive (the starting values from
+   "Transport"); the pre-auth
+   limits: a TLS handshake timeout, an HTTP header timeout and a cap on
+   concurrent unauthenticated connections; `skeind pair` erroring when
+   the daemon runs without `--listen`.
+   Depends on: 2.
+   Acceptance: integration tests with a raw WebSocket test client; a bad
+   token gets 401; the version mismatch refusal over `wss`; a frame
+   larger than one message round-trips.
+4. **Pairing over the network and live revocation.**
+   Scope: `POST /pair` on the same port; the per-device connection
+   registry; revoke and the expiry sweep closing live connections; the
+   rate limit on failed `/pair` calls and failed upgrades per source
+   address with a growing delay; the per-device connection cap; tokens
+   and codes never logged.
+   Depends on: 3.
+   Acceptance: a revoked token is refused on the next connect and its
+   open connection is closed; an expired token's live connection is
+   closed by the sweep; a rate limit test.
+5. **skein-client remote endpoint.**
+   Scope: `Endpoint::Remote` (`Client::connect` matches on `Endpoint`
+   today, so it changes); the pinned-key TLS connect with a custom
+   rustls verifier (public key only, no name or date checks); the
+   `/pair` call; ping; the same `Client` API.
+   Depends on: 4.
+   Acceptance: client-to-daemon tests over loopback `wss`; a wrong key
+   is refused.
+6. **Workspace root and `workspaces` requests.**
+   Scope: `--workspace-root` and `SKEIND_WORKSPACE_ROOT` (the flag wins);
+   the `workspaces` request group with `list` (main checkouts, 3 levels,
+   500 results, hidden and build-output directories skipped) and
+   `browse {path}` (sub-directories, refused outside the root);
+   `list` also reports whether a workspace root is configured (an absent
+   root is an answer, not an error), so the New room picker can disable
+   the host (D18); PROTO_VERSION bump with golden tests.
+   Depends on: none.
+   Acceptance: list and browse tests, including refusal outside the
+   root; list on a host with no root reports no root.
+7. **Remote path rules (D12) and the traversal tests.**
+   Scope: rules 1 to 3 of "Files and path scope", for a remote origin
+   only: the shared canonicalizing check over every request family of
+   rule 1; the root check on the `cwd` and `repoRoot` of `CreateRoom` and
+   `RepointRoom` and on `AddWorktree`'s `worktree_path` and `repo_path`;
+   the `no_workspace_root` refusal when there is no root; `daemon.stop`
+   refused for a remote origin (the `devices.openPairing` refusal is
+   slice 2's).
+   Depends on: 3 (origin), 6 (root).
+   Acceptance: the test list in "Files and path scope", including the
+   symlink under the root refused for `CreateRoom` and a local origin
+   still accepting a folder outside every room.
+8. **Phase inputs from several clients (D15).**
+   Scope: in the daemon's `harness_phase` inputs, a keystroke from any
+   client counts as user input for that harness, and the focus mute holds
+   while any attached client reports that harness focused; a client's
+   focus is dropped when it disconnects. No wire change.
+   Depends on: none.
+   Acceptance: tests with two attached clients for both rules, and for
+   the mute ending when the focused client disconnects.
+9. **Login-shell capture for a service-started daemon.**
+   Scope: when `$SHELL` is unset, read the user's login shell from the
+   account database before the hard-coded fallback
+   (`crates/skein-daemon/src/pty/probe.rs`, `spawn_env.rs`).
+   Depends on: none.
+   Acceptance: tests for an unset `$SHELL` and for a start with no TTY.
+10. **App daemon set (Rust).**
+    Scope: N links keyed by `daemonId` replace the single `SwapLink`; a
+    `daemon` argument on every forwarder; a top-level `daemon` field on
+    forwarded events; per-daemon connection state, event subscription,
+    seq and reconnect; daemon-to-client calls (`design.*`, `files.dirty`,
+    capture) answered to the daemon that asked; the build-string
+    relaxation for a remote daemon (only the protocol must match). Only
+    the local daemon is configured.
+    Depends on: 1.
+    Acceptance: the existing app tests pass; a test with two fake
+    daemons routes requests, events and client-call replies by daemon; a
+    remote daemon with a different build string and the same protocol is
+    adopted; the local daemon keeps the exact build rule.
+11. **Frontend keys by (daemon, id).**
+    Scope: branded key types (`RoomKey`, `HarnessKey`) across the stores,
+    per-daemon event seq watermarks (`roomsProjection.ts`, the phase
+    mirror), notifications produced per daemon from the mirrored phase,
+    the one-time migration of prefs holding a bare room id to the local
+    daemon's id, deep links with `?daemon=<daemonId>` (`room_url` in
+    `agent_api/links.rs` gains the daemon id; a link without it resolves
+    against the local daemon).
+    Depends on: 10.
+    Acceptance: vitest with two daemons holding the same room and harness
+    ids: shown, opened and routed separately.
+12. **Hosts: list, pairing and connection.**
+    Scope: Settings, Hosts: add by address and port, the pairing UI (paste
+    the string, device name), the host entry in the app's settings,
+    keychain storage under the `daemonId` (`keyring`, refusing with a
+    message when no secret service exists), enable and disable hosts, and
+    connect to remote daemons using slice 10's reconnect, a host selector
+    on the daemon-backed settings panels.
+    Depends on: 5, 11.
+    Acceptance: pair and connect end to end against a real second
+    daemon; the token is in the keychain and in no file.
+13. **Remote rooms in the strip and the devices UI.**
+    Scope: the strip grouped by host (D13): local rooms first, then each
+    host in host-list order, each keeping its daemon's own order, drag
+    within one host only; the repo group key `(daemonId, repoRoot)`; the
+    host badge; the devices list and revoke UI (any device revokes any
+    device, D11).
+    Depends on: 12.
+    Acceptance: rooms of two hosts show in the documented order; list and
+    revoke work end to end, and a revoked device's connection closes.
+14. **Host states and offline rooms.**
+    Scope: the states of Figure 3, including disabled and the user retry
+    out of refused-version; the D6 room-list cache and the dimmed rooms
+    with cards (offline, revoked, needs update, newer than this app,
+    certificate changed); the status bar segment; the mismatch card
+    wording with both versions and the host command; sign-off never read
+    from the cache.
+    Depends on: 12.
+    Acceptance: each state is reached and shown in a test; an incompatible
+    `proto_version` shows the documented card; sign-off is never shown
+    from the cache.
+15. **Host picker and folder browser.**
+    Scope: the New room host picker (a host with no workspace root listed
+    but disabled), `HostFolderPicker` at the three call sites (remote
+    only, D14), the probes and the one worktree write sent to the chosen
+    daemon, the proposed worktree path under the root, `default_cwd` as
+    the root, per-`(daemonId, path)` remembered choices.
+    Depends on: 6, 12.
+    Acceptance: a room is created against a workspace on another host;
+    terminal, feed, review and files work in it.
+16. **Remote gating of client-local path features.**
+    Scope: file drop refused with a notice for a remote room; terminal
+    path links resolved by a new daemon request (PROTO_VERSION bump with
+    golden tests) and opened in the room's Files harness;
+    `files_path_in_room` moves to the daemon; the OS opener,
+    open-from-outside and the `skein` CLI shim limited to local rooms.
+    Depends on: 12.
+    Acceptance: tests for each refusal and for the resolve request; local
+    rooms behave as before.
+17. **Design preview tunnel.**
+    Scope: `design.fetch {roomId, path, query, offset}` (PROTO_VERSION
+    bump with golden tests), the same path normalization as the loopback
+    route with a `..` test, the reply of at most 1 MiB; the app
+    forwarder with one token per (daemon, room), the token-to-room map
+    and the Host header check.
+    Depends on: 12.
+    Acceptance: a remote room's design preview renders in the iframe;
+    an asset larger than one chunk loads; a path with `..` is refused.
+18. **Standalone host package and service start.**
+    Scope: the `skeind-<version>-<os>-<arch>.tar.gz` artifact from
+    `release.yml` for Linux and macOS, signed with the updater's key,
+    holding `skeind`, the `harness-config/` bundle and the unit
+    templates; the systemd unit and launchd plist; the host setup guide,
+    including the D16 variables and Claude Code login on the host.
+    Depends on: 3, 9.
+    Acceptance: a daemon started by systemd and by launchd finds
+    `claude` and `opencode` (live check of environment capture under
+    both service managers).
+19. **`skeind update` with the signature check and the manual fallback.**
+    Scope: `skeind update [--version X]` downloads the artifact, verifies
+    the signature against the embedded public key, replaces the binary
+    and the bundle and exits so the service manager restarts it; the
+    documented manual fallback for a stranded host. It finds the daemon
+    by `--identifier` and `--data-dir` or `SKEIND_IDENTIFIER` and
+    `SKEIND_DATA_DIR` (D16), and fails with the "no daemon found" error
+    when none runs.
+    Depends on: 18.
+    Acceptance: a host one version behind is updated by the command and
+    returns to connected; a bad signature is refused.
+20. **Acceptance pass and docs.**
+    Scope: the live checklist over two hosts for every #585 acceptance
+    line, including one-hop resize; the user doc `docs/remote-mode.md`
+    with the release notes rule for protocol bumps; the CLAUDE.md sync;
+    backlog entries (local echo prediction, compression, headless
+    Windows host, upload on file drop, client-triggered update); confirm
+    the keepalive and reconnect numbers (20 s ping, 60 s drop, backoff
+    1 s to 30 s with jitter) by measurement over a real overlay link
+    and change them if they do not hold.
+    Depends on: all.
+    Acceptance: every acceptance line of #585 is checked and recorded,
+    and the keepalive and reconnect numbers are confirmed or changed.
+
+## Risks
+
+- **Protocol bumps strand hosts until updated (D4).** Mitigation:
+  release notes flag protocol bumps and the card names the command.
+- **Key rotation forces re-pairing.** Mitigation: it is rare and
+  explicit; the state is refused-certificate, never a silent trust.
+- **Several protocol bumps while P3 is built.** The devices group, the
+  workspaces group, the terminal path resolve request and `design.fetch`
+  each bump `PROTO_VERSION` in their slice (2, 6, 16 and 17), so a host
+  must be updated in step with the app.
+- **Keychain availability.** A Linux desktop with no secret service
+  cannot store a token. The client refuses with a clear message and
+  never writes a plaintext file. This is an open risk: a later issue may
+  need another store.
+- **Slices 10 and 11 are wide.** They touch about 100 commands and about
+  30 stores. Mitigation: mechanical work, branded key types so the
+  compiler finds the sites, and the old behaviour as the test baseline.
+- **Large preview assets compete for the link.** They cannot trip the
+  backlog cap, because `design.fetch` is pulled in chunks of at most
+  1 MiB, not streamed.
+- **Environment capture under launchd and systemd is unverified** until
+  slice 18's live check.
+- **An agent on the host can pair a device.** It can run `skeind pair`
+  as the same user. Today's local risk, widened by one step. Sandboxing
+  is the later runtime phase of epic #575.
+
+## Acceptance mapping
+
+| #585 acceptance item | Satisfied by |
+| --- | --- |
+| A client on one machine creates a room against a workspace on another host and works in it: terminal, feed, review, files, design preview | Slices 12, 15 and 17 (host, room creation, preview), with 3 and 7 under them; checked live in 20 |
+| A client connected to two daemons that hold rooms with the same id shows, opens and routes both correctly | Slices 10 and 11 (a Rust test with two fake daemons; vitest with the same ids), and 13 for the strip |
+| A remote harness's Claude JSONL and opencode SSE are tailed on the daemon's host, and the client receives events, not only PTY bytes | "Host-bound state": no change needed; slices 3 and 10 carry the events over the link; live check in 20 |
+| Harnesses spawned by a remote skeind find `claude` and `opencode` via the daemon host's login-shell env, even when the daemon was started non-interactively | Slices 9 (unset `$SHELL`, no-TTY tests) and 18 (live check under systemd and launchd) |
+| Resizing in the client reaches the remote TUI in one hop, with last-active-client sizing | No new code: last-active-client sizing is built (see [skeind-terminal-design.md](skeind-terminal-design.md)). A live check in slice 20 |
+| The review pane for a remote room reads the worktree, watcher and git on the daemon's host | Slices 7 (rule 1 binds each request to a stored room or the root) and 15 (a room created against a remote workspace); live check in 20 |
+| A remote harness calls review tools and mail and receives nudges via the agent API on its own host's 127.0.0.1 | "Host-bound state": no change needed; live check in 20 |
+| A revoked device token is refused on the next request and its open connection is closed | Slice 4 (the connection registry, the sweep and the integration test); slice 13 for the revoke UI; slice 14 for the "revoked" card |
+| A client with an incompatible `proto_version` gets the documented outcome | Slices 3 (the refusal over `wss`), 10 (the remote build-string rule) and 14 (the states and the needs-update card) |
+| Tests cover token issue, revoke, expiry and the fs scope against `..` and symlink escapes | Slices 2 and 4 (issue, revoke, expiry) and slice 7 (traversal tests) |
+| `cargo test --workspace`, `cargo test --manifest-path app/src-tauri/Cargo.toml` and `cd app && npm test` pass | Every slice |
+
+Each Scope bullet of #585 maps to a section of this doc and to slices:
+
+| #585 scope bullet | Section | Slices |
+| --- | --- | --- |
+| WebSocket transport over a private overlay network | Transport, D2 | 3, 5 |
+| Per-device revocable tokens | Device tokens and pairing, D1, D3 | 2, 4, 12, 13 |
+| Version skew | Version skew and updating a host, D4 | 10, 14, 19 |
+| Host picker; N daemon connections with reconnect and last-seen seq | The client with N daemons, D5, D6 | 10, 12, 14, 15 |
+| Client keys rooms by `(daemon id, room id)` | The client with N daemons, Transport (daemon identity) | 1, 11 |
+| `list_workspaces` | Workspaces and the folder browser | 6 |
+| Folder picker replacement | Workspaces and the folder browser | 15 |
+| Harness-config bundle shipped with the daemon | Version skew and updating a host, Host-bound state, D8 | 18 |
+| Design preview reachability | Design preview tunnel, D7 | 17 |
+| Host-bound state | Host-bound state | 9, 16 |
+| Client-local things stay client-local | What stays client-local | 16 |
+| Files harness and `fs.rs` reachable by a remote client | Files and path scope, D1 | 7 |
+
+## Proposed child issues
+
+Not filed yet. One per slice:
+
+- skeind P3: persistent daemon id in the hello (PROTO_VERSION 13).
+- skeind P3: device store and pairing, daemon side.
+- skeind P3: network listener, TLS and device-token upgrade.
+- skeind P3: pairing over the network and live revocation.
+- skeind P3: skein-client remote endpoint with pinned TLS.
+- skeind P3: workspace root and `workspaces` requests.
+- skeind P3: remote path rules and traversal tests.
+- skeind P3: phase inputs from several clients.
+- skeind P3: login-shell capture for a service-started daemon.
+- skeind P3: app daemon set, N links in Rust.
+- skeind P3: frontend keys by `(daemonId, id)`.
+- skeind P3: hosts, pairing UI and keychain.
+- skeind P3: remote rooms in the strip and the devices UI.
+- skeind P3: host connection states and offline rooms.
+- skeind P3: host picker and daemon-side folder browser.
+- skeind P3: remote gating of client-local path features.
+- skeind P3: design preview tunnel (paged `design.fetch`).
+- skeind P3: standalone host package and service start.
+- skeind P3: `skeind update` with signature check and manual fallback.
+- skeind P3: acceptance pass and docs.
