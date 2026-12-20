@@ -236,6 +236,7 @@ mod start_failure {
             poll_every: Duration::from_millis(5),
             start_timeout: Duration::from_millis(60),
             backoff: vec![Duration::from_millis(5)],
+            remote_backoff: vec![Duration::from_millis(5)],
             stop_timeout: Duration::from_millis(50),
         };
         let config = Config {

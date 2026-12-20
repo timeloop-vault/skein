@@ -48,14 +48,20 @@ struct Pair {
 
 /// A local daemon `A` and a remote daemon `B`, both connected, sharing one
 /// recording events seam and one call-answering seam.
-async fn connected_pair() -> Pair {
+async fn connected_pair(serving: bool) -> Pair {
     let events = Arc::new(RecordingEvents::default());
     let hooks = || Hooks {
         events: Arc::clone(&events) as Arc<dyn EventSink>,
         serve_calls: Some(answering_by_daemon()),
     };
     let a = Rig::local_with(hooks());
-    let b = Rig::remote_with(B, hooks());
+    let b = if serving {
+        // A local-kind stand-in for a second daemon that IS served calls (a
+        // real remote never is), so the routing of replies can be seen.
+        Rig::local_with(hooks())
+    } else {
+        Rig::remote_with(B, hooks())
+    };
     a.bring_daemon_up_named(A);
     b.bring_daemon_up_named(B);
     let set = DaemonSet::new(a.sup.clone());
@@ -81,7 +87,7 @@ async fn answer_of(set: &DaemonSet, daemon: Option<&str>) -> Reply {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn requests_route_by_daemon() {
-    let p = connected_pair().await;
+    let p = connected_pair(false).await;
 
     assert_eq!(answer_of(&p.set, None).await, Reply::Json(json!(A)));
     assert_eq!(answer_of(&p.set, Some(A)).await, Reply::Json(json!(A)));
@@ -91,7 +97,7 @@ async fn requests_route_by_daemon() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn events_carry_their_daemon() {
-    let p = connected_pair().await;
+    let p = connected_pair(false).await;
 
     p.a.daemon_emit("skein://ping", &json!({ "from": "a" }));
     p.b.daemon_emit("skein://ping", &json!({ "from": "b" }));
@@ -109,7 +115,7 @@ async fn events_carry_their_daemon() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn client_call_replies_go_to_the_daemon_that_asked() {
-    let p = connected_pair().await;
+    let p = connected_pair(true).await;
 
     // Each daemon asks its client at the same moment; the answer names the
     // connection that delivered the call, so a swapped reply would show.
@@ -157,7 +163,7 @@ async fn the_build_rule_differs_by_kind_in_one_set() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn one_daemon_dropping_leaves_the_other_connected() {
-    let p = connected_pair().await;
+    let p = connected_pair(false).await;
 
     p.b.kill_daemon();
     p.b.wait_state("B to leave connected", |s| {
@@ -180,7 +186,7 @@ async fn one_daemon_dropping_leaves_the_other_connected() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn state_events_name_their_daemon() {
-    let p = connected_pair().await;
+    let p = connected_pair(false).await;
 
     let a_events = p.a.state_events.lock().clone();
     let b_events = p.b.state_events.lock().clone();

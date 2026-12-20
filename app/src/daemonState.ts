@@ -14,7 +14,18 @@ export type DaemonState =
 	| { state: "reconnecting" }
 	| { state: "mismatch"; kind: "protocol" | "build"; daemon: string; app: string }
 	| { state: "stopped"; reason: string }
-	| { state: "failed"; message: string };
+	| { state: "failed"; message: string }
+	| { state: "refused"; reason: RefusedReason; message: string };
+
+/// Why a remote host turned this device away (never the local daemon).
+export type RefusedReason =
+	| "revoked"
+	| "expired"
+	| "unauthorized"
+	| "keyMismatch"
+	| "deviceLimit"
+	| "wrongDaemon"
+	| "noToken";
 
 /// What `skein://daemon-state` and `daemon_state` carry beside the state (#985):
 /// the daemon's persistent id (null until the local daemon's first hello) and
@@ -78,6 +89,7 @@ export function bannerModel(d: DaemonDecision, dirty: boolean): BannerModel | nu
 				text: "The Skein daemon stopped. Reconnecting… Terminals are frozen until it is back.",
 				actions: [],
 			};
+		case "refused": // cannot occur for the local daemon; shown like a failure
 		case "failed":
 			return {
 				tone: "error",

@@ -17,6 +17,7 @@ mod launcher;
 mod lifecycle;
 mod process;
 mod reconnect;
+mod remote;
 mod restart;
 mod set;
 mod state;
@@ -35,9 +36,10 @@ use skein_daemon::event_sink::SharedEventSink;
 
 pub(crate) use crate::daemon_proc::ChildWatch;
 
-pub(crate) use launcher::for_app;
+pub(crate) use launcher::{for_app, remote_seams};
 pub(crate) use process::DaemonProcess;
 pub(crate) use set::DaemonSet;
+pub(crate) use state::RefusedReason;
 pub(crate) use state::{DaemonState, DaemonStateEvent};
 pub(crate) use supervisor::{Config, Supervisor};
 
@@ -51,10 +53,6 @@ pub(crate) enum DaemonKind {
     /// configured with; a daemon that answers with another one is refused.
     /// Never started, stopped or restarted from here, and any build of it is
     /// accepted as long as the protocol matches (D4 of docs/skeind-p3-design.md).
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "no remote daemon is configured in production yet")
-    )]
     Remote { daemon_id: String },
 }
 
@@ -106,8 +104,22 @@ pub(crate) struct Timings {
     pub start_timeout: Duration,
     /// Waits after a failed reconnect; the last one repeats forever.
     pub backoff: Vec<Duration>,
+    /// The same for a remote daemon, which is retried while offline: it ends
+    /// at 30 s (docs/skeind-p3-design.md, "offline").
+    pub remote_backoff: Vec<Duration>,
     /// How long `stop` waits for the daemon to be really gone.
     pub stop_timeout: Duration,
+}
+
+impl Timings {
+    /// The waits between failed attempts for a daemon of `kind`.
+    pub(crate) fn backoff_for(&self, kind: &DaemonKind) -> &[Duration] {
+        if kind.is_local() {
+            &self.backoff
+        } else {
+            &self.remote_backoff
+        }
+    }
 }
 
 impl Default for Timings {
@@ -116,6 +128,7 @@ impl Default for Timings {
             poll_every: Duration::from_millis(50),
             start_timeout: Duration::from_secs(30),
             backoff: [1, 2, 5].map(Duration::from_secs).to_vec(),
+            remote_backoff: [1, 2, 5, 10, 30].map(Duration::from_secs).to_vec(),
             stop_timeout: Duration::from_secs(20),
         }
     }

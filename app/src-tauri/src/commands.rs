@@ -33,6 +33,7 @@
 //! - `delivery` — the daemon's prompt and mail delivery (#733): manual
 //!   send, deliver-now, the client's draft facts, the held-mail snapshot.
 //! - `fs` — the Files overlay's list / read / write commands (#185, #409).
+//! - `hosts` — the remote hosts (#987): list, pair, enable, remove, retry.
 //! - `git` — the git commands: repo inspection, worktrees, status, diff and
 //!   the two watchers.
 //! - `rooms` — `db_load_rooms` / `rooms_execute` / `rooms_list` / `rooms_flush`.
@@ -52,6 +53,7 @@ pub(crate) mod harness_events;
 pub(crate) mod harness_log;
 pub(crate) mod harness_phase;
 pub(crate) mod harness_runner;
+pub(crate) mod hosts;
 pub(crate) mod link;
 pub(crate) mod plan_usage;
 pub(crate) mod pty;

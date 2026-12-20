@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hosts: how pairing and connecting works</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #fbfaf7;
+    --fg: #1f2328;
+    --muted: #57606a;
+    --accent: #0b5fc4;
+    --accent-2: #b35900;
+    --surface: #ffffff;
+    --border: #c9ced6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171c;
+      --fg: #e6e8eb;
+      --muted: #a3acb8;
+      --accent: #6cb0ff;
+      --accent-2: #ffb454;
+      --surface: #1d2229;
+      --border: #3a424d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 2rem 1rem 4rem;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 1.125rem;
+    line-height: 1.6;
+    text-align: left;
+  }
+  main { max-width: 64rem; margin: 0 auto; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 .25rem; }
+  h2 { font-size: 1.4rem; margin: 2.5rem 0 1rem; }
+  .lede { color: var(--muted); margin: 0 0 1rem; }
+  .banner {
+    margin: 1rem 0 0;
+    padding: .75rem 1rem;
+    background: var(--surface);
+    border: 1px solid var(--accent);
+    border-radius: .75rem;
+  }
+  .scene { display: grid; grid-template-columns: 1fr; gap: 1.5rem; align-items: start; }
+  @media (min-width: 52rem) { .scene { grid-template-columns: 3fr 2fr; } }
+  figure {
+    margin: 0;
+    padding: 1rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: .75rem;
+  }
+  figure svg { width: 100%; height: auto; display: block; color: var(--fg); }
+  figcaption { margin-top: .75rem; font-weight: 600; }
+  .source { margin: .5rem 0 0; font-size: .9rem; color: var(--muted); }
+  ol.steps { margin: 0; padding-left: 1.5rem; }
+  ol.steps li { margin-bottom: .9rem; padding-left: .25rem; }
+  ol.steps li::marker { color: var(--accent); font-weight: 700; }
+  ul.plain { margin: 0 0 1rem; padding-left: 1.5rem; }
+  ul.plain li { margin-bottom: .4rem; }
+  code { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-size: .95em; }
+  table { border-collapse: collapse; width: 100%; background: var(--surface); }
+  th, td { text-align: left; vertical-align: top; padding: .6rem .75rem; border: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 600; }
+
+  .box { fill: var(--surface); stroke: var(--accent); stroke-width: 2.5; }
+  .box.host { stroke: var(--accent-2); }
+  .box.secret { stroke-width: 4; }
+  .group { fill: none; stroke: var(--border); stroke-width: 2; stroke-dasharray: 3 5; }
+  .badge { fill: var(--accent); }
+  .badge-n { fill: var(--bg); font: 700 16px system-ui, sans-serif; text-anchor: middle; }
+  .label { fill: currentColor; font: 600 16px system-ui, sans-serif; text-anchor: middle; }
+  .small { fill: currentColor; font: 400 14px system-ui, sans-serif; text-anchor: middle; }
+  .gtitle { fill: var(--muted); font: 600 14px system-ui, sans-serif; text-anchor: start; }
+  .arrow { stroke: var(--accent-2); color: var(--accent-2); stroke-width: 3; fill: none; }
+  .arrow.local { stroke: var(--accent); color: var(--accent); }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .arrow { animation: fade-in .8s ease-out both; }
+  }
+  @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Hosts: how pairing and connecting works</h1>
+  <p class="lede">How the app learns to trust a remote machine running skeind, and where it keeps the secret.</p>
+  <p class="banner">This describes what is built (issue #987). The design doc is authoritative: <a href="../skeind-p3-design.md">docs/skeind-p3-design.md</a>, section "Slice 12 as built (#987)". The wider plan is in <a href="skeind-remote-mode.html">skeind-remote-mode.html</a>.</p>
+
+  <h2>From <code>skeind pair</code> to Connected</h2>
+  <section class="scene">
+    <div>
+      <figure>
+        <svg viewBox="0 0 780 400" role="img" aria-label="The app pairs with a host: the host prints a pairing string, the app proves the keychain works, pairs over pinned TLS, stores the token in the OS keychain and the host entry in a file without the token, then connects.">
+          <defs>
+            <marker id="head1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 z" fill="currentColor"/>
+            </marker>
+          </defs>
+          <rect class="group" x="5" y="5" width="300" height="390" rx="14"/>
+          <text class="gtitle" x="20" y="28">Your computer</text>
+          <rect class="box" x="25" y="45" width="260" height="70" rx="14"/>
+          <text class="label" x="155" y="75">Skein app</text>
+          <text class="small" x="155" y="96">Settings, Hosts</text>
+          <rect class="box secret" x="25" y="170" width="260" height="70" rx="14"/>
+          <text class="label" x="155" y="200">OS keychain</text>
+          <text class="small" x="155" y="221">the device token, by daemon id</text>
+          <rect class="box" x="25" y="290" width="260" height="70" rx="14"/>
+          <text class="label" x="155" y="320">hosts.json</text>
+          <text class="small" x="155" y="341">address, key hash, no token</text>
+
+          <rect class="group" x="475" y="5" width="300" height="390" rx="14"/>
+          <text class="gtitle" x="490" y="28">The host</text>
+          <rect class="box host" x="495" y="45" width="260" height="70" rx="14"/>
+          <text class="label" x="625" y="75">skeind pair</text>
+          <text class="small" x="625" y="96">run in the host's shell</text>
+          <rect class="box host" x="495" y="170" width="260" height="70" rx="14"/>
+          <text class="label" x="625" y="200">skeind</text>
+          <text class="small" x="625" y="221">listens for paired devices</text>
+
+          <line class="arrow" x1="495" y1="80" x2="289" y2="80" marker-end="url(#head1)"/>
+          <text class="small" x="392" y="70">pairing string</text>
+          <line class="arrow" x1="289" y1="205" x2="491" y2="205" marker-end="url(#head1)"/>
+          <text class="small" x="392" y="195">TLS, then the code</text>
+          <line class="arrow local" x1="155" y1="117" x2="155" y2="166" marker-end="url(#head1)"/>
+          <line class="arrow local" x1="95" y1="244" x2="95" y2="286" marker-end="url(#head1)"/>
+          <line class="arrow" x1="289" y1="228" x2="491" y2="228" marker-end="url(#head1)"/>
+          <text class="small" x="392" y="248">connect with the token</text>
+
+          <circle class="badge" cx="495" cy="45" r="15"/><text class="badge-n" x="495" y="51">1</text>
+          <circle class="badge" cx="392" cy="100" r="15"/><text class="badge-n" x="392" y="106">2</text>
+          <circle class="badge" cx="25" cy="45" r="15"/><text class="badge-n" x="25" y="51">3</text>
+          <circle class="badge" cx="130" cy="142" r="15"/><text class="badge-n" x="130" y="148">4</text>
+          <circle class="badge" cx="350" cy="165" r="15"/><text class="badge-n" x="350" y="171">5</text>
+          <circle class="badge" cx="434" cy="165" r="15"/><text class="badge-n" x="434" y="171">6</text>
+          <circle class="badge" cx="495" cy="170" r="15"/><text class="badge-n" x="495" y="176">7</text>
+          <circle class="badge" cx="25" cy="170" r="15"/><text class="badge-n" x="25" y="176">8</text>
+          <circle class="badge" cx="25" cy="290" r="15"/><text class="badge-n" x="25" y="296">9</text>
+          <circle class="badge" cx="392" cy="275" r="15"/><text class="badge-n" x="392" y="281">10</text>
+        </svg>
+        <figcaption>Figure 1: The pairing trip, and the two places the app keeps what it learns.</figcaption>
+      </figure>
+      <p class="source">Source. Renders: docs/skeind-p3-design.md, "Slice 12 as built (#987)" (Pairing, in order; The keychain; The host list) and Figure 6 there. Non-normative: the text is authoritative. This page merges a few of the design's steps to fit ten.</p>
+    </div>
+    <ol class="steps">
+      <li>On the host, run <code>skeind pair</code>. It needs shell access to the host as the daemon's user.</li>
+      <li>It prints one line that starts with <code>skeinpair1.</code>: a one-time code and the hash of the host's key. The code works once and expires after 5 minutes.</li>
+      <li>In Skein, open Settings, Hosts, Add host. Enter the address and port, paste the line, and name this device.</li>
+      <li>Before anything is sent, the app checks what you typed and proves the OS keychain works, by writing, reading and deleting a test item.</li>
+      <li>The app connects over TLS and compares the host's key with the hash in the string. A different key stops here, and the code is not sent.</li>
+      <li>The app sends the code and the device name.</li>
+      <li>The host spends the code, makes a device token, and answers with the device id, the token, its own id and its name.</li>
+      <li>The app stores the token in the OS keychain, under the host's id.</li>
+      <li>The app writes the host (address, port, key hash, ids, name) into <code>hosts.json</code>. The token is not in it.</li>
+      <li>The app connects with the token. The host's reply must carry the id the app paired with. The row in Settings shows Connected.</li>
+    </ol>
+  </section>
+
+  <h2>Where the token lives</h2>
+  <table>
+    <thead>
+      <tr><th>Place</th><th>What it holds</th><th>Why</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>The OS keychain (Credential Manager, Keychain, or the Secret Service)</td>
+        <td>The device token. The item is named by this build's identifier and the host's id, so the dev, local and release builds keep apart. On Windows it is stored for this machine only, so it does not roam with a domain profile.</td>
+        <td>The token is the password. It is never written to a file, a log or a message.</td>
+      </tr>
+      <tr>
+        <td><code>hosts.json</code> in the app's data folder</td>
+        <td>For each host: id, name, address, port, key hash, device id, and whether it is enabled.</td>
+        <td>None of this is secret. There is no field for a token, so none can end up there.</td>
+      </tr>
+    </tbody>
+  </table>
+  <p>If there is no keychain or secret service (or it is locked), pairing stops at step 4 with a message, and the code is still unspent. Skein does not fall back to a file. Unlock or install a keychain and pair again.</p>
+  <p>If pairing fails after the host spent the code (the address was this computer's own daemon, the keychain refused the write, the file could not be saved), the device already exists on the host. The message names its id; remove it there with <code>skeind devices revoke &lt;id&gt;</code>. The token is never in the message.</p>
+  <p>A paired host is only ever asked for its own data. It is not served this app's window, design pane or files: the app tells it it has no such capabilities, and answers any such call with a refusal. Host commands run one at a time, so a remove during a pair cannot undo it.</p>
+  <p>Disabling a host keeps its token. Removing a host deletes the entry and the token. The device stays listed on the host until someone runs <code>skeind devices revoke</code> there.</p>
+
+  <h2>When the app does not connect</h2>
+  <p>Each host row in Settings shows a state. Offline hosts retry by themselves, waiting 1, 2, 5, 10 and then 30 seconds between tries. Everything below is a refusal: the app stops and waits for you.</p>
+  <table>
+    <thead>
+      <tr><th>You see</th><th>What it means</th><th>What to do</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Offline, "Retrying by itself"</td>
+        <td>The host cannot be reached, or is rate limiting this address.</td>
+        <td>Nothing. Check the host is running if it persists. Retry tries at once.</td>
+      </tr>
+      <tr>
+        <td>Refused: revoked, expired, or no longer accepted</td>
+        <td>The host revoked this device, its access ran out, or it does not know the token.</td>
+        <td>Run <code>skeind pair</code> on the host and press Pair again.</td>
+      </tr>
+      <tr>
+        <td>Refused: the host's key changed</td>
+        <td>The host presents another key than the one it was paired with. The app will not connect.</td>
+        <td>If you expected it (a reinstalled host), pair again with a new string from the host's own terminal. If not, do not.</td>
+      </tr>
+      <tr>
+        <td>Refused: a different daemon</td>
+        <td>That address now answers as another skeind than the one you paired.</td>
+        <td>Pair again, if the address is the one you mean.</td>
+      </tr>
+      <tr>
+        <td>Refused: no token</td>
+        <td>The host is in the list, but the keychain has no token for it.</td>
+        <td>Pair again.</td>
+      </tr>
+      <tr>
+        <td>Refused: device limit</td>
+        <td>This device already holds the most connections the host allows to one device.</td>
+        <td>Wait for its other connections to close (another Skein using the same token, for example), then press Retry.</td>
+      </tr>
+      <tr>
+        <td>Version mismatch</td>
+        <td>The host and the app speak different protocol versions.</td>
+        <td>If the host is older, run <code>skeind update</code> on it. If it is newer, update Skein. Then Retry.</td>
+      </tr>
+    </tbody>
+  </table>
+  <p class="source">Source. Renders: docs/skeind-p3-design.md, "Slice 12 as built (#987)" (Connecting and the states; The Hosts section and the host selector). Non-normative: the text is authoritative.</p>
+
+  <h2>What is not here yet</h2>
+  <ul class="plain">
+    <li>The room strip grouped by host, and the list of devices with revoke (#988).</li>
+    <li>Dimmed rooms, host cards and a status bar segment for a host that is not connected (#989). For now the Hosts section is the one place a host's state shows.</li>
+    <li>Choosing a host for a new room (#990).</li>
+  </ul>
+</main>
+</body>
+</html>

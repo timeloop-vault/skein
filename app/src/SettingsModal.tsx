@@ -11,16 +11,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { CliShimPanel } from "./CliShimPanel.tsx";
 import type { VersionNoticeMode } from "./claudeVersion.ts";
+import { SettingsDaemonGroup } from "./hosts/SettingsDaemonGroup.tsx";
+import { SettingsHosts } from "./hosts/SettingsHosts.tsx";
+import { useHosts } from "./hosts/useHosts.ts";
 import { NudgesPanel } from "./NudgesPanel.tsx";
 import type { DefaultAgents } from "./prefs.ts";
 import { AboutSettings } from "./SettingsAbout.tsx";
-import { AgentSettings } from "./SettingsAgents.tsx";
+import { BranchTemplateSettings } from "./SettingsAgents.tsx";
 import { AppearanceSettings } from "./SettingsAppearance.tsx";
 import { DaemonSettings } from "./SettingsDaemon.tsx";
 import { GlobalShortcutSettings } from "./SettingsGlobalShortcut.tsx";
 import { NotificationSettings } from "./SettingsNotifications.tsx";
 import { VersionNoticeSettings } from "./SettingsVersionNotice.tsx";
-import { SpawnEnvPanel } from "./SpawnEnvPanel.tsx";
 import type { Density, HarnessKind, SpawnSettings, Theme } from "./types.ts";
 import { useFocusRestore } from "./useFocusRestore.ts";
 import "./Settings.css";
@@ -129,6 +131,7 @@ export const SettingsModal = ({
 	onClose,
 }: SettingsModalProps) => {
 	useFocusRestore();
+	const hostsApi = useHosts();
 
 	// The environment panel is the only save-required form in Settings —
 	// every other control applies on change, so dismissing the modal used
@@ -203,21 +206,16 @@ export const SettingsModal = ({
 						onChange={onGlobalCcShortcut}
 					/>
 
-					<AgentSettings
-						defaultAgents={defaultAgents}
-						onDefaultAgent={onDefaultAgent}
-						agentCwd={agentCwd}
+					<BranchTemplateSettings
 						branchTemplate={branchTemplate}
 						onBranchTemplate={onBranchTemplate}
-						spawnSettings={spawnSettings}
-						onSpawnSettings={onSpawnSettings}
 					/>
 
 					<VersionNoticeSettings mode={versionNoticeMode} onChange={onVersionNoticeMode} />
 
 					<div className="sk-field">
 						<label>Nudges</label>
-						<NudgesPanel onSpawnSettings={onSpawnSettings} />
+						<NudgesPanel />
 					</div>
 
 					<div className="sk-field">
@@ -225,22 +223,30 @@ export const SettingsModal = ({
 						<CliShimPanel />
 					</div>
 
-					<div className="sk-field">
-						<label>Shell &amp; environment</label>
-						{envWarned && (
-							<div className="sk-env-banner sk-env-warn">
-								You have unsaved environment changes. Save or revert them, or press Escape again to
-								discard.
-							</div>
-						)}
-						<SpawnEnvPanel
-							settings={spawnSettings}
-							degraded={spawnDegraded}
-							settingsPath={spawnSettingsPath}
-							onSave={onSpawnSettings}
-							onDirtyChange={setEnvDirty}
-						/>
-					</div>
+					{/* #987: the panels that belong to one daemon, behind a host selector. */}
+					<SettingsDaemonGroup
+						hosts={hostsApi.hosts}
+						local={{
+							spawnSettings,
+							spawnDegraded,
+							spawnSettingsPath,
+							onSpawnSettings,
+							defaultAgents,
+							onDefaultAgent,
+							agentCwd,
+						}}
+						envBanner={
+							envWarned && (
+								<div className="sk-env-banner sk-env-warn">
+									You have unsaved environment changes. Save or revert them, or press Escape again
+									to discard.
+								</div>
+							)
+						}
+						onEnvDirtyChange={setEnvDirty}
+					/>
+
+					<SettingsHosts api={hostsApi} />
 
 					<DaemonSettings stopOnQuit={stopDaemonOnQuit} onChange={onStopDaemonOnQuit} />
 

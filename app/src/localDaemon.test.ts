@@ -1,5 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
-import { createLocalDaemonStore } from "./localDaemon.ts";
+import { createLocalDaemonStore, isLocalDaemonEvent } from "./localDaemon.ts";
+
+describe("isLocalDaemonEvent", () => {
+	it("accepts only an event tagged with the known local id", () => {
+		expect(isLocalDaemonEvent("d-1", "d-1")).toBe(true);
+		expect(isLocalDaemonEvent("d-2", "d-1")).toBe(false);
+	});
+	it("drops an untagged event", () => {
+		expect(isLocalDaemonEvent(undefined, "d-1")).toBe(false);
+		expect(isLocalDaemonEvent(null, "d-1")).toBe(false);
+	});
+	it("drops everything while the local id is unknown", () => {
+		expect(isLocalDaemonEvent("d-1", null)).toBe(false);
+		expect(isLocalDaemonEvent(undefined, null)).toBe(false);
+	});
+});
 
 describe("local daemon store", () => {
 	it("is null until a state carries a non-null id", () => {

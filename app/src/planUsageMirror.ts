@@ -6,8 +6,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useSyncExternalStore } from "react";
-import { DAEMON_STATE_EVENT, type DaemonState } from "./daemonState.ts";
+import { DAEMON_STATE_EVENT, type DaemonIdentity, type DaemonState } from "./daemonState.ts";
 import { logToRust } from "./frontendLog.ts";
+import { isLocalDaemonEvent, localDaemonId } from "./localDaemon.ts";
 import type { PlanUsage } from "./planUsage.ts";
 
 export const PLAN_USAGE_EVENT = "skein://plan-usage";
@@ -37,6 +38,11 @@ export function createPlanUsageMirror() {
 	};
 }
 
+/// A `daemon-state` payload about a remote host (an absent flag = local).
+export function isRemoteState(s: Partial<DaemonIdentity>): boolean {
+	return s.isLocal === false;
+}
+
 export const planUsageMirror = createPlanUsageMirror();
 
 let started: Promise<void> | null = null;
@@ -46,13 +52,17 @@ export function startPlanUsageMirror(): Promise<void> {
 	if (started) return started;
 	started = (async () => {
 		try {
-			await listen<PlanUsage>(PLAN_USAGE_EVENT, (e) => planUsageMirror.set(e.payload));
+			await listen<PlanUsage & { daemon?: string }>(PLAN_USAGE_EVENT, (e) => {
+				if (isLocalDaemonEvent(e.payload.daemon, localDaemonId())) planUsageMirror.set(e.payload);
+			});
 			// A new daemon generation (skeind restarted or the link came back)
 			// has its own report, so ask again and replace what we hold.
 			let generation: number | null = null;
 			let wasDown = false;
-			await listen<DaemonState>(DAEMON_STATE_EVENT, (e) => {
+			await listen<DaemonState & Partial<DaemonIdentity>>(DAEMON_STATE_EVENT, (e) => {
 				const s = e.payload;
+				// A remote host's connection state says nothing about the local daemon.
+				if (isRemoteState(s)) return;
 				if (s.state !== "connected") {
 					wasDown = true;
 					return;

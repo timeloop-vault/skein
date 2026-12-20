@@ -59,6 +59,10 @@ skein-webshot = { path = "../../crates/skein-webshot" }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender = "0.2"
+# OS keychain for remote-host device tokens (#987): default features give the
+# v1 API over Credential Manager (Windows), Keychain (macOS) and the Secret
+# Service via pure-Rust zbus (Linux). Tokens are never stored in a file.
+keyring = "4.2"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-global-shortcut = "2"
@@ -95,6 +99,10 @@ tauri-plugin-notifications = "0.4"
 # and only calls its safe functions.
 [target.'cfg(windows)'.dependencies]
 skein-winnotify = { path = "../../crates/skein-winnotify" }
+# The device token is written with local-machine persistence (#987), which
+# only the core entry constructor accepts (`new_with_modifiers`); the `keyring`
+# v1 `Entry::new` takes none and defaults to roaming Enterprise persistence.
+keyring-core = "1.1"
 
 [dev-dependencies]
 # The mock runtime, for the `DaemonArg` invoke tests (#985). Dev-only: the

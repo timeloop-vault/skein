@@ -121,7 +121,9 @@ impl Supervisor {
                     MismatchKind::Protocol => self.end_by_pid().await,
                 }
             }
-            DaemonState::Failed { .. } | DaemonState::Stopped { .. } => {
+            DaemonState::Failed { .. }
+            | DaemonState::Stopped { .. }
+            | DaemonState::Refused { .. } => {
                 return self.start().await;
             }
             other @ (DaemonState::Connecting | DaemonState::Reconnecting) => return other,

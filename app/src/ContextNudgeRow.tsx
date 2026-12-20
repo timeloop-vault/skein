@@ -2,12 +2,12 @@
 // one is sent by the daemon, so it lives in settings.json
 // (`SpawnSettings.contextNudge`), saved like `contextThreshold`.
 
-import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState } from "react";
-import { bodyToStore, effectiveBody, isCustomBody } from "./contextNudge.ts";
+import { bodyToStore, DEFAULT_CONTEXT_NUDGE, effectiveBody, isCustomBody } from "./contextNudge.ts";
 import { getContextNudge, useContextNudge } from "./contextNudgeStore.ts";
 import { useContextThreshold } from "./contextThresholdStore.ts";
 import { queueSettingsWrite } from "./envProfileStore.ts";
+import { useSettingsDaemon, useSettingsInvoke } from "./hosts/settingsDaemon.ts";
 import type { SpawnSettings, SpawnSettingsPayload } from "./types.ts";
 import "./ContextNudgeRow.css";
 
@@ -16,8 +16,16 @@ export const ContextNudgeRow = ({
 }: {
 	onSpawnSettings: (next: SpawnSettings) => Promise<void>;
 }) => {
-	const stored = useContextNudge();
-	const limit = useContextThreshold();
+	const call = useSettingsInvoke();
+	// On a remote daemon the value comes from its own loaded settings, never
+	// from the stores that mirror the local daemon.
+	const remote = useSettingsDaemon();
+	const localStored = useContextNudge();
+	const localLimit = useContextThreshold();
+	const stored = remote ? (remote.settings?.contextNudge ?? DEFAULT_CONTEXT_NUDGE) : localStored;
+	const limit = remote ? (remote.settings?.contextThreshold ?? null) : localLimit;
+	const storedRef = useRef(stored);
+	storedRef.current = stored;
 	const resolved = effectiveBody(stored.body);
 	const [draft, setDraft] = useState(resolved);
 	const [error, setError] = useState<string | null>(null);
@@ -38,8 +46,9 @@ export const ContextNudgeRow = ({
 		setError(null);
 		try {
 			await queueSettingsWrite(async () => {
-				const current = await invoke<SpawnSettingsPayload>("spawn_settings_load");
-				const base = current.settings.contextNudge ?? getContextNudge();
+				const current = await call<SpawnSettingsPayload>("spawn_settings_load");
+				const base =
+					current.settings.contextNudge ?? (remote ? DEFAULT_CONTEXT_NUDGE : getContextNudge());
 				await onSpawnSettings({
 					...current.settings,
 					contextNudge: {
@@ -47,7 +56,7 @@ export const ContextNudgeRow = ({
 						body: patch.body === undefined ? base.body : patch.body,
 					},
 				});
-			});
+			}, remote?.daemon ?? null);
 		} catch (err) {
 			setError(err instanceof Error ? err.message : String(err));
 		}
@@ -68,7 +77,7 @@ export const ContextNudgeRow = ({
 		return () => {
 			if (draftRef.current !== resolvedRef.current) {
 				const next = bodyToStore(draftRef.current);
-				if (next !== getContextNudge().body) void save({ body: next });
+				if (next !== storedRef.current.body) void save({ body: next });
 			}
 		};
 	}, []);

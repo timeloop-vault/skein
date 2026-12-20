@@ -11,9 +11,9 @@
 // Hence the shape: the preview comes first and is built by the same
 // Rust that builds a real child's environment, then the knobs.
 
-import { invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getContextLimits } from "./contextLimitsStore.ts";
+import { DEFAULT_CONTEXT_NUDGE } from "./contextNudge.ts";
 import { getContextNudge } from "./contextNudgeStore.ts";
 import { getContextThreshold } from "./contextThresholdStore.ts";
 import { EnvProfilesPanel } from "./EnvProfilesPanel.tsx";
@@ -34,6 +34,7 @@ import {
 	resolveRenamed,
 	validateProfiles,
 } from "./envProfiles.ts";
+import { useSettingsDaemon, useSettingsInvoke } from "./hosts/settingsDaemon.ts";
 import { CAPTURE_OPTIONS } from "./spawnEnv/constants.ts";
 import { EnvPreviewSection } from "./spawnEnv/EnvPreviewSection.tsx";
 import { EnvToggles } from "./spawnEnv/EnvToggles.tsx";
@@ -75,7 +76,15 @@ export const SpawnEnvPanel = ({ settings, degraded, settingsPath, onSave }: Spaw
 	// this never clobbers half-typed edits.
 	// The active profile can also change from the status-bar chip or the
 	// palette, so the store — not `settings` — is its source of truth here.
-	const { active: storeActive, loaded } = useEnvProfiles();
+	// On a remote daemon (#987) the active profile is that daemon's own, and
+	// the module stores mirror the LOCAL one: `loaded` stays false there, which
+	// switches every store-following effect below off.
+	const call = useSettingsInvoke();
+	const settingsDaemon = useSettingsDaemon();
+	const remote = settingsDaemon !== null;
+	const local = useEnvProfiles();
+	const storeActive = remote ? (settings?.activeEnvProfile ?? null) : local.active;
+	const loaded = remote ? false : local.loaded;
 	const baseActive = useRef<string | null>(storeActive);
 	const prevSettings = useRef<SpawnSettings | null>(settings);
 	// Profiles renamed in this draft (original -> current), for the active
@@ -124,14 +133,14 @@ export const SpawnEnvPanel = ({ settings, degraded, settingsPath, onSave }: Spaw
 
 	const refreshPreview = useCallback(async () => {
 		try {
-			const next = await invoke<EnvPreview>("spawn_env_preview");
+			const next = await call<EnvPreview>("spawn_env_preview");
 			setPreview(next);
 			return next;
 		} catch (err) {
 			setError(err instanceof Error ? err.message : String(err));
 			return null;
 		}
-	}, []);
+	}, [call]);
 
 	useEffect(() => {
 		void refreshPreview();
@@ -140,12 +149,12 @@ export const SpawnEnvPanel = ({ settings, degraded, settingsPath, onSave }: Spaw
 	// The shipped bundle resolves once at boot and cannot move while
 	// the app runs, so this is read once rather than followed.
 	useEffect(() => {
-		invoke<HarnessConfigStatus>("harness_config_status")
+		call<HarnessConfigStatus>("harness_config_status")
 			.then(setHarnessConfig)
 			.catch((err: unknown) => {
 				setError(err instanceof Error ? err.message : String(err));
 			});
-	}, []);
+	}, [call]);
 
 	// The probe runs on a helper thread, so a preview taken immediately
 	// after a save or re-probe can still read "pending". Follow it until
@@ -179,7 +188,7 @@ export const SpawnEnvPanel = ({ settings, degraded, settingsPath, onSave }: Spaw
 					activeOnSave(
 						draft.activeEnvProfile,
 						baseActive.current,
-						envProfileState().active,
+						remote ? baseActive.current : envProfileState().active,
 						renames.current,
 					)?.trim() ?? null;
 				await onSave({
@@ -190,12 +199,16 @@ export const SpawnEnvPanel = ({ settings, degraded, settingsPath, onSave }: Spaw
 					extraEnv: draft.extraEnv.filter((v) => v.key.trim()),
 					// Not this panel's setting: take the latest saved value,
 					// never the draft's possibly older copy.
-					contextThreshold: getContextThreshold(),
-					contextNudge: getContextNudge(),
-					contextLimits: getContextLimits(),
+					// (A remote daemon's come from its own loaded settings.)
+					contextThreshold: remote ? (settings?.contextThreshold ?? null) : getContextThreshold(),
+					contextNudge: remote
+						? (settings?.contextNudge ?? DEFAULT_CONTEXT_NUDGE)
+						: getContextNudge(),
+					contextLimits: remote ? (settings?.contextLimits ?? null) : getContextLimits(),
 				});
-				recordSavedRenames(applied);
-			});
+				// Renames map the LOCAL harness overrides: not for a remote save.
+				if (!remote) recordSavedRenames(applied);
+			}, settingsDaemon?.daemon ?? null);
 			await followProbe();
 		} catch (err) {
 			setError(err instanceof Error ? err.message : String(err));
@@ -207,7 +220,7 @@ export const SpawnEnvPanel = ({ settings, degraded, settingsPath, onSave }: Spaw
 	const reprobe = async () => {
 		setBusy(true);
 		try {
-			await invoke("spawn_env_reprobe");
+			await call("spawn_env_reprobe");
 			await followProbe();
 		} finally {
 			setBusy(false);

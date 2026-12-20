@@ -12,6 +12,27 @@ pub(crate) enum MismatchKind {
     Build,
 }
 
+/// Why a remote daemon is refused for good (until the user acts): none of
+/// these is retried by the app on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum RefusedReason {
+    /// The host closed the live connection: the device was revoked.
+    Revoked,
+    /// The host closed the live connection: the device's access expired.
+    Expired,
+    /// The host does not accept the device token.
+    Unauthorized,
+    /// The host presents another key than the paired one.
+    KeyMismatch,
+    /// The device already holds its maximum number of connections.
+    DeviceLimit,
+    /// The host answered as another daemon than the configured one.
+    WrongDaemon,
+    /// The app holds no token for the host (the keychain has none).
+    NoToken,
+}
+
 /// The connection's state. `generation` increases by one on every successful
 /// connect, so the webview can tell a new connection from the same one and
 /// re-read its snapshots.
@@ -40,6 +61,12 @@ pub(crate) enum DaemonState {
         reason: String,
     },
     Failed {
+        message: String,
+    },
+    /// A remote daemon will not be used until the user acts (pair again,
+    /// fix the host, retry): terminal, never retried by the app itself.
+    Refused {
+        reason: RefusedReason,
         message: String,
     },
 }
@@ -158,5 +185,28 @@ mod tests {
             }),
             json!({"state": "failed", "message": "m"})
         );
+    }
+
+    #[test]
+    fn refused_carries_a_camel_case_reason_and_a_message() {
+        use RefusedReason::*;
+        let cases = [
+            (Revoked, "revoked"),
+            (Expired, "expired"),
+            (Unauthorized, "unauthorized"),
+            (KeyMismatch, "keyMismatch"),
+            (DeviceLimit, "deviceLimit"),
+            (WrongDaemon, "wrongDaemon"),
+            (NoToken, "noToken"),
+        ];
+        for (reason, name) in cases {
+            assert_eq!(
+                wire(&DaemonState::Refused {
+                    reason,
+                    message: "m".into()
+                }),
+                json!({"state": "refused", "reason": name, "message": "m"})
+            );
+        }
     }
 }

@@ -122,13 +122,22 @@ impl Supervisor {
     }
 
     /// Connects (starting skeind, for the local daemon) from `stopped`,
-    /// `failed` or `mismatch`; in any other state it does nothing and returns
-    /// the current one. For a remote daemon it is only a new connect attempt.
+    /// `failed`, `mismatch` or `refused`; in any other state it does nothing
+    /// and returns the current one. For a remote daemon it is the explicit
+    /// retry: a new connect attempt that, when it fails as offline, goes on
+    /// retrying by the remote backoff ([`Supervisor::connect_remote`]).
     pub(crate) async fn start(&self) -> DaemonState {
         match self.state() {
             DaemonState::Stopped { .. }
             | DaemonState::Failed { .. }
-            | DaemonState::Mismatch { .. } => self.connect_or_start().await,
+            | DaemonState::Mismatch { .. }
+            | DaemonState::Refused { .. } => {
+                if self.0.kind.is_local() {
+                    self.connect_or_start().await
+                } else {
+                    self.connect_remote().await
+                }
+            }
             other => other,
         }
     }

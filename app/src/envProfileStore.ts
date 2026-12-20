@@ -85,11 +85,20 @@ export function setActiveEnvProfile(name: string | null): Promise<void> {
 // One chain for every settings write (chip switches and the Settings save),
 // so a load-then-save pair can't interleave with another writer and write a
 // stale profile list back. `fn` must not itself queue another write.
-let writeChain: Promise<unknown> = Promise.resolve();
+// Each daemon has its own chain (#987): a remote save that hangs must not
+// hold the local daemon's writes. `null` = the local daemon.
+const writeChains = new Map<string, Promise<unknown>>();
 
-export function queueSettingsWrite<T>(fn: () => Promise<T>): Promise<T> {
-	const run = writeChain.then(fn);
-	writeChain = run.catch(() => undefined);
+export function queueSettingsWrite<T>(
+	fn: () => Promise<T>,
+	daemon: string | null = null,
+): Promise<T> {
+	const key = daemon ?? "";
+	const run = (writeChains.get(key) ?? Promise.resolve()).then(fn);
+	writeChains.set(
+		key,
+		run.catch(() => undefined),
+	);
 	return run;
 }
 

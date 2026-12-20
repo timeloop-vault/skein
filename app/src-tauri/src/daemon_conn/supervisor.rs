@@ -3,14 +3,19 @@
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use skein_client::{Client, ConnectError};
-use skein_proto::wire::Endpoint;
+use skein_proto::wire::{Endpoint, Hello};
 use tokio::sync::mpsc;
 
 use super::reconnect::watch_connections;
+use super::remote::{
+    IdentifiedHook, LocalIdSource, classify_remote, local_collision, refuse_calls, remote_hello,
+    wrong_daemon,
+};
 use super::state::MismatchKind;
 use super::swap_link::SwapLink;
 use super::{ChildWatch, DaemonKind, DaemonState, DaemonStateEvent, Seams, Timings};
@@ -34,7 +39,27 @@ pub(super) struct Inner {
     /// [`Supervisor::unavailable`].
     unavailable: Option<String>,
     pub(super) link: Arc<SwapLink>,
-    state: Mutex<DaemonState>,
+    pub(super) state: Mutex<DaemonState>,
+    /// Set once by `shut_down` (a remote host removed), under the state lock:
+    /// from then on nothing is stored, emitted, connected or adopted.
+    pub(super) removed: AtomicBool,
+    /// The wait a rate-limited host asked for, read by the retry loop.
+    pub(super) retry_floor: Mutex<Option<Duration>>,
+    /// Tests: an error to fail connect attempts with, or `None` to let the
+    /// real connect run.
+    #[cfg(test)]
+    pub(super) fault: Mutex<Option<Fault>>,
+    /// Tests: the hello to send instead of the kind's own.
+    #[cfg(test)]
+    pub(super) hello_override: Mutex<Option<skein_proto::wire::Hello>>,
+    /// A remote's way to read the local daemon's id (set by the daemon set),
+    /// so an address that turns out to be this computer's own daemon is refused.
+    pub(super) local_id: Mutex<Option<LocalIdSource>>,
+    /// Local only: told the daemon's id each time a connection is adopted.
+    pub(super) identified: Mutex<Option<IdentifiedHook>>,
+    /// Set (under the state lock) once this remote was found to be the local
+    /// daemon: no `connected` is stored from then on.
+    pub(super) collided: AtomicBool,
     pub(super) generation: AtomicU64,
     /// Bumped by every explicit connect (`Start`, `Restart`), so a reconnect
     /// loop that slept through one knows it is no longer wanted.
@@ -58,6 +83,10 @@ pub(super) struct Inner {
 }
 
 pub(super) type Closed = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+/// Tests: called before every connect; an error fails that attempt.
+#[cfg(test)]
+pub(super) type Fault = Arc<dyn Fn() -> Option<ConnectError> + Send + Sync>;
 
 /// Who is connecting, which decides the states it may start from.
 #[derive(Clone, Copy)]
@@ -83,13 +112,8 @@ pub(crate) struct Config {
     pub timings: Timings,
 }
 
-/// What a remote supervisor says when nothing answers at its endpoint: it
-/// never starts the daemon, so it only waits for it.
-fn remote_not_running(daemon_id: &str) -> String {
-    format!("the remote Skein daemon {daemon_id} is not reachable")
-}
-
-/// Maps a failed connect to the state it leaves the app in.
+/// Maps a failed connect to the local daemon's state. (A remote daemon's is
+/// `remote::classify_remote`.)
 pub(super) fn classify(error: &ConnectError) -> DaemonState {
     match error {
         ConnectError::VersionMismatch { client, daemon, .. } => DaemonState::Mismatch {
@@ -160,6 +184,15 @@ impl Supervisor {
             unavailable,
             link: Arc::clone(&link),
             state: Mutex::new(DaemonState::Connecting),
+            removed: AtomicBool::new(false),
+            retry_floor: Mutex::new(None),
+            #[cfg(test)]
+            fault: Mutex::new(None),
+            #[cfg(test)]
+            hello_override: Mutex::new(None),
+            local_id: Mutex::new(None),
+            identified: Mutex::new(None),
+            collided: AtomicBool::new(false),
             generation: AtomicU64::new(0),
             epoch: AtomicU64::new(0),
             client: Mutex::new(None),
@@ -219,9 +252,17 @@ impl Supervisor {
         }
     }
 
+    /// A remote found to be the local daemon is never `connected`.
+    fn blocked_by_collision(&self, state: &DaemonState) -> bool {
+        self.0.collided.load(Ordering::SeqCst) && matches!(state, DaemonState::Connected { .. })
+    }
+
     /// Stores and emits, in one hold of the lock so the order is kept.
     pub(super) fn set_state(&self, state: &DaemonState) {
         let mut slot = self.0.state.lock();
+        if self.0.removed.load(Ordering::SeqCst) || self.blocked_by_collision(state) {
+            return;
+        }
         slot.clone_from(state);
         (self.0.seams.emit)(&self.event_for(state.clone()));
     }
@@ -234,7 +275,8 @@ impl Supervisor {
         state: &DaemonState,
     ) -> bool {
         let mut slot = self.0.state.lock();
-        if !when(&slot) {
+        if self.0.removed.load(Ordering::SeqCst) || self.blocked_by_collision(state) || !when(&slot)
+        {
             return false;
         }
         slot.clone_from(state);
@@ -259,6 +301,7 @@ impl Supervisor {
                     | DaemonState::Stopped { .. }
                     | DaemonState::Failed { .. }
                     | DaemonState::Mismatch { .. }
+                    | DaemonState::Refused { .. }
             ),
             Entry::Restart => matches!(state, DaemonState::Reconnecting),
             Entry::Reconnect(epoch) => {
@@ -275,6 +318,9 @@ impl Supervisor {
     /// attempt gets its result instead of dialling a second connection.
     pub(super) async fn attempt(&self, entry: Entry) -> DaemonState {
         let _cycle = self.0.connecting.lock().await;
+        if self.0.removed.load(Ordering::SeqCst) {
+            return self.state();
+        }
         if let Some(message) = &self.0.unavailable {
             let state = DaemonState::Failed {
                 message: message.clone(),
@@ -308,6 +354,8 @@ impl Supervisor {
             Err(state) => (state, None),
         };
         self.set_state(&state);
+        // A collision found while this attempt ran: its connection goes.
+        self.enforce_collision();
         // Only now, with `connected` stored: a close that already happened is
         // seen by the watcher as the current generation's.
         if let (Some(closed), DaemonState::Connected { generation, .. }) = (closed, &state) {
@@ -319,17 +367,12 @@ impl Supervisor {
 
     /// One connection, or the state that explains why not.
     async fn dial(&self) -> Result<Client, DaemonState> {
-        let endpoint = &self.0.endpoint;
-        match Client::connect(endpoint, app_hello()).await {
+        match self.connect_once().await {
             Ok(client) => return Ok(client),
-            Err(ConnectError::NotRunning) => {}
-            Err(e) => return Err(classify(&e)),
-        }
-        // Only the local daemon is the app's to start.
-        if let DaemonKind::Remote { daemon_id } = &self.0.kind {
-            return Err(DaemonState::Failed {
-                message: remote_not_running(daemon_id),
-            });
+            // Only the local daemon is the app's to start; for a remote one
+            // every error, this one too, is classified.
+            Err(ConnectError::NotRunning) if self.0.kind.is_local() => {}
+            Err(e) => return Err(self.failure_state(&e)),
         }
         let watch = self
             .0
@@ -341,7 +384,7 @@ impl Supervisor {
         let deadline = tokio::time::Instant::now() + timings.start_timeout;
         while tokio::time::Instant::now() < deadline {
             tokio::time::sleep(timings.poll_every).await;
-            match Client::connect(endpoint, app_hello()).await {
+            match self.connect_once().await {
                 Ok(client) => return Ok(client),
                 Err(ConnectError::NotRunning) => {}
                 Err(e) => return Err(classify(&e)),
@@ -350,6 +393,44 @@ impl Supervisor {
         Err(DaemonState::Failed {
             message: start_failure(&watch, timings.start_timeout.as_secs()),
         })
+    }
+
+    /// What this daemon is told about the app: the local one every
+    /// capability, a remote one none.
+    fn hello(&self) -> Hello {
+        #[cfg(test)]
+        if let Some(hello) = self.0.hello_override.lock().clone() {
+            return hello;
+        }
+        if self.0.kind.is_local() {
+            app_hello()
+        } else {
+            remote_hello()
+        }
+    }
+
+    /// One connect attempt (tests may fail it first, see `Inner::fault`).
+    async fn connect_once(&self) -> Result<Client, ConnectError> {
+        #[cfg(test)]
+        if let Some(error) = self.0.fault.lock().as_ref().and_then(|fault| fault()) {
+            return Err(error);
+        }
+        let hello = self.hello();
+        Client::connect(&self.0.endpoint, hello).await
+    }
+
+    /// The state a failed connect leaves this daemon in: a local daemon's as
+    /// ever, a remote one's by `classify_remote`, which may also set a floor
+    /// for the next wait.
+    fn failure_state(&self, error: &ConnectError) -> DaemonState {
+        match &self.0.kind {
+            DaemonKind::Local => classify(error),
+            DaemonKind::Remote { daemon_id } => {
+                let (state, floor) = classify_remote(error, daemon_id);
+                *self.0.retry_floor.lock() = floor;
+                state
+            }
+        }
     }
 
     /// Checks the daemon's build, subscribes, serves its calls, installs the
@@ -361,12 +442,7 @@ impl Supervisor {
             // The protocol matched or the hello would have been refused; a
             // remote daemon's build is its own business (D4).
             DaemonKind::Remote { daemon_id } if client.daemon_id() != daemon_id => {
-                return Err(DaemonState::Failed {
-                    message: format!(
-                        "the daemon answered as {}, but this one is configured as {daemon_id}",
-                        client.daemon_id()
-                    ),
-                });
+                return Err(wrong_daemon(daemon_id, client.daemon_id()));
             }
             DaemonKind::Local if client.build() != inner.app_build => {
                 return Err(DaemonState::Mismatch {
@@ -376,6 +452,10 @@ impl Supervisor {
                 });
             }
             DaemonKind::Remote { .. } | DaemonKind::Local => {}
+        }
+        // An address that is this computer's own daemon is not a remote host.
+        if !inner.kind.is_local() && self.is_local_daemon(client.daemon_id()) {
+            return Err(local_collision());
         }
         let daemon_id = client.daemon_id().to_owned();
         let instance_id = client.instance_id().to_owned();
@@ -397,13 +477,20 @@ impl Supervisor {
             message: format!("cannot subscribe to the daemon's events: {e}"),
         })?;
         if let Some(receiver) = client.take_calls() {
-            (inner.seams.serve_calls)(daemon_id.clone(), receiver);
+            if inner.kind.is_local() {
+                (inner.seams.serve_calls)(daemon_id.clone(), receiver);
+            } else {
+                // A remote daemon is never served the app's window, design
+                // pane or files: each call it makes is refused at once. The
+                // design tunnel (#992) is what will opt a remote in.
+                inner.runtime.spawn(refuse_calls(receiver));
+            }
         }
         // Before the link is installed: a late close of the previous
         // connection compares against this to know it was superseded.
         inner.generation.store(generation, Ordering::SeqCst);
         // Before `connected` is stored, so that event already names it.
-        *inner.daemon_id.lock() = Some(daemon_id);
+        *inner.daemon_id.lock() = Some(daemon_id.clone());
         inner.link.set(Some(Arc::new(SocketLink::new(
             client.clone(),
             inner.runtime.clone(),
@@ -412,10 +499,26 @@ impl Supervisor {
         let closed = client.closed();
         let build = client.build().to_owned();
         *inner.client.lock() = Some(client);
+        // The host may have been removed while this connected: `shut_down`
+        // sets the flag before it clears the link, so either it clears what
+        // was installed above or this sees the flag and does it.
+        if inner.removed.load(Ordering::SeqCst) {
+            inner.link.set(None);
+            *inner.client.lock() = None;
+            return Err(self.state());
+        }
         if inner.kind.is_local()
             && let Err(e) = inner.seams.launcher.start_tray()
         {
             tracing::warn!(error = %e, "the tray helper did not start");
+        }
+        // The local daemon now has an id: a remote that is the same daemon
+        // is shut to the refused state.
+        if inner.kind.is_local() {
+            let hook = inner.identified.lock().clone();
+            if let Some(hook) = hook {
+                hook(&daemon_id);
+            }
         }
         let state = DaemonState::Connected {
             instance_id,

@@ -1,0 +1,87 @@
+.sk-hosts-list {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.sk-host {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 10px;
+	border: 1px solid var(--line);
+	border-radius: 5px;
+	background: var(--bg-2);
+}
+.sk-host-main {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+.sk-host-id {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-width: 0;
+}
+.sk-host-name {
+	color: var(--fg-0);
+	font-weight: 500;
+}
+.sk-host-addr {
+	font-family: var(--sk-mono);
+	font-size: calc(var(--cfs) * 0.9167);
+	color: var(--fg-3);
+}
+.sk-host-status {
+	font-size: calc(var(--cfs) * 0.9167);
+	color: var(--fg-2);
+}
+.sk-host-enable {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	font-size: calc(var(--cfs) * 0.9167);
+	color: var(--fg-2);
+	text-transform: none;
+	letter-spacing: normal;
+	font-family: inherit;
+}
+.sk-host-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--fg-3);
+	flex: none;
+}
+.sk-host-dot.ok {
+	background: var(--ok);
+}
+.sk-host-dot.busy,
+.sk-host-dot.warn {
+	background: var(--warn);
+}
+.sk-hosts-form {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+.sk-hosts-row {
+	display: flex;
+	gap: 8px;
+}
+.sk-hosts-address {
+	flex: 1;
+	min-width: 0;
+}
+.sk-hosts-port {
+	width: 90px;
+}
+.sk-hosts-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.sk-hosts-error {
+	color: var(--err);
+	font-size: calc(var(--cfs) * 0.9167);
+}
