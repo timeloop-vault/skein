@@ -711,7 +711,10 @@ will tell you:
     │   │   │                        #   cwd for an offline room. daemonGone.ts (src/):
     │   │   │                        #   `quietWhenDaemonGone` keeps unmount cleanup calls
     │   │   │                        #   (git_watch_stop, harness_detach, events detach) from
-    │   │   │                        #   raising rejections once a host's daemon is gone. A disabled host is hidden, not dimmed
+    │   │   │                        #   raising rejections once a host's daemon is gone. A disabled host is hidden, not dimmed.
+    │   │   │                        #   Since #988: hostBadge (`hostBadgeText`) + HostBadge on top-row room and
+    │   │   │                        #   group tabs of a non-local daemon (not second-row GroupRow tabs), HostDevices + devicesModel
+    │   │   │                        #   (the per-host devices list with revoke, connected hosts only)
     │   │   ├── prefsKeyMigration.ts # Rewrites bare room/harness ids in lastActiveRoom,
     │   │   │                        #   designPicks, rightPaneTabs, dockedDesign and the
     │   │   │                        #   `liveContext:layout:<key>` items to local-daemon keys at
@@ -922,7 +925,8 @@ will tell you:
     │       │                        #   _permissions, _permission_answer, _cancel_turn;
     │       │                        #   commands/hosts.rs (#987, shell-only, errors are `HostError`):
     │       │                        #   hosts_list, hosts_pair, hosts_set_enabled, hosts_remove,
-    │       │                        #   hosts_retry
+    │       │                        #   hosts_retry; commands/devices.rs (#988): devices_list,
+    │       │                        #   devices_revoke
     │       ├── (pty/)               # Moved to crates/skein-daemon (#581), re-exported here at
     │       │                        #   the old path (commands/pty.rs keeps the Tauri wrappers).
     │       │                        #   PtyManager (portable-pty); 4 threads per spawn (reader +

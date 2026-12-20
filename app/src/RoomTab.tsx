@@ -3,6 +3,7 @@ import { ContextMark } from "./ContextMarks.tsx";
 import { contextHarnessRefs } from "./contextHarnessIds.ts";
 import type { DragProps } from "./dragProps.ts";
 import { HChip, StatusDot } from "./HChip.tsx";
+import { HostBadge } from "./hosts/HostBadge.tsx";
 import { useHostUi } from "./hosts/HostUiContext.tsx";
 import { tabDimming } from "./hosts/hostDimming.ts";
 import { activeHarnessKeyOf } from "./roomKeys.ts";
@@ -20,6 +21,7 @@ export const RoomTab = ({
 	onStartRename,
 	onRename,
 	onRenameEnd,
+	showHostBadge,
 	dragging,
 	dropSide,
 	dragKind,
@@ -45,6 +47,8 @@ export const RoomTab = ({
 	onStartRename?: (() => void) | undefined;
 	onRename?: ((name: string) => void) | undefined;
 	onRenameEnd?: (() => void) | undefined;
+	/** #988: false on second-row tabs, whose group tab already shows the host. Default true. */
+	showHostBadge?: boolean | undefined;
 } & DragProps) => {
 	const openTodoMenu = useTodoMenu();
 	const hostUi = useHostUi();
@@ -128,6 +132,7 @@ export const RoomTab = ({
 						{r.name}
 					</span>
 				)}
+				{showHostBadge !== false && <HostBadge daemon={r.daemon} />}
 				{!dimmed && r.badge > 0 && <span className="tab-badge">{r.badge}</span>}
 				<ContextMark harnesses={ctxRefs} />
 				{/* #328: a room created without switching to it (`createRoom`,

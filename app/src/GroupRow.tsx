@@ -61,6 +61,7 @@ export const GroupRow = ({
 					onStartRename={() => onStartRename?.(lead.key, "tab")}
 					onRename={(name) => onRename?.(lead.key, name)}
 					onRenameEnd={onRenameEnd}
+					showHostBadge={false}
 				/>
 			) : (
 				<div
@@ -90,6 +91,7 @@ export const GroupRow = ({
 					onStartRename={() => onStartRename?.(m.key, "tab")}
 					onRename={(name) => onRename?.(m.key, name)}
 					onRenameEnd={onRenameEnd}
+					showHostBadge={false}
 				/>
 			))}
 			<div className="sk-tab-newbtn" onClick={() => onNewRoom(folder)} title="New room">

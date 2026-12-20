@@ -1,6 +1,8 @@
 // One host in Settings > Hosts (#987).
 
 import { useState } from "react";
+import { showDevices } from "./devicesModel.ts";
+import { HostDevices } from "./HostDevices.tsx";
 import { hostErrorText } from "./hostErrorText.ts";
 import { hostStatus } from "./hostsModel.ts";
 import type { HostView } from "./types.ts";
@@ -64,6 +66,7 @@ export const HostRow = ({
 					{error}
 				</div>
 			)}
+			{showDevices(host) && <HostDevices daemonId={host.daemonId} />}
 			<div className="sk-hosts-actions">
 				{status.action === "retry" && (
 					<button

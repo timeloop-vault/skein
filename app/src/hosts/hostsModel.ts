@@ -107,6 +107,11 @@ const REPAIR_DETAIL: Partial<Record<RefusedReason, string>> = {
 		"The stored address or key for this host is not usable. Remove the host and pair again.",
 };
 
+/** The host is enabled and its connection is up. */
+export function isHostConnected(host: HostView): boolean {
+	return host.enabled && host.state?.state === "connected";
+}
+
 export function hostStatus(host: HostView): HostStatus {
 	if (!host.enabled) return { label: "Disabled", tone: "off" };
 	const s = host.state;

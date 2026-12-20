@@ -32,6 +32,7 @@
 //!   daemon (#900).
 //! - `delivery` — the daemon's prompt and mail delivery (#733): manual
 //!   send, deliver-now, the client's draft facts, the held-mail snapshot.
+//! - `devices` — the devices paired with a daemon: list, revoke (#988).
 //! - `fs` — the Files overlay's list / read / write commands (#185, #409).
 //! - `hosts` — the remote hosts (#987): list, pair, enable, remove, retry.
 //! - `git` — the git commands: repo inspection, worktrees, status, diff and
@@ -46,6 +47,7 @@
 pub(crate) mod app;
 pub(crate) mod daemon;
 pub(crate) mod delivery;
+pub(crate) mod devices;
 pub(crate) mod fs;
 pub(crate) mod git;
 pub(crate) mod harness_argv;
