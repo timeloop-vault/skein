@@ -75,6 +75,14 @@ describe("applyResponse", () => {
 		expect(applyResponse(TEST_DAEMON, state, one, one, tracked, row(50))).toBe(state);
 	});
 
+	it("ignores a row with an empty harness id and still applies the others", () => {
+		const rows = [{ harnessId: "", tokens: 7, timestampMs: 0 }, ...row(50)];
+		const run = () =>
+			applyResponse(TEST_DAEMON, empty, new Map([[H1, 2]]), new Map([[H1, 2]]), tracked, rows);
+		expect(run).not.toThrow();
+		expect(run().get(H1)).toBe(50);
+	});
+
 	it("clears a harness that has no row", () => {
 		const out = applyResponse(TEST_DAEMON, new Map([[H1, 9]]), one, one, tracked, []);
 		expect(out.has(hk("h1"))).toBe(false);

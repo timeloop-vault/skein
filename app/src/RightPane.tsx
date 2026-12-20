@@ -17,11 +17,12 @@
 // (the eventual answer, since no one arrangement suits everyone), the
 // thing that needs a stable identity per pane is this list.
 
-import { memo, useCallback } from "react";
-import { daemonOfRoom, type HarnessKey, harnessKey, type RoomKey } from "./daemonKeys.ts";
+import { memo, useCallback, useMemo } from "react";
+import { daemonOfRoom, type HarnessKey, type RoomKey } from "./daemonKeys.ts";
 import { effectiveRightPaneTab, shownDesignHarness } from "./designDock.ts";
 import { pickDesignHarness } from "./designFocus.ts";
-import { type HarnessKindOf, resolveHarnessKind } from "./harnessAttribution.ts";
+import type { HarnessKindOf } from "./harnessAttribution.ts";
+import { makeHarnessKindOf } from "./liveContext/harnessLookups.ts";
 import { LiveContext } from "./liveContext/index.ts";
 import { useRoomActions } from "./liveContext/store.ts";
 import { RightPaneDesign, type RightPaneDesignProps } from "./RightPaneDesign.tsx";
@@ -85,9 +86,9 @@ const RightPaneImpl = ({
 	// false` keeps it fold-less, so it only merges rows.
 	const { actions } = useRoomActions(room, visible, { derive: false });
 
-	const harnessKindOf = useCallback<HarnessKindOf>(
-		(harnessId, storedKind) =>
-			resolveHarnessKind(storedKind, harnessKey(daemonOfRoom(room), harnessId), harnesses),
+	// Shared with Live Context: an empty harness id reads as unknown (#1030).
+	const harnessKindOf = useMemo<HarnessKindOf>(
+		() => makeHarnessKindOf(daemonOfRoom(room), harnesses),
 		[harnesses, room],
 	);
 

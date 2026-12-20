@@ -19,15 +19,16 @@
 // docs/design/skein/project/Live Context.html.
 
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
-import { type HarnessKey, harnessKey, type RoomKey, splitRoomKey } from "../daemonKeys.ts";
-import { type HarnessKindOf, resolveHarnessKind } from "../harnessAttribution.ts";
+import { type RoomKey, splitRoomKey } from "../daemonKeys.ts";
+import type { HarnessKindOf } from "../harnessAttribution.ts";
 import { usePersistedState } from "../prefs.ts";
-import type { Harness, HarnessKind } from "../types.ts";
+import type { Harness } from "../types.ts";
 import { ActivityCardBody, IDLE_AFTER_MS } from "./ActivityCard.tsx";
 import { type CardLayout, CardStack, defaultLayout, normalizeLayout } from "./CardStack.tsx";
 import { SessionTotals } from "./feedItems.tsx";
 import "./chrome.css";
 import { useReviewDiscovery } from "../review/useReviewData.ts";
+import { makeHarnessKindOf, makeHarnessNameOf } from "./harnessLookups.ts";
 import { PlanCardBody } from "./PlanCard.tsx";
 import { planTotals } from "./plan.ts";
 import { RoomSubtitle } from "./RoomSubtitle.tsx";
@@ -108,18 +109,14 @@ export const LiveContext = memo(function LiveContext({
 
 	// Resolve harnessId → kind for row chips: the row's stored kind, else
 	// the current harness's, else null (unknown chip, #538).
-	const harnessKindOf = useMemo<HarnessKindOf>(() => {
-		const byKey = new Map<HarnessKey, HarnessKind>(harnesses.map((h) => [h.key, h.kind]));
-		return (harnessId, storedKind) =>
-			resolveHarnessKind(storedKind, harnessKey(daemon, harnessId), byKey);
-	}, [harnesses, daemon]);
+	const harnessKindOf = useMemo<HarnessKindOf>(
+		() => makeHarnessKindOf(daemon, harnesses),
+		[harnesses, daemon],
+	);
 
 	// Plan-card group head wants the harness's instance name; fall back to
 	// the id when a harness has been closed since its rows were logged.
-	const harnessNameOf = useMemo(() => {
-		const byKey = new Map<HarnessKey, string>(harnesses.map((h) => [h.key, h.name]));
-		return (harnessId: string): string => byKey.get(harnessKey(daemon, harnessId)) ?? harnessId;
-	}, [harnesses, daemon]);
+	const harnessNameOf = useMemo(() => makeHarnessNameOf(daemon, harnesses), [harnesses, daemon]);
 
 	// Plan, head totals and event count come from the room's incremental
 	// fold (roomFold.ts), not a rescan. Head totals are independent of the

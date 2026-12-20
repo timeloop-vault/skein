@@ -1,0 +1,10 @@
+/* The crash card is a `.sk-boot-error` (boot.css); this only keeps it inside
+   a narrow pane. */
+.sk-pane-error {
+	min-width: 0;
+	padding: 12px;
+}
+.sk-pane-error .sk-boot-error-card {
+	width: 100%;
+	max-width: 480px;
+}
