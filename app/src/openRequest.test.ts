@@ -70,6 +70,20 @@ describe("decideOpen", () => {
 		});
 	});
 
+	it("never focuses a remote room whose bare id equals the resolved one (#991)", () => {
+		const remoteOnly = [room("a", B)];
+		expect(decideOpen(at(["a"]), remoteOnly, roomKey(B, "a"), A)).toEqual({
+			kind: "newRoom",
+			folder: "/code/repo",
+		});
+		// An active remote room does not capture the target; the local owner wins.
+		const both = [room("a", B), room("a")];
+		expect(decideOpen(at(["a"]), both, roomKey(B, "a"), A)).toEqual({
+			kind: "focus",
+			room: roomKey(A, "a"),
+		});
+	});
+
 	it("skips owners deleted since Rust resolved, then falls back to New room", () => {
 		const rooms = [room("b")];
 		expect(decideOpen(at(["gone", "b"]), rooms, null, A)).toEqual({

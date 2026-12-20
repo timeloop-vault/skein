@@ -7,6 +7,16 @@
 // lands after the drag ended (leave, drop, dispose) is dropped.
 
 import type { GateResult } from "./harnessInputGate.ts";
+import { isRemoteDaemon } from "./localDaemon.ts";
+
+export const REMOTE_DROP_REFUSAL =
+	"Files on this computer can't be dropped into a room on another host";
+
+/** A drop onto a harness on another host is refused: the dropped paths name
+ *  files on this computer's disk. null = no refusal from this check. */
+export function remoteDropRefusal(daemon: string, local: string | null): GateResult | null {
+	return isRemoteDaemon(daemon, local) ? { ok: false, reason: REMOTE_DROP_REFUSAL } : null;
+}
 
 export interface DropGateDeps {
 	/** The synchronous local check; null = no local refusal. */

@@ -18,6 +18,9 @@ use std::path::PathBuf;
 
 use crate::db::Database;
 
+mod terminal_paths;
+pub use terminal_paths::{path_in_room_impl, resolve_paths_impl};
+
 const TEXT_MAX_BYTES: u64 = 256 * 1024;
 const BINARY_SNIFF_BYTES: usize = 2048;
 

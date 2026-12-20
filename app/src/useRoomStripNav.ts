@@ -173,7 +173,9 @@ export function useRoomStripNav(
 	const [newRoomSeed, setNewRoomSeed] = useState<{
 		cwd: string;
 		defaults: FolderDefaults | undefined;
-	}>({ cwd: "", defaults: undefined });
+		// #991: the folder came from open-from-outside, a local path.
+		local: boolean;
+	}>({ cwd: "", defaults: undefined, local: false });
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: roomsRef/activeRoomIdRef come from useRoomsStore (#19) — refs, stable across renders, but biome can't prove that through a destructured custom-hook return.
 	const openNewRoom = useCallback(async () => {
@@ -199,16 +201,18 @@ export function useRoomStripNav(
 				// the remembered folder and let the dialog validate it.
 			}
 		}
-		setNewRoomSeed({ cwd: seed, defaults: defaultsFor(memory, seed) });
+		setNewRoomSeed({ cwd: seed, defaults: defaultsFor(memory, seed), local: false });
 		setShowNewRoom(true);
 	}, []);
 
 	// #76: open New Room already prefilled to a known folder, bypassing
 	// `openNewRoom`'s active-room resolution — the caller (a group's
 	// placeholder lead) already knows exactly which repo root it means.
-	const openNewRoomAt = useCallback((folder: string) => {
+	// `local` (#991): the folder is a path on this machine (open-from-outside),
+	// so the room is created on the local daemon whatever room is active.
+	const openNewRoomAt = useCallback((folder: string, local = false) => {
 		const memory = newRoomMemoryRef.current;
-		setNewRoomSeed({ cwd: folder, defaults: defaultsFor(memory, folder) });
+		setNewRoomSeed({ cwd: folder, defaults: defaultsFor(memory, folder), local });
 		setShowNewRoom(true);
 	}, []);
 

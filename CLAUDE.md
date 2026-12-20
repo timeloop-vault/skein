@@ -144,6 +144,7 @@ will tell you:
     │                                #   #979 added `PairRequest` / `PairResponse` there, the HTTP bodies of `POST /pair` (no PROTO_VERSION change),
     │                                #   #980 added `Endpoint::Remote(RemoteEndpoint {addr, key_hash, token})` in wire/endpoint.rs (token redacted in Debug; never
     │                                #   serialized, no PROTO_VERSION change),
+    │                                #   15 since #991: the `fs` requests `resolvePaths` (`{cwd, candidates}`) and `pathInRoom` (`{root, path}`),
     │                                #   #900 added plan_usage.rs (PlanUsage, PlanUsageWindow)
     │                                #   #937 added `FrontEnd` on the Harness record (rooms.rs),
     │                                #   the `SetHarnessFrontEnd` room command, structured.rs
@@ -411,6 +412,11 @@ will tell you:
     │                                #   resolves through its deepest existing ancestor. workspaces/scope.rs = the canonicalize step it
     │                                #   shares with `browse`. A remote `daemon.stop` is refused `local_only`. See docs/skeind-p3-design.md,
     │                                #   "Slice 7 as built (#982)"
+    │                                #   #991 added fs/terminal_paths.rs (`resolve_paths_impl`: terminal path candidates resolved on the
+    │                                #   host: a lexical check against the room folders first (no disk, so no stat of a UNC or device path), then canonicalize and the canonical check; `null` outside every room folder, for a filesystem-root room (skipped) and past 64; `path_in_room_impl`, the old app-side
+    │                                #   `files_path_in_room`) behind `fs.resolvePaths` / `fs.pathInRoom`; in remote_scope/claims.rs
+    │                                #   resolvePaths claims only `cwd` (the handler nulls a candidate outside scope), pathInRoom claims `root` and `path`.
+    │                                #   See "Slice 16 as built (#991)"
     │                                #   See docs/skeind-crates.md
     ├── crates/skein-review/         # The review model (#211 D3/D4, #212 D6). Tauri-free, pure.
     │   └── src/{content,hunks,      #   content+hunks: classify what is on disk
@@ -556,7 +562,12 @@ will tell you:
     │   │   │                        #   (keys/clipboard/post-exit shell gate), terminalSetup.ts
     │   │   │                        #   (xterm.js Terminal + addon construction),
     │   │   │                        #   useTerminalDrop.ts + terminalDrop.ts (the file-drop
-    │   │   │                        #   overlay, asking the daemon's `insert` gate).
+    │   │   │                        #   overlay, asking the daemon's `insert` gate; a room on
+    │   │   │                        #   another host refuses the drop, #991, `remoteDropRefusal`).
+    │   │   │                        #   terminalPathLinks.ts + pathClick.ts (path links: resolved on
+    │   │   │                        #   the room's daemon; in a remote room a click opens only in the
+    │   │   │                        #   room's Files/Design harness, else a notice, never the OS
+    │   │   │                        #   opener, #991). localDaemon.ts `isRemoteDaemon` is the test.
     │   │   │                        #   Since #808/#810 the widget always follows the daemon's
     │   │   │                        #   `grid` events and only proposes sizes, with no repaint
     │   │   │                        #   (terminalFrames.ts, terminalFramesWiring.ts;
@@ -956,6 +967,10 @@ will tell you:
     │       │                        #   `OpenTarget::Jump` carries the link's daemon, else the local one's,
     │       │                        #   unchecked in Rust; now open_request/), and
     │       │                        #   `open_request_resolve_link` (#821) resolving one clicked in a terminal
+    │       ├── src/terminal_paths.rs # Terminal path links (#704, #991): `resolve_terminal_paths` answers the
+    │       │                        #   local daemon on this disk (not scoped to rooms) and forwards `fs.resolvePaths` for a
+    │       │                        #   remote one; `open_terminal_path` (the OS opener) is refused `local_only` for any
+    │       │                        #   daemon but the local one. `files_path_in_room` is a forwarder in commands/fs.rs
     │       ├── src/cli_shim.rs      # The `skein` sh script Settings installs in ~/.local/bin
     │       ├── src/review.rs        # Moved to crates/skein-daemon (#581) with review/discovery.rs;
     │       │                        #   the app keeps review.rs (re-export) + review/commands.rs
@@ -1783,7 +1798,8 @@ will tell you:
   beats an archived one, a room *under* the path never counts. The
   frontend keeps you in the room you are in if it is one of the equal
   owners, otherwise focuses/reopens via `unarchiveRoom`, or opens New
-  room seeded with the enclosing checkout. A `skein://room/<id>[?harness=<id>]`
+  room seeded with the enclosing checkout; that New room always targets
+  the local daemon whatever room is active (#991, `fromLocalFolder`). A `skein://room/<id>[?harness=<id>]`
   link (#812; `?daemon=<daemonId>` since #986, absent = the local daemon) jumps to that room and harness like a notification click, with
   a notice when either is gone; one clicked inside a harness terminal is
   resolved in-app through `open_request_resolve_link` instead of the OS

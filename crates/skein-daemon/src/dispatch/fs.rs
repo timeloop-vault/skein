@@ -5,7 +5,10 @@ use skein_proto::request::FsRequest;
 use skein_proto::{Reply, Response};
 
 use super::{Dispatcher, blocking, json};
-use crate::fs::{list_dir_impl, read_file_text_impl, read_image_bytes_impl, write_file_text_impl};
+use crate::fs::{
+    list_dir_impl, path_in_room_impl, read_file_text_impl, read_image_bytes_impl,
+    resolve_paths_impl, write_file_text_impl,
+};
 
 pub(super) async fn dispatch(d: &Dispatcher, request: FsRequest) -> Response {
     let db = d.db.clone();
@@ -27,6 +30,12 @@ pub(super) async fn dispatch(d: &Dispatcher, request: FsRequest) -> Response {
             &blocking(move || write_file_text_impl(&path, &content, expected_mtime_ms, &db))
                 .await?,
         ),
+        FsRequest::ResolvePaths { cwd, candidates } => {
+            json(&blocking(move || resolve_paths_impl(&cwd, &candidates, &db)).await?)
+        }
+        FsRequest::PathInRoom { root, path } => {
+            json(&blocking(move || path_in_room_impl(&root, &path, &db)).await?)
+        }
     }
 }
 
@@ -38,6 +47,8 @@ pub(super) fn yields(request: &FsRequest) -> bool {
         FsRequest::ListDir { .. }
         | FsRequest::ReadFileText { .. }
         | FsRequest::ReadImageBytes { .. }
-        | FsRequest::WriteFileText { .. } => true,
+        | FsRequest::WriteFileText { .. }
+        | FsRequest::ResolvePaths { .. }
+        | FsRequest::PathInRoom { .. } => true,
     }
 }

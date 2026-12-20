@@ -11,7 +11,7 @@
 //     when the pane registers (latest wins).
 
 import { invoke } from "@tauri-apps/api/core";
-import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
+import { daemonOfRoom, type HarnessKey, type RoomKey } from "./daemonKeys.ts";
 import type { Harness, Room } from "./types.ts";
 
 /** What a mounted FilesBody implements. `rel` is "/"-separated, relative to
@@ -101,7 +101,8 @@ export async function openInRoomFiles(roomId: RoomKey, absPath: string): Promise
 	const h = handler;
 	const root = h.rootOf(roomId);
 	if (!root) return false;
-	const rel = await invoke<string | null>("files_path_in_room", { root, path: absPath });
+	const daemon = daemonOfRoom(roomId);
+	const rel = await invoke<string | null>("files_path_in_room", { daemon, root, path: absPath });
 	if (!rel) return false;
 	return h.open(roomId, rel);
 }

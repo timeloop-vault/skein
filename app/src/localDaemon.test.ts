@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createLocalDaemonStore, isLocalDaemonEvent } from "./localDaemon.ts";
+import { createLocalDaemonStore, isLocalDaemonEvent, isRemoteDaemon } from "./localDaemon.ts";
 
 describe("isLocalDaemonEvent", () => {
 	it("accepts only an event tagged with the known local id", () => {
@@ -43,5 +43,15 @@ describe("local daemon store", () => {
 		s.note("d-1");
 		expect(s.get()).toBe("d-1");
 		warn.mockRestore();
+	});
+});
+
+describe("isRemoteDaemon", () => {
+	it("is remote only when the local id is known and differs", () => {
+		expect(isRemoteDaemon("d-2", "d-1")).toBe(true);
+		expect(isRemoteDaemon("d-1", "d-1")).toBe(false);
+	});
+	it("is not provably remote while the local id is unknown", () => {
+		expect(isRemoteDaemon("d-2", null)).toBe(false);
 	});
 });

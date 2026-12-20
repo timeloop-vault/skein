@@ -16,11 +16,15 @@
 // (#269): that deferral exists because Claude Code opens the URLs it
 // renders as links, and nothing shows it doing the same for a plain path.
 //
-// Binding (#873, pathClick.ts): Cmd/Ctrl-click opens externally; Cmd/Ctrl+
-// Shift-click opens the file in the room's Files harness (openInRoomFiles),
-// or, for an .html/.htm file (#875, inRoomTarget), in its Design harness
-// (openInRoomDesign). Either falls back to the external open when it
-// declines (a directory, a path outside the room, no handler). Not
+// Binding (#873, pathClick.ts, pathClickStep), local daemon: Cmd/Ctrl-click
+// opens externally; Cmd/Ctrl+Shift-click opens the file in the room's Files
+// harness (openInRoomFiles), or, for an .html/.htm file (#875, inRoomTarget),
+// in its Design harness (openInRoomDesign), and falls back to the external
+// open when it declines (a directory, a path outside the room, no handler).
+// Remote daemon (#991): candidates are resolved on the host (the `daemon`
+// argument of resolve_terminal_paths), both click styles open only in the
+// room's Files/Design harness, and a declined open shows a notice
+// (REMOTE_PATH_NOTICE) instead of using the OS opener. Not
 // Ctrl+Alt: AltGr is Ctrl+Alt on the Swedish layout. Mouse modifiers are not
 // in shortcuts.ts BINDINGS, which is keyboard-only.
 //
@@ -33,10 +37,19 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type { ILink, ILinkProvider, Terminal } from "@xterm/xterm";
-import type { RoomKey } from "./daemonKeys.ts";
+import { reportRoomNotice } from "./argvFailure.ts";
+import { daemonOfRoom, type RoomKey } from "./daemonKeys.ts";
 import { openInRoomDesign } from "./designOpen.ts";
 import { openInRoomFiles } from "./filesControl.ts";
-import { inRoomTarget, pathClickAction } from "./pathClick.ts";
+import { isRemoteDaemon } from "./localDaemon.ts";
+import {
+	type InRoomResult,
+	inRoomTarget,
+	isLocalOnlyRefusal,
+	pathClickAction,
+	pathClickStep,
+	REMOTE_PATH_NOTICE,
+} from "./pathClick.ts";
 import { pathLinks, rowsAround } from "./terminalPathText.ts";
 
 export function pathLinkProvider(
@@ -45,9 +58,15 @@ export function pathLinkProvider(
 	isMac: boolean,
 	roomKey: RoomKey,
 ): ILinkProvider {
+	const daemon = daemonOfRoom(roomKey);
 	const openExternal = (path: string) => {
 		console.info("[skein] open path:", path);
-		invoke("open_terminal_path", { path }).catch((err: unknown) => {
+		invoke("open_terminal_path", { daemon, path }).catch((err: unknown) => {
+			// The local id was not known yet, so a remote room read as local (#991).
+			if (isLocalOnlyRefusal(err)) {
+				reportRoomNotice(REMOTE_PATH_NOTICE, roomKey);
+				return;
+			}
 			console.warn("[skein] open path failed:", path, String(err));
 		});
 	};
@@ -55,19 +74,24 @@ export function pathLinkProvider(
 		const action = pathClickAction(event, isMac);
 		if (!action) return;
 		event.preventDefault();
-		if (action === "external") {
-			openExternal(path);
+		// Read at click time: the local id may only be learned after setup.
+		const remote = isRemoteDaemon(daemon);
+		const follow = (inRoom: InRoomResult) => {
+			const step = pathClickStep(action, remote, inRoom);
+			if (step === "external") openExternal(path);
+			else if (step === "notice") reportRoomNotice(REMOTE_PATH_NOTICE, roomKey);
+		};
+		if (pathClickStep(action, remote, "pending") === "external") {
+			follow("pending");
 			return;
 		}
 		const target = inRoomTarget(path);
 		const openIn = target === "design" ? openInRoomDesign : openInRoomFiles;
 		openIn(roomKey, path)
-			.then((opened) => {
-				if (!opened) openExternal(path);
-			})
+			.then((opened) => follow(opened ? "opened" : "declined"))
 			.catch((err: unknown) => {
 				console.warn(`[skein] open in ${target} failed:`, path, String(err));
-				openExternal(path);
+				follow("declined");
 			});
 	};
 	return {
@@ -80,6 +104,7 @@ export function pathLinkProvider(
 				return;
 			}
 			invoke<(string | null)[]>("resolve_terminal_paths", {
+				daemon,
 				cwd,
 				candidates: variants.map((v) => v.path),
 			})

@@ -4,22 +4,67 @@
 //! exist, so only real files are links, and opens one in the OS default
 //! app on click.
 //!
-//! Neither command is scoped to the room: an agent's screenshots and
-//! scratch files live outside the worktree, and those are the paths
-//! worth clicking. Opening hands the path to the OS, the same trust the
-//! terminal's URL clicks already have; nothing is read into Skein.
+//! Where each command runs (#991), by the `daemon` the frontend names:
+//!
+//! - `resolve_terminal_paths`: the local daemon is answered here, on this
+//!   machine's disk, and is not scoped to the room: an agent's screenshots
+//!   and scratch files live outside the worktree, and those are the paths
+//!   worth clicking. A remote daemon is asked (`fs` `ResolvePaths`) and
+//!   answers from its own disk under its own path rules; this side never
+//!   stats a remote path locally.
+//! - `open_terminal_path`: local only. Opening hands the path to the OS, the
+//!   same trust the terminal's URL clicks already have, and a path on another
+//!   host means nothing to this machine's opener, so a remote or unknown
+//!   daemon is refused (`local_only`) before the opener is reached.
+//! - `files_path_in_room` is a plain forwarder and lives in `commands/fs.rs`.
 
 use std::path::{Path, PathBuf};
 
-use tauri::{AppHandle, Runtime};
+use skein_proto::Request;
+use skein_proto::request::FsRequest;
+use tauri::{AppHandle, Runtime, State};
 use tauri_plugin_opener::OpenerExt;
+
+use crate::commands::link::call_json;
+use crate::daemon_conn::DaemonSet;
 
 /// The most the frontend sends (`MAX_PATHS`); a bound, not a contract.
 const MAX_CANDIDATES: usize = 64;
 
+/// The refusal for a path on a daemon that is not this machine's.
+const LOCAL_ONLY: &str = "local_only: this path is on another host";
+
+/// Where a command runs.
+#[derive(Debug, PartialEq, Eq)]
+enum Route {
+    Local,
+    Remote,
+}
+
+/// `is_local` is the answer of the daemon set for the `daemon` argument:
+/// `Err` is an unknown id, which is an error for a forwarder.
+fn route(is_local: Result<bool, String>) -> Result<Route, String> {
+    is_local.map(|local| if local { Route::Local } else { Route::Remote })
+}
+
+/// Whether `daemon` is this machine's own daemon: none, or the local one by
+/// the id it answered with.
+fn is_local(set: &DaemonSet, daemon: Option<&str>) -> Result<bool, String> {
+    set.resolve(daemon).map(|s| s.require_local().is_ok())
+}
+
+/// The opener may only be reached for the local daemon; a remote or unknown
+/// one is refused with a bare code.
+fn require_local_opener(is_local: Result<bool, String>) -> Result<(), String> {
+    match route(is_local) {
+        Ok(Route::Local) => Ok(()),
+        Ok(Route::Remote) | Err(_) => Err(LOCAL_ONLY.to_owned()),
+    }
+}
+
 /// For each candidate, the absolute path it names if that exists, else
 /// `None`, in order. Relative candidates resolve against `cwd`, `~/…`
-/// against the home directory.
+/// against the home directory. A remote daemon answers from its own disk.
 ///
 /// Async + `spawn_blocking`: a stat on a slow or network mount must not
 /// hold the main thread (#171).
@@ -27,27 +72,48 @@ const MAX_CANDIDATES: usize = 64;
 pub async fn resolve_terminal_paths(
     cwd: String,
     candidates: Vec<String>,
+    daemon: Option<String>,
+    set: State<'_, DaemonSet>,
 ) -> Result<Vec<Option<String>>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let home = crate::home_dir();
-        candidates
-            .iter()
-            .take(MAX_CANDIDATES)
-            .map(|c| {
-                resolve(Path::new(&cwd), home.as_deref(), c)
-                    .and_then(|p| p.into_os_string().into_string().ok())
-            })
-            .collect()
-    })
-    .await
-    .map_err(|e| e.to_string())
+    match route(is_local(&set, daemon.as_deref()))? {
+        Route::Local => {
+            tauri::async_runtime::spawn_blocking(move || resolve_local(&cwd, &candidates))
+                .await
+                .map_err(|e| e.to_string())
+        }
+        Route::Remote => {
+            let link = set.link(daemon.as_deref())?;
+            let request = Request::Fs(FsRequest::ResolvePaths { cwd, candidates });
+            let reply = call_json(&link, request).await?;
+            serde_json::from_value(reply).map_err(|e| format!("bad resolvePaths reply: {e}"))
+        }
+    }
+}
+
+/// The local daemon's answer: this machine's disk and home directory.
+fn resolve_local(cwd: &str, candidates: &[String]) -> Vec<Option<String>> {
+    let home = crate::home_dir();
+    candidates
+        .iter()
+        .take(MAX_CANDIDATES)
+        .map(|c| {
+            resolve(Path::new(cwd), home.as_deref(), c)
+                .and_then(|p| p.into_os_string().into_string().ok())
+        })
+        .collect()
 }
 
 /// Opens `path` with whatever the OS registers for it, off the main
 /// thread: the opener spawns a process (`open`, `xdg-open`) or calls
-/// `ShellExecute`.
+/// `ShellExecute`. Local daemon only (`local_only` otherwise).
 #[tauri::command]
-pub async fn open_terminal_path<R: Runtime>(app: AppHandle<R>, path: String) -> Result<(), String> {
+pub async fn open_terminal_path<R: Runtime>(
+    app: AppHandle<R>,
+    path: String,
+    daemon: Option<String>,
+    set: State<'_, DaemonSet>,
+) -> Result<(), String> {
+    require_local_opener(is_local(&set, daemon.as_deref()))?;
     if !Path::new(&path).is_absolute() {
         return Err(format!("not an absolute path: {path}"));
     }
@@ -56,36 +122,6 @@ pub async fn open_terminal_path<R: Runtime>(app: AppHandle<R>, path: String) -> 
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
-}
-
-/// `Some(rel)` when `path` is an existing regular file inside `root`
-/// (`rel` is `/`-joined, relative to `root`), else `None`.
-#[tauri::command]
-pub async fn files_path_in_room(root: String, path: String) -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        file_rel_in_root(Path::new(&root), Path::new(&path))
-    })
-    .await
-    .map_err(|e| e.to_string())
-}
-
-/// Both sides are canonicalized, so symlinks, case and `\\?\` prefixes
-/// compare equal; anything unreadable or missing is `None`.
-fn file_rel_in_root(root: &Path, path: &Path) -> Option<String> {
-    let root = std::fs::canonicalize(root).ok()?;
-    let path = std::fs::canonicalize(path).ok()?;
-    if !std::fs::metadata(&path).ok()?.is_file() {
-        return None;
-    }
-    let rel = path.strip_prefix(&root).ok()?;
-    let parts: Vec<&str> = rel
-        .components()
-        .filter_map(|c| c.as_os_str().to_str())
-        .collect();
-    if parts.is_empty() || parts.len() != rel.components().count() {
-        return None;
-    }
-    Some(parts.join("/"))
 }
 
 fn resolve(cwd: &Path, home: Option<&Path>, candidate: &str) -> Option<PathBuf> {
@@ -159,33 +195,44 @@ mod tests {
     }
 
     #[test]
-    fn files_rel_cases() {
-        let dir = tree();
-        let root = dir.path().join("root");
-        std::fs::create_dir_all(root.join("sub/d")).unwrap();
-        std::fs::write(root.join("sub/a.txt"), b"x").unwrap();
-        std::fs::write(dir.path().join("outside.txt"), b"x").unwrap();
-        assert_eq!(
-            file_rel_in_root(&root, &root.join("sub/a.txt")),
-            Some("sub/a.txt".to_string())
-        );
-        assert_eq!(file_rel_in_root(&root, &root.join("sub/d")), None);
-        assert_eq!(
-            file_rel_in_root(&root, &dir.path().join("outside.txt")),
-            None
-        );
-        assert_eq!(file_rel_in_root(&root, &root.join("sub/nope.txt")), None);
-        assert_eq!(file_rel_in_root(&root, &root), None);
-        assert_eq!(
-            file_rel_in_root(&root.join("missing"), &root.join("sub/a.txt")),
-            None
-        );
-        assert_eq!(file_rel_in_root(&root, &root.join("../outside.txt")), None);
-    }
-
-    #[test]
     fn relative_cwd_never_yields_a_relative_path() {
         // A relative result would open against Skein's own process cwd.
         assert_eq!(resolve(Path::new(""), None, "Cargo.toml"), None);
+    }
+
+    #[test]
+    fn a_remote_or_unknown_daemon_never_reaches_the_opener() {
+        assert_eq!(require_local_opener(Ok(true)), Ok(()));
+        assert_eq!(
+            require_local_opener(Ok(false)),
+            Err("local_only: this path is on another host".to_owned())
+        );
+        assert!(
+            require_local_opener(Err("unknown daemon x".to_owned()))
+                .unwrap_err()
+                .starts_with("local_only")
+        );
+    }
+
+    #[test]
+    fn route_follows_the_daemon_and_errors_on_an_unknown_one() {
+        assert_eq!(route(Ok(true)), Ok(Route::Local));
+        assert_eq!(route(Ok(false)), Ok(Route::Remote));
+        assert_eq!(
+            route(Err("unknown daemon x".to_owned())),
+            Err("unknown daemon x".to_owned())
+        );
+    }
+
+    #[test]
+    fn local_resolve_keeps_order_and_the_cap() {
+        let dir = tree();
+        let cwd = dir.path().to_str().unwrap();
+        let mut candidates = vec!["sub/shot.png".to_owned(), "nope".to_owned()];
+        candidates.resize(MAX_CANDIDATES + 5, "nope".to_owned());
+        let got = resolve_local(cwd, &candidates);
+        assert_eq!(got.len(), MAX_CANDIDATES);
+        assert!(got[0].is_some());
+        assert!(got[1].is_none());
     }
 }

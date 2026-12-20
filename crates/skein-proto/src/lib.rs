@@ -44,5 +44,6 @@ pub use wire::{Endpoint, FrameHeader, FrameKind, RemoteEndpoint, WireError};
 /// `rooms` `apply` request (and its mutation types) and the ensure request's
 /// `run_shell` field (#970). 13 since #976: `HelloReply::Ok` `daemonId` and `hostName`,
 /// and the same two on `DaemonStatus`. 14 since #977: the `devices` request group
-/// (`openPairing`, `list`, `revoke`) and its reply types.
-pub const PROTO_VERSION: u32 = 14;
+/// (`openPairing`, `list`, `revoke`) and its reply types. 15 since #991: the
+/// `fs` requests resolvePaths and pathInRoom.
+pub const PROTO_VERSION: u32 = 15;

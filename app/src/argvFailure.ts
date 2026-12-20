@@ -7,6 +7,7 @@
 // after the ones that need it. Reopen is a daemon room command since #758
 // batch 2 and reports through `reportRoomCommandFailure`.
 
+import type { RoomKey } from "./daemonKeys.ts";
 import type { NewToast } from "./toastStack.ts";
 import type { Harness, Room } from "./types.ts";
 
@@ -73,6 +74,23 @@ export function reportArgvFailure(
 	console.error(`[skein] can't ${action}:`, err);
 	if (!room || !sink) return;
 	sink(argvFailureToast(action, room, harness, Date.now(), Math.random()));
+}
+
+/** An info toast with `message` as given, for a room known only by key (#991:
+ *  a path link in a remote room that cannot be opened). Same sink; no sink =
+ *  log only. */
+export function reportRoomNotice(message: string, room: RoomKey): void {
+	console.info(`[skein] ${message}`);
+	sink?.({
+		id: `t_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+		room,
+		harness: null,
+		kind: "byoh",
+		roomName: "",
+		harnessName: "",
+		state: "info",
+		message,
+	});
 }
 
 /** The wording for a daemon room command that failed. */

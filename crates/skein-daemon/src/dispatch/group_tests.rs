@@ -53,6 +53,10 @@ fn path_of(dir: &TempDir) -> String {
     dir.path().to_string_lossy().into_owned()
 }
 
+fn image_path(dir: &TempDir) -> String {
+    dir.path().join("p.png").to_string_lossy().into_owned()
+}
+
 fn unit_stream() -> ClientStream {
     ClientStream::Unit(Box::new(UnitSink(Arc::default())))
 }
@@ -188,6 +192,32 @@ async fn fs_requests_answer_through_the_dispatcher() {
         .await
         .unwrap();
     assert_eq!(bytes, Reply::Bytes(vec![1, 2, 3]));
+
+    let resolved = json_of(
+        d.dispatch(
+            fs(FsRequest::ResolvePaths {
+                cwd: path_of(&room_dir),
+                candidates: vec!["a.txt".into(), "nope.txt".into()],
+            }),
+            None,
+        )
+        .await,
+    );
+    assert_eq!(
+        resolved,
+        json!([room_dir.path().join("a.txt").to_string_lossy(), null])
+    );
+    let rel = json_of(
+        d.dispatch(
+            fs(FsRequest::PathInRoom {
+                root: path_of(&room_dir),
+                path: image_path(&room_dir),
+            }),
+            None,
+        )
+        .await,
+    );
+    assert_eq!(rel, json!("p.png"));
 
     let outside = TempDir::new().unwrap();
     let denied = d

@@ -33,6 +33,9 @@ export interface CreateRoomArgs {
 	 *  a git repo — the main checkout even when the picked folder was a
 	 *  worktree. Absent for non-git rooms. */
 	repoRoot?: string;
+	/** #991: the folder was opened from outside Skein, so it is a path on
+	 *  this machine and the room is created on the local daemon. */
+	fromLocalFolder?: boolean;
 }
 
 // What `git_inspect_folder` answers, mirroring `FolderInfoDto` in

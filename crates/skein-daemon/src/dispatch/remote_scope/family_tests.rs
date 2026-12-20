@@ -98,6 +98,18 @@ fn table(out: &str, ws: &str) -> Vec<(&'static str, Value)> {
             ),
         ),
         (
+            "fs.resolvePaths",
+            fs_req("resolvePaths", json!({"cwd": o, "candidates": ["a"]})),
+        ),
+        (
+            "fs.pathInRoom (root)",
+            fs_req("pathInRoom", json!({"root": o, "path": ws})),
+        ),
+        (
+            "fs.pathInRoom (path)",
+            fs_req("pathInRoom", json!({"root": ws, "path": o})),
+        ),
+        (
             "review.pending",
             group("review", "pending", json!({"roomId": "x", "cwd": o})),
         ),
@@ -297,6 +309,31 @@ async fn the_same_requests_are_not_refused_by_the_gate_under_the_root() {
             );
         }
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn resolve_paths_answers_null_for_an_out_of_scope_candidate_instead_of_refusing() {
+    let e = env();
+    let room = serde_json::from_value(json!({
+        "id": "r1", "name": "r1", "task": "", "status": "idle", "badge": 0,
+        "harnesses": [], "activeHarnessId": "", "cwd": s(&e.root)
+    }))
+    .unwrap();
+    e.d.db.save_all(&[room]).unwrap();
+    std::fs::write(e.root.join("in.txt"), "x").unwrap();
+    std::fs::write(e.outside.join("out.txt"), "x").unwrap();
+    let r = remote(
+        &e.d,
+        fs_req(
+            "resolvePaths",
+            json!({"cwd": s(&e.root), "candidates": [s(&e.outside.join("out.txt")), "in.txt"]}),
+        ),
+    )
+    .await;
+    let Ok(skein_proto::Reply::Json(v)) = r else {
+        panic!("not answered: {r:?}");
+    };
+    assert_eq!(v, json!([null, s(&e.root.join("in.txt"))]));
 }
 
 #[tokio::test(flavor = "multi_thread")]
