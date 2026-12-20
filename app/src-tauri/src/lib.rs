@@ -13,6 +13,7 @@ mod daemon_conn;
 mod daemon_proc;
 pub(crate) use skein_daemon::db;
 mod design;
+mod design_forward;
 pub(crate) use skein_daemon::event_sink;
 pub(crate) use skein_daemon::git;
 mod harness_actions_hermes;

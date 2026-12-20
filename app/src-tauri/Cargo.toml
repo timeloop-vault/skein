@@ -48,7 +48,11 @@ parking_lot = "0.12"
 reqwest = { version = "0.13", default-features = false }
 # Already transitive; direct for parsing/redacting the updater proxy (#614).
 url = "2"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time", "sync", "net"] }
+# The design preview tunnel's loopback forwarder (#992). Already in the tree
+# through skein-daemon, at the same version; only what `axum::serve` needs.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio"] }
+uuid = { version = "1", features = ["v4"] }
 skein-daemon = { path = "../../crates/skein-daemon" }
 skein-client = { path = "../../crates/skein-client" }
 skein-git = { path = "../../crates/skein-git" }

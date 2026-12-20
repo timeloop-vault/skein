@@ -8,6 +8,7 @@
 mod auth;
 mod chunking;
 mod client;
+mod client_design;
 mod client_fs;
 mod client_pair;
 mod keepalive;

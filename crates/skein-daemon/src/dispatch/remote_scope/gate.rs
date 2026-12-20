@@ -72,6 +72,13 @@ fn check_paths(db: &Database, root: Option<&Path>, paths: &[Claim]) -> Result<()
             Claim::Scoped(p) => scope.check_scoped(p),
             Claim::Review { cwd, path, exact } => scope.check_review(cwd, path, *exact),
             Claim::Root(p) => scope.check_root(p),
+            Claim::RoomFolder(room_id) => {
+                // Unknown room or no folder: the handler's own error.
+                match db.room_by_id(room_id)?.and_then(|r| r.cwd) {
+                    Some(cwd) if !cwd.is_empty() => scope.check_scoped(&cwd),
+                    _ => continue,
+                }
+            }
             Claim::Id(_) => continue,
         }?;
     }

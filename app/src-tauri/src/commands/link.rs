@@ -24,7 +24,14 @@ use crate::socket_link::page_streams::with_page_gen;
 pub(crate) type Link = Arc<dyn DaemonLink>;
 
 /// The link of the daemon a command was asked to talk to: `daemon: DaemonArg`.
-pub(crate) struct DaemonArg(Link);
+pub(crate) struct DaemonArg(Link, Option<String>);
+
+impl DaemonArg {
+    /// The daemon id the invoke named; none is the local daemon.
+    pub(crate) fn id(&self) -> Option<&str> {
+        self.1.as_deref()
+    }
+}
 
 impl Deref for DaemonArg {
     type Target = Link;
@@ -44,7 +51,8 @@ impl<'de, R: Runtime> CommandArg<'de, R> for DaemonArg {
         // `Option` reads a missing key as none, like any optional argument.
         let id = Option::<String>::deserialize(command)
             .map_err(|e| InvokeError::from(format!("invalid `daemon` argument: {e}")))?;
-        set.link(id.as_deref()).map(Self).map_err(InvokeError::from)
+        let link = set.link(id.as_deref()).map_err(InvokeError::from)?;
+        Ok(Self(link, id))
     }
 }
 

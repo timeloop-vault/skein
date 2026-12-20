@@ -190,35 +190,67 @@ async fn serve_file(
     UrlPath((token, path)): UrlPath<(String, String)>,
     RawQuery(query): RawQuery,
 ) -> Response {
-    let Some(root) = state.root_for(&token) else {
-        return plain(StatusCode::NOT_FOUND);
+    let served = serve_path(&state, &token, &path, query.as_deref()).await;
+    let status = StatusCode::from_u16(served.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+    respond(status, served.content_type, served.body)
+}
+
+/// What the preview answers for one path: the final bytes, after any HTML
+/// rewrite. Shared by the loopback route and `design.fetch` (#992).
+#[derive(Debug, PartialEq, Eq)]
+pub struct Served {
+    pub status: u16,
+    pub content_type: &'static str,
+    pub body: Vec<u8>,
+}
+
+impl Served {
+    fn plain(status: StatusCode) -> Self {
+        Self {
+            status: status.as_u16(),
+            content_type: "text/plain; charset=utf-8",
+            body: Vec::new(),
+        }
+    }
+}
+
+/// Serve `rel` of the room behind `token`; `query` is the raw query string.
+/// No axum in it: every refusal is a plain-text status with an empty body.
+pub async fn serve_path(
+    state: &PreviewState,
+    token: &str,
+    rel: &str,
+    query: Option<&str>,
+) -> Served {
+    let Some(root) = state.root_for(token) else {
+        return Served::plain(StatusCode::NOT_FOUND);
     };
-    let full = match resolve_under(Path::new(&root), &path) {
+    let full = match resolve_under(Path::new(&root), rel) {
         Ok(full) => full,
         Err(refusal) => {
             tracing::debug!(?refusal, "design preview: refused");
-            return plain(StatusCode::NOT_FOUND);
+            return Served::plain(StatusCode::NOT_FOUND);
         }
     };
     let Ok(meta) = tokio::fs::metadata(&full).await else {
-        return plain(StatusCode::NOT_FOUND);
+        return Served::plain(StatusCode::NOT_FOUND);
     };
     if meta.len() > MAX_SERVED {
-        return plain(StatusCode::PAYLOAD_TOO_LARGE);
+        return Served::plain(StatusCode::PAYLOAD_TOO_LARGE);
     }
     let Ok(bytes) = tokio::fs::read(&full).await else {
-        return plain(StatusCode::NOT_FOUND);
+        return Served::plain(StatusCode::NOT_FOUND);
     };
     // Recorded from the raw bytes, before any rewrite: the freshness
     // check recomputes the same digest from the file on disk.
-    if let Some(rel) = state.root_for(&token).and_then(|r| relative_to(&r, &full)) {
-        state.record_served(&token, &rel, super::digest_bytes(&bytes));
+    if let Some(rel) = relative_to(&root, &full) {
+        state.record_served(token, &rel, super::digest_bytes(&bytes));
     }
     let ctype = content_type(&full);
     let body = if ctype.starts_with("text/html") {
         match String::from_utf8(bytes) {
             Ok(src) => {
-                let device = device_shims(query.as_deref().unwrap_or_default());
+                let device = device_shims(query.unwrap_or_default());
                 let mut extras: Vec<(&str, &str)> =
                     device.iter().map(|(a, s)| (*a, s.as_str())).collect();
                 extras.extend([
@@ -235,7 +267,11 @@ async fn serve_file(
     } else {
         bytes
     };
-    respond(StatusCode::OK, ctype, body)
+    Served {
+        status: StatusCode::OK.as_u16(),
+        content_type: ctype,
+        body,
+    }
 }
 
 #[cfg(test)]

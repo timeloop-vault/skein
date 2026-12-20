@@ -221,6 +221,11 @@ impl Supervisor {
         self.0.daemon_id.lock().clone()
     }
 
+    /// Whether this is the local daemon (not a remote host).
+    pub(crate) fn is_local(&self) -> bool {
+        self.0.kind.is_local()
+    }
+
     /// Refuses what only the local daemon allows: starting, stopping or
     /// replacing it.
     ///
@@ -482,7 +487,9 @@ impl Supervisor {
             } else {
                 // A remote daemon is never served the app's window, design
                 // pane or files: each call it makes is refused at once. The
-                // design tunnel (#992) is what will opt a remote in.
+                // design tunnel (#992) is app-to-daemon requests only
+                // (`design.fetch`), so it needs no capability and serves no
+                // client calls.
                 inner.runtime.spawn(refuse_calls(receiver));
             }
         }

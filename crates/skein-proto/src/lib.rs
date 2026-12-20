@@ -7,6 +7,7 @@
 //! storage) stays in `skein-daemon`, which re-exports these at their
 //! original paths. The types are versioned as a set by [`PROTO_VERSION`].
 
+pub mod design_fetch;
 pub mod devices;
 pub mod events;
 pub mod harness_kind;
@@ -45,5 +46,6 @@ pub use wire::{Endpoint, FrameHeader, FrameKind, RemoteEndpoint, WireError};
 /// `run_shell` field (#970). 13 since #976: `HelloReply::Ok` `daemonId` and `hostName`,
 /// and the same two on `DaemonStatus`. 14 since #977: the `devices` request group
 /// (`openPairing`, `list`, `revoke`) and its reply types. 15 since #991: the
-/// `fs` requests resolvePaths and pathInRoom.
-pub const PROTO_VERSION: u32 = 15;
+/// `fs` requests resolvePaths and pathInRoom. 16 since #992: the `design`
+/// request `fetch` and its `Reply::Bytes` layout (`design_fetch`).
+pub const PROTO_VERSION: u32 = 16;

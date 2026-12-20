@@ -27,7 +27,7 @@ use parking_lot::Mutex;
 
 use crate::db::Database;
 
-pub use serve::{MAX_SERVED, resolve_under, serve};
+pub use serve::{MAX_SERVED, Served, resolve_under, serve, serve_path};
 
 pub struct PreviewState {
     db: Arc<Database>,

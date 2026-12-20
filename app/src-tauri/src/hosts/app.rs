@@ -10,6 +10,7 @@ use super::keychain::OsKeychain;
 use super::model::HostEntry;
 use super::service::{Connections, HostService, Pairer};
 use crate::daemon_conn::{Config, DaemonSet, DaemonState, Seams, Supervisor};
+use crate::design_forward::DesignForward;
 use crate::socket_calls::SocketAgentCalls;
 use crate::socket_link::page_streams::PageStreams;
 
@@ -39,6 +40,8 @@ pub(crate) struct AppConnections {
     runtime: tokio::runtime::Handle,
     seams: Seams,
     page_streams: Arc<PageStreams>,
+    /// A removed host's design preview tokens stop working (#992).
+    forward: Arc<DesignForward>,
 }
 
 impl Connections for AppConnections {
@@ -79,6 +82,7 @@ impl Connections for AppConnections {
     }
 
     fn remove(&self, daemon_id: &str) -> bool {
+        self.forward.forget_daemon(daemon_id);
         self.set.remove_remote(daemon_id)
     }
 
@@ -113,6 +117,7 @@ pub(crate) fn init(app: &tauri::App) -> Result<(), Box<dyn std::error::Error>> {
             app.state::<SocketAgentCalls>().inner().clone(),
         ),
         page_streams: Arc::clone(app.state::<Arc<PageStreams>>().inner()),
+        forward: Arc::clone(app.state::<Arc<DesignForward>>().inner()),
     };
     let keychain = OsKeychain::new(app.config().identifier.clone());
     let changed: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {

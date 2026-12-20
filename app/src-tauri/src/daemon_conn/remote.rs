@@ -122,7 +122,8 @@ pub(super) type IdentifiedHook = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// The hello to a remote daemon: no capabilities, so skeind never routes a
 /// design, capture or unsaved-files call to this app. (The design tunnel,
-/// #992, is what will opt a remote in.)
+/// #992, is app-to-daemon requests only (`design.fetch`), so it needs no
+/// capability; a remote daemon is still served no client calls.)
 pub(super) fn remote_hello() -> Hello {
     Hello::new(ClientKind::App, vec![])
 }

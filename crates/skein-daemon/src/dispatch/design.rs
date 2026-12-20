@@ -30,6 +30,12 @@ pub(super) async fn dispatch(
             let db = d.db.clone();
             json(&blocking(move || list_entries_for_room(&db, &room_id)).await?)
         }
+        DesignRequest::Fetch {
+            room_id,
+            path,
+            query,
+            offset,
+        } => super::design_fetch::fetch(d, &room_id, &path, query.as_deref(), offset).await,
         DesignRequest::WatchStart { .. } => unreachable!("handled above"),
     }
 }
@@ -63,7 +69,8 @@ fn watch_start(
 /// has to decide.
 pub(super) fn yields(request: &DesignRequest) -> bool {
     match request {
-        DesignRequest::ListEntries { .. } => true,
+        // Reads the file.
+        DesignRequest::ListEntries { .. } | DesignRequest::Fetch { .. } => true,
         DesignRequest::PreviewBase { .. } | DesignRequest::WatchStart { .. } => false,
     }
 }

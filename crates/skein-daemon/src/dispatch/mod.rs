@@ -49,6 +49,7 @@ mod context;
 mod daemon;
 mod delivery;
 mod design;
+mod design_fetch;
 mod devices;
 mod fs;
 mod git;
@@ -75,6 +76,8 @@ mod workspaces;
 mod agent_log_todos_tests;
 #[cfg(test)]
 mod daemon_tests;
+#[cfg(test)]
+mod design_fetch_tests;
 #[cfg(test)]
 mod design_tests;
 #[cfg(test)]
