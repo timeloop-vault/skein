@@ -4,8 +4,8 @@
 // (`.sk-boot-error*` in boot.css).
 
 import { invoke } from "@tauri-apps/api/core";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useEffect, useState } from "react";
+import { useRoomFolderPick } from "./hostFolder/useRoomFolderPick.tsx";
 import { type RepoRootInfo, recoveryOptions } from "./missingFolder.ts";
 import type { Room } from "./types.ts";
 import "./boot.css";
@@ -65,15 +65,7 @@ export const MissingFolderCard = ({
 		if (!result.ok) setError(result.error);
 	};
 
-	const pick = async () => {
-		const picked = await openDialog({
-			directory: true,
-			multiple: false,
-			title: "Pick a folder for this room",
-			...(room.cwd ? { defaultPath: room.cwd } : {}),
-		});
-		if (typeof picked === "string") onPickFolder(picked);
-	};
+	const { pick, picker } = useRoomFolderPick(room, onPickFolder);
 
 	return (
 		<div className="sk-boot-error">
@@ -108,6 +100,7 @@ export const MissingFolderCard = ({
 					</button>
 				</div>
 			</div>
+			{picker}
 		</div>
 	);
 };

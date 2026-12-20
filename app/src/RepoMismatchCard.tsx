@@ -3,7 +3,7 @@
 // nothing mounts under it, so no harness resumes into the wrong repo.
 // Same card look as MissingFolderCard (`.sk-boot-error*`).
 
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { useRoomFolderPick } from "./hostFolder/useRoomFolderPick.tsx";
 import type { Room } from "./types.ts";
 import "./boot.css";
 
@@ -26,15 +26,7 @@ export const RepoMismatchCard = ({
 	const identity = room.repoIdentity;
 	const shas = (identity?.rootCommits ?? []).map((c) => c.slice(0, 7));
 
-	const pick = async () => {
-		const picked = await openDialog({
-			directory: true,
-			multiple: false,
-			title: "Pick a folder for this room",
-			...(room.cwd ? { defaultPath: room.cwd } : {}),
-		});
-		if (typeof picked === "string") onRepoint(picked);
-	};
+	const { pick, picker } = useRoomFolderPick(room, onRepoint);
 
 	return (
 		<div className="sk-boot-error">
@@ -65,6 +57,7 @@ export const RepoMismatchCard = ({
 					</button>
 				</div>
 			</div>
+			{picker}
 		</div>
 	);
 };

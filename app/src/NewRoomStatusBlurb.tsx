@@ -27,5 +27,11 @@ export const folderStatusBlurb = (repoStatus: RepoStatus, resolvedFromWorktree: 
 			);
 		case "missing":
 			return <span style={{ color: "var(--err)" }}>folder not found — pick another.</span>;
+		case "refused":
+			return (
+				<span style={{ color: "var(--err)" }}>
+					outside this host's workspace root — pick another.
+				</span>
+			);
 	}
 };

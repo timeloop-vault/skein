@@ -1,5 +1,6 @@
 import type { CreationOutcome } from "./creationOutcome.ts";
 import type { CreateRoomArgs } from "./NewRoomDialogTypes.ts";
+import { pathScopeWording } from "./newRoomHosts/hostChoice.ts";
 import type { CreateRoomOutcome, CreateRoomRemember } from "./worktreeRoom.ts";
 
 // The New Room dialog's submit flow (#730), split out of `useNewRoomForm.tsx`
@@ -33,14 +34,14 @@ export const submitNewRoom = async ({
 	try {
 		const outcome = await prepare();
 		if (!outcome.ok) {
-			setError(outcome.error);
+			setError(pathScopeWording(outcome.error));
 			setBusy(false);
 			return;
 		}
 		const created = await commit(outcome.args);
 		if (!created.ok) {
 			// #730: nothing was created; the dialog stays open, input intact.
-			setError(created.error);
+			setError(pathScopeWording(created.error));
 			setBusy(false);
 			return;
 		}
@@ -51,7 +52,7 @@ export const submitNewRoom = async ({
 		remember(kept.baseBranch, kept.branchTemplate);
 	} catch (err: unknown) {
 		const msg = err instanceof Error ? err.message : String(err);
-		setError(msg);
+		setError(pathScopeWording(msg));
 		setBusy(false);
 	}
 };

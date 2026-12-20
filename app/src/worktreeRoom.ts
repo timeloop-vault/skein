@@ -6,6 +6,7 @@ import {
 	templateFromBranch,
 	worktreeLeaf,
 } from "./branchName.ts";
+import type { DaemonId } from "./daemonKeys.ts";
 import type { CreateRoomArgs, FolderInfoDto } from "./NewRoomDialogTypes.ts";
 import type { HarnessKind } from "./types.ts";
 
@@ -16,7 +17,7 @@ import type { HarnessKind } from "./types.ts";
 // two copies that can drift.
 
 /** The git-backed operations this needs, injected so tests don't spawn a
- *  real `invoke`. `defaultWorktreeGit` below is the real implementation,
+ *  real `invoke`. `worktreeGitFor` below is the real implementation,
  *  wired to the exact Tauri commands / arg keys the dialog used inline. */
 export interface WorktreeGit {
 	inspectFolder(path: string): Promise<FolderInfoDto>;
@@ -29,17 +30,23 @@ export interface WorktreeGit {
 	}): Promise<{ name: string; path: string }>;
 }
 
-export const defaultWorktreeGit: WorktreeGit = {
-	inspectFolder: (path) => invoke<FolderInfoDto>("git_inspect_folder", { path }),
-	proposeWorktreePath: (repoPath, leaf) =>
-		invoke<string>("git_propose_worktree_path", { repoPath, taskSlug: leaf }),
-	addWorktree: ({ repoPath, branch, baseBranch, worktreePath }) =>
-		invoke<{ name: string; path: string }>("git_add_worktree", {
-			repoPath,
-			branch,
-			baseBranch,
-			worktreePath,
-		}),
+/** The real implementation for one daemon (#990): every call names it, so a
+ *  remote target never reads or writes the local disk. No daemon = local. */
+export const worktreeGitFor = (daemon?: DaemonId | null): WorktreeGit => {
+	const to = daemon ? { daemon } : {};
+	return {
+		inspectFolder: (path) => invoke<FolderInfoDto>("git_inspect_folder", { path, ...to }),
+		proposeWorktreePath: (repoPath, leaf) =>
+			invoke<string>("git_propose_worktree_path", { repoPath, taskSlug: leaf, ...to }),
+		addWorktree: ({ repoPath, branch, baseBranch, worktreePath }) =>
+			invoke<{ name: string; path: string }>("git_add_worktree", {
+				repoPath,
+				branch,
+				baseBranch,
+				worktreePath,
+				...to,
+			}),
+	};
 };
 
 export interface CreateRoomSpec {
@@ -101,7 +108,7 @@ export type CreateRoomOutcome =
  */
 export async function createRoomArgs(
 	spec: CreateRoomSpec,
-	git: WorktreeGit = defaultWorktreeGit,
+	git: WorktreeGit = worktreeGitFor(),
 ): Promise<CreateRoomOutcome> {
 	const task = spec.task.trim();
 	if (!task) return { ok: false, error: "task can't be empty" };

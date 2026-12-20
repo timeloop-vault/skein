@@ -17,9 +17,9 @@ export function buildOverlayProps(
 		Overlays,
 		| "showNewRoom"
 		| "newRoomSeed"
+		| "newRoomDaemon"
 		| "defaultAgents"
 		| "branchTemplate"
-		| "recentRoomFolders"
 		| "rememberRoomFolder"
 		| "setShowNewRoom"
 		| "archivedRooms"
@@ -39,10 +39,11 @@ export function buildOverlayProps(
 		...rest,
 		showNewRoom: nav.showNewRoom,
 		newRoomSeed: nav.newRoomSeed,
+		// #990: the form's starting target, decided when the dialog was opened.
+		newRoomDaemon: nav.newRoomSeed.daemon,
 		defaultAgents: settings.defaultAgents,
 		newRoomMemory: nav.newRoomMemory,
 		branchTemplate: settings.branchTemplate,
-		recentRoomFolders: nav.recentRoomFolders,
 		rememberRoomFolder: nav.rememberRoomFolder,
 		setShowNewRoom: nav.setShowNewRoom,
 		archivedRooms: store.archivedRooms,

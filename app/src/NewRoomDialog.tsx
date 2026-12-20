@@ -1,9 +1,11 @@
 import type { CreationOutcome } from "./creationOutcome.ts";
+import type { DaemonId } from "./daemonKeys.ts";
 import { HermesConsentDialog } from "./HermesConsentDialog.tsx";
 import { BranchSection } from "./NewRoomBranchSection.tsx";
 import type { CreateRoomArgs } from "./NewRoomDialogTypes.ts";
 import { HarnessSection } from "./NewRoomHarnessSection.tsx";
-import type { DefaultAgents, FolderDefaults, NewRoomMemory, RecentFolder } from "./prefs.ts";
+import { NewRoomHostField } from "./newRoomHosts/NewRoomHostField.tsx";
+import type { DefaultAgents, FolderDefaults, NewRoomMemory } from "./prefs.ts";
 import { useFocusRestore } from "./useFocusRestore.ts";
 import { useNewRoomForm } from "./useNewRoomForm.tsx";
 import "./modal.css";
@@ -26,11 +28,11 @@ export type { CreateRoomArgs, FolderInfoDto } from "./NewRoomDialogTypes.ts";
 export const NewRoomDialog = ({
 	defaultCwd,
 	initialCwd,
+	initialDaemon,
 	initialDefaults,
 	defaultAgents,
 	memory,
 	appBranchTemplate,
-	recent,
 	onRemember,
 	onCommit,
 	onCancel,
@@ -38,6 +40,8 @@ export const NewRoomDialog = ({
 	defaultCwd: string;
 	/** Folder to open with — the active room's, or the last one used (#226). */
 	initialCwd: string;
+	/** The daemon the form starts on (#990); `null` = the local id is not known yet. */
+	initialDaemon: DaemonId | null;
 	/** Per-folder defaults for `initialCwd`, when we have seen it before. */
 	initialDefaults: FolderDefaults | undefined;
 	/** Settings' per-kind default agents (#248). A folder's own memory
@@ -50,10 +54,13 @@ export const NewRoomDialog = ({
 	/** Settings' app-wide branch template (#227). A folder's own
 	 *  remembered template still wins — see `branchTemplateFor`. */
 	appBranchTemplate: string;
-	/** Known folders, MRU-first, for the Folder dropdown (#233). */
-	recent: RecentFolder[];
-	/** Called with the folder and its defaults after a room is created. */
-	onRemember: (folder: string, defaults: Omit<FolderDefaults, "lastUsed">) => void;
+	/** Called with the folder, its defaults and the daemon the room went to
+	 *  (#990) after a room is created. */
+	onRemember: (
+		folder: string,
+		defaults: Omit<FolderDefaults, "lastUsed">,
+		daemon: DaemonId | null,
+	) => void;
 	onCommit: (args: CreateRoomArgs) => Promise<CreationOutcome>;
 	onCancel: () => void;
 }) => {
@@ -61,6 +68,8 @@ export const NewRoomDialog = ({
 	const {
 		cwd,
 		setCwd,
+		target,
+		host,
 		task,
 		setTask,
 		harness,
@@ -79,6 +88,7 @@ export const NewRoomDialog = ({
 		setBaseBranch,
 		repoStatus,
 		setResolvedFromWorktree,
+		recent,
 		showRecent,
 		setShowRecent,
 		recentRef,
@@ -100,6 +110,7 @@ export const NewRoomDialog = ({
 	} = useNewRoomForm({
 		defaultCwd,
 		initialCwd,
+		initialDaemon,
 		initialDefaults,
 		defaultAgents,
 		memory,
@@ -116,6 +127,15 @@ export const NewRoomDialog = ({
 					<div className="sub">A room is a folder + task. You can add more harnesses inside.</div>
 				</div>
 				<div className="sk-modal-body">
+					{host.showField && (
+						<NewRoomHostField
+							options={host.options}
+							target={target}
+							problem={host.problem}
+							onPick={host.pickHost}
+						/>
+					)}
+
 					<div className="sk-field">
 						<label htmlFor="sk-task">Task</label>
 						<input
@@ -268,6 +288,7 @@ export const NewRoomDialog = ({
 					</button>
 				</div>
 			</div>
+			{host.picker && <div onClick={(e) => e.stopPropagation()}>{host.picker}</div>}
 			{consent && (
 				<HermesConsentDialog
 					profile={hermesProfile}

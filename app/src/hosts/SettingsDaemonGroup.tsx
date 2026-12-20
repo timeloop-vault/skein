@@ -19,6 +19,7 @@ import { SettingsHostSelect } from "./SettingsHostSelect.tsx";
 import { SettingsDaemonContext } from "./settingsDaemon.ts";
 import { effectiveTarget, showHostSelect, targetName } from "./settingsTarget.ts";
 import type { HostView } from "./types.ts";
+import { useHostWorkspaceRoot } from "./useHostWorkspaceRoot.ts";
 import { useRemoteSettings } from "./useRemoteSettings.ts";
 import "./SettingsHosts.css";
 import "./SettingsHostSelect.css";
@@ -65,6 +66,7 @@ export const SettingsDaemonGroup = ({
 	// Host ids are the daemons' UUIDs, as the hosts store got them from the shell.
 	const daemon = target === null ? null : (target as DaemonId);
 	const remote = useRemoteSettings(daemon);
+	const hostRoot = useHostWorkspaceRoot(daemon);
 
 	const withSelect = showHostSelect(hosts);
 
@@ -96,7 +98,10 @@ export const SettingsDaemonGroup = ({
 					defaultAgents={remote.defaultAgents}
 					onDefaultAgent={remote.setDefaultAgent}
 					// The local active room's folder means nothing on another machine.
-					agentCwd=""
+					agentCwd={hostRoot.kind === "root" ? hostRoot.root : ""}
+					{...(hostRoot.kind === "none"
+						? { noFolderNote: "no workspace root on this host, so its agents cannot be listed." }
+						: {})}
 					envBanner={envBanner}
 					onEnvDirtyChange={reportDirty}
 				/>
@@ -138,9 +143,11 @@ const Panels = ({
 	defaultAgents,
 	onDefaultAgent,
 	agentCwd,
+	noFolderNote,
 	envBanner,
 	onEnvDirtyChange,
 }: {
+	noFolderNote?: string;
 	daemon?: DaemonId;
 	spawnSettings: SpawnSettings | null;
 	degraded: string | null;
@@ -158,6 +165,7 @@ const Panels = ({
 			onDefaultAgent={onDefaultAgent}
 			agentCwd={agentCwd}
 			{...(daemon ? { daemon } : {})}
+			{...(noFolderNote ? { noFolderNote } : {})}
 			spawnSettings={spawnSettings}
 			onSpawnSettings={onSave}
 		/>

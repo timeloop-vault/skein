@@ -111,6 +111,10 @@ export interface NewRoomMemory {
 	/** Last folder successfully submitted, or null on a fresh install. */
 	last: string | null;
 	folders: Record<string, FolderDefaults>;
+	/** #990: remembered choices of each REMOTE daemon, by daemon id. The
+	 *  top-level fields stay the local daemon's, so old values need no
+	 *  migration. Read and written only through `newRoomHosts/scopedMemory`. */
+	hosts?: Record<string, { last: string | null; folders: Record<string, FolderDefaults> }>;
 }
 
 export const EMPTY_NEW_ROOM_MEMORY: NewRoomMemory = { last: null, folders: {} };

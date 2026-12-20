@@ -144,6 +144,8 @@ pub fn run() {
             commands::rooms::rooms_confirm_same_repo,
             commands::todos::db_load_global_todos,
             commands::todos::db_save_global_todos,
+            commands::workspaces::workspaces_list,
+            commands::workspaces::workspaces_browse,
             commands::git::git_is_repo,
             commands::git::git_inspect_folder,
             commands::git::git_repo_identity,

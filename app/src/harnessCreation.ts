@@ -26,6 +26,29 @@ export interface CreateRoomResult {
 	sessionId: string | null;
 }
 
+/** What `createRoom` reports for a room it just created. `repo` is the
+ *  folder name only for a git-backed room (it has a branch). */
+export function roomCreated(
+	r: Pick<CreateRoomResult, "roomId" | "cwd" | "harnessId" | "kind"> & {
+		folderName: string;
+		branch: string | undefined;
+		agentName: string | undefined;
+		sessionId: string | undefined;
+	},
+): CreateRoomResult {
+	return {
+		roomId: r.roomId,
+		name: r.folderName,
+		cwd: r.cwd,
+		repo: r.branch ? r.folderName : null,
+		branch: r.branch ?? null,
+		harnessId: r.harnessId,
+		kind: r.kind,
+		agent: r.agentName ?? null,
+		sessionId: r.sessionId ?? null,
+	};
+}
+
 // #411: what `createHarnessInRoom` hands back
 // (the `open_harness` verb runs in the daemon since #734) — everything the caller can't otherwise
 // reconstruct from the request it sent (the resolved `agent` and the

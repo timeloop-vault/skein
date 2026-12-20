@@ -18,13 +18,8 @@
 
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useRef } from "react";
-import {
-	ArgvPrepareError,
-	prepareOrThrow,
-	reportActionFailure,
-	reportArgvFailure,
-	reportRoomCommandFailure,
-} from "./argvFailure.ts";
+import { prepareOrThrow, reportActionFailure } from "./argvFailure.ts";
+import { reportUserCreationFailure } from "./creationFailure.ts";
 import { type CreationOutcome, runUserCreation } from "./creationOutcome.ts";
 import {
 	daemonOfRoom,
@@ -45,6 +40,7 @@ import {
 	harnessDisplayName,
 	newId,
 	resolveAgentName,
+	roomCreated,
 } from "./harnessCreation.ts";
 import { requestAddHarness } from "./harnessLifecycleCommands.ts";
 import type { HostPresenceOf } from "./hosts/offlineRoom.ts";
@@ -85,17 +81,9 @@ export function useHarnessCreation(
 	const creatingByKindRef = useRef(new Map<string, Promise<HarnessKey | undefined>>());
 
 	// A rejected daemon argv call on a user-driven creation: a toast, and
-	// nothing was created (the throw comes before any state change). Agent
-	// callers use the throwing versions and answer their request with it.
-	const reportCreationFailure = (action: string, err: unknown, room?: RoomKey) => {
-		const owner = roomsRef.current.find((r) => r.key === (room ?? activeRoomIdRef.current));
-		if (!(err instanceof ArgvPrepareError)) {
-			console.warn("[skein] add harness refused:", err);
-			reportRoomCommandFailure(action, err, owner);
-			return;
-		}
-		reportArgvFailure(action, err, owner);
-	};
+	// nothing was created. See creationFailure.ts.
+	const reportCreationFailure = (action: string, err: unknown, room?: RoomKey) =>
+		reportUserCreationFailure(roomsRef.current, room ?? activeRoomIdRef.current, action, err);
 
 	// All session ids any harness has already captured. captureOpencode
 	// excludes these so a fresh capture can't claim someone else's id
@@ -295,17 +283,21 @@ export function useHarnessCreation(
 		branch,
 		repoRoot,
 		fromLocalFolder,
+		daemon: chosen,
 	}: CreateRoomArgs): Promise<CreateRoomResult> => {
 		const sid = newId("s");
 		const hid = newId("h");
-		// #986: the target daemon is the active room's, else the local one;
-		// #991: a folder opened from outside is always the local daemon's.
-		const daemon = createTargetDaemon(
-			activeRoomIdRef.current,
-			localDaemonId(),
-			fromLocalFolder === true,
-			hostPresenceOf,
-		);
+		// The form's own target (#990) when it names one; otherwise #986: the
+		// active room's daemon, else the local one; #991: a folder opened
+		// from outside is always the local daemon's.
+		const daemon =
+			chosen ??
+			createTargetDaemon(
+				activeRoomIdRef.current,
+				localDaemonId(),
+				fromLocalFolder === true,
+				hostPresenceOf,
+			);
 		// Display name from the trailing path component — `D:\code\skein`
 		// → `skein`. Cosmetic; the actual cwd is what spawns use. #241:
 		// also the room's initial `name` (no "local · " prefix) — the user
@@ -365,20 +357,19 @@ export function useHarnessCreation(
 				setHarnessSessionId(roomKey(daemon, sid), harnessKey(daemon, hid), captured);
 			});
 		}
-		return {
+		// Claude's session id is pre-allocated above and settled by
+		// construction; opencode's isn't captured until the async poll/SSE
+		// race above resolves, well after this function returns.
+		return roomCreated({
 			roomId: sid,
-			name: folderName,
+			folderName,
 			cwd,
-			repo: branch ? folderName : null,
-			branch: branch ?? null,
+			branch,
 			harnessId: hid,
 			kind: harness,
-			agent: agentName ?? null,
-			// Claude's is pre-allocated above and settled by construction;
-			// opencode's isn't captured until the async poll/SSE race above
-			// resolves, well after this function returns.
-			sessionId: sessionId ?? null,
-		};
+			agentName,
+			sessionId,
+		});
 	};
 
 	// The New Room dialog awaits the outcome to clear its busy flag.
