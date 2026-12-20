@@ -1017,7 +1017,9 @@ Only the local daemon is configured, so every key still names it.
   `rooms_flush`, global todos, CLI versions) and the New-room dialog's
   folder checks still go to the local daemon. A new room is created on
   `createTargetDaemon` (`roomCreateTarget.ts`): the active room's daemon,
-  else the local one, until the host picker (#990).
+  else the local one. Since #990 the New room form picks its own target
+  (see "Slice 15 as built (#990)"), and its probes and the worktree write
+  follow it.
 - The strip: the group key is `<daemon>/<normalized repoRoot>`
   (`roomSegments.ts`), and `roomDrop.ts` refuses a drop across daemons.
 - Notifications: toast and OS notification targets carry the daemon
@@ -1043,7 +1045,7 @@ not known at boot the migration is skipped and the next boot catches up.
 
 **Left for later.** Global todos store bare ids with no daemon. Hosts and
 pairing are #987 (built, see "Slice 12 as built (#987)"), the strip grouped by host #988, the host picker and
-folder browser #990, the preview tunnel #992.
+folder browser #990 (built, see "Slice 15 as built (#990)"), the preview tunnel #992.
 
 ```mermaid
 flowchart LR
@@ -3742,8 +3744,163 @@ reached by a test; only the pure rules they call are.
 ### Left for later
 
 - The strip grouped by host, the host badge and the devices UI (#988).
-- The host picker for New room and the folder browser (#990).
+- Done in #990: the New room host picker and the folder browser. See
+  "Slice 15 as built (#990)".
 - Remote gating of client-local path features (#991).
+- The design preview tunnel (#992).
+
+## Slice 15 as built (#990)
+
+New room can now target a paired host, and a room on a host can pick its
+folder in the app. `PROTO_VERSION` is still 15: the daemon's `workspaces`
+requests (#981) were enough, and the daemon did not change. The shell gained
+two forwarders. Everything else is the webview. Before this slice every New
+room probe and the worktree write went to the local daemon, and only the
+create itself followed `createTargetDaemon`.
+
+### Where it lives
+
+Shell: `app/src-tauri/src/commands/workspaces.rs` has `workspaces_list`
+and `workspaces_browse`, both taking `daemon` (`DaemonArg`) and forwarding
+`WorkspacesRequest::List` and `Browse {path}`.
+
+Webview:
+
+- `hosts/workspaces.ts`: the two invoke wrappers (`listWorkspaces`,
+  `browseWorkspace`), the DTO mirrors, `browseRefusal` (wording for the
+  daemon's bare refusal codes) and `parentWithinRoot`.
+- `hosts/useHostWorkspaceRoot.ts`: a host's root as `na`, `loading`, `root`,
+  `none` or `error`, for Settings.
+- `newRoomHosts/` (New room, mostly pure): `hostOptions.ts`
+  (`buildHostOptions`, `showHostPicker`), `useHostOptions.ts` (the host list
+  and presence, then `workspaces_list` for each live enabled host),
+  `hostChoice.ts` (`startingFolder`, `worktreeRootProblem`, `targetProblem`,
+  `pathScopeWording`), `hostPaths.ts` (`isUnderRoot`), `scopedMemory.ts` and
+  `useScopedMemory.ts` (per-daemon remembered choices), `useNewRoomHost.tsx`
+  and `NewRoomHostField.tsx` (the field).
+- `hostFolder/`: `HostFolderPicker.tsx` with `WorkspacesView.tsx`,
+  `BrowseView.tsx` and `hostFolderModel.ts` (the reducer), and
+  `useRoomFolderPick.tsx`, which `MissingFolderCard` and `RepoMismatchCard`
+  call.
+- `useNewRoomTarget.ts` (the form's target daemon), `useFolderInspect.ts`
+  (the folder check, split out of `useNewRoomForm.tsx`), `useRecentMenu.ts`
+  and `creationFailure.ts` (also split-outs for the size limit).
+- Changed: `roomCreateTarget.ts` (`initialNewRoomTarget`),
+  `worktreeRoom.ts` (`worktreeGitFor(daemon)` replaces
+  `defaultWorktreeGit`), `useWorktreeProbe.ts`, `harnessCreation.ts`
+  (`roomCreated`), `useHarnessCreation.ts` (`CreateRoomArgs.daemon` wins over
+  `createTargetDaemon`), `prefs.ts` (`NewRoomMemory.hosts`),
+  `hosts/SettingsDaemonGroup.tsx` and `SettingsAgents.tsx`.
+
+### The flow
+
+Figure 8 renders this section for a remote target; the text is
+authoritative. It is not normative.
+
+```mermaid
+sequenceDiagram
+    participant U as User
+    participant W as Webview
+    participant H as Chosen host daemon
+    Note over W: The local daemon is not involved
+    U->>W: pick a host
+    W->>H: workspaces.list
+    H-->>W: root and checkouts
+    U->>W: pick a folder
+    W->>H: workspaces.browse
+    H-->>W: sub-folders
+    W->>H: git_inspect_folder
+    W->>H: list_harness_agents
+    W->>H: git_propose_worktree_path
+    W->>H: git_add_worktree
+    W->>H: rooms_execute CreateRoom
+    H-->>W: rooms-changed event
+```
+
+1. The picker is shown only when there is a host besides this computer.
+   Its options are built by `buildHostOptions`: "This computer" first, then
+   each enabled paired host. A host that is not connected, has no workspace
+   root (the D18 wording, "no workspace root on this host"), is still being
+   asked, or whose `workspaces_list` failed is listed but disabled, with the
+   reason in the option text.
+2. The form owns the target (`useNewRoomTarget`). Its start value is
+   `initialNewRoomTarget`, the rule of `createTargetDaemon` that returns
+   `null` instead of throwing when the local id is not known yet. A folder
+   opened from outside still targets the local daemon (#991).
+3. The starting folder is set by `startingFolder`. For a remote host it is
+   that host's remembered last folder when it lies under the root, else the
+   root. A path from one host is never carried to another. For the local
+   daemon it is the remembered folder, else the default as before.
+4. Browse: for a remote target it opens `HostFolderPicker`, the host's
+   checkouts first and Browse second, never above the root. The local target
+   keeps the native dialog (D14). The same picker serves `MissingFolderCard`
+   and `RepoMismatchCard` for a remote room, through `useRoomFolderPick`.
+5. Every probe (`git_inspect_folder`, `list_harness_agents`,
+   `git_propose_worktree_path`), the one write (`git_add_worktree`, built by
+   `worktreeGitFor(daemon)`) and the create (`CreateRoomArgs.daemon`) carry
+   the target. A probe result for an earlier target is dropped like one for an
+   earlier folder.
+
+### The worktree path and the root
+
+The proposed worktree path must lie under the host's workspace root.
+`worktreeRootProblem` checks it in the webview, lexically (`isUnderRoot`: `/`
+and `\` alike, trailing separators ignored, case-sensitive, no disk), and
+shows an early notice. The daemon's remote path rules (#982) remain the
+enforcement. Consequence: the proposal is `<repo>-wt/<slug>`, a sibling of the
+checkout. For a checkout at `<root>/repo` that is `<root>/repo-wt/<slug>`,
+inside the root, and fine. The proposal falls outside the root only when the
+workspace root itself is the checkout (the sibling is then beside the root);
+worktree mode is then refused and the user must use the current branch. A daemon refusal for scope (`no_workspace_root`,
+`outside_workspace_root`, `outside_remote_scope`) is shown in plain words by
+`pathScopeWording`.
+
+### Remembered choices
+
+`NewRoomMemory` in the `newRoomMemory` pref keeps its top-level `last` and
+`folders` for the local daemon, so nothing is migrated. A remote daemon's
+choices are in `NewRoomMemory.hosts`, by daemon id. Reads and writes go through
+`scopedMemory.ts` only, so a create folds into one daemon's entry and leaves
+the others as they were.
+
+### Settings
+
+With a remote host selected, the Default agents panel asks
+`list_harness_agents` about that host's workspace root
+(`useHostWorkspaceRoot`), instead of the empty folder it used before. A host
+with no root keeps the short list and the panel says why. #987 deferred this.
+
+### Differences from the sections above
+
+- "Workspaces and the folder browser" says `default_cwd` for a remote host is
+  the workspace root. As built the daemon's `default_cwd` request is
+  unchanged and still returns the home directory. The webview applies the rule
+  itself, from the `root` of `workspaces.list` (`startingFolder`).
+- The same section says the proposed worktree path must fall under the root.
+  As built that is a lexical check in the webview, as an early notice; the
+  daemon's #982 rules still decide.
+- Slice 15 in "Slices" lists the probes and the write to the chosen daemon.
+  The create, the agent probe and the repo checks follow the form's target
+  too, through the one value in `useNewRoomTarget`.
+- The host picker reads the host list and presence from the app's host
+  store (#989), and asks `workspaces_list` once per host that becomes live.
+
+### Known limits
+
+- A workspace root that is itself the checkout cannot use worktree mode (see
+  above).
+- The worktree-folder-exists check cannot run for a proposal outside the root:
+  the host refuses the inspect (`outside_remote_scope`). The proposal is kept
+  so the root check still shows its message, and "exists" reads as unknown.
+- The root check is on strings. It does not resolve symlinks or case on the
+  host.
+- The picker does not offer a host that is not connected; there is no
+  waiting for it.
+
+### Left for later
+
+- The strip grouped by host, the host badge and the devices list and revoke
+  UI (#988).
 - The design preview tunnel (#992).
 
 ## Slice 16 as built (#991)
@@ -3955,7 +4112,6 @@ refused by the slice 7 gate with the codes in that section.
 
 - Upload on file drop (backlog, slice 20).
 - The design preview tunnel (#992).
-- The New room host picker and folder browser (#990).
 - One resolve path through the daemon for every room, with local rooms
   keeping links outside the room and the OS opener (#1016).
 

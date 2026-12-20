@@ -24,6 +24,19 @@ const setup = (over: {
 	return deps;
 };
 
+describe("submitNewRoom wording", () => {
+	it("words a refusal code from commit and prepare plainly", async () => {
+		const d = setup({ commit: async () => ({ ok: false, error: "outside_remote_scope" }) });
+		await submitNewRoom(d);
+		expect(d.setError).toHaveBeenLastCalledWith(
+			"That folder is outside this host's workspace root.",
+		);
+		const e = setup({ prepare: async () => ({ ok: false, error: "some other error" }) });
+		await submitNewRoom(e);
+		expect(e.setError).toHaveBeenLastCalledWith("some other error");
+	});
+});
+
 describe("submitNewRoom", () => {
 	it("remembers the folder on success and leaves no error", async () => {
 		const d = setup({});

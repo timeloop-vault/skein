@@ -63,3 +63,4 @@ pub(crate) mod rooms;
 pub(crate) mod spawn_env;
 pub(crate) mod structured;
 pub(crate) mod todos;
+pub(crate) mod workspaces;

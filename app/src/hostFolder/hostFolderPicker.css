@@ -1,0 +1,105 @@
+/* Remote folder picker (#990): rides the shared .sk-modal shell. */
+.sk-hostfolder-tabs {
+	display: flex;
+	gap: 4px;
+	padding: 0 20px;
+	border-bottom: 1px solid var(--line);
+}
+.sk-hostfolder-tab {
+	background: transparent;
+	border: 0;
+	border-bottom: 2px solid transparent;
+	padding: 8px 10px;
+	color: var(--fg-2);
+	font: inherit;
+	font-size: calc(var(--cfs) * 0.9167);
+	cursor: pointer;
+}
+.sk-hostfolder-tab.active {
+	color: var(--fg-0);
+	border-bottom-color: var(--accent);
+}
+.sk-hostfolder-tab:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+.sk-hostfolder-body {
+	gap: 6px;
+	max-height: 50vh;
+	overflow-y: auto;
+	scrollbar-width: thin;
+	scrollbar-color: var(--bg-3) transparent;
+}
+.sk-hostfolder-list {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+.sk-hostfolder-row {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+	flex-shrink: 0;
+	text-align: left;
+	background: var(--bg-2);
+	border: 1px solid var(--line);
+	border-radius: 5px;
+	padding: 7px 10px;
+	color: var(--fg-0);
+	font: inherit;
+	cursor: pointer;
+}
+.sk-hostfolder-row:hover,
+.sk-hostfolder-row:focus-visible {
+	border-color: var(--accent);
+	background: color-mix(in srgb, var(--accent) 6%, var(--bg-2));
+	outline: none;
+}
+.sk-hostfolder-row .branch {
+	margin-left: 8px;
+	font-family: var(--sk-mono);
+	font-size: calc(var(--cfs) * 0.8333);
+	color: var(--fg-2);
+}
+.sk-hostfolder-row .path,
+.sk-hostfolder-path {
+	font-family: var(--sk-mono);
+	font-size: calc(var(--cfs) * 0.8333);
+	color: var(--fg-2);
+	overflow-wrap: anywhere;
+}
+.sk-hostfolder-pathbar {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.sk-hostfolder-up,
+.sk-hostfolder-link {
+	background: transparent;
+	border: 1px solid var(--line);
+	border-radius: 4px;
+	padding: 2px 8px;
+	color: var(--fg-1);
+	font: inherit;
+	font-size: calc(var(--cfs) * 0.9167);
+	cursor: pointer;
+}
+.sk-hostfolder-link {
+	border: 0;
+	padding: 0;
+	color: var(--accent);
+	text-decoration: underline;
+}
+.sk-hostfolder-up:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+.sk-hostfolder-note {
+	padding: 12px 0;
+	font-size: calc(var(--cfs) * 0.9167);
+	color: var(--fg-2);
+}
+.sk-hostfolder-note.error {
+	color: var(--err);
+}

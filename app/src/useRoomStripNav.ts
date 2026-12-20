@@ -6,7 +6,7 @@
 // resolution (`onSelectSegment`), and New Room opening + its persisted
 // per-folder memory (`showNewRoom`, `newRoomMemory`, `newRoomSeed`,
 // `openNewRoom`, `openNewRoomAt`, `openGroupPlaceholder`,
-// `rememberRoomFolder`, `recentRoomFolders`).
+// `rememberRoomFolder`).
 //
 // App.tsx calls this right after `useRoomsStore`, earlier than the
 // code below used to sit: `reorderRoom`/`reorderHarness` feed
@@ -19,20 +19,21 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { MutableRefObject } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { RoomKey } from "./daemonKeys.ts";
+import type { DaemonId, RoomKey } from "./daemonKeys.ts";
 import { requestReorderHarnesses } from "./harnessLifecycleCommands.ts";
 import { reorderedHarnessIds } from "./harnessReorder.ts";
 import type { HostPresenceOf } from "./hosts/offlineRoom.ts";
+import { localDaemonId } from "./localDaemon.ts";
 import type { FolderInfoDto } from "./NewRoomDialog.tsx";
+import { memoryForDaemon, rememberForDaemon } from "./newRoomHosts/scopedMemory.ts";
 import {
 	defaultsFor,
 	EMPTY_NEW_ROOM_MEMORY,
 	type FolderDefaults,
 	type NewRoomMemory,
-	recentFolders,
-	rememberFolder,
 	usePersistedState,
 } from "./prefs.ts";
+import { initialNewRoomTarget } from "./roomCreateTarget.ts";
 import {
 	buildStrip,
 	type GroupKey,
@@ -185,11 +186,22 @@ export function useRoomStripNav(
 		defaults: FolderDefaults | undefined;
 		// #991: the folder came from open-from-outside, a local path.
 		local: boolean;
-	}>({ cwd: "", defaults: undefined, local: false });
+		// #990: the daemon the form starts on; the seed's `last` and defaults
+		// are that daemon's.
+		daemon: DaemonId | null;
+	}>({ cwd: "", defaults: undefined, local: false, daemon: null });
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: roomsRef/activeRoomIdRef come from useRoomsStore (#19) — refs, stable across renders, but biome can't prove that through a destructured custom-hook return.
 	const openNewRoom = useCallback(async () => {
-		const memory = newRoomMemoryRef.current;
+		const daemonOf = (local: boolean) =>
+			initialNewRoomTarget(
+				activeRoomIdRef.current,
+				localDaemonId(),
+				local,
+				hostPresenceOfRef.current,
+			);
+		const daemon = daemonOf(false);
+		const memory = memoryForDaemon(newRoomMemoryRef.current, daemon, localDaemonId());
 		// The room you are in is the strongest signal of where you mean
 		// to work; the last folder used is the fallback when no room is
 		// open. A git room contributes its repo root — every room in a
@@ -211,7 +223,7 @@ export function useRoomStripNav(
 				// the remembered folder and let the dialog validate it.
 			}
 		}
-		setNewRoomSeed({ cwd: seed, defaults: defaultsFor(memory, seed), local: false });
+		setNewRoomSeed({ cwd: seed, defaults: defaultsFor(memory, seed), local: false, daemon });
 		setShowNewRoom(true);
 	}, []);
 
@@ -220,9 +232,16 @@ export function useRoomStripNav(
 	// placeholder lead) already knows exactly which repo root it means.
 	// `local` (#991): the folder is a path on this machine (open-from-outside),
 	// so the room is created on the local daemon whatever room is active.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: activeRoomIdRef comes from useRoomsStore (#19) — a ref, stable across renders, but biome can't prove that through a destructured custom-hook return.
 	const openNewRoomAt = useCallback((folder: string, local = false) => {
-		const memory = newRoomMemoryRef.current;
-		setNewRoomSeed({ cwd: folder, defaults: defaultsFor(memory, folder), local });
+		const daemon = initialNewRoomTarget(
+			activeRoomIdRef.current,
+			localDaemonId(),
+			local,
+			hostPresenceOfRef.current,
+		);
+		const memory = memoryForDaemon(newRoomMemoryRef.current, daemon, localDaemonId());
+		setNewRoomSeed({ cwd: folder, defaults: defaultsFor(memory, folder), local, daemon });
 		setShowNewRoom(true);
 	}, []);
 
@@ -244,12 +263,13 @@ export function useRoomStripNav(
 	);
 
 	const rememberRoomFolder = useCallback(
-		(folder: string, defaults: Omit<FolderDefaults, "lastUsed">) => {
-			setNewRoomMemory((prev) => rememberFolder(prev, folder, defaults));
+		(folder: string, defaults: Omit<FolderDefaults, "lastUsed">, daemon: DaemonId | null) => {
+			setNewRoomMemory((prev) =>
+				rememberForDaemon(prev, daemon, localDaemonId(), folder, defaults),
+			);
 		},
 		[setNewRoomMemory],
 	);
-	const recentRoomFolders = useMemo(() => recentFolders(newRoomMemory), [newRoomMemory]);
 
 	return {
 		reorderRoom,
@@ -266,6 +286,5 @@ export function useRoomStripNav(
 		openNewRoomAt,
 		openGroupPlaceholder,
 		rememberRoomFolder,
-		recentRoomFolders,
 	};
 }

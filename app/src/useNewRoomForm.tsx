@@ -1,12 +1,15 @@
-import { invoke } from "@tauri-apps/api/core";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { kindHasAgents } from "./agents.ts";
 import { applyBranchTemplate, branchFieldProblem, taskSlug } from "./branchName.ts";
 import { useAgentListing } from "./components.tsx";
 import type { CreationOutcome } from "./creationOutcome.ts";
-import type { CreateRoomArgs, FolderInfoDto, RepoStatus } from "./NewRoomDialogTypes.ts";
+import type { DaemonId } from "./daemonKeys.ts";
+import type { CreateRoomArgs } from "./NewRoomDialogTypes.ts";
 import { folderStatusBlurb } from "./NewRoomStatusBlurb.tsx";
+import { worktreeRootProblem } from "./newRoomHosts/hostChoice.ts";
+import { useNewRoomHost } from "./newRoomHosts/useNewRoomHost.tsx";
+import { useScopedMemory } from "./newRoomHosts/useScopedMemory.ts";
 import { submitNewRoom } from "./newRoomSubmit.ts";
 import {
 	branchTemplateFor,
@@ -18,9 +21,12 @@ import {
 	startingHermesProfile,
 } from "./prefs.ts";
 import type { HarnessKind } from "./types.ts";
+import { useFolderInspect } from "./useFolderInspect.ts";
 import { useNewRoomHermesProfile } from "./useNewRoomHermesProfile.ts";
+import { useNewRoomTarget } from "./useNewRoomTarget.ts";
+import { useRecentMenu } from "./useRecentMenu.ts";
 import { useWorktreeProbe } from "./useWorktreeProbe.ts";
-import { createRoomArgs } from "./worktreeRoom.ts";
+import { createRoomArgs, worktreeGitFor } from "./worktreeRoom.ts";
 
 // Split out of `NewRoomDialog.tsx` (#19): the folder-inspection /
 // branch-validation state, its effects, and the handlers that act on it.
@@ -30,6 +36,7 @@ import { createRoomArgs } from "./worktreeRoom.ts";
 export const useNewRoomForm = ({
 	defaultCwd,
 	initialCwd,
+	initialDaemon,
 	initialDefaults,
 	defaultAgents,
 	memory,
@@ -40,6 +47,8 @@ export const useNewRoomForm = ({
 	defaultCwd: string;
 	/** Folder to open with — the active room's, or the last one used (#226). */
 	initialCwd: string;
+	/** The daemon the form starts on (#990); `null` = local id not known yet. */
+	initialDaemon: DaemonId | null;
 	/** Per-folder defaults for `initialCwd`, when we have seen it before. */
 	initialDefaults: FolderDefaults | undefined;
 	/** Settings' per-kind default agents (#248). A folder's own memory
@@ -52,12 +61,18 @@ export const useNewRoomForm = ({
 	/** Settings' app-wide branch template (#227). A folder's own
 	 *  remembered template still wins — see `branchTemplateFor`. */
 	appBranchTemplate: string;
-	/** Called with the folder and its defaults after a room is created. */
-	onRemember: (folder: string, defaults: Omit<FolderDefaults, "lastUsed">) => void;
+	/** Called with the folder, its defaults and the target daemon after a room is created. */
+	onRemember: (
+		folder: string,
+		defaults: Omit<FolderDefaults, "lastUsed">,
+		daemon: DaemonId | null,
+	) => void;
 	/** Resolves once the room exists, or says why it does not. */
 	onCommit: (args: CreateRoomArgs) => Promise<CreationOutcome>;
 }) => {
 	const [cwd, setCwd] = useState<string>(initialCwd);
+	// #990: every probe and the worktree write go to this daemon.
+	const { target, setTarget } = useNewRoomTarget(initialDaemon);
 	const [task, setTask] = useState("");
 	const [harness, setHarness] = useState<HarnessKind>(initialDefaults?.harness ?? "claude");
 	// `undefined` = the tool's own default, which is a selectable row in
@@ -69,33 +84,22 @@ export const useNewRoomForm = ({
 	const [branchMode, setBranchMode] = useState<"worktree" | "current">(
 		initialDefaults?.branchMode ?? "worktree",
 	);
-	const [baseBranch, setBaseBranch] = useState<string>(initialDefaults?.baseBranch ?? "");
-	const [repoStatus, setRepoStatus] = useState<RepoStatus>({ kind: "empty" });
-	// The folder the validation effect last resolved — a repo root or a
-	// plain directory that exists. What #247's agent probe is keyed on;
-	// see `agentListing`.
-	const [settledCwd, setSettledCwd] = useState("");
+	// Validation of the picked folder on the target (#990).
+	const {
+		repoStatus,
+		settledCwd,
+		error,
+		setError,
+		setResolvedFromWorktree,
+		resolvedFromWorktree,
+		baseBranch,
+		setBaseBranch,
+	} = useFolderInspect(cwd, target, initialDefaults?.baseBranch ?? "");
 	const [busy, setBusy] = useState(false);
-	const [error, setError] = useState<string | null>(null);
-	// Whether the picked folder is a linked worktree of the repo (#746).
-	// `cwd` keeps the picked path; only the repo root is resolved.
-	const [resolvedFromWorktree, setResolvedFromWorktree] = useState(false);
 	// Recent-folders dropdown (#233).
-	const [showRecent, setShowRecent] = useState(false);
-	const recentRef = useRef<HTMLDivElement | null>(null);
-
-	// Close the dropdown on any pointer press outside it. Bound on
-	// mousedown rather than click so it closes before the press lands on
-	// whatever is underneath, and only while open so the listener is not
-	// carried by every dialog that never opens it.
-	useEffect(() => {
-		if (!showRecent) return undefined;
-		const onDown = (e: MouseEvent) => {
-			if (!recentRef.current?.contains(e.target as Node)) setShowRecent(false);
-		};
-		document.addEventListener("mousedown", onDown);
-		return () => document.removeEventListener("mousedown", onDown);
-	}, [showRecent]);
+	const { showRecent, setShowRecent, recentRef } = useRecentMenu();
+	// #990: every remembered lookup is the CURRENT target's.
+	const { scoped, recent } = useScopedMemory(memory, target);
 
 	const pickRecent = (r: RecentFolder) => {
 		// Goes through the same state the text field and Browse… write, so
@@ -121,80 +125,13 @@ export const useNewRoomForm = ({
 		setShowRecent(false);
 	};
 
-	// Validate the picked folder + load branches. Debounced so typing in
-	// the path field doesn't fire one round-trip per keystroke.
-	//
-	// #181: `cancelled` lives in the effect body, not inside the timeout
-	// callback, so the effect's own cleanup can actually set it. In the
-	// previous shape the cleanup was returned from the timeout callback,
-	// where nothing ever called it — harmless while the field started
-	// blank (the effect never fired on open), but a prefilled field fires
-	// it immediately, so a slow response for the remembered path could
-	// land *after* the user typed a different one and overwrite it.
-	useEffect(() => {
-		setError(null);
-		if (!cwd) {
-			setRepoStatus({ kind: "empty" });
-			setSettledCwd("");
-			return undefined;
-		}
-		setRepoStatus({ kind: "checking" });
-		let cancelled = false;
-		const handle = window.setTimeout(() => {
-			void (async () => {
-				try {
-					const info = await invoke<FolderInfoDto>("git_inspect_folder", { path: cwd });
-					if (cancelled) return;
-					if (!info.exists) {
-						setRepoStatus({ kind: "missing" });
-						// A folder that is not there has no project agents and
-						// cannot be a room. Clearing rather than leaving the last
-						// good one keeps the Agent field from describing a folder
-						// the user has navigated away from.
-						setSettledCwd("");
-						return;
-					}
-					if (!info.isRepo) {
-						setRepoStatus({ kind: "not-a-repo" });
-						setSettledCwd(cwd);
-						return;
-					}
-					// The picked folder stays the room's cwd (#746); a worktree
-					// resolves to its repo only for the root (a new worktree
-					// branches off it, never off a worktree, #226).
-					setResolvedFromWorktree(info.resolvedFromWorktree);
-					setRepoStatus({ kind: "valid", branches: info.branches, head: info.pickedHead });
-					setSettledCwd(info.root);
-					// Default base branch to HEAD on first valid load. A
-					// remembered branch survives only if the repo still has
-					// it — otherwise the <select> would sit on a value with
-					// no matching <option>, render blank, and submit it.
-					setBaseBranch((prev) => {
-						const remembered = info.branches.some((b) => b.name === prev);
-						if (prev && remembered) return prev;
-						return info.head || info.branches[0]?.name || "";
-					});
-				} catch (err: unknown) {
-					if (cancelled) return;
-					const msg = err instanceof Error ? err.message : String(err);
-					setError(`git: ${msg}`);
-					setRepoStatus({ kind: "not-a-repo" });
-				}
-			})();
-		}, 200);
-		return () => {
-			cancelled = true;
-			window.clearTimeout(handle);
-		};
-	}, [cwd]);
-
 	const slug = taskSlug(task);
 	// The resolved folder, once validation has settled — falls back to
 	// the raw `cwd` before the first settle so the template has *some*
 	// folder to key on rather than always reading the app-wide default
 	// on open.
 	const branchTemplateFolder = settledCwd || cwd;
-	const branchTemplate = branchTemplateFor(memory, branchTemplateFolder, appBranchTemplate);
+	const branchTemplate = branchTemplateFor(scoped, branchTemplateFolder, appBranchTemplate);
 	const proposedBranch = applyBranchTemplate(branchTemplate, slug);
 
 	// #227: the branch field follows `proposedBranch` until the user
@@ -219,7 +156,12 @@ export const useNewRoomForm = ({
 	// worktree is branched off this repo, so it carries the same
 	// `.claude/agents`; every other source (user dir, plugins) is
 	// cwd-independent anyway.
-	const agentListing = useAgentListing(kindHasAgents(harness) ? harness : null, settledCwd);
+	const agentListing = useAgentListing(
+		kindHasAgents(harness) ? harness : null,
+		settledCwd,
+		undefined,
+		target ?? undefined,
+	);
 
 	// A remembered agent the CLI no longer offers. Only ever set when
 	// the list is authoritative — a degraded list cannot prove absence,
@@ -247,9 +189,27 @@ export const useNewRoomForm = ({
 		branch,
 		// Worktrees branch off the repo root, not a picked worktree.
 		cwd: settledCwd || cwd,
+		daemon: target,
 	});
 
-	const branchProblem =
+	// #990: a folder pick (Browse, a host switch) goes through the same state
+	// as a picked recent folder, so the branch field follows the new folder.
+	const applyFolder = (folder: string) => {
+		setResolvedFromWorktree(false);
+		setCwd(folder);
+		setBranchAttached(true);
+	};
+	const host = useNewRoomHost({
+		target,
+		setTarget,
+		cwd,
+		initialCwd,
+		defaultCwd,
+		memory,
+		applyFolder,
+	});
+
+	const fieldProblem =
 		isRepo && branchMode === "worktree" && repoStatus.kind === "valid"
 			? branchFieldProblem(
 					branch,
@@ -257,6 +217,12 @@ export const useNewRoomForm = ({
 					worktreeFolderExists,
 				)
 			: null;
+	// A worktree beside a remote repo must still lie under that host's root.
+	const branchProblem =
+		fieldProblem ??
+		(isRepo
+			? worktreeRootProblem({ remoteRoot: host.remoteRoot, branchMode, worktreePath })
+			: null);
 	// The last two path segments, e.g. `skein-wt/fix-x` — the card is too
 	// narrow for the full absolute path, which still shows in the field's
 	// `title` on hover.
@@ -267,6 +233,8 @@ export const useNewRoomForm = ({
 	const canCreate =
 		task.trim().length > 0 &&
 		!busy &&
+		// #990: the chosen host cannot take a room (not connected, no root, gone).
+		host.problem === null &&
 		folderResolved &&
 		// #247: a name the CLI just told us it does not have would spawn
 		// a harness that refuses to start (Claude) or quietly runs as
@@ -279,6 +247,11 @@ export const useNewRoomForm = ({
 			(baseBranch.length > 0 && branchProblem === null && !worktreeCheckPending));
 
 	const browse = async () => {
+		// A room on another host picks its folder in the app (#990, D14).
+		if (host.isRemote) {
+			host.openRemoteBrowse();
+			return;
+		}
 		const start = cwd || defaultCwd;
 		const picked = await openDialog({
 			directory: true,
@@ -287,12 +260,11 @@ export const useNewRoomForm = ({
 			...(start ? { defaultPath: start } : {}),
 		});
 		if (typeof picked === "string") {
-			setCwd(picked);
 			// #227 review: same as `pickRecent` — a folder picked via the OS
 			// dialog is as explicit a folder change as one from the recent
 			// list, so the branch field goes back to following that
 			// folder's own template.
-			setBranchAttached(true);
+			applyFolder(picked);
 		}
 	};
 
@@ -309,27 +281,35 @@ export const useNewRoomForm = ({
 			// — `createRoomArgs` treats "worktree" on a non-repo folder as
 			// an error, so this is the one place that distinction is made.
 			prepare: () =>
-				createRoomArgs({
-					folder: cwd,
-					task,
-					harness,
-					...(agent ? { agent } : {}),
-					...(harness === "hermes" ? { hermesProfile: hermes.hermesProfile } : {}),
-					branchMode: isRepo ? branchMode : "current",
-					branch,
-					baseBranch,
-					branchTemplate,
-				}),
-			commit: onCommit,
+				createRoomArgs(
+					{
+						folder: cwd,
+						task,
+						harness,
+						...(agent ? { agent } : {}),
+						...(harness === "hermes" ? { hermesProfile: hermes.hermesProfile } : {}),
+						branchMode: isRepo ? branchMode : "current",
+						branch,
+						baseBranch,
+						branchTemplate,
+					},
+					worktreeGitFor(target),
+				),
+			// The room is created on the daemon the form targeted (#990).
+			commit: (args) => onCommit(target ? { ...args, daemon: target } : args),
 			remember: (base, template) =>
-				onRemember(cwd, {
-					baseBranch: base,
-					harness,
-					branchMode,
-					...(agent ? { agent } : {}),
-					...(harness === "hermes" ? { hermesProfile: hermes.hermesProfile } : {}),
-					...(template ? { branchTemplate: template } : {}),
-				}),
+				onRemember(
+					cwd,
+					{
+						baseBranch: base,
+						harness,
+						branchMode,
+						...(agent ? { agent } : {}),
+						...(harness === "hermes" ? { hermesProfile: hermes.hermesProfile } : {}),
+						...(template ? { branchTemplate: template } : {}),
+					},
+					target,
+				),
 			setError,
 			setBusy,
 		});
@@ -340,6 +320,8 @@ export const useNewRoomForm = ({
 	return {
 		cwd,
 		setCwd,
+		target,
+		host,
 		task,
 		setTask,
 		harness,
@@ -357,6 +339,7 @@ export const useNewRoomForm = ({
 		showRecent,
 		setShowRecent,
 		recentRef,
+		recent,
 		pickRecent,
 		branch,
 		setBranch,

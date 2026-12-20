@@ -28,3 +28,19 @@ export function createTargetDaemon(
 	if (local !== null) return local;
 	throw new Error("no daemon to create the room on: the local daemon has not reported its id yet");
 }
+
+// The New room form's starting target (#990): the same rule as above, but a
+// local id that is not known yet gives `null` instead of throwing, so the
+// dialog still opens (the submit reports the error, as before).
+export function initialNewRoomTarget(
+	activeRoom: ActiveRoomKey,
+	local: DaemonId | null,
+	fromLocalFolder: boolean,
+	hostPresenceOf?: HostPresenceOf,
+): DaemonId | null {
+	try {
+		return createTargetDaemon(activeRoom, local, fromLocalFolder, hostPresenceOf);
+	} catch {
+		return null;
+	}
+}

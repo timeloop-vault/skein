@@ -1,3 +1,4 @@
+import type { DaemonId } from "./daemonKeys.ts";
 import type { HarnessKind } from "./types.ts";
 
 // Types shared by `NewRoomDialog` and its `useNewRoomForm` hook — split out
@@ -36,6 +37,8 @@ export interface CreateRoomArgs {
 	/** #991: the folder was opened from outside Skein, so it is a path on
 	 *  this machine and the room is created on the local daemon. */
 	fromLocalFolder?: boolean;
+	/** #990: the daemon the form targeted; absent = the creation rule picks. */
+	daemon?: DaemonId;
 }
 
 // What `git_inspect_folder` answers, mirroring `FolderInfoDto` in
@@ -66,4 +69,5 @@ export type RepoStatus =
 	| { kind: "checking" }
 	| { kind: "valid"; branches: BranchInfoDto[]; head: string | null }
 	| { kind: "not-a-repo" }
-	| { kind: "missing" };
+	| { kind: "missing" }
+	| { kind: "refused" };

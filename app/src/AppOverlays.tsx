@@ -6,11 +6,11 @@
 import { CommandPalette, type PaletteItem } from "./CommandPalette.tsx";
 import { ConfirmDialogHost } from "./ConfirmDialog.tsx";
 import type { CreationOutcome } from "./creationOutcome.ts";
-import type { RoomKey } from "./daemonKeys.ts";
+import type { DaemonId, RoomKey } from "./daemonKeys.ts";
 import { NewRoomDialog } from "./NewRoomDialog.tsx";
 import type { CreateRoomArgs } from "./NewRoomDialogTypes.ts";
 import { Toast, type ToastEntry } from "./notifications.tsx";
-import type { DefaultAgents, FolderDefaults, NewRoomMemory, RecentFolder } from "./prefs.ts";
+import type { DefaultAgents, FolderDefaults, NewRoomMemory } from "./prefs.ts";
 import { ReopenRoomModal } from "./ReopenRoomModal.tsx";
 import { SettingsModal } from "./SettingsModal.tsx";
 import type { Room } from "./types.ts";
@@ -21,10 +21,10 @@ export const AppOverlays = ({
 	showNewRoom,
 	defaultCwd,
 	newRoomSeed,
+	newRoomDaemon,
 	defaultAgents,
 	newRoomMemory,
 	branchTemplate,
-	recentRoomFolders,
 	rememberRoomFolder,
 	createRoom,
 	setShowNewRoom,
@@ -52,12 +52,16 @@ export const AppOverlays = ({
 }: {
 	showNewRoom: boolean;
 	defaultCwd: string;
+	newRoomDaemon: DaemonId | null;
 	newRoomSeed: { cwd: string; defaults: FolderDefaults | undefined; local: boolean };
 	defaultAgents: DefaultAgents;
 	newRoomMemory: NewRoomMemory;
 	branchTemplate: string;
-	recentRoomFolders: RecentFolder[];
-	rememberRoomFolder: (folder: string, defaults: Omit<FolderDefaults, "lastUsed">) => void;
+	rememberRoomFolder: (
+		folder: string,
+		defaults: Omit<FolderDefaults, "lastUsed">,
+		daemon: DaemonId | null,
+	) => void;
 	createRoom: (args: CreateRoomArgs) => Promise<CreationOutcome>;
 	setShowNewRoom: (show: boolean) => void;
 	showPalette: boolean;
@@ -91,14 +95,14 @@ export const AppOverlays = ({
 					// The dialog reads its seed once, at mount. Keyed on it so
 					// a folder opened from outside Skein (#255) while the
 					// dialog is already up replaces it, not goes unseen.
-					key={newRoomSeed.cwd}
+					key={`${newRoomDaemon ?? ""}|${newRoomSeed.cwd}`}
 					defaultCwd={defaultCwd}
 					initialCwd={newRoomSeed.cwd}
+					initialDaemon={newRoomDaemon}
 					initialDefaults={newRoomSeed.defaults}
 					defaultAgents={defaultAgents}
 					memory={newRoomMemory}
 					appBranchTemplate={branchTemplate}
-					recent={recentRoomFolders}
 					onRemember={rememberRoomFolder}
 					onCommit={(args) =>
 						// #991: a folder opened from outside is created on the local daemon.

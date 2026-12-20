@@ -685,10 +685,25 @@ will tell you:
     │   │   │                        #   the first `daemon-state` with one (resolveLocalDaemonId.ts
     │   │   │                        #   asks the shell at boot). roomCreateTarget.ts: a new room
     │   │   │                        #   goes to the active room's daemon, else the local one,
-    │   │   │                        #   and the local one too when that host is not live (#989)
+    │   │   │                        #   and the local one too when that host is not live (#989);
+    │   │   │                        #   the New room form owns its own target since #990
+    │   │   │                        #   (`initialNewRoomTarget`, same rule; useNewRoomTarget.ts)
+    │   │   ├── newRoomHosts/        # New room's host half (#990), mostly pure: hostOptions (the
+    │   │   │                        #   picker's options: local first, each enabled paired host,
+    │   │   │                        #   not connected / no root / checking / error disabled with
+    │   │   │                        #   a reason), hostChoice (startingFolder, worktreeRootProblem,
+    │   │   │                        #   targetProblem), hostPaths (`isUnderRoot`, lexical), scopedMemory
+    │   │   │                        #   (`NewRoomMemory.hosts`, per daemon id; local stays top level)
+    │   │   ├── hostFolder/          # HostFolderPicker (#990, D14): a remote host's checkouts
+    │   │   │                        #   (`workspaces_list`) first, Browse (`workspaces_browse`)
+    │   │   │                        #   second, never above the root; useRoomFolderPick serves
+    │   │   │                        #   MissingFolderCard and RepoMismatchCard for remote rooms.
+    │   │   │                        #   Local rooms keep the native dialog
     │   │   ├── hosts/               # Settings > Hosts and the host selector (#987): useHosts (the
     │   │   │                        #   `hosts_*` commands, re-list on `skein://hosts-changed`, remote
-    │   │   │                        #   `daemon-state` applied by id), hostsModel (form checks, status
+    │   │   │                        #   `daemon-state` applied by id; workspaces.ts and
+    │   │   │                        #   useHostWorkspaceRoot (#990: the `workspaces_*` wrappers; Settings'
+    │   │   │                        #   Default agents ask a remote host about its root)), hostsModel (form checks, status
     │   │   │                        #   text per state, which button), SettingsHosts/HostRow/
     │   │   │                        #   HostPairForm. SettingsDaemonGroup holds the daemon-backed
     │   │   │                        #   panels (default agents, context limits and nudge, Shell &
@@ -926,7 +941,8 @@ will tell you:
     │       │                        #   commands/hosts.rs (#987, shell-only, errors are `HostError`):
     │       │                        #   hosts_list, hosts_pair, hosts_set_enabled, hosts_remove,
     │       │                        #   hosts_retry; commands/devices.rs (#988): devices_list,
-    │       │                        #   devices_revoke
+    │       │                        #   devices_revoke; commands/workspaces.rs (#990): workspaces_list,
+    │       │                        #   workspaces_browse (forward the daemon's `workspaces` requests)
     │       ├── (pty/)               # Moved to crates/skein-daemon (#581), re-exported here at
     │       │                        #   the old path (commands/pty.rs keeps the Tauri wrappers).
     │       │                        #   PtyManager (portable-pty); 4 threads per spawn (reader +
@@ -1164,6 +1180,12 @@ will tell you:
   `guardOffline`); the cache never holds a sign-off. A host's failure never
   touches the local load's retry card or #167 state. See
   docs/skeind-p3-design.md, "Slice 14 as built (#989)".
+  **New room on a host (#990):** the form's target daemon gets every probe
+  (git_inspect_folder, list_harness_agents, git_propose_worktree_path), the
+  worktree write (git_add_worktree) and the create; remembered choices are
+  per (daemonId, path) (`NewRoomMemory.hosts`). A remote host's proposed
+  worktree path must lie under its workspace root, checked lexically in the
+  webview. See "Slice 15 as built (#990)".
   **Coalesced (#594, now by the daemon, #729):** a
   change to which rooms/harnesses exist or their
   scope (the structural key: ids, names, order, archived/retired, cwd, repo/branch, harness agent/session/remote/frontEnd/shellClaim, attribution)

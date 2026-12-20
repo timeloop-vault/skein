@@ -1,6 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const invokeMock = vi.hoisted(() => vi.fn());
+vi.mock("@tauri-apps/api/core", () => ({ invoke: invokeMock }));
+
+import { asDaemonId } from "./daemonKeys.ts";
 import type { FolderInfoDto } from "./NewRoomDialogTypes.ts";
-import { type CreateRoomSpec, createRoomArgs, type WorktreeGit } from "./worktreeRoom.ts";
+import {
+	type CreateRoomSpec,
+	createRoomArgs,
+	type WorktreeGit,
+	worktreeGitFor,
+} from "./worktreeRoom.ts";
 
 function folder(opts: Partial<FolderInfoDto> = {}): FolderInfoDto {
 	return {
@@ -289,5 +299,30 @@ describe("createRoomArgs", () => {
 		if (noUpstreamOutcome.ok) {
 			expect(noUpstreamOutcome.baseBehindUpstream).toBeUndefined();
 		}
+	});
+});
+
+describe("worktreeGitFor", () => {
+	beforeEach(() => invokeMock.mockReset().mockResolvedValue(null));
+
+	it("names the daemon on all three git calls", async () => {
+		const daemon = asDaemonId("d-remote");
+		const git = worktreeGitFor(daemon);
+		await git.inspectFolder("/r");
+		await git.proposeWorktreePath("/r", "leaf");
+		await git.addWorktree({ repoPath: "/r", branch: "b", baseBranch: "main", worktreePath: "/w" });
+		expect(invokeMock.mock.calls).toEqual([
+			["git_inspect_folder", { path: "/r", daemon }],
+			["git_propose_worktree_path", { repoPath: "/r", taskSlug: "leaf", daemon }],
+			[
+				"git_add_worktree",
+				{ repoPath: "/r", branch: "b", baseBranch: "main", worktreePath: "/w", daemon },
+			],
+		]);
+	});
+
+	it("sends no daemon key without a target", async () => {
+		await worktreeGitFor(null).inspectFolder("/r");
+		expect(invokeMock).toHaveBeenCalledWith("git_inspect_folder", { path: "/r" });
 	});
 });

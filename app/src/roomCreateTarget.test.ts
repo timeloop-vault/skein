@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { asDaemonId, roomKey } from "./daemonKeys.ts";
 import type { HostPresence } from "./hosts/hostPresence.ts";
 import type { HostPresenceOf } from "./hosts/offlineRoom.ts";
-import { createTargetDaemon } from "./roomCreateTarget.ts";
+import { createTargetDaemon, initialNewRoomTarget } from "./roomCreateTarget.ts";
 
 const local = asDaemonId("d-local");
 const remote = asDaemonId("d-remote");
@@ -44,5 +44,16 @@ describe("createTargetDaemon", () => {
 	});
 	it("throws when there is neither", () => {
 		expect(() => createTargetDaemon("", null)).toThrow("no daemon");
+	});
+});
+
+describe("initialNewRoomTarget (#990)", () => {
+	it("follows the creation rule", () => {
+		expect(initialNewRoomTarget(roomKey(remote, "r1"), local, false)).toBe(remote);
+		expect(initialNewRoomTarget(roomKey(remote, "r1"), local, true)).toBe(local);
+		expect(initialNewRoomTarget("", local, false)).toBe(local);
+	});
+	it("is null instead of throwing while the local id is unknown", () => {
+		expect(initialNewRoomTarget("", null, false)).toBeNull();
 	});
 });

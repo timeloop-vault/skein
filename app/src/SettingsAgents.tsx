@@ -17,12 +17,14 @@ const DefaultAgentField = ({
 	kind,
 	cwd,
 	daemon,
+	noFolderNote,
 	value,
 	onChange,
 }: {
 	kind: HarnessKind;
 	cwd: string;
 	daemon?: DaemonId;
+	noFolderNote?: string;
 	value: string | undefined;
 	onChange: (agent: string | undefined) => void;
 }) => {
@@ -39,7 +41,10 @@ const DefaultAgentField = ({
 		: picked && !picked.allowsReviewTools
 			? { cls: "warn", text: NO_REVIEW_TOOLS_TITLE }
 			: listing?.degraded
-				? { cls: "warn", text: `This list may be incomplete — ${listing.degraded}` }
+				? {
+						cls: "warn",
+						text: `This list may be incomplete — ${cwd === "" && noFolderNote ? noFolderNote : listing.degraded}`,
+					}
 				: null;
 	return (
 		<div className="sk-default-agent">
@@ -103,6 +108,7 @@ export const AgentSettings = ({
 	onDefaultAgent,
 	agentCwd,
 	daemon,
+	noFolderNote,
 	spawnSettings,
 	onSpawnSettings,
 }: {
@@ -110,6 +116,8 @@ export const AgentSettings = ({
 	onDefaultAgent: (kind: HarnessKind, agent: string | undefined) => Promise<string | null>;
 	agentCwd: string;
 	daemon?: DaemonId;
+	/** Replaces the generic "no folder" reason while `agentCwd` is empty. */
+	noFolderNote?: string;
 	spawnSettings: SpawnSettings | null;
 	onSpawnSettings: (next: SpawnSettings) => Promise<void>;
 }) => {
@@ -135,6 +143,7 @@ export const AgentSettings = ({
 						kind={kind}
 						cwd={agentCwd}
 						{...(daemon ? { daemon } : {})}
+						{...(noFolderNote ? { noFolderNote } : {})}
 						value={defaultAgentFor(defaultAgents, kind)}
 						onChange={(agent) => {
 							setSaveError(null);
