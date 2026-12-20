@@ -30,7 +30,7 @@ async fn the_local_daemon_is_found_by_the_id_it_answered_with() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_remote_is_found_by_its_configured_id_and_listed_after_the_local_one() {
+async fn a_remote_is_found_by_its_configured_id() {
     let local = Rig::new();
     let remote = Rig::remote("remote-1");
     let set = DaemonSet::new(local.sup.clone());
@@ -39,13 +39,19 @@ async fn a_remote_is_found_by_its_configured_id_and_listed_after_the_local_one()
     let found = set.resolve(Some("remote-1")).unwrap();
     assert!(!found.state_event().is_local);
     assert!(set.link(Some("remote-1")).is_ok());
-    let listed: Vec<_> = set
-        .list()
-        .into_iter()
-        .map(|e| (e.daemon_id, e.is_local))
-        .collect();
-    assert_eq!(
-        listed,
-        vec![(None, true), (Some("remote-1".to_owned()), false)]
-    );
+    assert!(set.remote("remote-1").is_some());
+    assert!(set.remote("nobody").is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn remote_finds_a_remote_even_when_its_id_is_the_local_daemons() {
+    let local = Rig::running(APP_BUILD);
+    let set = DaemonSet::new(local.sup.clone());
+    local.sup.connect_or_start().await;
+    let remote = Rig::remote(DAEMON_ID);
+    set.add_remote(DAEMON_ID.to_owned(), remote.sup.clone());
+
+    // `resolve` answers the local daemon for that id; `remote` never does.
+    assert!(set.resolve(Some(DAEMON_ID)).unwrap().state_event().is_local);
+    assert!(!set.remote(DAEMON_ID).unwrap().state_event().is_local);
 }

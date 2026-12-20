@@ -1,6 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import type { PlanUsage } from "./planUsage.ts";
-import { createPlanUsageMirror } from "./planUsageMirror.ts";
+import { createPlanUsageMirror, isRemoteState } from "./planUsageMirror.ts";
+
+describe("isRemoteState", () => {
+	it("only an explicit isLocal false is remote", () => {
+		expect(isRemoteState({ isLocal: false, daemonId: "r" })).toBe(true);
+		expect(isRemoteState({ isLocal: true, daemonId: "l" })).toBe(false);
+		expect(isRemoteState({})).toBe(false);
+	});
+});
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn() }));

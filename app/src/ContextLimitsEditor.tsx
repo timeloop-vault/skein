@@ -2,11 +2,11 @@
 // (`SpawnSettings.contextLimits`); first matching pattern wins, no match uses
 // the default limit above. Edits are a local draft, saved with the Save button.
 
-import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { type ContextLimitRule, ruleError, toRule } from "./contextLimits.ts";
 import { formatContextTokens, parseTokenCount } from "./contextSize.ts";
 import { queueSettingsWrite } from "./envProfileStore.ts";
+import { useSettingsDaemon, useSettingsInvoke } from "./hosts/settingsDaemon.ts";
 import type { SpawnSettings, SpawnSettingsPayload } from "./types.ts";
 import "./SpawnEnvPanel.css";
 import "./ContextLimitsEditor.css";
@@ -57,6 +57,8 @@ export const ContextLimitsEditor = ({
 	loaded: boolean;
 	onSpawnSettings: (next: SpawnSettings) => Promise<void>;
 }) => {
+	const call = useSettingsInvoke();
+	const settingsDaemon = useSettingsDaemon();
 	const [rows, setRows] = useState<Row[]>(() => toRows(value ?? []));
 	const [error, setError] = useState<string | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -92,9 +94,9 @@ export const ContextLimitsEditor = ({
 			// Re-read inside the shared write chain, so a save from another
 			// section that landed first is not overwritten by a stale copy.
 			await queueSettingsWrite(async () => {
-				const current = await invoke<SpawnSettingsPayload>("spawn_settings_load");
+				const current = await call<SpawnSettingsPayload>("spawn_settings_load");
 				await onSpawnSettings({ ...current.settings, contextLimits: pending });
-			});
+			}, settingsDaemon?.daemon ?? null);
 		} catch (err) {
 			setError(err instanceof Error ? err.message : String(err));
 		} finally {

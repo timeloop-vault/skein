@@ -10,6 +10,8 @@ Epic: #575. Design: [skeind-design.md](skeind-design.md). P2a:
 [skeind-terminal-design.md](skeind-terminal-design.md). Events:
 [skeind-event-sink.md](skeind-event-sink.md). Explainer:
 [explainers/skeind-remote-mode.html](explainers/skeind-remote-mode.html).
+Pairing and connecting, as built (#987):
+[explainers/hosts-pairing.html](explainers/hosts-pairing.html).
 
 P2b made the daemon a separate process that outlives the app. P3 lets
 the app on one machine use a daemon on another. An always-on host runs
@@ -917,7 +919,9 @@ to the daemon that asked. The frontend's event seq watermarks
 and on a gap re-read rooms, phase and the mail-held snapshots.
 
 **Slice 10 as built (#985).** The Rust side above exists in
-`app/src-tauri/src/daemon_conn/`. Only the local daemon is configured.
+`app/src-tauri/src/daemon_conn/`. #985 itself configured only the local
+daemon; since #987 the host list adds the remote ones (see "Slice 12 as
+built (#987)").
 
 - `set.rs`: `DaemonSet` is the managed state, with one `Supervisor` per
   daemon. Each has its own swappable link (`swap_link.rs`), connection
@@ -925,7 +929,8 @@ and on a gap re-read rooms, phase and the mail-held snapshots.
   `resolve(daemon)` and `link(daemon)` take an optional id. No id is the
   local daemon. An id is the local daemon if that is the id its hello
   reported, else a remote entry, else the error "unknown daemon <id>".
-  `add_remote` exists, but nothing in production calls it.
+  `add_remote` had no production caller in #985; the host service calls it
+  since #987.
 - `DaemonKind` (`mod.rs`): `Local` needs the exact build string, may
   start skeind and the tray, and can be stopped and restarted. `Remote {
   daemon_id }` needs only the protocol to match (D4), is never launched,
@@ -950,8 +955,8 @@ command carry `daemonId` (null until the local daemon's first hello) and
 a top-level `daemon` would collide with it. Every other event uses
 `daemon` as written above.
 
-**Left to later slices.** #987: configuring remote hosts, which is what
-calls `add_remote`. The webview's side of #985 (keys, per-daemon
+**Left to later slices.** #987 (done): configuring remote hosts, which is
+what calls `add_remote`; see "Slice 12 as built (#987)". The webview's side of #985 (keys, per-daemon
 watermarks, `daemon` on every room-bound command) is slice 11, below.
 
 ```mermaid
@@ -979,8 +984,8 @@ the Rust side of "The client with N daemons"; the text is authoritative
 the set resolves it to that daemon's supervisor and link; events come
 back tagged with the daemon id; a daemon's client call goes to the
 webview with its `daemon` and the answer returns to the daemon that
-asked. The remote supervisor is drawn for the design; nothing creates one
-yet.
+asked. The remote supervisor is created by the host service since #987
+(see "Slice 12 as built (#987)").
 
 **Slice 11 as built (#986).** The frontend of the section below exists.
 Only the local daemon is configured, so every key still names it.
@@ -1037,7 +1042,7 @@ is removed. A repeat run changes nothing. When the local daemon's id is
 not known at boot the migration is skipped and the next boot catches up.
 
 **Left for later.** Global todos store bare ids with no daemon. Hosts and
-pairing are #987, the strip grouped by host #988, the host picker and
+pairing are #987 (built, see "Slice 12 as built (#987)"), the strip grouped by host #988, the host picker and
 folder browser #990, the preview tunnel #992.
 
 ```mermaid
@@ -1884,8 +1889,9 @@ reaching them, so a link that knows nothing of origins never runs a remote
 request as local. `InProcessLink` overrides both and calls
 `Dispatcher::dispatch_with`. `serve_connection` builds the context once per
 request from the connection's origin. Remote connections register their hello
-capabilities like local ones, by decision (the remote app is a full client; a
-device token is a full login).
+capabilities like local ones, by decision (a device token is a full login).
+The app itself advertises none to a remote daemon (slice 12), so no design,
+capture or files call is routed to it.
 
 ### `not_listening`
 
@@ -2535,11 +2541,13 @@ depend on `skein-daemon`.
 
 ### Left for later
 
-- Storing the token and the host list (slice 12).
+- Storing the token and the host list (slice 12; done in #987, see "Slice
+  12 as built (#987)").
 - The reconnect policy, backoff, and acting on these errors in the app
-  (slice 10). Nothing here reconnects: a closed `Client` stays closed.
+  (slice 10; the remote side is in #987). Nothing in `skein-client`
+  reconnects: a closed `Client` stays closed.
 - The "revoked" card (slice 14).
-- `DaemonSet::add_remote` still has no caller (#987).
+- `DaemonSet::add_remote` had no caller here; it has one since #987.
 
 ## Slice 7 as built (#982)
 
@@ -2774,6 +2782,500 @@ decides.
   localhost port the client chooses.
 - The same unsanitised session id exists for a local origin, in
   `skein-harness`; #1008 covers it.
+
+## Slice 12 as built (#987)
+
+The app now keeps a list of remote hosts, pairs with one from Settings,
+keeps its device token in the OS keychain and connects it. Each enabled
+host gets a `Supervisor` in the `DaemonSet` (`add_remote` has its first
+caller), so slice 10's per-daemon link, state, subscription and reconnect
+apply to it. `PROTO_VERSION` is still 14: nothing changed on the wire, in
+`skein-client` or in `skeind`. This slice is the app's side only.
+
+### Where it lives
+
+- `app/src-tauri/src/hosts/model.rs`: `HostEntry`, `HostList`, address and
+  port validation.
+- `hosts/store.rs`: `hosts.json` (`load`, `save`, `StoreError`).
+- `hosts/keychain.rs`: the `TokenStore` trait, `OsKeychain` (the `keyring`
+  crate) and `KeychainError`.
+- `hosts/pair_error.rs`: `HostError`, `HostErrorCode` and the exhaustive
+  mapping from `PairError`.
+- `hosts/service.rs`: `HostService`: pair, enable and disable, remove,
+  retry, list, and the start-up connect. It takes its three outside
+  things as traits (`Pairer`, `Connections`, `TokenStore`) so its tests
+  need no Tauri, network or keychain.
+- `hosts/app.rs`: the real `Pairer` (`skein_client::pair`), `Connections`
+  (over the managed `DaemonSet`) and `init`, called from `setup.rs` right
+  after `connect::daemon`.
+- `commands/hosts.rs`: the five Tauri commands, and nothing else.
+- `daemon_conn/remote.rs`: what differs for a remote supervisor: the
+  failure table (`classify_remote`), the backoff wait, `Config::remote`,
+  `connect_remote` and `shut_down`.
+- `daemon_conn/state.rs`: `DaemonState::Refused` and `RefusedReason`.
+  `launcher.rs`: `remote_seams`. `set.rs`: `add_remote` and
+  `remove_remote`.
+- `app/src/hosts/`: the Settings, Hosts section, the host store hook, and
+  the host selector above the daemon-backed Settings panels.
+
+### The host list
+
+`hosts.json` sits in the app's data directory (`app_data_dir()`). It holds
+`{"hosts": [...]}`, in insertion order, and each entry has seven fields
+and no more:
+
+| Field | Meaning |
+|---|---|
+| `daemonId` | the host's persistent id; the key of the entry and of its keychain item |
+| `name` | the host's name from the pair answer, else the address |
+| `address` | host name or IP, no port; an IPv6 literal is stored without brackets |
+| `port` | 1 to 65535 |
+| `keyHash` | the pinned key, lowercase hex SHA-256, from the pairing string |
+| `deviceId` | this device's id on the host, from the pair answer |
+| `enabled` | whether the app connects it |
+
+There is no token field, so no code path can write one. Writes go to
+`hosts.json.tmp` and are renamed over the file.
+
+A missing file is an empty list. A file that cannot be read, or is not a
+valid list, is an error that the service keeps instead of a list: nothing
+is connected, every command returns `store_failed` with a message that
+names the file and never quotes it, and the file is never overwritten. The
+user fixes or removes it. Pairing checks this first, so a code is not
+spent against a file that cannot be saved.
+
+An address is trimmed and refused when it is empty, has spaces, has a
+scheme (`://`), has `/ ? # @`, has a port in it, has characters a host name
+cannot have, or is a bad IPv6 literal. A bracketed IPv6 literal is
+accepted and stored bare. The port is its own field.
+
+### The keychain
+
+`OsKeychain` uses the `keyring` crate. The service name is the bundle
+identifier, so the dev, local and release profiles keep apart. The account
+is the daemon id. The item holds the device token and nothing else.
+
+On Windows the item is written with local-machine persistence (the probe
+item too), not the library default, Enterprise, which can roam with a domain
+profile. The target name does not include the persistence, so items written
+earlier still resolve.
+
+`keyring` errors `NoStorageAccess`, `PlatformFailure` and `NoDefaultStore`
+become `KeychainError::Unavailable`, which reaches the user as
+`no_keychain`: no OS keychain or secret service is available, or it is
+locked. Every other error is `Failed`, `keychain_failed`. There is no
+fallback: the token is never stored in a file, and the message says so.
+
+`probe` writes a throwaway item (`skein-probe-<pid>-<nanos>`), reads it
+back, and deletes it. Pairing calls it before it sends the code. A pairing
+code is single-use, so a keychain that cannot store the token must fail
+before the code is spent, not after.
+
+### Pairing, in order
+
+`hosts_pair` takes `address`, `port`, `pairingString` and `deviceName`. In
+`HostService::pair`:
+
+1. Validate the address and the port (`invalid_address`, `invalid_port`).
+2. Parse the pairing string with `parse_pairing_string`
+   (`invalid_pairing_string`).
+3. Take the service's command lock, then read the host list
+   (`store_failed` when the file is corrupt).
+4. Probe the keychain (`no_keychain`, `keychain_failed`).
+5. Call `skein_client::pair` with `host:port` (an IPv6 literal bracketed),
+   the key hash and the code, and the trimmed device name (absent when
+   empty). The pinned TLS and the single attempt are slice 5's. A
+   `PairError` becomes a `HostError` (see the table below).
+6. If the answered `daemonId` is the local daemon's own id, refuse with
+   `is_local`: nothing is stored. The device does exist on the host by
+   then, as for any later failure, and the message names its id and says to
+   remove it with `skeind devices revoke <id>`.
+7. Remember any token already stored for that id, then store the new one.
+   A keychain failure here says the same (device id, `skeind devices
+   revoke`), and never the token.
+8. Read the list again (it is not the copy from before the network call),
+   write the entry (`enabled: true`) into the list, replacing an entry of
+   the same id in place, else appending, and save `hosts.json`. If the save
+   fails, put the previous token back (or delete the new one), and return
+   `store_failed` with the advice to remove the device on the host with
+   `skeind devices revoke`.
+9. Connect: build a `RemoteEndpoint` (`host:port`, the pinned hash, the
+   token from the pair answer), a `Config::remote`, a `Supervisor`,
+   `add_remote`, then `connect_remote`. An old supervisor of the same id is
+   shut down first, so a re-pair replaces the connection.
+10. Emit `skein://hosts-changed` and return the `HostView`, whose `state` is
+    the first attempt's result. A pair that succeeded is returned even when
+    that state is `failed` or `refused`; the host's state says why.
+
+Pair, enable and disable, remove, a retry that has to start a host, and the
+start-up connect each hold one async lock for their whole run, so two of
+them never interleave: a remove during a pair waits for it, two pairs both
+end up listed, and a disable cannot land between a pair's save and its
+connect. Reading the list takes no lock. The keychain and `hosts.json`
+are blocking, so they run on the blocking pool, and every command is async:
+an OS keychain prompt cannot freeze the window. `hosts_list` reads memory
+only.
+
+The name stored is the host's `hostName` from the answer, else the
+address. The webview's form requires a device name; the command itself
+accepts an empty one and sends none.
+
+### Connecting and the states
+
+A host never has a launcher: `remote_seams` gives its supervisor seams
+whose start and end of a daemon refuse, and whose tray start does nothing.
+It shares the local seams for events and state emission. It is not served
+the app's daemon-to-client calls (`design.*`, `files.dirty`, capture): the
+hello to a remote daemon advertises no capabilities, so skeind routes none
+to it, and `adopt` answers any call that arrives anyway with an error at
+once, never reaching the webview or the screenshot seam. The design tunnel
+(#992) is what will opt a remote in.
+
+A remote that answers with the local daemon's own id (an address that
+reaches this computer's skeind) is refused `wrongDaemon`, with a message
+saying so. `adopt` checks it against the local daemon's id on every connect;
+when the local id becomes known after the remote connected, the local
+adopt tells the set, and the remote is shut to the same refused state (no
+`connected` is stored after that). `AppConnections` finds a remote with
+`DaemonSet::remote`, never through `resolve`, which answers with the local
+supervisor for that id.
+
+`DaemonState` gains `refused { reason, message }`: the host will not be
+used until the user acts, and the app never retries it. The reasons
+(camelCase on the wire):
+
+| `reason` | Cause | Retried by the app |
+|---|---|---|
+| `unauthorized` | `/ws` answered 401: the token is unknown, revoked or expired | no |
+| `revoked` | the host closed the connection with 1008 `revoked` | no |
+| `expired` | the host closed the connection with 1008 `expired` | no |
+| `keyMismatch` | the host's key is not the pinned one | no |
+| `deviceLimit` | the device holds its most connections already (429 with no usable `Retry-After`) | no |
+| `wrongDaemon` | the hello answered with another `daemonId` than the entry's | no |
+| `noToken` | the keychain holds no token for an enabled host | no |
+
+`revoked` and `expired` are read from `Client::close_reason()`: at connect
+(`ConnectError::Closed`) and when a live connection closes. A live
+connection closed with a reason goes to `refused` and is not reconnected.
+The refusal message names no token or code.
+
+How `classify_remote` reads every other `ConnectError`:
+
+| Error | State | Next |
+|---|---|---|
+| `VersionMismatch` | `mismatch`, kind `protocol`, with both protocol versions | none until the user retries |
+| `RateLimited { retry_after }` | `failed`, with the error text | retry, waiting at least `retry_after` |
+| `NotRunning`, `Io`, `Timeout`, `Tls`, `Http`, `Protocol`, `InvalidEndpoint`, `NotOwner` | `failed` | retry by the backoff |
+
+The match has no wildcard, so a new `ConnectError` must be placed. A remote
+`NotRunning` never starts a daemon.
+
+`failed` is the "offline" of the design. It is the only state the app
+retries by itself, with the remote backoff 1, 2, 5, 10 and 30 seconds, the
+last repeating. A `Retry-After` from the host is a floor: the wait is the
+larger of the table's entry and the floor. The retries start after the
+first attempt fails, on a task of their own, and stop when the host
+connects, is refused, mismatches, is removed, or an explicit connect
+takes over (the epoch moves). A connection that was up and drops goes
+`reconnecting` and the same loop runs, with its first attempt at once. A
+close the host announced on purpose (a reason) is `refused`, not
+`reconnecting`.
+
+The local daemon's states, backoff (1, 2, 5) and close handling are
+unchanged: a close reason is ignored for it, and `refused` cannot occur
+for it (the banner shows it like `failed` if it ever did).
+
+A user retry (`hosts_retry`) does nothing for a disabled host. For an
+enabled one with a supervisor it calls `Supervisor::start`, which makes a
+new attempt from `stopped`, `failed`, `mismatch` or `refused` and changes
+nothing in `connecting`, `connected` or `reconnecting`; when that attempt
+fails as offline the backoff loop starts again. A host with no supervisor
+(it had no token, or the keychain was unreadable) reads the token again
+and takes the enable path, so a token added since is picked up.
+
+**Enable, disable, remove.**
+
+- Enable reads the token first (a keychain error changes nothing, and
+  nothing is written), saves `enabled: true`, then connects. No token:
+  the host lists with state `refused`, reason `noToken`, and has no
+  supervisor.
+- Disable saves `enabled: false`, shuts the supervisor down and keeps the
+  token. The host view has `state: null`. The shutdown emits a last
+  `daemon-state` event, `stopped` with "This host was removed.", which is
+  the text of the shared shutdown; nothing shows it for a disabled host.
+- Remove saves the list without the host first (a save error removes
+  nothing), then shuts the supervisor down and deletes the token. A
+  keychain error is returned after the removal, with a message that says
+  the host is gone from the list but its token could not be deleted. The
+  device itself stays on the host until someone revokes it there.
+- A supervisor shut down this way (`shut_down`) is final: the epoch moves,
+  its link and connection are dropped so the socket closes, a connect in
+  flight never adopts, and nothing is emitted after the `stopped` event.
+  `add_remote` of a known id does the same to the old one.
+
+**At start.** `hosts::app::init` runs in `setup()` and spawns
+`start_enabled` on the async runtime, so it never delays or fails the
+start. It connects every enabled host at once and returns when each has had
+its first attempt, then emits `hosts-changed`. A host whose token cannot
+be read from the keychain is left with no supervisor and the state
+`failed` with "could not read the token: ...", and a user retry reads it
+again. A host with no token is `refused` with `noToken`.
+
+```mermaid
+sequenceDiagram
+  participant U as User
+  participant W as Settings webview
+  participant S as App shell
+  participant K as OS keychain
+  participant H as Remote skeind
+  U->>W: 1. paste pairing string, address, port
+  W->>S: 2. hosts_pair
+  S->>K: 3. probe, write read delete a test item
+  S->>H: 4. pinned TLS, POST /pair with code
+  H-->>S: 5. deviceId, token, daemonId, hostName
+  S->>K: 6. store token under daemonId
+  S->>S: 7. save hosts.json, no token in it
+  S->>H: 8. GET /ws with bearer token, then hello
+  H-->>S: 9. hello reply, same daemonId
+  S-->>W: 10. hosts-changed and daemon-state connected
+  Note over S,H: Next start of the app
+  S->>S: 11. read hosts.json
+  S->>K: 12. read token by daemonId
+  S->>H: 13. connect again, backoff 1 to 30 s while offline
+```
+
+Figure 6: Pair, store, connect, and reconnect at the next start. Renders
+"Slice 12 as built (#987)", "Pairing, in order" and "Connecting and the
+states"; the text is authoritative (non-normative). Steps: (1, 2) the user
+submits the form; (3) the keychain is proven before the code is spent; (4,
+5) the pinned pairing call; (6, 7) the token goes to the keychain and the
+entry to the file; (8, 9) the first connection, where the hello's daemon id
+is compared with the entry's; (10) the webview re-lists and follows the
+state; (11 to 13) at the next start every enabled host reads its token from
+the keychain and connects, retrying while it is offline.
+
+### The commands and events
+
+| Command | Arguments | Returns |
+|---|---|---|
+| `hosts_list` | none | every host in list order, as `HostView` |
+| `hosts_pair` | `address`, `port` (a number), `pairingString`, `deviceName` | the new `HostView` |
+| `hosts_set_enabled` | `daemonId`, `enabled` | the `HostView` |
+| `hosts_remove` | `daemonId` | nothing |
+| `hosts_retry` | `daemonId` | nothing |
+
+`HostView` is `daemonId`, `name`, `address`, `port`, `keyHash`, `deviceId`,
+`enabled` and `state`. `state` is the connection's `DaemonState` (the same
+shape as on `skein://daemon-state`), or null for a disabled host. An
+enabled host with no supervisor and no recorded failure reads as `refused`
+with `noToken`, except before the start-up connect has reached it, when it
+reads `connecting`.
+
+Every command rejects with a `HostError`: `{code, message,
+retryAfterSecs}`. The message is meant to be shown as it is and never holds
+a token or a code. The codes:
+
+| Code | When |
+|---|---|
+| `invalid_address`, `invalid_port`, `invalid_pairing_string` | the input checks; `invalid_address` is also `PairError::InvalidEndpoint` |
+| `no_keychain`, `keychain_failed` | the keychain, as above |
+| `key_mismatch` | the host's key is not the one in the pairing string; the code was not sent |
+| `pairing_refused` | the host refused the code (single-use, 5 minutes) |
+| `invalid_name` | the host rejects the device name; the code is still valid |
+| `rate_limited` | the host limits this address; `retryAfterSecs` is set when the host gave one |
+| `unreachable` | TCP failed, or the TLS setup failed; nothing was sent |
+| `timeout` | the host did not answer in time; nothing was paired |
+| `interrupted` | the connection dropped after the code was sent; the device may exist on the host |
+| `server_error` | the host answered with another HTTP status |
+| `protocol` | a malformed request (a bug), or an answer that could not be read; in the second case the device may exist on the host |
+| `is_local`, `unknown_host` | the answered id is the local daemon's (the device was created on it; the message names it); no host has that id |
+| `store_failed` | `hosts.json` could not be read or written, or the save after a pair failed |
+
+For `interrupted` and for an unreadable answer the message tells the user
+to run `skeind devices` on the host and revoke the device before pairing
+again.
+
+Two events reach the webview. `skein://hosts-changed` has no payload; it is
+emitted after a pair, a changed enable state, a remove, a retry and the
+start-up connect, and the webview then calls `hosts_list` again. A repeat
+`hosts_set_enabled` that changes nothing emits none. The second is the
+existing `skein://daemon-state`, now also carrying every remote host's
+states with its `daemonId` and `isLocal: false`; the Hosts section applies
+those to the matching host and ignores the local one.
+
+### The Hosts section and the host selector
+
+Settings, Hosts (`SettingsHosts.tsx`) lists each host with a status dot, its
+address and port, a status label, an Enabled checkbox and Remove (with a
+confirm that mentions the keychain token). The label and the button come
+from `hostStatus`:
+
+| State | Label | Button |
+|---|---|---|
+| disabled | Disabled | none |
+| `connecting`, `reconnecting` | Connecting, Reconnecting | none |
+| `connected` | Connected | none |
+| `failed` | Offline, "Retrying by itself." | Retry |
+| `stopped` | Stopped | Retry |
+| `mismatch` | Version mismatch: the host is older ("run `skeind update` on the host") or newer ("update Skein") | Retry |
+| `refused`, `deviceLimit` | Refused: the host has reached its device limit | Retry |
+| `refused`, any other reason | Refused, with the reason's text | Pair again |
+
+Add host and Pair again open one form: address, port, pairing string,
+device name. Pair again is prefilled with the host's address and port and
+an empty name. The form clears the pairing string after `pairing_refused`
+or `interrupted`, because the code is spent.
+
+The daemon-backed Settings panels sit in one group, `SettingsDaemonGroup`:
+default agents, the context threshold and the per-agent context limits, the
+automatic context-limit nudge (`ContextNudgeRow`, moved out of the Nudges
+panel), and Shell & environment. The group has a "Settings for" selector
+only when at least one host is enabled. Its options are "This computer",
+then every enabled host in list order; a host that is not `connected` is
+listed but disabled, with its status label as the reason. The selection is
+local to the modal and not saved. If the selected host stops being enabled
+and connected, the group falls back to this computer.
+
+With a remote target the panels read and write that daemon's settings: the
+group loads `spawn_settings_load` with its `daemon`, and every command
+the panels send names it (`useSettingsInvoke`). Where a panel
+part read a module store that mirrors the local daemon (the env-profile
+store, the context nudge, threshold and limits stores), it reads the
+remote daemon's loaded settings instead (`SpawnEnvPanel`, `ContextNudgeRow`),
+and a remote save does not update the local env-profile rename map. The default-agent lists are asked of the remote daemon with
+an empty folder, since the active room's folder is a path on this
+computer. Changing the target remounts the panels, so a half-edited draft
+is never saved to another host. A remote load that fails shows its error in
+place of the panels. With no host enabled the group renders exactly the
+local panels, as before.
+
+What stays on this device: the branch template (moved out of
+`AgentSettings` into `BranchTemplateSettings`, still in Settings), the
+client-side nudge texts (`NudgesPanel`), and every other client pref. The
+once-at-boot import of the old localStorage default agents
+(`default_agents_import`, `defaultAgentsStore.ts`) names no daemon, so it
+goes to the local one.
+
+### Tests
+
+- `hosts/tests.rs`: list order, upsert in place, address and port tables,
+  the seven-field file, store round trip, a corrupt file named and left
+  alone, the in-memory keychain, no token in a keychain error, the
+  `PairError` to code table, the rate-limit JSON.
+- `hosts/service_tests.rs`: the service on a fake pairer, fake connections
+  and an in-memory keychain: invalid input never pairs; an unavailable
+  keychain stops before the code is spent; a pair stores the token only in
+  the keychain; the local daemon is refused; a re-pair replaces the entry,
+  token and supervisor; a failed save restores the token; disable keeps and
+  enable uses the token; no token and an unreadable keychain; remove with
+  a keychain failure; the retry paths; start-up connects only the enabled
+  hosts; a corrupt file connects nothing and is never overwritten.
+- `hosts/service_tests/races.rs`: a remove during a pair is not undone, two
+  pairs at once are both listed, a disable during a pair leaves no
+  supervisor, an enabled host reads `connecting` until start-up reaches it,
+  and the `is_local` and keychain-write failures name the device and
+  `skeind devices revoke`.
+- `daemon_conn/tests/remote.rs`: a remote's hello has no capability and its
+  calls reach no seam, a call is refused even when the hello claimed one,
+  the local daemon is still served, a remote with the local id is refused at
+  connect and when the local id becomes known later.
+  `daemon_conn/tests/set.rs`: `remote` finds a remote of the local daemon's id.
+- `daemon_conn/remote.rs` (in module): every `ConnectError` has its remote
+  state, only a rate limit names a floor, the wait table, the backoff
+  ending at 30 s, no token in a remote config's `Debug` or a refusal text.
+  `daemon_conn/state.rs`: the `refused` wire form.
+- `daemon_conn/tests/remote_outcomes.rs`: each refusing error is one
+  attempt and no retry loop; a mismatch is not retried; a first connect
+  that is offline keeps retrying, and stops at a refusal; a rate limit
+  floors the wait; a revoked and an expired close are refused and not
+  reconnected; an ordinary close reconnects; the local daemon never reads a
+  close reason as a refusal; a user retry leaves `refused`; removing a host
+  mid-connect, connected or offline ends it with nothing emitted after;
+  adding a known id shuts the old one down.
+- `app/src/hosts/`: `hostErrorText`, `hostsModel` (form checks, applying
+  state events, status text), `settingsTarget` (options and the effective
+  target) and `remoteSettingsModel` (the `daemon` argument, stale results
+  never shown).
+
+Pairing and connecting against a real second skeind are covered by slice 5's
+loopback tests below the app; there is no test in this slice that starts a
+second daemon. The Hosts and selector UI have no component tests: the
+logic is in the pure modules above.
+
+### Dependencies
+
+On Windows `app/src-tauri` also depends directly on `keyring-core` 1.1, whose
+entry constructor takes the `persistence` modifier that `keyring`'s `Entry::new`
+does not.
+
+`app/src-tauri` gains `keyring` 4.2 with its default features: Credential
+Manager on Windows, Keychain on macOS, the Secret Service through pure-Rust
+`zbus` on Linux. `app/src-tauri/Cargo.lock` gains `keyring`, `keyring-core`,
+the three platform store crates (`windows-native-keyring-store`,
+`apple-native-keyring-store`, `zbus-secret-service-keyring-store`),
+`secret-service` and their crypto and number helpers. Unlike #980, these
+are new packages. The root `Cargo.lock` does not change.
+
+### Differences from the sections above
+
+- Figure 3 has `refused_revoked`, `refused_certificate` and
+  `refused_version`. As built there is one `refused` state with a reason,
+  and the version case is the existing `mismatch` state (kind `protocol`).
+  `disabled` is not a connection state: a disabled host has no
+  supervisor, and its `HostView.state` is null.
+- "refused-revoked: the host answered 401" is `unauthorized`. `revoked` and
+  `expired` are the 1008 close reasons. The Hosts section treats all of
+  them as "Pair again". The design's `refused_certificate` is `keyMismatch`.
+- The design lists three refusals. Four more exist: `expired`,
+  `deviceLimit`, `wrongDaemon` and `noToken`. `deviceLimit` has a Retry
+  button, not Pair again, because a slot may free up.
+- "Offline" is `failed` (and `reconnecting` after a drop), not its own
+  state. The backoff is 1, 2, 5, 10, 30 s, the last repeating, with a
+  `Retry-After` as a floor. "1 to 30 s" in Figure 3 is that table.
+- "Device tokens and pairing" says the host entry goes in "the app's own
+  settings". It is its own file, `hosts.json`, beside the other app data.
+- Step 10 ("the client can confirm it reached the daemon it paired with")
+  is the supervisor's hello check, `wrongDaemon`. It runs on every connect,
+  not only the first.
+- The design's rooms-dimmed cards, the status bar segment and the user
+  retry out of "refused-version" as a card are not here (see below). The
+  retry exists, as the Retry button.
+- The slice text says the selector is on "the daemon-backed settings
+  panels". As built the Nudges panel lost its automatic nudge row to that
+  group, and the branch template left `AgentSettings`.
+
+### Known limits
+
+- The command lock is held across the network (a pair, a connect), so a
+  slow host delays the other host commands until its attempt ends.
+- The `is_local` check at pair time needs the local daemon's id, which is
+  known after its first hello. Before that it is skipped, and the host entry
+  that results is refused `wrongDaemon` at its first connect, or when the
+  local id becomes known. A remote that connects in the instant the local
+  id is stored can be seen `connected` for that instant at most.
+- A pair that fails after the code was spent (`interrupted`, an unreadable
+  answer, `is_local`, a failed keychain write or a failed save) can leave a
+  device on the host with no token here. The message says to revoke it with
+  `skeind devices revoke <id>`; the id is named where the app knows it.
+- The probe shows the keychain works now, not that the next write will. A
+  failed write after the code is spent returns `no_keychain` or
+  `keychain_failed` with the device left on the host, as above.
+- A remote host's supervisor never starts, stops or restarts that daemon:
+  the launcher refuses, and `daemon_stop`, `daemon_restart` are refused for
+  it as in slice 10.
+- A `Retry-After` only raises one wait; it never shortens the table's.
+
+### Left for later
+
+- The strip grouped by host, the host badge and the devices list and revoke
+  UI (#988).
+- Dimmed rooms, the host cards (offline, revoked, needs update, certificate
+  changed) and the status bar segment for a host that is not connected
+  (#989). Until then the Hosts section is the only place a host's state
+  shows.
+- The host picker for New room and the folder browser (#990).
+- Remote gating of client-local path features (#991).
+- The design preview tunnel (#992).
 
 ## Slice 19 as built (#994)
 

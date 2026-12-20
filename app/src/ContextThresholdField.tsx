@@ -1,10 +1,10 @@
 // Settings → the context-size threshold (#368). Stored in settings.json
 // (`SpawnSettings.contextThreshold`); null = off.
 
-import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 import { parseTokenCount, thresholdDisplay, thresholdTextChanged } from "./contextSize.ts";
 import { queueSettingsWrite } from "./envProfileStore.ts";
+import { useSettingsDaemon, useSettingsInvoke } from "./hosts/settingsDaemon.ts";
 import type { SpawnSettings, SpawnSettingsPayload } from "./types.ts";
 
 const show = thresholdDisplay;
@@ -19,6 +19,8 @@ export const ContextThresholdField = ({
 	loaded: boolean;
 	onSpawnSettings: (next: SpawnSettings) => Promise<void>;
 }) => {
+	const call = useSettingsInvoke();
+	const settingsDaemon = useSettingsDaemon();
 	const [text, setText] = useState(show(value));
 	const [invalid, setInvalid] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -49,9 +51,9 @@ export const ContextThresholdField = ({
 			// save (or a profile switch) that landed first is not overwritten
 			// by whatever settings object this component last rendered with.
 			await queueSettingsWrite(async () => {
-				const current = await invoke<SpawnSettingsPayload>("spawn_settings_load");
+				const current = await call<SpawnSettingsPayload>("spawn_settings_load");
 				await onSpawnSettings({ ...current.settings, contextThreshold: parsed });
-			});
+			}, settingsDaemon?.daemon ?? null);
 		} catch (err) {
 			setError(err instanceof Error ? err.message : String(err));
 		}

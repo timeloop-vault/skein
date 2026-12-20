@@ -106,6 +106,69 @@ fn profile(app: &AppHandle) -> Result<(ProcessLauncher, ProfileProcess, Endpoint
     Ok((launcher, process, endpoint))
 }
 
+/// The seams every supervisor shares: state events, the tagged event sink and
+/// the daemon-to-client calls. Only the launcher and the process differ.
+fn app_seams(
+    app: &AppHandle,
+    calls: SocketAgentCalls,
+    launcher: Arc<dyn Launcher>,
+    process: Arc<dyn DaemonProcess>,
+) -> Seams {
+    let tauri::async_runtime::RuntimeHandle::Tokio(serve_runtime) = tauri::async_runtime::handle();
+    let requests = Arc::new(TauriClientRequests::new(app.clone()));
+    let capture = Arc::new(TauriWebviewCapture::new(app.clone()));
+    let emitter = app.clone();
+    Seams {
+        launcher,
+        process,
+        emit: Arc::new(move |state| {
+            if let Err(e) = emitter.emit(STATE_EVENT, state) {
+                tracing::warn!(error = %e, "daemon state not emitted");
+            }
+        }),
+        events: Arc::new(TauriEventSink::new(app.clone())),
+        serve_calls: Arc::new(move |daemon, receiver| {
+            serve_runtime.spawn(serve_calls(
+                daemon,
+                receiver,
+                Arc::clone(&requests),
+                Arc::clone(&capture),
+                calls.clone(),
+            ));
+        }),
+    }
+}
+
+/// Never starts anything: a remote daemon is not the app's to launch or end.
+struct NoRemoteControl;
+
+impl Launcher for NoRemoteControl {
+    fn start_daemon(&self) -> Result<ChildWatch, String> {
+        Err("a remote daemon is not started from this app".to_owned())
+    }
+
+    fn start_tray(&self) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+impl DaemonProcess for NoRemoteControl {
+    fn end_daemon(&self) -> Result<(), String> {
+        Err("a remote daemon is not ended from this app".to_owned())
+    }
+}
+
+/// The seams of every remote daemon's supervisor (#987): the local ones minus
+/// the launcher and the process, which refuse.
+pub(crate) fn remote_seams(app: &AppHandle, calls: SocketAgentCalls) -> Seams {
+    app_seams(
+        app,
+        calls,
+        Arc::new(NoRemoteControl),
+        Arc::new(NoRemoteControl),
+    )
+}
+
 /// Builds the local daemon's supervisor over the real helpers, the Tauri
 /// event sink, the webview seams and the profile's endpoint. Returns it with
 /// the link to manage as the commands' `Link`. Connects nothing: call
@@ -135,29 +198,7 @@ pub(crate) fn for_app(
     };
     // #846: the same runtime Tauri's commands run on.
     let tauri::async_runtime::RuntimeHandle::Tokio(runtime) = tauri::async_runtime::handle();
-    let requests = Arc::new(TauriClientRequests::new(app.clone()));
-    let capture = Arc::new(TauriWebviewCapture::new(app.clone()));
-    let serve_runtime = runtime.clone();
-    let emitter = app.clone();
-    let seams = Seams {
-        launcher,
-        process,
-        emit: Arc::new(move |state| {
-            if let Err(e) = emitter.emit(STATE_EVENT, state) {
-                tracing::warn!(error = %e, "daemon state not emitted");
-            }
-        }),
-        events: Arc::new(TauriEventSink::new(app.clone())),
-        serve_calls: Arc::new(move |daemon, receiver| {
-            serve_runtime.spawn(serve_calls(
-                daemon,
-                receiver,
-                Arc::clone(&requests),
-                Arc::clone(&capture),
-                calls.clone(),
-            ));
-        }),
-    };
+    let seams = app_seams(app, calls, launcher, process);
     match endpoint {
         Ok(endpoint) => {
             let config = Config {

@@ -475,7 +475,12 @@ impl Rig {
         let timings = Timings {
             poll_every: Duration::from_millis(10),
             start_timeout,
-            backoff: backoff_ms.into_iter().map(Duration::from_millis).collect(),
+            backoff: backoff_ms
+                .iter()
+                .copied()
+                .map(Duration::from_millis)
+                .collect(),
+            remote_backoff: backoff_ms.into_iter().map(Duration::from_millis).collect(),
             stop_timeout: Duration::from_secs(5),
         };
         let config = Config {

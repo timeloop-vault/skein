@@ -64,8 +64,10 @@ async fn world() -> World {
         ..Hooks::default()
     };
     let a = Rig::local_with(hooks());
-    let b = Rig::remote_with(B, hooks());
-    let c = Rig::remote_with(C, hooks());
+    // Local-kind stand-ins for second and third daemons that ARE served
+    // calls: a real remote never is, which this test is not about.
+    let b = Rig::local_with(hooks());
+    let c = Rig::local_with(hooks());
     a.bring_daemon_up_named(A);
     b.bring_daemon_up_named(B);
     c.bring_daemon_up_named(C);

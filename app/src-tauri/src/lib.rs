@@ -18,6 +18,7 @@ pub(crate) use skein_daemon::git;
 mod harness_actions_hermes;
 pub(crate) use skein_daemon::harness_kind;
 mod hermes_profile;
+mod hosts;
 mod open_request;
 mod os_notify;
 mod perf_cmds;
@@ -103,6 +104,11 @@ pub fn run() {
             commands::daemon::daemon_start,
             commands::daemon::daemon_restart,
             commands::daemon::page_streams_reset,
+            commands::hosts::hosts_list,
+            commands::hosts::hosts_pair,
+            commands::hosts::hosts_set_enabled,
+            commands::hosts::hosts_remove,
+            commands::hosts::hosts_retry,
             commands::fs::list_dir,
             commands::fs::read_file_text,
             commands::fs::write_file_text,

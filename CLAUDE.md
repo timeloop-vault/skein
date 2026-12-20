@@ -674,6 +674,17 @@ will tell you:
     │   │   │                        #   the first `daemon-state` with one (resolveLocalDaemonId.ts
     │   │   │                        #   asks the shell at boot). roomCreateTarget.ts: a new room
     │   │   │                        #   goes to the active room's daemon, else the local one
+    │   │   ├── hosts/               # Settings > Hosts and the host selector (#987): useHosts (the
+    │   │   │                        #   `hosts_*` commands, re-list on `skein://hosts-changed`, remote
+    │   │   │                        #   `daemon-state` applied by id), hostsModel (form checks, status
+    │   │   │                        #   text per state, which button), SettingsHosts/HostRow/
+    │   │   │                        #   HostPairForm. SettingsDaemonGroup holds the daemon-backed
+    │   │   │                        #   panels (default agents, context limits and nudge, Shell &
+    │   │   │                        #   environment) behind SettingsHostSelect, shown only while a
+    │   │   │                        #   host is enabled; a remote target loads that daemon's settings
+    │   │   │                        #   (useRemoteSettings) and every panel command names it
+    │   │   │                        #   (`useSettingsInvoke`); the branch template and
+    │   │   │                        #   `default_agents_import` stay local
     │   │   ├── prefsKeyMigration.ts # Rewrites bare room/harness ids in lastActiveRoom,
     │   │   │                        #   designPicks, rightPaneTabs, dockedDesign and the
     │   │   │                        #   `liveContext:layout:<key>` items to local-daemon keys at
@@ -826,9 +837,31 @@ will tell you:
     │       │                        #   `DaemonKind` (mod.rs): `Local` (exact build string, may
     │       │                        #   start skeind and the tray, stop/restart) or `Remote
     │       │                        #   { daemon_id }` (protocol match only, never launched, no
-    │       │                        #   tray, stop/restart refused). `add_remote` has no caller yet
-    │       │                        #   (#987). tagging.rs `DaemonTagged`: every forwarded event
-    │       │                        #   gets a top-level `daemon` (the id)
+    │       │                        #   tray, stop/restart refused). `add_remote` is called by the
+    │       │                        #   host service (#987; it shuts down a same-id supervisor,
+    │       │                        #   `remove_remote` ends one for good). remote.rs (#987): the
+    │       │                        #   remote failure table (`classify_remote`, exhaustive over
+    │       │                        #   `ConnectError`), backoff 1/2/5/10/30 s with a rate limit's
+    │       │                        #   `Retry-After` as floor, `connect_remote`, `shut_down`.
+    │       │                        #   state.rs `DaemonState::Refused { reason: RefusedReason, .. }`
+    │       │                        #   (revoked, expired, unauthorized, keyMismatch, deviceLimit,
+    │       │                        #   wrongDaemon, noToken): terminal, never retried by the app;
+    │       │                        #   only `failed` retries by itself. launcher.rs `remote_seams`
+    │       │                        #   (no launcher, no tray). tagging.rs `DaemonTagged`: every
+    │       │                        #   forwarded event gets a top-level `daemon` (the id)
+    │       ├── src/hosts/           # Remote hosts (#987), Tauri-free except app.rs: model (`HostEntry`,
+    │       │                        #   address/port validation), store (`hosts.json` in the app
+    │       │                        #   data dir, seven fields, NO token; a corrupt file is kept as
+    │       │                        #   an error and never overwritten), keychain (`TokenStore`,
+    │       │                        #   `OsKeychain` over the `keyring` crate: service = bundle
+    │       │                        #   identifier, account = daemon id, `probe` before a pairing
+    │       │                        #   code is spent, no file fallback), pair_error (`HostError`
+    │       │                        #   codes), service (`HostService` over the `Pairer`,
+    │       │                        #   `Connections` and `TokenStore` seams: pair, enable, remove,
+    │       │                        #   retry, `start_enabled`), app (the real seams + `init`, called
+    │       │                        #   from setup.rs after `connect::daemon`). Event
+    │       │                        #   `skein://hosts-changed` (no payload). See docs/skeind-p3-design.md,
+    │       │                        #   "Slice 12 as built (#987)" and docs/explainers/hosts-pairing.html
     │       ├── src/daemon_proc.rs   # Finds the helpers beside the app exe (the
     │       │                        #   `bundle.externalBin` names), builds argv, spawns them
     │       │                        #   detached (`std::process::Command`, not Tauri's sidecar
@@ -851,7 +884,10 @@ will tell you:
     │       │                        #   `daemon`; the state event and command carry `daemonId` and
     │       │                        #   `isLocal`); commands/structured.rs
     │       │                        #   (#938): structured_attach (the stream), _detach,
-    │       │                        #   _permissions, _permission_answer, _cancel_turn
+    │       │                        #   _permissions, _permission_answer, _cancel_turn;
+    │       │                        #   commands/hosts.rs (#987, shell-only, errors are `HostError`):
+    │       │                        #   hosts_list, hosts_pair, hosts_set_enabled, hosts_remove,
+    │       │                        #   hosts_retry
     │       ├── (pty/)               # Moved to crates/skein-daemon (#581), re-exported here at
     │       │                        #   the old path (commands/pty.rs keeps the Tauri wrappers).
     │       │                        #   PtyManager (portable-pty); 4 threads per spawn (reader +
@@ -1025,6 +1061,10 @@ will tell you:
     │   ├── remote-harness.md        # The `remote` harness kind (#568): ssh + tmux, no daemon;
     │   │                            #   what works, what is lost. Argv builder: harness_argv/remote.rs in skein-daemon (#730)
     │   ├── skeind-host.md           # Host setup for a headless skeind (#993): package, login, systemd/launchd, `skeind update` (#994) and the manual fallback
+    │   ├── explainers/              # Single-file HTML explainers (inline CSS and SVG, light and dark,
+    │   │                            #   no network): skeind-remote-mode.html (the P3 design),
+    │   │                            #   hosts-pairing.html (pairing and connecting as built, #987),
+    │   │                            #   daemon-owned-terminal.html. The doc they render stays authoritative
     │   ├── structured-harness-recon.md # Recon (#935): ACP as a structured harness front-end per kind,
     │   │                            #   and A2A as an opt-in gateway on skeind. Research; #937 built the claude part (see docs/structured-mode.md)
     │   ├── structured-mode.md       # Structured mode for claude (#937): prerequisites, switching, how it

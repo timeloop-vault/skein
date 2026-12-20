@@ -8,6 +8,7 @@ import {
 	agentRoomCreatedToast,
 	parseAgentRoomCreated,
 } from "./agentRoomCreated.ts";
+import { isLocalDaemonEvent, localDaemonId } from "./localDaemon.ts";
 import type { NewToast } from "./toastStack.ts";
 
 export function useAgentRoomCreated(pushToast: (entry: NewToast) => void) {
@@ -18,7 +19,8 @@ export function useAgentRoomCreated(pushToast: (entry: NewToast) => void) {
 		let unlisten: (() => void) | undefined;
 		void listen<unknown>(AGENT_ROOM_CREATED_EVENT, (e) => {
 			const p = parseAgentRoomCreated(e.payload);
-			if (!p) return;
+			// A remote daemon's room is not shown yet (#988): no toast, no jump.
+			if (!p || !isLocalDaemonEvent(p.daemon, localDaemonId())) return;
 			const id = `t_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 			pushRef.current(agentRoomCreatedToast(p, id));
 		}).then((u) => {

@@ -5,6 +5,7 @@ import { kindHasAgents } from "./agents.ts";
 import { ContextLimitsEditor } from "./ContextLimitsEditor.tsx";
 import { ContextThresholdField } from "./ContextThresholdField.tsx";
 import { HChip, NO_REVIEW_TOOLS_TITLE, useAgentListing } from "./components.tsx";
+import type { DaemonId } from "./daemonKeys.ts";
 import { HARNESS_KINDS, HARNESS_ORDER } from "./data.tsx";
 import { type DefaultAgents, defaultAgentFor } from "./prefs.ts";
 import type { HarnessKind, SpawnSettings } from "./types.ts";
@@ -15,15 +16,17 @@ import "./Settings.css";
 const DefaultAgentField = ({
 	kind,
 	cwd,
+	daemon,
 	value,
 	onChange,
 }: {
 	kind: HarnessKind;
 	cwd: string;
+	daemon?: DaemonId;
 	value: string | undefined;
 	onChange: (agent: string | undefined) => void;
 }) => {
-	const listing = useAgentListing(kind, cwd);
+	const listing = useAgentListing(kind, cwd, undefined, daemon);
 	const listed = listing?.agents.some((a) => a.name === value) ?? false;
 	// Same rule as New room: only an authoritative list proves a name gone.
 	const missing = value !== undefined && listing !== null && listing.degraded === null && !listed;
@@ -71,20 +74,42 @@ const DefaultAgentField = ({
 	);
 };
 
+/** The worktree branch template: a client-local pref, not a daemon setting. */
+export const BranchTemplateSettings = ({
+	branchTemplate,
+	onBranchTemplate,
+}: {
+	branchTemplate: string;
+	onBranchTemplate: (v: string) => void;
+}) => (
+	<div className="sk-field">
+		<label htmlFor="sk-branch-template">Branch template</label>
+		<div className="sk-help">
+			{"{slug}"} is the task; a folder remembers the last prefix you used.
+		</div>
+		<input
+			id="sk-branch-template"
+			className="sk-input"
+			value={branchTemplate}
+			onChange={(e) => onBranchTemplate(e.target.value)}
+		/>
+	</div>
+);
+
+/** The daemon-backed agent settings: default agents and the context limits.
+ *  `daemon` names a remote daemon (#987); absent = the local one. */
 export const AgentSettings = ({
 	defaultAgents,
 	onDefaultAgent,
 	agentCwd,
-	branchTemplate,
-	onBranchTemplate,
+	daemon,
 	spawnSettings,
 	onSpawnSettings,
 }: {
 	defaultAgents: DefaultAgents;
 	onDefaultAgent: (kind: HarnessKind, agent: string | undefined) => Promise<string | null>;
 	agentCwd: string;
-	branchTemplate: string;
-	onBranchTemplate: (v: string) => void;
+	daemon?: DaemonId;
 	spawnSettings: SpawnSettings | null;
 	onSpawnSettings: (next: SpawnSettings) => Promise<void>;
 }) => {
@@ -109,6 +134,7 @@ export const AgentSettings = ({
 						key={kind}
 						kind={kind}
 						cwd={agentCwd}
+						{...(daemon ? { daemon } : {})}
 						value={defaultAgentFor(defaultAgents, kind)}
 						onChange={(agent) => {
 							setSaveError(null);
@@ -116,19 +142,6 @@ export const AgentSettings = ({
 						}}
 					/>
 				))}
-			</div>
-
-			<div className="sk-field">
-				<label htmlFor="sk-branch-template">Branch template</label>
-				<div className="sk-help">
-					{"{slug}"} is the task; a folder remembers the last prefix you used.
-				</div>
-				<input
-					id="sk-branch-template"
-					className="sk-input"
-					value={branchTemplate}
-					onChange={(e) => onBranchTemplate(e.target.value)}
-				/>
 			</div>
 
 			<ContextThresholdField

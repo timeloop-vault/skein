@@ -1,0 +1,11 @@
+/* The host-scoped group of Settings (#987): the selector and the panels that
+   follow it. The accent edge shows only while a remote host is the target. */
+.sk-host-group {
+	border-left: 3px solid transparent;
+	padding-left: 12px;
+	margin-left: -15px;
+}
+
+.sk-host-group.remote {
+	border-left-color: var(--accent, currentColor);
+}
