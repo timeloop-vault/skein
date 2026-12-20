@@ -75,6 +75,7 @@ export const LiveRoomTab = ({
 	onStartRename,
 	onRename,
 	onRenameEnd,
+	showHostBadge,
 }: {
 	room: Room;
 	active: boolean;
@@ -88,6 +89,8 @@ export const LiveRoomTab = ({
 	onStartRename?: (() => void) | undefined;
 	onRename?: ((name: string) => void) | undefined;
 	onRenameEnd?: (() => void) | undefined;
+	/** #988: passed to `RoomTab`; false for second-row tabs. */
+	showHostBadge?: boolean | undefined;
 }) => {
 	const stableRooms = useStableRooms([room]);
 	const harnessRefs = useMemo(
@@ -112,6 +115,7 @@ export const LiveRoomTab = ({
 				onStartRename={onStartRename}
 				onRename={onRename}
 				onRenameEnd={onRenameEnd}
+				showHostBadge={showHostBadge}
 			/>
 		);
 	}
@@ -145,6 +149,7 @@ export const LiveRoomTab = ({
 			onStartRename={onStartRename}
 			onRename={onRename}
 			onRenameEnd={onRenameEnd}
+			showHostBadge={showHostBadge}
 		/>
 	);
 };

@@ -3280,6 +3280,95 @@ are new packages. The root `Cargo.lock` does not change.
 - Remote gating of client-local path features (#991).
 - The design preview tunnel (#992).
 
+## Slice 13 as built (#988)
+
+The strip knows which host a room is on, and Settings lists the devices of a
+connected host with a revoke button. There is no `PROTO_VERSION` change: the
+`devices` group (`list`, `revoke`) exists since slice 2.
+
+### What was already done
+
+The order of the strip (D13) came from two earlier slices, so this slice
+changed none of it:
+
+- #986: a group's key is `(daemon id, repoRoot)` (`roomSegments.ts`), so two
+  hosts never share a group. `roomDrop.ts` refuses a drop across daemons.
+- #989: `roomsProjection.ts` `setHostOrder` keeps the local daemon's rooms
+  first, then each host's rooms in host-list order.
+
+This slice added table tests for both: `app/src/roomStripHosts.test.ts`.
+
+### What was added
+
+- `app/src-tauri/src/commands/devices.rs`: `devices_list` and `devices_revoke`,
+  forwarders with a `DaemonArg` over the daemon's `devices` group. There is no
+  `openPairing` command: pairing starts on the host (D11).
+- `app/src/hosts/devicesModel.ts` (pure: sort, row text, confirm wording, when
+  the section shows) and `HostDevices.tsx`, a section in each host row of
+  Settings, Hosts.
+- `app/src/hosts/hostBadge.ts` (pure) and `HostBadge.tsx`, the chip on
+  `RoomTab.tsx` and `GroupTab.tsx`.
+
+### The strip across hosts
+
+```mermaid
+flowchart LR
+    subgraph strip["Room strip, left to right"]
+        subgraph L["Local daemon, no badge"]
+            L1["Group: repo X"]
+            L2["Room: repo Y"]
+        end
+        subgraph A["Host A, badge A"]
+            A1["Group: repo X on A"]
+            A2["Room: repo Z"]
+        end
+        subgraph B["Host B, badge B"]
+            B1["Group: repo X on B"]
+        end
+    end
+    L --> A --> B
+```
+
+Figure 8: The strip across hosts. Renders "Slice 13 as built (#988)" and
+decision D13. The text is authoritative.
+
+- A group is one repo on one daemon. The same repo on two hosts is two groups.
+- Order is local rooms first, then host A, then host B, as in Settings.
+- A drag moves a tab inside its own daemon's span. A drop onto another host's
+  span is refused.
+
+### The host badge
+
+- A room of a non-local daemon shows a chip with the host's name, or the
+  daemon id when the name is empty (`hostBadgeText`).
+- A group tab shows it once. The tabs in the second row (the main room and its worktrees) do not repeat it: the badge is on top-row tabs only.
+- A room of the local daemon has none. While the local id is still unknown
+  nothing is badged, since `isRemoteDaemon` says remote only on proof.
+- An offline host's dimmed tabs keep the badge.
+
+### The devices list
+
+- Shown only while the host is enabled and Connected (`showDevices`). It is
+  collapsed, and loads when expanded.
+- Own device first, then active ones by last use, revoked ones last.
+- A row shows the name, "this device" for the app's own, the paired date, last
+  used, expiry, the revoked date, and the number of live connections.
+- Revoke asks inline first. Revoking another device disconnects it at once.
+  Revoking this device disconnects this app: pair again with `skeind pair` on
+  the host.
+- Any device may revoke any device (D11).
+
+### Tests
+
+- `app/src/roomStripHosts.test.ts`: groups per daemon, local first, host-list
+  order, cross-daemon drops refused.
+- `app/src/hosts/hostBadge.test.ts` and `devicesModel.test.ts`.
+
+### Left for later
+
+- The host picker for New room and the folder browser (#990).
+- The design preview tunnel (#992).
+
 ## Slice 14 as built (#989)
 
 The app now shows a host that is not connected: its rooms stay in the

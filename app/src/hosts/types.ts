@@ -14,6 +14,22 @@ export interface HostView {
 	state: DaemonState | null;
 }
 
+/** One paired device on a host (#988). Optional fields are omitted when absent. */
+export interface DeviceEntry {
+	id: string;
+	name: string;
+	createdMs: number;
+	lastUsedMs?: number;
+	expiresMs?: number;
+	revokedMs?: number;
+	own: boolean;
+	connections: number;
+}
+
+export interface DeviceList {
+	devices: DeviceEntry[];
+}
+
 export const HOST_ERROR_CODES = [
 	"invalid_address",
 	"invalid_port",

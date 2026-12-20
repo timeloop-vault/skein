@@ -3,9 +3,11 @@ import { ContextMark } from "./ContextMarks.tsx";
 import { StatusDot, TabNameInput } from "./components.tsx";
 import { contextHarnessRefs } from "./contextHarnessIds.ts";
 import { useRoomActivity } from "./harnessActivity.ts";
+import { HostBadge } from "./hosts/HostBadge.tsx";
 import { useHostUi } from "./hosts/HostUiContext.tsx";
 import { groupDimming } from "./hosts/hostDimming.ts";
 import { groupDisplayName, groupRooms, type StripSegment, segmentId } from "./roomGroups.ts";
+import { segmentDaemon } from "./roomSegments.ts";
 import { type RoomDragWiring, useStableRooms } from "./roomStripShared.tsx";
 import "./RoomStrip.css";
 
@@ -67,6 +69,7 @@ export const GroupTab = ({
 	const dropSide = dropTarget?.kind === "room" && dropTarget.id === segId ? dropTarget.side : null;
 	const displayName = groupDisplayName(seg);
 	const hostUi = useHostUi();
+	const hostDaemon = segmentDaemon(seg);
 	// #989: dimmed only when every room of the group is on a host that is not connected.
 	const dimmed = groupDimming(groupRooms(seg), hostUi.presenceOf, hostUi.hostName);
 
@@ -118,6 +121,7 @@ export const GroupTab = ({
 						{displayName}
 					</span>
 				)}
+				{hostDaemon && <HostBadge daemon={hostDaemon} />}
 				{!dimmed && badge > 0 && <span className="tab-badge">{badge}</span>}
 				<ContextMark harnesses={ctxRefs} />
 				{hasAttention && <span className="tab-attention-dot" title="New room" />}

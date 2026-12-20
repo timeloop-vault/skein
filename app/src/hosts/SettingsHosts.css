@@ -85,3 +85,32 @@
 	color: var(--err);
 	font-size: calc(var(--cfs) * 0.9167);
 }
+.sk-host-devices {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.sk-devices {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.sk-device {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+.sk-device-main {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 8px;
+}
+.sk-device-own {
+	color: var(--ok);
+	font-size: calc(var(--cfs) * 0.9167);
+}
