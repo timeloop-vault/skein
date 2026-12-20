@@ -183,8 +183,8 @@ In the app, over CDP (section 2): `invoke("hosts_pair", { address:
 `connected` in `hosts_list`. Pairing writes one Credential Manager entry
 under the e2e identifier, account = the host's daemon id.
 
-The New room dialog cannot target a remote host yet (host picker, #990),
-so send the command to that daemon: `invoke("rooms_execute", { clientId,
+The New room dialog's host picker (#990) can create the room by hand. A
+script sends the command to that daemon instead: `invoke("rooms_execute", { clientId,
 daemon: <remote daemon id>, commands: [{ type: "createRoom", room }] })`.
 The record that worked: `id`, `name`, `task`, `status`, `badge`,
 `activeHarnessId`, `cwd` (a folder under `<scratch>\ws`) and
