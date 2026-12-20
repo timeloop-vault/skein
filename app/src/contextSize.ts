@@ -84,7 +84,11 @@ export function applyResponse(
 	tracked: ReadonlySet<HarnessKey>,
 	rows: readonly ContextSizeRow[],
 ): ReadonlyMap<HarnessKey, number> {
-	const byHarness = new Map(rows.map((r) => [harnessKey(daemon, r.harnessId), r.tokens]));
+	// A row with no harness id cannot be attributed to one, and harnessKey
+	// throws on an empty id.
+	const byHarness = new Map(
+		rows.filter((r) => r.harnessId !== "").map((r) => [harnessKey(daemon, r.harnessId), r.tokens]),
+	);
 	let next: Map<HarnessKey, number> | undefined;
 	for (const [harnessId, seq] of issued) {
 		if (latest.get(harnessId) !== seq) continue;

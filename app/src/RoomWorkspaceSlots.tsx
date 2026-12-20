@@ -8,6 +8,7 @@ import { HostCardView } from "./hosts/HostCardView.tsx";
 import { useHostUi } from "./hosts/HostUiContext.tsx";
 import { hostCardOf, roomSlots } from "./hosts/hostDimming.ts";
 import { MissingFolderCard } from "./MissingFolderCard.tsx";
+import { PaneErrorBoundary } from "./PaneErrorBoundary.tsx";
 import type { DefaultAgents, VersionNoticeModes } from "./prefs.ts";
 import { RepoMismatchCard } from "./RepoMismatchCard.tsx";
 import { RightPane, type RightPaneTab } from "./RightPane.tsx";
@@ -182,35 +183,37 @@ export const LeftSlot = memo((p: LeftSlotProps) => {
 		);
 	}
 	return (
-		<HarnessColumn
-			room={room}
-			fontSize={p.fontSize}
-			copyOnSelect={p.copyOnSelect}
-			defaultShell={p.defaultShell}
-			showPicker={p.showPicker}
-			roomActive={p.active}
-			harnessDrag={harnessDrag}
-			defaultAgents={p.defaultAgents}
-			onPick={h.pick}
-			onAddHarness={h.addHarness}
-			onCancelPick={h.cancelPick}
-			onSwitchHarness={h.switchHarness}
-			onCloseHarness={h.closeHarness}
-			onRenameHarness={h.renameHarness}
-			onHarnessShellRequest={h.shellRequest}
-			onDesignEntryChange={h.designEntry}
-			onDesignDeviceChange={h.designDevice}
-			dockedDesign={p.dockedDesign}
-			onDesignDock={onDesignDock}
-			onDesignShow={onDesignShow}
-			onOpencodeSessionCaptured={onOpencodeSessionCaptured}
-			onOpencodeSessionFollowed={onOpencodeSessionFollowed}
-			opencodeShellClaim={opencodeShellClaim}
-			onReattachTelemetry={onReattachTelemetry}
-			versionNoticeModes={p.versionNoticeModes}
-			onRestartHarness={onRestartHarness}
-			onEnvProfileChange={onEnvProfileChange}
-		/>
+		<PaneErrorBoundary label="Harness column" resetKey={key}>
+			<HarnessColumn
+				room={room}
+				fontSize={p.fontSize}
+				copyOnSelect={p.copyOnSelect}
+				defaultShell={p.defaultShell}
+				showPicker={p.showPicker}
+				roomActive={p.active}
+				harnessDrag={harnessDrag}
+				defaultAgents={p.defaultAgents}
+				onPick={h.pick}
+				onAddHarness={h.addHarness}
+				onCancelPick={h.cancelPick}
+				onSwitchHarness={h.switchHarness}
+				onCloseHarness={h.closeHarness}
+				onRenameHarness={h.renameHarness}
+				onHarnessShellRequest={h.shellRequest}
+				onDesignEntryChange={h.designEntry}
+				onDesignDeviceChange={h.designDevice}
+				dockedDesign={p.dockedDesign}
+				onDesignDock={onDesignDock}
+				onDesignShow={onDesignShow}
+				onOpencodeSessionCaptured={onOpencodeSessionCaptured}
+				onOpencodeSessionFollowed={onOpencodeSessionFollowed}
+				opencodeShellClaim={opencodeShellClaim}
+				onReattachTelemetry={onReattachTelemetry}
+				versionNoticeModes={p.versionNoticeModes}
+				onRestartHarness={onRestartHarness}
+				onEnvProfileChange={onEnvProfileChange}
+			/>
+		</PaneErrorBoundary>
 	);
 });
 
@@ -264,20 +267,22 @@ export const RightSlot = memo((p: RightSlotProps) => {
 	}
 	if (!r.cwd) return null;
 	return (
-		<RightPane
-			room={key}
-			cwd={r.cwd}
-			harnesses={r.harnesses}
-			activeHarness={activeHarness}
-			visible={p.active}
-			gated={p.gated}
-			showTurnCosts={p.showTurnCosts}
-			onToggleTurnCosts={h.toggleTurnCosts}
-			onBranchChange={onBranchChange}
-			design={design}
-			tab={p.tab}
-			onTabChange={onTabChange}
-			onShowInDesign={onShowInDesign}
-		/>
+		<PaneErrorBoundary label="Right pane" resetKey={key}>
+			<RightPane
+				room={key}
+				cwd={r.cwd}
+				harnesses={r.harnesses}
+				activeHarness={activeHarness}
+				visible={p.active}
+				gated={p.gated}
+				showTurnCosts={p.showTurnCosts}
+				onToggleTurnCosts={h.toggleTurnCosts}
+				onBranchChange={onBranchChange}
+				design={design}
+				tab={p.tab}
+				onTabChange={onTabChange}
+				onShowInDesign={onShowInDesign}
+			/>
+		</PaneErrorBoundary>
 	);
 });
