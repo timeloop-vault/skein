@@ -147,7 +147,72 @@ The URL and token exist only in a harness's environment.
   calls per calling room per minute; refused attempts count too. Reads
   (`list_design_harnesses`, `get_design_state`) are not limited.
 
-## 4. Gotchas
+## 4. A remote host on the same machine
+
+Run on Windows 2026-12-20 against the #992 design preview tunnel. A
+second `skeind` with `--listen` on loopback stands in for a remote host;
+it has its own daemon id, so the app does not refuse it as "this
+computer's own daemon". Placeholders: `<scratch>` (a scratch dir),
+`<repo>` (this worktree), `<port>` (a free port).
+
+Build first, then run the host from a **copy**: a running `skeind.exe`
+locks the file, and the e2e app's sidecar build (`build-sidecars.mjs`,
+same crates) then fails with "Access is denied (os error 5)".
+
+    cargo build -p skeind -p skein-tray
+    copy target\debug\skeind.exe <scratch>\bin\skeind-host.exe
+
+Start it with a different identifier and data dir from the e2e app's
+(the identifier names the socket, the data dir holds `skeind.lock`).
+`--resource-dir` is the folder that contains `harness-config/`. Capture
+the PID (`Start-Process -PassThru`):
+
+    skeind-host.exe --identifier com.timeloop-vault.skein.e2ehost
+      --data-dir <scratch>\host-data --resource-dir <repo>\app\src-tauri
+      --log-dir <scratch>\host-logs --workspace-root <scratch>\ws
+      --listen 127.0.0.1:<port>
+
+Pair. The pairing string is valid 5 minutes, single use, and printed
+alone on stdout; never log it:
+
+    skeind-host.exe pair --name <device>
+      --identifier com.timeloop-vault.skein.e2ehost --data-dir <scratch>\host-data
+
+In the app, over CDP (section 2): `invoke("hosts_pair", { address:
+"127.0.0.1", port, pairingString, deviceName })`. The host then reads
+`connected` in `hosts_list`. Pairing writes one Credential Manager entry
+under the e2e identifier, account = the host's daemon id.
+
+The New room dialog cannot target a remote host yet (host picker, #990),
+so send the command to that daemon: `invoke("rooms_execute", { clientId,
+daemon: <remote daemon id>, commands: [{ type: "createRoom", room }] })`.
+The record that worked: `id`, `name`, `task`, `status`, `badge`,
+`activeHarnessId`, `cwd` (a folder under `<scratch>\ws`) and
+`harnesses: [{ id, kind: "design", name, status, model, tokens, cwd,
+designEntry: "index.html" }]`. This follows the wire types
+(`crates/skein-proto/src/rooms.rs`, `room_commands.rs`) and may drift.
+The room arrives through `rooms-changed`; click its tab's name over CDP
+to make it active and mount the design pane.
+
+What to check:
+
+- The design pane iframe's `src` is `http://127.0.0.1:<port>/preview/<token>/...`
+  on a port owned by the app process, not the host's preview port.
+- The iframe is its own target in `http://127.0.0.1:9223/json`; read its
+  `document.title` and DOM there (the parent cannot: sandboxed,
+  cross-origin).
+- With plain HTTP to that base: a file over 1 MiB matches its checksum;
+  `curl --path-as-is` with `..` spellings gives 404; a wrong `Host`
+  header gives 403; an altered token gives 404.
+
+Teardown: `hosts_remove` with `{ daemonId }` for the host you paired
+(check with `cmdkey /list` that the credential is gone), then stop the
+app's daemon (`daemon_stop` takes `{ reason: "..." }`) and the app as in
+section 6, then the second skeind by the PID captured at start. Remove
+only the host you paired: other entries in the e2e profile may belong to
+another run.
+
+## 5. Gotchas
 
 - The dev exe is `skein-app.exe`, the same name as the release. Stop
   processes and pick windows only by a captured PID, or by a parent
@@ -162,7 +227,7 @@ The URL and token exist only in a harness's environment.
 - A stale localStorage `skein:harnessColWidth` from a bigger monitor can
   push the right pane off-screen. Clear it via CDP.
 
-## 5. Cleanup
+## 6. Cleanup
 
 Do not kill skeind first while the app runs: the app sees the socket
 close as a crash and starts a new skeind and tray within seconds
@@ -187,6 +252,6 @@ The e2e data and log dirs (`%APPDATA%\com.timeloop-vault.skein.e2e`,
 runs. For a clean slate delete them, only after skeind is gone (it
 holds locks in the data dir).
 
-## 6. Open gap
+## 7. Open gap
 
 macOS is not covered: WKWebView has the Web Inspector rather than CDP.
