@@ -1,0 +1,374 @@
+# Remote mode
+
+How to run harnesses on another machine and drive them from the Skein app
+on yours. This is the user guide. The design, with every decision and what
+was built, is [skeind-p3-design.md](skeind-p3-design.md); where the two
+differ, the design doc's "as built" sections win. Remote mode is epic
+#575, phase 3.
+
+## 1. What remote mode is
+
+One app can talk to several daemons at once: the `skeind` it starts on your
+own computer, and any number of `skeind` hosts you have paired. A room
+belongs to exactly one daemon. Its harnesses, files and review data live
+there, and the app shows them next to your local rooms.
+
+What runs on the host, as the daemon's user:
+
+- the harness processes (Claude Code, opencode, shells) in their PTYs;
+- the harnesses' transcripts and event streams, and the tailing of them;
+- git, the worktree, and the review data (baselines, threads, sign-off);
+- the agent API, which listens on the host's own `127.0.0.1` and which
+  harnesses on that host reach;
+- the design preview server.
+
+What stays on your computer:
+
+- OS notifications, the clipboard, and the opener for URLs;
+- the app updater and the `skein` command;
+- open-from-outside (`skein .`, `skein://open`), window state, UI prefs;
+- the host list and the device tokens (in the OS keychain).
+
+```mermaid
+flowchart LR
+    subgraph app["Client app"]
+        UI["Webview and shell"]
+        FWD["Preview forwarder, 127.0.0.1"]
+        LD["Local skeind"]
+    end
+    UI -->|"local socket"| LD
+    UI -->|"TLS + WebSocket, private overlay"| SK
+    FWD -->|"design.fetch, same connection"| SK
+    UI -.->|"same, to host 2 .. N"| HN["Other skeind hosts"]
+    subgraph host["Remote host"]
+        SK["skeind"]
+        PTY["Harness PTYs"]
+        TAIL["Transcript and SSE tail"]
+        GIT["Git and worktree"]
+        API["Agent API, 127.0.0.1"]
+        DP["Design preview"]
+    end
+    SK --> PTY
+    SK --> TAIL
+    SK --> GIT
+    SK --> API
+    SK --> DP
+```
+
+Figure 1: The app with its local daemon and remote hosts. Renders sections 1
+and 2 of this guide and "Design preview tunnel" in
+[skeind-p3-design.md](skeind-p3-design.md); the text is authoritative
+(non-normative). The preview of a remote room is pulled through the daemon
+connection by the app's own loopback forwarder, so the host opens no second
+port.
+
+## 2. Requirements and security model
+
+- **A private overlay network.** The design assumes Tailscale or the like.
+  Reachability is never the only protection, but do not put the port on the
+  open internet.
+- **TLS, pinned at pairing (D2).** The host speaks TLS only, with its own
+  self-signed certificate. The app pins the SHA-256 hash of the host's
+  public key when you pair and accepts nothing else for that host. The name
+  and the validity dates are not checked, so a certificate's age never
+  forces re-pairing. A different key is never trusted automatically.
+- **A device token is a full login (D1).** Whoever holds a paired device's
+  token can run commands on the host as the daemon's user. A harness is an
+  agent with a shell, so there is no narrower grant. Revoking the device is
+  the one control that matters (section 8).
+- **Where the token lives (D3).** The app keeps it in the OS keychain,
+  under the daemon's id, and nowhere else. If no keychain or secret service
+  is available (or it is locked), pairing is refused before the code is
+  spent. There is no file fallback. The host stores only a hash of the
+  token, so a copy of its database yields no tokens.
+- **Path rule for a remote connection (D12).** Every folder or path a
+  remote client names must, after symlinks are resolved, lie under a stored
+  room's folder or under the host's workspace root. Creating or repointing a
+  room must be under the workspace root. A remote client cannot stop the
+  host's daemon (`daemon.stop` is refused `local_only`) and cannot open a
+  pairing (D11). This limits accidents; it is not a sandbox, because a
+  token is a login.
+- **Host systems (D8).** A host runs Linux or macOS. Windows is a client
+  only.
+
+## 3. Set up a host
+
+The full guide is [skeind-host.md](skeind-host.md). In outline:
+
+1. Download the signed `skeind-<version>-<os>.tar.gz` from the release and
+   unpack it.
+2. Install Claude Code and opencode on the host, log in, and make their
+   directory part of the login shell's PATH.
+3. Start `skeind` under systemd or launchd with `--listen <addr:port>` (for
+   example `100.64.0.5:7443`) and `--workspace-root <dir>`.
+
+The workspace root is the folder that holds your checkouts. A "checkout that
+already exists on the host" is a main checkout under that root: a directory
+whose `.git` is a directory, up to 3 levels down, at most 500 listed.
+Worktrees are not listed, and neither are hidden folders or build-output
+folders such as `target` and `node_modules`.
+
+Without a workspace root, a client can open the host's existing rooms but
+cannot create or repoint one. The host is then listed in the New room host
+picker, disabled, with the reason "no workspace root on this host" (D18).
+
+## 4. Pair a device and add the host
+
+Pairing opens only from a shell on the host (D11), never over the network.
+
+1. On the host, run `skeind pair --name <laptop>`. It prints one line,
+   `skeinpair1.<code>.<key hash>`. The code is 128 random bits, valid for 5
+   minutes, and works once. The key hash is the host's public key hash from
+   section 2, so the string carries the pin. `--expires` sets how long the
+   resulting device token lives; by default it has no expiry.
+2. In the app, open Settings, Hosts, and choose Add host. Enter the host's
+   address (a name or IP, no port, no scheme), the port, the pairing string
+   and a device name. The device name is required in the form.
+3. The app checks the keychain, then redeems the code over the pinned TLS
+   connection, stores the token in the keychain and a seven-field entry in
+   `hosts.json` (daemon id, name, address, port, key hash, device id,
+   enabled; no token), and connects.
+
+If the pairing fails after the code was sent, the form clears the string,
+because the code is spent. Run `skeind pair` again. If the app could not
+store the device, it can be left on the host with no token here: the
+message names its id, and `skeind devices revoke <id>` removes it. An address
+that turns out to be this computer's own skeind is refused ("wrong daemon").
+
+A host row in Settings, Hosts has these controls:
+
+- **Enabled** off hides the host's rooms and closes its connection. The
+  token and the cached room list are kept. On connects again.
+- **Remove** deletes the entry, the token and the cache. The device stays
+  on the host until someone revokes it there.
+- **Retry** and **Pair again** appear for the states in section 7. Pair
+  again opens the form with the address and port filled in.
+
+With a host enabled, the daemon-backed Settings panels (default agents,
+context limits, nudge, Shell and environment) get a "Settings for" selector:
+"This computer" or a connected host. The panels then read and write that
+daemon's settings. The branch template and other UI prefs stay on this
+computer.
+
+## 5. Create a room on a host
+
+The New room form shows a host picker once there is a host besides this
+computer. "This computer" comes first, then each enabled host. A host that
+is not connected, has no workspace root, is still being checked, or whose
+checkout list failed to load is listed but disabled, with the reason in
+the option.
+
+- The form's own target decides where everything goes: the folder probes,
+  the agent list, the worktree path, the worktree creation and the room
+  itself. The local daemon is not involved.
+- **Folder.** For a remote host, Browse opens the host folder picker: the
+  host's checkouts first, then a browser over the host's folders. It never
+  goes above the workspace root. A local target keeps the native dialog.
+  The starting folder is the host's remembered last folder if it is under the
+  root, else the root.
+- **Worktree path.** The proposal is `<repo>-wt/<slug>`, a sibling of the
+  checkout, and it must lie under the root. For a checkout at
+  `<root>/repo` that holds. If the root itself is the checkout, worktree
+  mode is refused and you use the current branch.
+- **Remembered choices** (agent, last folder) are kept per host, by daemon
+  id. A path from one host is never offered on another.
+
+A folder opened from outside (`skein .`) always makes a room on the local
+daemon, even when the active room is remote.
+
+## 6. Working in a remote room
+
+Terminals, the activity feed, Files, review, sign-off, harness phase and
+notifications work as they do locally. Differences, each with its reason:
+
+- **Host badge.** Top-row room and group tabs of a host show a chip with the
+  host's name. Local rooms have none.
+- **Strip order.** Local rooms come first, then each host's rooms in
+  Settings order, each in its daemon's own order (D13). A drag moves a tab
+  inside its own host only. The same repo on two hosts is two groups.
+- **File drop is refused.** Dropping a file on a remote terminal inserts
+  nothing: the path would name a file on your computer, and there is no
+  upload.
+- **Terminal path links** are resolved on the host and exist only for paths
+  inside a room's folder. Clicking one opens it only in that room's Files
+  harness (`.html` and `.htm` in Design); otherwise you get a notice. The
+  OS opener is never used, because the file is not on your disk.
+- **Design preview** is pulled through the daemon connection by a loopback
+  forwarder in the app, one HTTP response per file, in 1 MiB pages. A file
+  over 32 MiB is not served (502). While the host is down, a preview
+  request fails with 502, and an open preview works again when the link is
+  back.
+- **Agent design verbs and screenshots do not work on a remote host.** A
+  remote daemon is not served the app's webview calls (`design.*`,
+  `files.dirty`, capture), so an agent there cannot drive or capture the
+  preview (#1021). The preview itself renders here.
+- **Agent API.** It is the host's own, on the host's `127.0.0.1`. Agents
+  on the host reach it as usual; your computer does not.
+- **Daemon control.** The app never starts, stops or restarts a remote
+  host's daemon. Use the host's service manager.
+
+## 7. When a host is not available
+
+A host that is not connected keeps its rooms in the strip, dimmed, from a
+small cache of the room list (id, name, repo group; no sign-off, no harness
+data). The left pane shows a card, and the right pane says "Host not
+connected". Skein sends nothing for an offline room. The status bar shows
+`<host>: <short word>`, or "N hosts not connected". A disabled host is
+hidden, not dimmed.
+
+Settings, Hosts shows the label named in the first column below (a
+disabled host reads "Disabled", and one with no state yet "Not connected").
+Every refused reason shares the one label "Refused"; the reason is in the
+row text. The card title and, in brackets, its status word are in the second
+column. "Reconnecting" is a connection that was up and ended without an
+announced stop or a refusal. The Settings row's button is "Retry"; the
+card's is "Retry now".
+
+| Settings label (state) | Card title (status word) | Retried by Skein | What to do |
+|---|---|---|---|
+| Connecting | Connecting to NAME | not applicable | wait |
+| Reconnecting (a live link dropped) | Host offline (offline) | yes, section 10 | wait; there is no button |
+| Offline (`failed`) | Host offline (offline) | yes, section 10 | check the host and network, or Retry (card: Retry now) |
+| Stopped | Host offline (offline) | no | Retry (card: Retry now) |
+| Version mismatch, host older | Host needs update (needs update) | no | run `skeind update` on the host (the card has a Copy button), then Retry (card: Retry now) |
+| Version mismatch, host newer | Host is newer than this app (newer than this app) | no | update Skein in Settings, About, then Retry (card: Retry now) |
+| Refused, revoked or unauthorized | Access revoked (revoked) | no | Pair again |
+| Refused, expired | Access expired (revoked) | no | Pair again |
+| Refused, no token | No token for this host (revoked) | no | Pair again |
+| Refused, key mismatch | Certificate changed (certificate changed) | no | if the host was reinstalled, remove it and pair again |
+| Refused, device limit | Too many connections (refused) | no | close another Skein window or computer using this pairing, then Retry (card: Retry now) |
+| Refused, wrong daemon | Different host at this address (refused) | no | remove the host and pair again if you trust it |
+| Refused, bad endpoint | Host address not usable (refused) | no | remove the host and pair again |
+
+Notes:
+
+- "Retry now" asks for one new attempt. It does nothing while Skein is
+  already connecting or reconnecting.
+- A refused state is never retried, because repeating a refusal only repeats
+  the refusal, and repeated 401s lock the address out for a while.
+- "Version mismatch" with equal or unreadable numbers shows a plain
+  "Version mismatch" card with both values.
+- A connected host whose rooms cannot be loaded stays on the Connecting card
+  and its cached rooms. The load is retried after 1, 2 and 5 s, then every 5
+  s. The reason goes to the log, not the screen.
+
+## 8. Devices
+
+Settings, Hosts has a Devices section in each connected host's row. It is
+collapsed and loads when opened. It lists your own device first (marked
+"this device"), then active devices by last use, then revoked ones. Each row
+shows the name, paired date, last use, expiry, revoked date and the number
+of live connections.
+
+- **Revoke** asks first. Revoking another device closes its connections at
+  once. Revoking this device disconnects this app, and you must pair again
+  with `skeind pair` on the host.
+- Any paired device can revoke any device (D11), so a stolen device can lock
+  the others out until someone runs a host command.
+- On the host: `skeind devices` lists, `skeind devices revoke <id>` revokes.
+  They find the daemon like `skeind pair` does (`SKEIND_IDENTIFIER` and
+  `SKEIND_DATA_DIR`, see skeind-host.md).
+- A revoked or expired token is closed on the live connection (reason
+  `revoked` or `expired`) and the app shows the matching card. An expired
+  token closes within about 5 s of its expiry.
+- One device may hold 8 live connections to a host. The ninth is refused
+  (the "Too many connections" card).
+
+## 9. Versions and updating
+
+The protocol version must match exactly (D4). It is `PROTO_VERSION` in
+`crates/skein-proto/src/lib.rs`. The build string may differ for a remote
+host, unlike the local daemon. A mismatch puts the host in "Version
+mismatch": its rooms are dimmed, and local rooms and other hosts are
+unaffected. The card says whether the host is older (run `skeind update`
+there) or newer (update the app).
+
+The app updates itself, so an app update can make every paired host "needs
+update" until each is updated. On the host, run
+`skeind update [--version X]` as the daemon's user. It downloads the signed
+release package, verifies it, replaces the program, and stops the daemon so
+the service manager starts the new one. Running harnesses on the host stop;
+conversations resume. After an update across a protocol change the command
+reports that a daemon on another protocol answers, and exits 0. Exit
+code 3 means it installed but no daemon came back (a host started by hand).
+Details and the manual fallback are in [skeind-host.md](skeind-host.md),
+section 10.
+
+### Release-notes rule
+
+A release that changes `PROTO_VERSION` strands every paired remote host until
+that host runs `skeind update`. The release notes of such a release must say
+so near the top, name the old and the new protocol number, and tell users to
+update their hosts. A release that does not change `PROTO_VERSION` must not
+claim it.
+
+## 10. Keepalive and reconnect
+
+What the code does today:
+
+- Both sides ping every 20 s. A connection from which nothing arrived for
+  60 s is dropped; data, pings and pongs all restart that clock.
+- The app retries a lost or unreachable remote host after 1, 2, 5 and 10 s,
+  then every 30 s, until it connects, is refused, mismatches, is disabled or
+  removed, or you press Retry now. A rate limit's `Retry-After` is a floor:
+  the wait is the larger of the two. In the live pass the first attempt
+  followed the drop of an established connection at once.
+- A close the host announces on purpose (`revoked`, `expired`) is a
+  refusal, not a drop, and is not retried. Refused and mismatch states are
+  never retried either.
+- The local daemon keeps its own shorter backoff (1, 2, 5 s).
+
+These values were checked over a Tailscale link on 2026-12-20 and are
+unchanged. The host's 60 s drop, the retry gaps and the 10 s connect timeout
+were measured; an idle connection stayed up for 7 minutes, but the 20 s ping
+and the client's own 60 s rule were not isolated (the client noticed a lost
+link after 31 s, most likely through a failed send). See
+[remote-mode-acceptance.md](remote-mode-acceptance.md). A restart or stop of
+the host's daemon (a service restart, `skeind update`) is announced to
+clients, so the app shows the host as Stopped and waits for Retry now
+instead of retrying.
+
+## 11. Known limits
+
+- File drop into a remote terminal is refused; there is no upload.
+- Terminal links in a remote room cover only paths inside the room's folders.
+  Unifying local and remote resolution is #1016.
+- Agent design verbs and screenshots do not work against a remote host
+  (#1021).
+- A TLS setup failure on a host is shown as offline and retried forever
+  (#1018).
+- Settings, About does not show the agent API status per selected host
+  (#1023).
+- A workspace root that is itself the checkout cannot use worktree mode.
+- The app cannot stop or restart a remote daemon, and a pairing cannot be
+  opened from the app.
+- A failed pairing can leave a device on the host with no token here;
+  revoke it there.
+- The host rate-limits failed requests per address. Devices behind one
+  shared address (a NAT, a subnet router) share a lockout, and a revoked
+  device that keeps retrying sees 401 and then 429.
+- The cached room list lives in the app's webview storage. It is per app
+  profile, and a host removed while the app was closed leaves its entry.
+- A profile with remote rooms but no local room can show a blank window
+  after a reload, because no active room is chosen when rooms arrive from a
+  host after boot (#1026).
+- "Press Enter for shell" on an exited or failed remote harness asks the
+  host to run the client's shell (a Windows client made a Linux host try
+  `powershell.exe`) (#1027).
+- A host daemon restart or stop is announced, and the app then does not
+  reconnect by itself; use Retry now (#1028).
+
+## 12. See also
+
+- [skeind-host.md](skeind-host.md): install, service units, login, update.
+- [skeind-p3-design.md](skeind-p3-design.md): decisions D1 to D20 and each
+  slice as built, with its known limits.
+- [explainers/skeind-remote-mode.html](explainers/skeind-remote-mode.html):
+  the design as a picture.
+- [explainers/hosts-pairing.html](explainers/hosts-pairing.html): pairing
+  and connecting as built.
+- [remote-mode-acceptance.md](remote-mode-acceptance.md): the live
+  acceptance record for remote mode, with the keepalive measurements.
+- [remote-harness.md](remote-harness.md): the `remote` harness kind is one
+  harness that runs over ssh and tmux with no daemon on the other end; remote
+  mode runs the whole room, its files and its review on a paired skeind.

@@ -81,6 +81,34 @@ there). Parked because each is real product surface, not a quick win.
   reloads render scrollback without keeping xterm.js mounted per
   harness. Do after the 16 ms output-coalescing issue lands.
 
+## Remote mode (skeind P3)
+
+Left out of remote mode on purpose; see "Goals and non-goals" in
+`docs/skeind-p3-design.md`.
+
+- **Local echo prediction for remote terminals** — show typed keys at
+  once and reconcile with the host's frames, to hide link latency. No
+  local echo prediction exists anywhere today. Parked, measure first:
+  the daemon's frames already coalesce per viewer, and nobody has yet
+  measured whether typing over a real overlay link feels slow.
+- **Compression on the remote link** — compress the WebSocket carrying
+  frames and requests. Parked, measure first: the design ships none, and
+  it is unknown whether bandwidth, not latency, is ever the limit on an
+  overlay link.
+- **A headless Windows host** — a Windows machine running skeind as a
+  remote host. Parked (D8): hosts are Linux or macOS because the
+  login-shell environment capture never runs on Windows, and a headless
+  host needs a service start and a release artifact that does not need
+  the desktop app. Windows stays a client.
+- **Upload on file drop into a remote room** — today the drop is refused
+  with a notice, because the dropped path is on the client's disk, not
+  the host's. Parked: it needs an upload path that remote mode did not
+  take on.
+- **Client-triggered host update** — update a remote skeind from the app.
+  Parked (D4): `skeind update` runs on the host. A client-triggered
+  update needs an update path that works across mismatched versions,
+  which the exact protocol match avoids.
+
 ## Reading aids
 
 - **Text highlighting as a reading aid** — Skein is mostly reading

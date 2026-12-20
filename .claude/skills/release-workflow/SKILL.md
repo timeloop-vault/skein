@@ -327,6 +327,10 @@ publish, it tags the target and starts the build.
   no `latest.json`. It is not a way to ship.
 - **A draft builds nothing, and neither does the tag on its own.** Only
   `release: published` starts the pipeline.
+- **A `PROTO_VERSION` bump strands paired remote hosts.** If the release
+  changes it (`crates/skein-proto`), say so near the top of the notes, with
+  the old and new number and "run `skeind update` on each host"; if not, do
+  not claim it. See `docs/remote-mode.md`.
 - **Public repo.** No local paths, usernames, machine names, room names
   or internal hostnames in the notes, title or anything you post.
 - **`gh release view` with no tag** returns the latest *published*

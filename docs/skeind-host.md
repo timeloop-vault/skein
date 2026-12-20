@@ -76,8 +76,8 @@ tar -xzf skeind-$V-$OS.tar.gz --strip-components=1 -C ~/.local/share/skeind
 ~/.local/share/skeind/skeind --version
 ```
 
-`--version` prints the release version for a release package (a local build
-prints `0.0.0-dev`).
+`--version` prints the release version for a release package (a build from
+source prints the Cargo version with a `-dev+<short sha>` suffix).
 
 The unit files stay in `~/.local/share/skeind/units/`. This is for a first
 install; to update a running host, use `skeind update` (section 10).

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Skeind remote mode: how it will work</title>
+<title>Skeind remote mode: how it works</title>
 <style>
   :root {
     color-scheme: light dark;
@@ -88,9 +88,9 @@
 </head>
 <body>
 <main>
-  <h1>Skeind remote mode: how it will work</h1>
+  <h1>Skeind remote mode: how it works</h1>
   <p class="lede">The app on your machine can work in rooms that run on another machine.</p>
-  <p class="banner">This is a design. Nothing here is built yet. The decisions were made on 2026-12-17. The design doc is authoritative: <a href="../skeind-p3-design.md">docs/skeind-p3-design.md</a> (issue #585).</p>
+  <p class="banner">Remote mode is built: slices 1 to 19, with the acceptance pass in slice 20, of the design landed between 2026-12-17 and 2026-12-20. To use it, read <a href="../remote-mode.md">docs/remote-mode.md</a>. The design doc, with its "as built" sections, stays authoritative: <a href="../skeind-p3-design.md">docs/skeind-p3-design.md</a> (issue #585).</p>
 
   <h2>The picture: one app, several daemons</h2>
   <section class="scene">
@@ -217,7 +217,7 @@
   <p>The string is pasted, never typed, so the code is long (128 random bits). It lasts 5 minutes and works once. Only one pairing is open at a time: opening a new one voids the old one. There is no limit on failed attempts, because that would let any peer on the overlay burn the code. Failed pairing calls are rate limited per source address instead.</p>
   <p>A pairing can be opened only from a shell on the host, never over the network. <code>skeind pair</code> talks to the running daemon over its local socket, so it needs shell access as the daemon user. Host commands (<code>skeind pair</code>, <code>skeind devices</code>, <code>skeind update</code>) find the daemon with <code>--identifier</code> and <code>--data-dir</code>, or with the <code>SKEIND_IDENTIFIER</code> and <code>SKEIND_DATA_DIR</code> variables. A missing or wrong value gives a "no daemon found" error, and <code>skeind pair</code> also errors if the daemon runs without <code>--listen</code>.</p>
   <p>The fingerprint is pinned. A restored or cloned data folder carries the same daemon id, key and device table, so never clone one to a second host. A fresh data folder gets a new key, which the client sees as a different host: remove the old entry and pair again.</p>
-  <p>A Linux desktop with no secret service cannot store a token. The client says so and never writes the token to a plain file.</p>
+  <p>A Linux desktop with no secret service cannot store a token. The client says so, before the pairing code is spent, and never writes the token to a plain file.</p>
 
   <h2>Revoking a device</h2>
   <ul class="plain">
@@ -236,7 +236,7 @@
 
   <h2>Creating a room on a host</h2>
   <ol class="steps">
-    <li>In New room, pick a host. The list shows the enabled hosts that are connected. The default is the host of the room you are in. A host with no workspace root is listed but disabled, with the reason "no workspace root on this host".</li>
+    <li>In New room, pick a host. The list shows the local daemon first, then each enabled paired host. The default is the host of the room you are in, else the local one. A host that is not connected, or has no workspace root, is listed but disabled, with the reason (for example "no workspace root on this host").</li>
     <li>Rooms on the local daemon keep the native folder dialog. The folder picker for a remote host is not the system dialog. It shows the workspace list first: the main checkouts under the host's workspace root. Worktrees are not listed.</li>
     <li>If the checkout is not in the list, choose Browse. It lists the sub-folders under the workspace root, and refuses anything outside it.</li>
     <li>The checks that follow, such as folder inspection, the agent list and the worktree path, and the one write, adding a worktree and branch, all go to that host. The proposed worktree path must also fall under the workspace root. Skein adds no commit, push or merge.</li>
@@ -276,7 +276,7 @@
           <text class="small" x="540" y="281">dimmed, never trusted by itself</text>
           <rect class="box later" x="390" y="300" width="300" height="48" rx="12"/>
           <text class="label" x="540" y="320">Disabled</text>
-          <text class="small" x="540" y="339">not connecting; reachable from any state</text>
+          <text class="small" x="540" y="339">hidden, not connecting; from any state</text>
 
           <line class="arrow" x1="162" y1="150" x2="386" y2="34" marker-end="url(#head3)"/>
           <line class="arrow" x1="162" y1="150" x2="386" y2="92" marker-end="url(#head3)"/>
@@ -294,19 +294,19 @@
         </svg>
         <figcaption>Where a host connection can end up.</figcaption>
       </figure>
-      <p class="source">Source. Renders: docs/skeind-p3-design.md, sections "The client with N daemons" (Figure 3), "Version skew and updating a host" and decision D6. Non-normative: the text is authoritative.</p>
+      <p class="source">Source. Renders: docs/skeind-p3-design.md, sections "The client with N daemons" (Figure 3), "Version skew and updating a host" and decision D6, as corrected by the "as built" sections of slices 12 and 14. Non-normative: the text is authoritative. As built, the app keeps one refused state with a reason, and the version mismatch is its own card.</p>
     </div>
     <ol class="steps">
       <li>Connected: the host answered the hello. Its rooms are live.</li>
-      <li>Offline: the host is unreachable or the link dropped. The client retries by itself, waiting longer each time. It is the only state that does.</li>
+      <li>Offline: the host is unreachable or the link dropped. The client retries by itself, waiting 1, 2, 5, 10 and then 30 seconds between tries, with no jitter. It is the only state that does.</li>
       <li>Revoked: the host answered 401. You must pair again.</li>
-      <li>The protocol versions differ. The card says "needs update" when the host is older and "newer than this app" when the app is older. It names both versions and the command to run on the host. Nothing is automatic: the host leaves this state only when you retry, after running <code>skeind update</code> or updating the app.</li>
+      <li>The protocol versions differ. The card says "needs update" when the host is older and "newer than this app" when the app is older. It names both protocol versions and shows the plain command <code>skeind update</code> to run on the host. Nothing is automatic: the host leaves this state only when you retry, after running <code>skeind update</code> or updating the app.</li>
       <li>The hash of the host's public key is not the pinned one. The client never trusts it automatically. You must pair again.</li>
-      <li>Disabled: you turned the host off. You can do this from any other state, and enabling it starts a new connect.</li>
+      <li>Disabled: you turned the host off. You can do this from any other state, and enabling it starts a new connect. A disabled host is hidden, not dimmed: its rooms are not in the strip and it has no status bar segment.</li>
     </ol>
   </section>
-  <p>In every one of these states except connected, the host's rooms stay in the strip, dimmed. They come from a small cache on the client: ids, names, order and repo group. A card says why. The terminal, feed, review and files show nothing. A sign-off is never shown from the cache. Local rooms and other hosts are not affected. The status bar shows a segment only when a host is not connected.</p>
-  <p>The app and a remote host must run the same protocol version. A different build is allowed and shown. To update a host, run <code>skeind update</code> on it. It fetches the release, verifies its signature and exits so the service manager restarts it. If the host cannot reach the download or has no service manager, unpack the release tarball by hand and restart; a host started by hand just stops and must be started again. Running harnesses on that host stop and their conversations resume. The app updates itself, so an app update that changes the protocol makes every remote host "needs update" until it is updated. Release notes will flag such updates.</p>
+  <p>In every one of these states except connected and disabled, the host's rooms stay in the strip, dimmed. They come from a small cache on the client: ids, names, order and repo group. A card says why. The terminal, feed, review and files show nothing. A sign-off is never shown from the cache. Local rooms and other hosts are not affected. The status bar shows a segment only when a host is not connected.</p>
+  <p>The app and a remote host must run the same protocol version. A different build is allowed and shown. To update a host, run <code>skeind update</code> on it. It fetches the release, verifies its signature and exits so the service manager restarts it. If the host cannot reach the download or has no service manager, unpack the release tarball by hand and restart; a host started by hand just stops and must be started again. Running harnesses on that host stop and their conversations resume. The app updates itself, so an app update that changes the protocol makes every remote host "needs update" until it is updated. Release notes must flag such updates.</p>
 
   <h2>Design preview through the tunnel</h2>
   <section class="scene">
@@ -357,14 +357,15 @@
   </section>
   <p>The preview shares the link with terminal output, so large assets compete for it. Because the forwarder pulls chunk by chunk, they cannot trip the backlog cap that would close the connection. The per-room tokens matter because the existing loopback preview answers with open cross-origin headers. A local room's preview keeps its direct loopback address. Screenshots are taken on the client, as today. The forwarder is a loopback HTTP server in the app, with a per-room token in the path.</p>
 
-  <h2>What is not in this phase</h2>
+  <h2>What remote mode does not do</h2>
   <ul class="plain">
     <li>Hosts shared by several users, and protecting a host from its own token holders.</li>
     <li>Setting up checkouts, credentials or the Claude Code login on the host.</li>
     <li>A <code>create_workspace</code> request.</li>
     <li>Mobile and push notifications.</li>
-    <li>Uploading files from the client into a remote room.</li>
-    <li>Local echo prediction and link compression. Both go to the backlog as "measure first".</li>
+    <li>Uploading files from the client into a remote room. A drop onto its terminal is refused with a notice.</li>
+    <li>Local echo prediction. Parked in <code>docs/backlog.md</code> as "measure first".</li>
+    <li>Compression on the remote link. Parked in <code>docs/backlog.md</code> as "measure first".</li>
     <li>A headless Windows host. Hosts are Linux or macOS. Windows stays a client.</li>
     <li>Updating a host from the client. You run <code>skeind update</code> on the host.</li>
     <li>Finding hosts automatically. You add each host by hand, with an address and port.</li>
