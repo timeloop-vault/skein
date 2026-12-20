@@ -145,6 +145,7 @@ will tell you:
     │                                #   #980 added `Endpoint::Remote(RemoteEndpoint {addr, key_hash, token})` in wire/endpoint.rs (token redacted in Debug; never
     │                                #   serialized, no PROTO_VERSION change),
     │                                #   15 since #991: the `fs` requests `resolvePaths` (`{cwd, candidates}`) and `pathInRoom` (`{root, path}`),
+    │                                #   16 since #992: the `design` request `fetch` (`{roomId, path, query, offset}`); design_fetch.rs holds its reply codec (meta + 1 MiB chunk),
     │                                #   #900 added plan_usage.rs (PlanUsage, PlanUsageWindow)
     │                                #   #937 added `FrontEnd` on the Harness record (rooms.rs),
     │                                #   the `SetHarnessFrontEnd` room command, structured.rs
@@ -417,6 +418,11 @@ will tell you:
     │                                #   `files_path_in_room`) behind `fs.resolvePaths` / `fs.pathInRoom`; in remote_scope/claims.rs
     │                                #   resolvePaths claims only `cwd` (the handler nulls a candidate outside scope), pathInRoom claims `root` and `path`.
     │                                #   See "Slice 16 as built (#991)"
+    │                                #   #992 added dispatch/design_fetch.rs (`design.fetch`: one page of one preview file, a paged `Reply::Bytes`, not a stream) over
+    │                                #   `design::serve_path` / `Served`, the loopback route's own serving logic; a refused path (`..`) is a 404 reply, not an error. In
+    │                                #   remote_scope/claims.rs `Fetch`, `ListEntries` and `WatchStart` claim `Claim::RoomFolder` (the stored room's folder must be in the remote scope; `path` goes through `resolve_under`); `PreviewBase` claims nothing.
+    │                                #   No capability turned on: a remote daemon is still served no client calls. Net test: transport/net/tests/client_design.rs.
+    │                                #   See "Slice 17 as built (#992)"
     │                                #   See docs/skeind-crates.md
     ├── crates/skein-review/         # The review model (#211 D3/D4, #212 D6). Tauri-free, pure.
     │   └── src/{content,hunks,      #   content+hunks: classify what is on disk
@@ -1011,6 +1017,13 @@ will tell you:
     │       │                        #   `OpenTarget::Jump` carries the link's daemon, else the local one's,
     │       │                        #   unchecked in Rust; now open_request/), and
     │       │                        #   `open_request_resolve_link` (#821) resolving one clicked in a terminal
+    │       ├── src/design_forward/  # The design preview tunnel (#992): `DesignForward` (managed in setup.rs), a loopback HTTP
+    │       │                        #   server on `127.0.0.1` bound on first use. A remote room's `design_preview_base` returns its URL
+    │       │                        #   `/preview/<token>/` (rebinds if its task ended; one 256-bit token per (daemon, room), tokens.rs; the daemon and room come
+    │       │                        #   from the token only); `Host` must be its own address (DNS rebinding). serve.rs pulls each file with
+    │       │                        #   `design.fetch` pages of 1 MiB; a digest/length change restarts once, over 32 MiB, a bad page or a status outside 200-599 (not 204/304) is
+    │       │                        #   502. The local daemon keeps its direct URL; removing a host forgets its tokens. A remote daemon is
+    │       │                        #   still served no client calls (`design.*`, `files.dirty`, capture)
     │       ├── src/terminal_paths.rs # Terminal path links (#704, #991): `resolve_terminal_paths` answers the
     │       │                        #   local daemon on this disk (not scoped to rooms) and forwards `fs.resolvePaths` for a
     │       │                        #   remote one; `open_terminal_path` (the OS opener) is refused `local_only` for any
@@ -1186,6 +1199,8 @@ will tell you:
   per (daemonId, path) (`NewRoomMemory.hosts`). A remote host's proposed
   worktree path must lie under its workspace root, checked lexically in the
   webview. See "Slice 15 as built (#990)".
+  **Design preview of a remote room (#992):** `design_preview_base` returns the app's own loopback forwarder URL, which pulls
+  each file with `design.fetch` over the room's connection; see "Slice 17 as built (#992)".
   **Coalesced (#594, now by the daemon, #729):** a
   change to which rooms/harnesses exist or their
   scope (the structural key: ids, names, order, archived/retired, cwd, repo/branch, harness agent/session/remote/frontEnd/shellClaim, attribution)

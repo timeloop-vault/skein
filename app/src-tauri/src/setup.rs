@@ -52,6 +52,13 @@ pub(crate) fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Erro
     // #614: the updater plugin's client hook reads this global.
     crate::updater_proxy::init(&app.path().app_data_dir()?);
     connect::daemon(app);
+    // #992: the design preview forwarder for remote rooms. Managed now, the
+    // loopback server binds on first use (a bind failure is that command's
+    // error, never a failed start); the hosts service forgets a removed
+    // host's tokens through it, so it comes before `hosts::app::init`.
+    app.manage(std::sync::Arc::new(
+        crate::design_forward::DesignForward::default(),
+    ));
     crate::hosts::app::init(app)?;
 
     let product_name = window::product_name(app);

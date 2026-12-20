@@ -689,3 +689,19 @@ fn gate_requests_pin_the_wire_form() {
     assert_eq!(recheck.stream_kind(), None);
     assert_eq!(confirm.stream_kind(), None);
 }
+
+#[test]
+fn design_fetch_pins_the_wire_form() {
+    let req = Request::Design(DesignRequest::Fetch {
+        room_id: "r".into(),
+        path: "a/b.html".into(),
+        query: Some("dpr=2".into()),
+        offset: 7,
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "design", "request": {"type": "fetch", "roomId": "r",
+            "path": "a/b.html", "query": "dpr=2", "offset": 7}})
+    );
+    assert_eq!(req.name(), "design.fetch");
+}

@@ -351,7 +351,7 @@
     <ol class="steps">
       <li>The remote room's preview iframe points at a small loopback server in the app, at <code>/preview/&lt;token&gt;/...</code>. The forwarder mints one unguessable token per daemon and room, maps the token to that room itself and checks the Host header is its own loopback address. The room and daemon never come from a path the page chose.</li>
       <li>The forwarder turns each request into <code>design.fetch</code> requests on the daemon connection. It is a plain request, not a stream, and the path goes through the same normalization as the loopback route.</li>
-      <li>The remote daemon answers with the same handler its own preview route uses. A reply carries the status, a short list of headers, the total length and at most 1 MiB of body. The forwarder pulls further chunks by offset.</li>
+      <li>The remote daemon answers with the same handler its own preview route uses. A reply carries the status, the content type, the total length and at most 1 MiB of body. The forwarder pulls further chunks by offset.</li>
       <li>The preview server stays on the host's own loopback. The host opens no second port.</li>
     </ol>
   </section>

@@ -1238,7 +1238,7 @@ remote daemon works with no client attached (#734).
 A new plain request, `design.fetch {roomId, path, query, offset}`, is
 answered by the same handler the loopback preview route uses. Its path
 goes through the same normalization as the loopback route, with a `..`
-test. The reply carries the status, a small allowlist of headers, the
+test. The reply carries the status, the content type, the
 total length and at most 1 MiB of body. The forwarder pulls further
 chunks by offset.
 
@@ -2932,7 +2932,8 @@ the app's daemon-to-client calls (`design.*`, `files.dirty`, capture): the
 hello to a remote daemon advertises no capabilities, so skeind routes none
 to it, and `adopt` answers any call that arrives anyway with an error at
 once, never reaching the webview or the screenshot seam. The design tunnel
-(#992) is what will opt a remote in.
+(#992) did not change that: it is app-to-daemon requests only. See "Client calls
+from a remote daemon" in "Slice 17 as built (#992)".
 
 A remote that answers with the local daemon's own id (an address that
 reaches this computer's skeind) is refused `wrongDaemon`, with a message
@@ -4114,6 +4115,219 @@ refused by the slice 7 gate with the codes in that section.
 - The design preview tunnel (#992).
 - One resolve path through the daemon for every room, with local rooms
   keeping links outside the room and the OS opener (#1016).
+
+## Slice 17 as built (#992)
+
+A remote room's design preview now renders in the design pane. The app runs a
+loopback forwarder and pulls each file from the room's host with a new
+request, `design.fetch`. A local room keeps its direct loopback URL.
+`PROTO_VERSION` is 16.
+
+### Where it lives
+
+- `skein-proto` `request/design.rs`: `DesignRequest::Fetch {room_id, path,
+  query, offset}`, named `design.fetch`. `design_fetch.rs`: the reply codec
+  (`DesignFetchMeta`, `encode_design_fetch`, `decode_design_fetch`,
+  `DESIGN_FETCH_CHUNK`). Golden tests pin the request JSON and the codec bytes.
+- `skein-daemon` `design/serve.rs`: `serve_path` and `Served`, the loopback
+  route's own serving logic with no axum in it. `dispatch/design_fetch.rs`
+  (tests in `design_fetch_tests.rs`): the handler.
+  `dispatch/remote_scope/claims.rs`: the claims row.
+- `app/src-tauri` `design_forward/`: `mod.rs` (`DesignForward`, the managed
+  state, and `SetBackend`), `tokens.rs`, `serve.rs` (the HTTP side, the `Backend`
+  seam, the chunk loop) and `tests.rs`. `design/commands.rs`:
+  `design_preview_base`. `commands/link.rs`: `DaemonArg::id`.
+  `hosts/app.rs`: forget on host removal. `setup.rs` manages the state before
+  `hosts::app::init`.
+
+### The request and its reply
+
+`design.fetch {roomId, path, query, offset}`. `path` is relative to the room
+folder and already percent-decoded; `query` is the raw query string, or null;
+`offset` is where the chunk starts. It is a plain request, not a stream, and
+the reply is `Reply::Bytes`: a 4-byte big-endian length of the JSON meta, the
+meta, then the body chunk to the end of the payload. The meta has `status`
+(what the loopback route would answer), `contentType` (the only header
+carried; the standard ones belong to whoever serves HTTP), `totalLen` (the
+length of the whole served body, after any HTML rewrite), `offset` and
+`digest` (of the whole served body). The body chunk is at most
+`DESIGN_FETCH_CHUNK`, 1 MiB. A decoder refuses a meta over 16 KiB or a
+truncated payload.
+
+The reply is raw bytes rather than JSON, so a chunk is not base64 text, and it
+is a request rather than a stream, so one large asset cannot fill the
+connection's stream backlog and close it. The client pulls the next offset
+when it wants it, which is the flow control.
+
+### What the daemon does
+
+`fetch` checks the room exists (`room_root`; an unknown room is an error
+reply), then calls `serve_path` with the room's preview token. `serve_path` is
+the code the loopback route used, moved out of the axum handler: the loopback
+route now calls it and turns the result into a response, so both answer the
+same bytes (a test compares an HTML entry from both). The route and its URL
+are unchanged.
+
+Every chunk re-reads and re-renders the file; nothing is cached between
+pages. A file that changes between two pages shows as a different `digest`
+or `totalLen`, and the client decides what to do (below). An `offset` past the
+end is an error reply; an offset at the end is an empty chunk.
+
+A path the preview refuses, including one with `..` or an absolute path, is
+not a request error: `resolve_under` refuses it and the reply is a normal
+`status: 404` with an empty body, as the loopback route answers. A file over
+`MAX_SERVED` (32 MiB) is `413` the same way.
+
+### The remote-scope claims
+
+`claims.rs` has a row for `design` (it was a blanket empty claim). `Fetch`
+claims no client path, because `path` is relative and the handler checks it
+with `resolve_under`, never joining it outside that check. It claims the
+room's folder instead: the row returns `Claim::RoomFolder(room_id)`, and the
+gate's `check_paths` looks up the room's stored cwd and runs the ordinary scope
+check on it. For a Remote origin a room stored at a filesystem root is refused
+`outside_remote_scope` (`no_workspace_root` when the daemon has no workspace
+root) and a relative cwd is refused `not_absolute`. An unknown room or an empty
+cwd passes the gate, so the handler's own "unknown room" error shows. A Local
+origin is unchanged. Test `design_fetch_needs_the_room_folder_in_the_remote_scope`
+covers the refusals; a second case sends an in-room, a `..` and an absolute
+out-of-room path from a Remote origin: the gate refuses none, and the handler
+answers 200 for the first and 404 for the others.
+
+All three requests that read under a room's folder (`fetch`, `listEntries`,
+`watchStart`) carry `Claim::RoomFolder`; the latter two predate this slice and
+were fixed in it, with the same refusals (test
+`design_list_entries_and_watch_start_need_the_room_folder_in_the_remote_scope`).
+`previewBase` still claims nothing: it only mints a URL.
+
+### The app forwarder
+
+```mermaid
+sequenceDiagram
+    participant W as Webview iframe
+    participant F as App forwarder
+    participant S as skeind
+    participant R as resolve_under and serve_path
+    Note over W,F: Local daemon: design_preview_base returns the daemon's own loopback URL, no forwarder
+    W->>F: GET /preview/TOKEN/app.js
+    F->>F: Host equals 127.0.0.1 and port, else 403
+    F->>F: TOKEN gives daemon and room, else 404
+    F->>S: design.fetch offset 0 (pinned TLS connection)
+    S->>S: remote scope check, room exists
+    S->>R: path and query
+    R-->>S: status, type and body
+    S-->>F: meta and first 1 MiB
+    F->>S: design.fetch offset 1 MiB
+    S-->>F: next chunk, same digest
+    F->>S: design.fetch offset 2 MiB and so on until totalLen
+    S-->>F: last chunk
+    F-->>W: one HTTP response with the whole body
+```
+
+Figure 8: A remote room's preview request, and where the local room differs.
+Renders "Slice 17 as built (#992)", "The app forwarder" and "The request and
+its reply"; the text is authoritative (non-normative).
+
+1. `design_preview_base` asks the room's daemon `previewBase` first (so an
+   unknown room still errors there). For the local daemon, and for no `daemon`
+   argument, it returns that answer unchanged. For a remote daemon it returns
+   the forwarder's URL, `http://127.0.0.1:<port>/preview/<token>/`. A daemon
+   id that does not resolve is an error.
+2. The forwarder is `DesignForward`, managed in `setup.rs`. It binds
+   `127.0.0.1` on an ephemeral port the first time a remote room asks, never
+   at start, so a bind failure is the error of that command and not of the
+   launch. It runs on the app's runtime. If the server task has finished,
+   the next `base_url` binds again on a new port and keeps the token map.
+3. A token is 256 bits (two UUIDs), one per (daemon id, room id), the same for
+   the life of the process. The map is in memory, is never logged and has no
+   `Debug`. A request names only the token: the daemon and the room come from
+   the map, never from the path or the query.
+4. A `Host` header that is not exactly `127.0.0.1:<its port>` is answered 403
+   before anything else looks at the request. This is the guard against DNS
+   rebinding: a page on a name that an attacker points at 127.0.0.1 would
+   otherwise reach the forwarder with that name as its origin. An unknown token
+   is 404, and so is a token whose daemon is not remote now. Nothing is
+   asked of a daemon in any of these cases.
+5. The forwarder asks for offset 0, then for `received` bytes onward until the
+   body is `totalLen` long, and answers one HTTP response with the daemon's
+   status, its content type and the whole body. Every reply, the errors and
+   the fallback included, carries `Cache-Control: no-store`,
+   `Access-Control-Allow-Origin: *` and `X-Content-Type-Options: nosniff`;
+   `OPTIONS` answers 204, as the loopback route does.
+6. The guards on that loop:
+   - A page whose `digest` or `totalLen` differs from the first page means the
+     file changed: the download restarts from offset 0, once. A second change
+     is 502.
+   - A `totalLen` over 32 MiB (the daemon's own cap) is 502, so a host cannot
+     make the app buffer without bound.
+   - A page at another offset than asked, more bytes than `totalLen`, or an
+     empty page before the end is 502.
+   - A request that fails, a reply that is not bytes or does not decode, and a
+     connection that closes mid-download are 502. The log line names the
+     daemon and the reason, never the token.
+   - A daemon's own 404 or 413 for a refused path passes through as that
+     status. `checked_status` lets only 200 to 599 through, except 204 and
+     304; any other status from the host is 502 with an empty body.
+7. Removing a host (`hosts/app.rs`, `remove`) calls `forget_daemon` first, so
+   the host's tokens stop answering.
+
+### Client calls from a remote daemon
+
+This slice turned on no capability. The hello to a remote daemon still
+advertises none, and every daemon-to-client call (`design.*`, `files.dirty`,
+screenshot capture) from a remote daemon is still refused at once: the tunnel
+is app-to-daemon requests only, and the daemon never calls back. So the design
+pane verbs of the agent API (`get_design_state`, `open_design_entry`,
+`show_element`, `invoke_element`, `show_changes`, `show_design_pane`) and
+`get_design_screenshot`, called by an agent on a remote host, still answer as
+they do with no client attached. That is deliberate: they need the app's
+webview, and a remote daemon is not served it. The preview renders on this
+computer; the agent cannot drive or capture it.
+
+### Tests
+
+- `skein-proto`: golden JSON and `name()` for `design.fetch`, the codec bytes
+  pinned and round-tripped (empty body, no content type), a truncated,
+  oversized and invalid meta refused, and the `PROTO_VERSION` literal in the
+  hello golden tests.
+- `skein-daemon`, `dispatch/design_fetch_tests.rs`: a traversal path is a 404
+  with an empty body; a large file comes back in chunks that reassemble
+  exactly; an unknown room and an offset past the end are errors; an HTML
+  entry equals what the loopback route serves.
+- `skein-daemon`, `dispatch/remote_scope/family_tests.rs`: the claims row, as
+  above.
+- `skein-daemon`, `transport/net/tests/client_design.rs`: `design.fetch` from a
+  real `skein-client` connection over loopback `wss`. A small file comes back
+  whole, a large file is pulled by offset, a `..` path is a 404 with an empty
+  body and an unknown room is an error reply.
+- `app/src-tauri`, `design_forward/tests.rs`, over a real loopback listener
+  with a fake daemon: a small file with its type and the standard headers; a
+  percent-encoded path sent decoded; a large asset pulled in pages and
+  byte-exact; a wrong `Host` refused and asking nobody; an unknown token and a
+  local daemon's token answered 404 and asking nobody; the fallback and the
+  preflight; the daemon's 404 passed through; a digest change restarting once
+  and succeeding; a file that changes every time 502; a backend error, an
+  oversized file and a short page 502; a status the host may not send is 502
+  and the others pass; the token map (stable per pair, distinct across pairs,
+  forgotten per daemon); and `base_url` starting the server once and binding
+  again after it has finished.
+
+### Known limits
+
+- Each chunk re-reads and re-renders the whole file on the host
+  (`dispatch/design_fetch.rs`), so a file near the 32 MiB cap costs about its
+  size times its chunk count in reads. Nothing is cached between chunks.
+
+### Known limits
+
+- Each page re-reads the file, so a large asset costs one read per MiB on the
+  host.
+- A preview file over 32 MiB is not served, as with the loopback route.
+- The forwarder sends no range or conditional handling; every request is a
+  full pull.
+- While a host is not connected, a request to its preview fails 502 from the
+  link. Its tokens survive a reconnect, so an open iframe works again once the
+  link is back.
 
 ## Slice 19 as built (#994)
 

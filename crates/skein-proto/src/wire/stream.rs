@@ -67,7 +67,9 @@ impl Request {
             },
             Self::Design(r) => match r {
                 DesignRequest::WatchStart { .. } => Some(StreamKind::Unit),
-                DesignRequest::PreviewBase { .. } | DesignRequest::ListEntries { .. } => None,
+                DesignRequest::PreviewBase { .. }
+                | DesignRequest::ListEntries { .. }
+                | DesignRequest::Fetch { .. } => None,
             },
             Self::Structured(r) => match r {
                 StructuredRequest::Attach { .. } => Some(StreamKind::Structured),

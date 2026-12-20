@@ -9,9 +9,9 @@
 use serde_json::Value;
 use skein_proto::Request;
 use skein_proto::request::{
-    FsRequest, GitRequest, HarnessEventsRequest, HermesActionsRequest, HermesProfileRequest,
-    ResumeRequest, ReviewRequest, ReviewSurfaceRequest, RoomsRequest, RunnerRequest,
-    SpawnEnvRequest,
+    DesignRequest, FsRequest, GitRequest, HarnessEventsRequest, HermesActionsRequest,
+    HermesProfileRequest, ResumeRequest, ReviewRequest, ReviewSurfaceRequest, RoomsRequest,
+    RunnerRequest, SpawnEnvRequest,
 };
 use skein_proto::room_commands::RoomCommand;
 use skein_proto::rooms::Harness;
@@ -35,6 +35,10 @@ pub(crate) enum Claim {
     /// An id that a handler or a later spawn turns into a file name: checked
     /// without the disk by [`check_id`].
     Id(String),
+    /// Rule 1 for the stored folder of this room id: the gate looks the
+    /// folder up and applies [`RemoteScope::check_scoped`] to it. An unknown
+    /// room or one with no folder passes, for the handler to refuse.
+    RoomFolder(String),
 }
 
 /// The `invalid_id` rule: an id that becomes a file name must be one plain
@@ -126,8 +130,7 @@ pub(crate) fn claims(request: &Request) -> Result<Vec<Claim>, &'static str> {
         Request::Todos(_) => Ok(vec![]),
         // Mail and API status: ids only.
         Request::AgentApi(_) => Ok(vec![]),
-        // Design pane: a room id; the entries come from the stored room.
-        Request::Design(_) => Ok(vec![]),
+        Request::Design(r) => Ok(design(r)),
         // The plan-usage report: no input.
         Request::PlanUsage(_) => Ok(vec![]),
         // Structured sessions: harness ids, option ids and values.
@@ -161,6 +164,20 @@ fn git(r: &GitRequest) -> Vec<Claim> {
         } => vec![scoped(repo_path), scoped(worktree_path)],
         // A watcher id, no path.
         GitRequest::WatchStop { .. } => vec![],
+    }
+}
+
+fn design(r: &DesignRequest) -> Vec<Claim> {
+    match r {
+        // Only mints a URL; it reads nothing from the room's folder.
+        DesignRequest::PreviewBase { .. } => vec![],
+        // These read under the stored room's folder, which must itself be in
+        // the remote scope (a room stored at a filesystem root is not). For
+        // `fetch` the `path` is relative and the handler checks it with
+        // `resolve_under`, so the client names no path to scope.
+        DesignRequest::ListEntries { room_id, .. }
+        | DesignRequest::WatchStart { room_id, .. }
+        | DesignRequest::Fetch { room_id, .. } => vec![Claim::RoomFolder(room_id.clone())],
     }
 }
 

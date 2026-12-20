@@ -353,3 +353,151 @@ async fn a_review_path_that_is_absolute_is_not_relative() {
         assert_eq!(r.unwrap_err(), "not_relative", "{p}");
     }
 }
+
+fn fetch_req(room: &str) -> Value {
+    group(
+        "design",
+        "fetch",
+        json!({"roomId": room, "path": "in.txt", "query": null, "offset": 0}),
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn design_fetch_needs_the_room_folder_in_the_remote_scope() {
+    let e = env();
+    let fs_root = if cfg!(windows) { "C:\\" } else { "/" };
+    let rooms: Vec<skein_proto::rooms::Room> = [
+        ("ok", s(&e.root)),
+        ("fsroot", fs_root.to_owned()),
+        ("rel", "relative/dir".to_owned()),
+    ]
+    .iter()
+    .map(|(id, cwd)| {
+        serde_json::from_value(json!({
+            "id": id, "name": id, "task": "", "status": "idle", "badge": 0,
+            "harnesses": [], "activeHarnessId": "", "cwd": cwd
+        }))
+        .unwrap()
+    })
+    .collect();
+    e.d.db.save_all(&rooms).unwrap();
+    std::fs::write(e.root.join("in.txt"), "x").unwrap();
+    for id in ["fsroot", "rel"] {
+        let r = remote(&e.d, fetch_req(id)).await;
+        assert!(
+            matches!(
+                r.as_ref().err().map(String::as_str),
+                Some("outside_remote_scope" | "not_absolute")
+            ),
+            "{id}: {r:?}"
+        );
+    }
+    assert!(remote(&e.d, fetch_req("ok")).await.is_ok());
+    assert!(local(&e.d, fetch_req("ok")).await.is_ok());
+    // An unknown room stays the handler's own error.
+    let r = remote(&e.d, fetch_req("nope")).await;
+    assert_eq!(r.unwrap_err(), "unknown room nope");
+}
+
+struct UnitSink;
+
+impl crate::stream_sink::StreamSink<()> for UnitSink {
+    fn send(&self, (): ()) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn design_list_entries_and_watch_start_need_the_room_folder_in_the_remote_scope() {
+    use crate::dispatch::ClientStream;
+
+    let e = env();
+    let fs_root = if cfg!(windows) { "C:\\" } else { "/" };
+    let rooms: Vec<skein_proto::rooms::Room> = [
+        ("ok", s(&e.root)),
+        ("fsroot", fs_root.to_owned()),
+        ("rel", "relative/dir".to_owned()),
+    ]
+    .iter()
+    .map(|(id, cwd)| {
+        serde_json::from_value(json!({
+            "id": id, "name": id, "task": "", "status": "idle", "badge": 0,
+            "harnesses": [], "activeHarnessId": "", "cwd": cwd
+        }))
+        .unwrap()
+    })
+    .collect();
+    e.d.db.save_all(&rooms).unwrap();
+    let list = |room: &str| group("design", "listEntries", json!({"roomId": room}));
+    let watch = |room: &str| group("design", "watchStart", json!({"roomId": room}));
+    let remote_watch = |room: &str| {
+        let d = e.d.clone();
+        let req = request(watch(room));
+        async move {
+            d.dispatch_with(
+                RequestContext::remote(Some(1), "dev".into()),
+                req,
+                Some(ClientStream::Unit(Box::new(UnitSink))),
+            )
+            .await
+        }
+    };
+    for id in ["fsroot", "rel"] {
+        for r in [remote(&e.d, list(id)).await, remote_watch(id).await] {
+            assert!(
+                matches!(
+                    r.as_ref().err().map(String::as_str),
+                    Some("outside_remote_scope" | "not_absolute")
+                ),
+                "{id}: {r:?}"
+            );
+        }
+    }
+    assert!(remote(&e.d, list("ok")).await.is_ok());
+    assert!(remote_watch("ok").await.is_ok());
+    assert!(local(&e.d, list("fsroot")).await.is_ok());
+    // An unknown room stays the handler's own error.
+    assert_eq!(
+        remote(&e.d, list("nope")).await.unwrap_err(),
+        "unknown room nope"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn design_fetch_claims_no_path_and_the_handler_refuses_traversal() {
+    let e = env();
+    let room = serde_json::from_value(json!({
+        "id": "r1", "name": "r1", "task": "", "status": "idle", "badge": 0,
+        "harnesses": [], "activeHarnessId": "", "cwd": s(&e.root)
+    }))
+    .unwrap();
+    e.d.db.save_all(&[room]).unwrap();
+    std::fs::write(e.root.join("in.txt"), "x").unwrap();
+    std::fs::write(e.outside.join("out.txt"), "secret").unwrap();
+    for p in [
+        "in.txt",
+        "../outside/out.txt",
+        &s(&e.outside.join("out.txt")),
+    ] {
+        let r = remote(
+            &e.d,
+            group(
+                "design",
+                "fetch",
+                json!({"roomId": "r1", "path": p, "query": null, "offset": 0}),
+            ),
+        )
+        .await;
+        // Never refused by the gate; the handler answers 404 for what it refuses.
+        let Ok(skein_proto::Reply::Bytes(b)) = r else {
+            panic!("{p}: {r:?}");
+        };
+        let (meta, body) = skein_proto::design_fetch::decode_design_fetch(&b).unwrap();
+        assert_eq!(meta.status, if p == "in.txt" { 200 } else { 404 }, "{p}");
+        assert_eq!(
+            body,
+            if p == "in.txt" { &b"x"[..] } else { &b""[..] },
+            "{p}"
+        );
+    }
+}
