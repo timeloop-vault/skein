@@ -136,7 +136,15 @@ fn complete(
         cmd: "agent_request_complete".into(),
         callback: CallbackFn(0),
         error: CallbackFn(1),
-        url: "http://tauri.localhost".parse().unwrap(),
+        // Tauri's local origin is http://tauri.localhost on Windows and tauri://localhost
+        // elsewhere; any other url is a remote origin the ACL refuses.
+        url: if cfg!(windows) {
+            "http://tauri.localhost"
+        } else {
+            "tauri://localhost"
+        }
+        .parse()
+        .unwrap(),
         body: InvokeBody::Json(body),
         headers: tauri::http::HeaderMap::default(),
         invoke_key: INVOKE_KEY.to_string(),
