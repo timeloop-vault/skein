@@ -41,10 +41,17 @@ export interface TodosApi extends TodoActions {
 	add: (scope: TodoScope, room: RoomKey, harness?: HarnessKey) => boolean;
 }
 
-export function useTodos(rooms: Room[]): TodosApi {
+/**
+ * `isOffline` (#989): a room of a host that is not connected is a cached stub,
+ * and a whole-list write for it could replace the host's real list once it
+ * reconnects, so room-scope writes for it do nothing.
+ */
+export function useTodos(rooms: Room[], isOffline: (room: RoomKey) => boolean): TodosApi {
 	const { todos: globalTodos, setTodos: setGlobal } = useGlobalTodos();
 	const roomsRef = useRef(rooms);
 	roomsRef.current = rooms;
+	const offlineRef = useRef(isOffline);
+	offlineRef.current = isOffline;
 	const globalRef = useRef(globalTodos);
 	globalRef.current = globalTodos;
 
@@ -66,6 +73,7 @@ export function useTodos(rooms: Room[]): TodosApi {
 					}),
 				sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 				now: () => Date.now(),
+				isOffline: (key) => offlineRef.current(key),
 				warn: (message, err) => console.warn(message, err),
 			}),
 		[],
@@ -79,7 +87,7 @@ export function useTodos(rooms: Room[]): TodosApi {
 				setGlobal(apply);
 				return;
 			}
-			if (room !== undefined) writer.enqueue(room, apply);
+			if (room !== undefined && !offlineRef.current(room)) writer.enqueue(room, apply);
 		},
 		[setGlobal, writer],
 	);
@@ -88,6 +96,7 @@ export function useTodos(rooms: Room[]): TodosApi {
 		(scope: TodoScope, roomKey: RoomKey, harnessKey?: HarnessKey): boolean => {
 			const room = roomsRef.current.find((r) => r.key === roomKey);
 			if (!room) return false;
+			if (scope === "room" && offlineRef.current(roomKey)) return false;
 			const harness =
 				harnessKey === undefined ? undefined : room.harnesses.find((h) => h.key === harnessKey);
 			const todo = makeTodo({ room, harness, now: Date.now(), id: crypto.randomUUID() });

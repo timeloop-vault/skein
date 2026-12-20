@@ -89,5 +89,7 @@ export function useRoomsProjection(d: RoomsProjectionDeps) {
 		};
 	}, [flushRoomsSave]);
 
-	return { beginHydrate, finishHydrate, flushRoomsSave };
+	// The projection itself, for the remote hosts' rooms (#989), which load and
+	// close their slots beside the local daemon's.
+	return { beginHydrate, finishHydrate, flushRoomsSave, projection: projRef.current };
 }

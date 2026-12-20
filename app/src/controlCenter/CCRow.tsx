@@ -34,7 +34,11 @@ export function CCRowView({
 		snap.lastStatus?.createdMs ?? 0,
 	);
 	const so = snap.signoff;
-	const drivingText = lead ? `${lead.name} · ${lead.label}` : "no harness";
+	const drivingText = snap.offline
+		? "not connected"
+		: lead
+			? `${lead.name} · ${lead.label}`
+			: "no harness";
 	return (
 		<div
 			className={`cc-row${active ? " cc-active" : ""}`}

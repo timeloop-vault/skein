@@ -6,6 +6,7 @@
 // record differs - a launch mismatch uses the same code, so the same retry.
 
 import { type Channel, invoke } from "@tauri-apps/api/core";
+import { quietWhenDaemonGone } from "./daemonGone.ts";
 import { type DaemonId, type HarnessKey, splitHarnessKey } from "./daemonKeys.ts";
 import { pageGenArg } from "./pageBoot.ts";
 import type { LaunchMode, OpencodeVersion } from "./types.ts";
@@ -74,10 +75,9 @@ export interface EnsureArgs {
  *  output sink only if that attachment is still the current one. */
 export function detachHarness(key: HarnessKey, attachId: number | null | undefined): void {
 	const { daemon, harnessId } = splitHarnessKey(key);
-	invoke("harness_detach", { daemon, harnessId, attachId: attachId ?? null }).catch(
-		(err: unknown) => {
-			console.warn(`[skein] harness_detach failed for ${harnessId}:`, errorMessage(err));
-		},
+	void quietWhenDaemonGone(
+		invoke("harness_detach", { daemon, harnessId, attachId: attachId ?? null }),
+		`harness_detach for ${harnessId}`,
 	);
 }
 

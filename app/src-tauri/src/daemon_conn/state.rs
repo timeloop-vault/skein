@@ -31,6 +31,9 @@ pub(crate) enum RefusedReason {
     WrongDaemon,
     /// The app holds no token for the host (the keychain has none).
     NoToken,
+    /// The host's stored address or key can never work (not a usable
+    /// address, key hash or header): remove the host and pair it again.
+    BadEndpoint,
 }
 
 /// The connection's state. `generation` increases by one on every successful
@@ -198,6 +201,7 @@ mod tests {
             (DeviceLimit, "deviceLimit"),
             (WrongDaemon, "wrongDaemon"),
             (NoToken, "noToken"),
+            (BadEndpoint, "badEndpoint"),
         ];
         for (reason, name) in cases {
             assert_eq!(

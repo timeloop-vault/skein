@@ -43,6 +43,8 @@ export interface RoomSnapshot {
 	signoff: SignoffSnapshot | null;
 	lastStatus: { body: string; createdMs: number } | null;
 	branch: string | null;
+	/// The room's host is not connected: no daemon data, shown as "not connected".
+	offline?: boolean;
 }
 
 export const ATTENTION_ORDER = ["blocked", "review", "waiting", "working", "idle"] as const;
@@ -132,7 +134,10 @@ function oldest(hs: readonly HarnessSnapshot[]): number | null {
 }
 
 export function roomAttention(snap: RoomSnapshot): RoomAttention {
-	const { harnesses, signoff, lastStatus } = snap;
+	const { harnesses } = snap;
+	// An offline room never ranks on daemon data, whatever the snapshot holds.
+	const signoff = snap.offline ? null : snap.signoff;
+	const lastStatus = snap.offline ? null : snap.lastStatus;
 	const busy = harnesses.some(isBusy);
 	const statusMs = lastStatus?.createdMs ?? null;
 	// A status line is stale once any harness started a new turn after it.
@@ -215,6 +220,16 @@ export function roomAttention(snap: RoomSnapshot): RoomAttention {
 
 function emptySnap(roomKey: RoomKey): RoomSnapshot {
 	return { roomKey, harnesses: [], signoff: null, lastStatus: null, branch: null };
+}
+
+/// A room of a host that is not connected (#989, D6): its sign-off, status
+/// line and branch were read from a daemon we cannot reach, so none of it is
+/// shown, even if a value for the room is still sitting in a map fetched while
+/// the host was connected. The one place the rule lives; the data hook folds
+/// every snapshot through it.
+export function guardOffline(snap: RoomSnapshot, offline: boolean): RoomSnapshot {
+	if (!offline) return snap;
+	return { ...snap, signoff: null, lastStatus: null, branch: null, offline: true };
 }
 
 interface Keyed {

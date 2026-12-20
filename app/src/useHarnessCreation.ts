@@ -47,6 +47,7 @@ import {
 	resolveAgentName,
 } from "./harnessCreation.ts";
 import { requestAddHarness } from "./harnessLifecycleCommands.ts";
+import type { HostPresenceOf } from "./hosts/offlineRoom.ts";
 import { localDaemonId } from "./localDaemon.ts";
 import type { CreateRoomArgs } from "./NewRoomDialog.tsx";
 import { captureOpencodeSessionId } from "./opencodeCapture.ts";
@@ -72,6 +73,7 @@ export function useHarnessCreation(
 	setShowPicker: Dispatch<SetStateAction<RoomKey | null>>,
 	setShowNewRoom: Dispatch<SetStateAction<boolean>>,
 	switchHarnessInRoom: (room: RoomKey, harness: HarnessKey) => void,
+	hostPresenceOf: HostPresenceOf,
 ) {
 	const writeBacks = useHarnessWriteBacks();
 	const { setHarnessSessionId } = writeBacks;
@@ -302,6 +304,7 @@ export function useHarnessCreation(
 			activeRoomIdRef.current,
 			localDaemonId(),
 			fromLocalFolder === true,
+			hostPresenceOf,
 		);
 		// Display name from the trailing path component — `D:\code\skein`
 		// → `skein`. Cosmetic; the actual cwd is what spawns use. #241:

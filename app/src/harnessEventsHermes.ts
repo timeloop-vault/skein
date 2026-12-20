@@ -6,6 +6,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { isDaemonGoneError } from "./daemonGone.ts";
 import { type HarnessKey, harnessKeyOfEvent, splitHarnessKey } from "./daemonKeys.ts";
 import { markClaimed, releaseHermesCapture } from "./hermesCapture.ts";
 import {
@@ -105,9 +106,9 @@ export function createHermesBinding(
 		dispose() {
 			if (disposed) return;
 			disposed = true;
-			void deps
-				.call("hermes_actions_detach", { daemon, harnessId })
-				.catch(warn("hermes_actions_detach", harnessId));
+			void deps.call("hermes_actions_detach", { daemon, harnessId }).catch((err: unknown) => {
+				if (!isDaemonGoneError(err)) warn("hermes_actions_detach", harnessId)(err);
+			});
 		},
 	};
 }

@@ -1121,6 +1121,7 @@ stateDiagram-v2
 
 Figure 3: A host connection's states in the client. Renders section
 "The client with N daemons"; the text is authoritative (non-normative).
+Figure 7, in "Slice 14 as built (#989)", draws the states as built.
 
 State meanings:
 
@@ -2953,6 +2954,7 @@ used until the user acts, and the app never retries it. The reasons
 | `deviceLimit` | the device holds its most connections already (429 with no usable `Retry-After`) | no |
 | `wrongDaemon` | the hello answered with another `daemonId` than the entry's | no |
 | `noToken` | the keychain holds no token for an enabled host | no |
+| `badEndpoint` | the stored address, key hash or token cannot make an endpoint (`ConnectError::InvalidEndpoint`, since #989) | no |
 
 `revoked` and `expired` are read from `Client::close_reason()`: at connect
 (`ConnectError::Closed`) and when a live connection closes. A live
@@ -2965,7 +2967,8 @@ How `classify_remote` reads every other `ConnectError`:
 |---|---|---|
 | `VersionMismatch` | `mismatch`, kind `protocol`, with both protocol versions | none until the user retries |
 | `RateLimited { retry_after }` | `failed`, with the error text | retry, waiting at least `retry_after` |
-| `NotRunning`, `Io`, `Timeout`, `Tls`, `Http`, `Protocol`, `InvalidEndpoint`, `NotOwner` | `failed` | retry by the backoff |
+| `InvalidEndpoint` | `refused`, reason `badEndpoint` (since #989; the client's detail is left out of the message) | none until the user removes the host and pairs again |
+| `NotRunning`, `Io`, `Timeout`, `Tls`, `Http`, `Protocol`, `NotOwner` | `failed` | retry by the backoff |
 
 The match has no wildcard, so a new `ConnectError` must be placed. A remote
 `NotRunning` never starts a daemon.
@@ -3226,9 +3229,9 @@ are new packages. The root `Cargo.lock` does not change.
 - "refused-revoked: the host answered 401" is `unauthorized`. `revoked` and
   `expired` are the 1008 close reasons. The Hosts section treats all of
   them as "Pair again". The design's `refused_certificate` is `keyMismatch`.
-- The design lists three refusals. Four more exist: `expired`,
-  `deviceLimit`, `wrongDaemon` and `noToken`. `deviceLimit` has a Retry
-  button, not Pair again, because a slot may free up.
+- The design lists three refusals. Five more exist: `expired`,
+  `deviceLimit`, `wrongDaemon`, `noToken` and, since #989, `badEndpoint`.
+  `deviceLimit` has a Retry button, not Pair again, because a slot may free up.
 - "Offline" is `failed` (and `reconnecting` after a drop), not its own
   state. The backoff is 1, 2, 5, 10, 30 s, the last repeating, with a
   `Retry-After` as a floor. "1 to 30 s" in Figure 3 is that table.
@@ -3238,8 +3241,9 @@ are new packages. The root `Cargo.lock` does not change.
   is the supervisor's hello check, `wrongDaemon`. It runs on every connect,
   not only the first.
 - The design's rooms-dimmed cards, the status bar segment and the user
-  retry out of "refused-version" as a card are not here (see below). The
-  retry exists, as the Retry button.
+  retry out of "refused-version" as a card came with #989 (see "Slice 14
+  as built (#989)"). In this slice the retry was only the Retry button in
+  Settings.
 - The slice text says the selector is on "the daemon-backed settings
   panels". As built the Nudges panel lost its automatic nudge row to that
   group, and the branch template left `AgentSettings`.
@@ -3269,10 +3273,386 @@ are new packages. The root `Cargo.lock` does not change.
 
 - The strip grouped by host, the host badge and the devices list and revoke
   UI (#988).
-- Dimmed rooms, the host cards (offline, revoked, needs update, certificate
-  changed) and the status bar segment for a host that is not connected
-  (#989). Until then the Hosts section is the only place a host's state
-  shows.
+- Done in #989: dimmed rooms, the host cards and the status bar segment
+  for a host that is not connected, and loading a connected host's rooms.
+  See "Slice 14 as built (#989)".
+- The host picker for New room and the folder browser (#990).
+- Remote gating of client-local path features (#991).
+- The design preview tunnel (#992).
+
+## Slice 14 as built (#989)
+
+The app now shows a host that is not connected: its rooms stay in the
+strip, dimmed, and a card says why (D6). The slice also loads a connected
+host's rooms, which no earlier slice did: until now only the local
+daemon's rooms were loaded, and a remote daemon's events were dropped. The
+user agreed to build that here because the dimming needs rooms to dim.
+`PROTO_VERSION` is still 14. The shell changed in one place (a new refusal
+reason). Everything else is the webview.
+
+### Where it lives
+
+Shell (`app/src-tauri/src/daemon_conn/`):
+
+- `state.rs`: `RefusedReason::BadEndpoint`, wire form `badEndpoint`.
+- `remote.rs`: `classify_remote` turns `ConnectError::InvalidEndpoint` into
+  `refused` with that reason.
+
+Webview, `app/src/hosts/` (all pure unless noted):
+
+- `hostPresence.ts`: a host's state to `live`, `hidden` or `dimmed` with a
+  `HostCard` (kind, title, body, optional detail, optional command,
+  action), and `hostsStatusSegment`. `detail` is the shell's raw message or
+  reason (trimmed, absent when empty) for the `failed` and `stopped`
+  cards. The card shows it on its own muted line under the body, so the
+  sentence in `body` stays plain.
+- `roomListCache.ts`: the D6 cache and `stubRooms`.
+- `hostsStore.ts` and `appHostsStore.ts`: the one host-list store that
+  Settings (`useHosts`) and the rooms store both read. It re-lists on
+  `skein://hosts-changed` and applies `skein://daemon-state`. It starts
+  its listeners with its first subscriber and stops them with its last.
+- `hostRooms.ts`: `decideHostRooms`, from the old and the new host list to
+  `load`, `stub`, `drop` and `forget` actions.
+- `hostRoomsRunner.ts`: carries them out (loads, retries, the cache writes).
+- `presenceWithLoad.ts`: a connected host whose rooms are not loaded yet is
+  shown as connecting.
+- `useHostUiProvider.ts`: builds the `HostUi` that App provides (hosts,
+  presence, host name, `openHosts`) and the Settings section to open.
+- `offlineRoom.ts`: `isOfflineRoom`, the one rule for "no daemon to talk to".
+- `hostDimming.ts`: what a room's tab, group tab and two panes show.
+- `HostUiContext.tsx`, `HostCardView.tsx` (+ css), `HostsStatusSeg.tsx`:
+  the React side (context, the card, the status bar segment).
+
+Also `app/src/daemonGone.ts`: `isDaemonGoneError` and `quietWhenDaemonGone`.
+Cleanup calls that run at unmount (`git_watch_stop`, `harness_detach` and the
+events detach calls) can reach a daemon that is already gone. The daemon
+drops a closed connection's viewers, streams and watches itself, so there is
+nothing to clean. These calls no longer raise an unhandled rejection when
+the shell answers "not connected" or "unknown daemon". Any other error is
+still logged as a warning.
+
+Elsewhere in `app/src/`: `useHostRooms.ts` (wires the store, the projection
+and the runner; called from `useRoomsStore`), `roomsProjection.ts`
+(`replace`, `setHostOrder`), `roomReorderGuard.ts`, `RoomWorkspaceSlots.tsx`
+(the card and the empty right pane), `RoomTab.tsx` and `GroupTab.tsx`
+(dimming), `StatusBar.tsx` (the segment), `controlCenter/model.ts`
+(`guardOffline`), `activeRoomView.ts` (what App renders for the active
+room), `roomCreateTarget.ts` and the guards listed under "What an offline
+room refuses".
+
+### The states and what each shows
+
+A host is `hidden` when it is disabled, `live` when it is `connected` and
+its rooms are loaded, and `dimmed` otherwise. A dimmed host shows its
+cached rooms and one card. The card kind, title and action come from
+`hostPresence.ts`. `NAME` is the host's name.
+
+| State | Card kind | Card title | Action | Retried by the app |
+|---|---|---|---|---|
+| disabled | none (rooms hidden) | none | none | not connecting |
+| enabled, no state yet; `connecting` | `connecting` | Connecting to NAME | none | not applicable |
+| `connected`, rooms not loaded yet | `connecting` | Connecting to NAME | none | the load is retried, see below |
+| `connected`, rooms loaded | none (live) | none | none | not applicable |
+| `reconnecting` | `offline` | Host offline | none | yes, by the backoff |
+| `failed` | `offline` | Host offline | Retry now | yes, by the backoff |
+| `stopped` | `offline` | Host offline | Retry now | no |
+| `mismatch`, host protocol older | `needsUpdate` | Host needs update | Retry now, and the command `skeind update` with a Copy button | no |
+| `mismatch`, host protocol newer | `newerThanApp` | Host is newer than this app | Retry now | no |
+| `mismatch`, anything else | `versionMismatch` | Version mismatch | Retry now | no |
+| `refused`, `revoked` or `unauthorized` | `revoked` | Access revoked | Open Hosts settings | no |
+| `refused`, `expired` | `revoked` | Access expired | Open Hosts settings | no |
+| `refused`, `noToken` | `revoked` | No token for this host | Open Hosts settings | no |
+| `refused`, `keyMismatch` | `certificateChanged` | Certificate changed | Open Hosts settings | no |
+| `refused`, `deviceLimit` | `deviceLimit` | Too many connections | Retry now | no |
+| `refused`, `wrongDaemon` | `wrongDaemon` | Different host at this address | Open Hosts settings | no |
+| `refused`, `badEndpoint` | `badEndpoint` | Host address not usable | Open Hosts settings | no |
+| `refused`, a reason this build does not know | `offline` | Host refused this device | Open Hosts settings | no |
+
+Notes on the table:
+
+- "Retry now" calls `hosts_retry`. As slice 12 says, that starts a new
+  attempt from `stopped`, `failed`, `mismatch` and `refused`, and changes
+  nothing in `connecting`, `connected` or `reconnecting`. So the
+  `reconnecting` card has no button.
+- The `mismatch` split reads the two protocol versions as numbers. The host
+  is older when its number is lower than the app's, newer when it is
+  higher. A build-string mismatch, equal numbers or numbers that do not
+  parse give `versionMismatch`, whose body prints the kind and both values.
+  A remote host only ever reports the protocol kind.
+- The body of the `offline` card depends on the state. `failed`: `NAME
+  cannot be reached. Skein retries by itself.` and the shell's message.
+  `reconnecting`: `NAME cannot be reached. Skein is reconnecting by
+  itself.` `stopped`: `The connection to NAME was stopped. Retry now
+  connects again.` and the state's reason when it has one. Nothing retries
+  a stopped connection, so its text makes no such claim.
+- A card with the action Open Hosts settings opens Settings scrolled to the
+  Hosts section (see "Open Hosts settings" below).
+
+```mermaid
+stateDiagram-v2
+  [*] --> disabled
+  [*] --> connecting
+  disabled: disabled, rooms hidden
+  connecting: connecting, dimmed, card Connecting
+  loading: connected, rooms loading, dimmed, card Connecting
+  live: connected, rooms live
+  offline: failed, reconnecting or stopped, dimmed, card Host offline
+  mismatch: mismatch, dimmed, card Host needs update or newer than this app
+  refused: refused, dimmed, card by reason
+  disabled --> connecting: enabled
+  connecting --> loading: hello ok
+  connecting --> offline: unreachable
+  connecting --> mismatch: protocol differs
+  connecting --> refused: refusal
+  loading --> live: rooms loaded
+  loading --> loading: load failed, retried
+  live --> offline: link lost
+  live --> refused: host closes revoked or expired
+  offline --> connecting: backoff, or Retry now when failed or stopped
+  offline --> mismatch: protocol differs
+  offline --> refused: refusal
+  mismatch --> connecting: Retry now
+  refused --> connecting: Retry now or pair again
+  loading --> offline: link lost
+  live --> disabled: disabled by user
+  loading --> disabled: disabled by user
+  connecting --> disabled: disabled by user
+  offline --> disabled: disabled by user
+  mismatch --> disabled: disabled by user
+  refused --> disabled: disabled by user
+```
+
+Figure 7: A host connection's states as built, and what its rooms show.
+Renders "Slice 14 as built (#989)", "The states and what each shows" and
+"Loading a host's rooms"; the text is authoritative (non-normative).
+Reading it: (1) a disabled host has no rooms in the strip; (2) every state
+named "dimmed" shows the host's cached rooms as inert tabs and the card
+named in it, and the right pane holds only a note; (3) only "connected,
+rooms live" shows live rooms; (4) "loading" is a connected host whose
+rooms of this connection are not in yet, which still reads as connecting,
+and a failed load stays there and is tried again; (5) the arrows from
+"refused" and "mismatch" are user actions, since the app never leaves those
+two by itself; (6) removing a host takes it out of the diagram: its rooms
+and its cache go. A reconnect after a drop goes through "offline" and then straight to
+"loading", not through a second "connecting".
+
+### The room-list cache
+
+D6 asks for a small cache of the room list. As built it is a
+`localStorage` item per host, key `skein:hostRooms:<daemonId>`, a JSON
+array of `{id, name, repoRoot?}` and nothing more. No harness, status,
+sign-off, folder, branch or todo is stored. The entries are in the room
+order the host last reported. Archived rooms are left out. On load, only
+those three fields are read from each entry; an entry with no string `id`
+and `name`, anything that is not an array, and a JSON error all read as an
+empty list.
+
+- Written: whenever the host's live rooms change and the host is
+  connected, but only from rooms of the current connection, never from
+  stubs. An unchanged list is not written again.
+- Kept: when the host is disabled. Enabling it shows the stubs at once.
+- Removed: when a host that this run of the app has seen in its list
+  disappears from it (`forget`).
+- A write or remove that fails (a full or blocked store) is ignored: the
+  result is no dimmed tabs, never an error.
+
+No sign-off can come from the cache because it holds none, and a stub has
+none to show. A stub room has no harnesses, no folder and no branch.
+Nothing that reads a sign-off is mounted or asked for such a room (see
+"What an offline room refuses").
+
+### Loading a host's rooms and the stub swap
+
+`decideHostRooms(prev, next)` compares the previous host list with the new
+one and returns actions per host. Nothing is returned for a host whose
+presence and connection did not change, so a renamed host reloads nothing.
+
+| Action | When | Effect |
+|---|---|---|
+| `load` | the host is `connected` and this is a new connection: it was not live before, or its `instanceId` or `generation` changed | open the host's projection slot, call `db_load_rooms` with `daemon`, install the rooms |
+| `stub` | the host became dimmed | replace its rooms with the stubs from the cache and close its slot |
+| `drop` | the host became disabled | replace its rooms with none and close its slot; the cache stays |
+| `forget` | the host is gone from the list | as `drop`, and remove the cache |
+
+A reconnect carries a new `generation`, so it loads again. A restarted
+daemon restarts its event seq, which the old watermark would drop, so the
+projection slot is opened afresh each time.
+
+The runner keeps one epoch per host. Each new action for a host makes the
+older loads and retries of that host void: a load that finishes late is
+discarded. A `load` for a host whose rooms of the previous connection are
+still shown first swaps them back to the cached stubs. Those harnesses
+belong to a daemon process that may be gone, and a command would go to the
+new one. So nothing stays mounted and nothing can send input until the new
+load installs. While a load runs, the host's stubs stay on screen and the
+card reads Connecting, because `presenceWithLoad` treats a connected host as
+`dimmed` until its rooms of this connection are installed. If the host
+stopped being connected meanwhile, the stubs are shown again.
+
+A load that fails, or whose rooms cannot be installed, shows the stubs and
+is tried again while the host is still connected: after 1 s, 2 s, 5 s, and
+then every 5 s. A newer action, the host going away or the hook unmounting
+ends the retries. A remote host's failure never reaches the local daemon's
+retry card or its #167 failure state, and the local load never waits for
+a host.
+
+The order of rooms in state is the local daemon's rooms first, then each
+host's rooms in the host list's order, each daemon keeping its own order
+(`setHostOrder`). The projection's `replace` and `finish` keep each
+daemon's rooms in their own places. Grouping the strip by host and the host
+badge are #988.
+
+### The status bar segment
+
+`hostsStatusSegment` counts the enabled hosts whose presence is dimmed,
+except those that are only connecting. So start-up shows nothing, and a
+`reconnecting` host does show. A connected host whose rooms are still
+loading does not count. With one host the text is `NAME: <short>`, with
+several `N hosts not connected` and the title lists each. The short word is
+`connecting` (never shown), `offline`, `revoked` (access revoked, access
+expired and no token), `needs update`, `newer than this app`, `certificate changed`, or
+`refused` (`deviceLimit`, `wrongDaemon`, `badEndpoint` and a plain version
+mismatch). A disabled host has no segment. A click opens Settings at
+Hosts.
+
+### What an offline room refuses
+
+A room is offline when its host is not `live` (dimmed, or hidden). The rule
+is `isOfflineRoom` in `offlineRoom.ts`, over a presence function that
+returns null for the local daemon. As built:
+
+- The tab is dimmed, has a tooltip `<host>: <card title>`, no badge and no
+  close button. A group tab is dimmed only when every room in it is.
+- The left pane is the host card, placed before the missing-folder and
+  repo-mismatch cards. The right pane is a note, "Host not connected", and
+  no Live Context or Review mounts, so no scope, sign-off, backfill or git
+  watcher runs.
+- App renders its shell for the active stub room although it has no
+  harness (`activeRoomView.ts`: a room with no active harness is blank
+  unless its host is offline). The titlebar, the strip, the status bar and
+  the host card are how the user reaches the host again. The status bar
+  hides the harness segments (kind, agent, keyboard holder, live chip) when
+  there is no active harness.
+- New room goes to the local daemon when the active room's host is not live
+  (`createTargetDaemon` takes the presence function), so it never aims at a
+  host that cannot take it.
+- Not sent for an offline room: archive (`closeRoom`), retire of a
+  mismatched room, rename, the gate recheck on activating a room
+  (`useActiveRoomFolderCheck.ts` calls the check, which refuses), a drag
+  reorder (`liveRoomOrder` refuses an order for an offline daemon, and one
+  that drags an offline room), todo writes, and the reported-status read.
+  A todo write that is already queued for the room is dropped, not sent
+  later (`todoWrites.ts`), and adding a room todo shows the toast "Host not
+  connected, todo not added".
+- The Control Center sets no fetch for an offline room and
+  `guardOffline` sets its sign-off, last status and branch to none, so it
+  ranks without them.
+
+A stub room has no harnesses, so no terminal, feed or files content
+exists for it either.
+
+### Open Hosts settings
+
+The card button and the status bar segment call `openHosts` from
+`HostUiContext`. `useHostUiProvider` sets a `settingsSection` of `hosts` and
+opens Settings. Since the move to `hosts/useHostUiProvider.ts` that hook
+holds the request, not `App.tsx` itself. `SettingsModal` takes it as
+`initialSection`, and the wrapper of the Hosts section
+(`useSettingsSectionScroll.ts`) scrolls itself
+into view once when it mounts. The request is cleared when Settings
+closes, so any other way of opening Settings starts at the top.
+
+### Tests
+
+Rust (`app/src-tauri`):
+
+- `daemon_conn/remote.rs` (in module): `InvalidEndpoint` classifies as
+  `refused` / `badEndpoint`, and no refusal message holds "token", "code"
+  or "hash". `daemon_conn/state.rs`: the `badEndpoint` wire form.
+- `daemon_conn/tests/remote_outcomes.rs`: an `InvalidEndpoint` is one
+  attempt and no retry loop; a user retry leaves a protocol mismatch;
+  removing a refused host ends its supervisor.
+- `hosts/service_tests.rs`: disabling a refused or a mismatched host ends
+  its supervisor and the view has no state.
+
+Webview (vitest, no DOM):
+
+- `roomCreateTarget.test.ts`: New room goes local for a local, an offline
+  or no active room, and to a live host's own daemon.
+- `activeRoomView.test.ts`: the shell for a stub room, blank otherwise.
+- `hosts/hostPresence.test.ts`: connected, disabled, connecting, failed,
+  reconnecting (no action) and stopped (own body, Retry now); each refused reason; the older, newer and
+  fallback mismatch; the status segment.
+- `hosts/presenceWithLoad.test.ts`: a connected host with no load reads as
+  connecting; every other presence is unchanged.
+- `hosts/hostRooms.test.ts`: the load, stub, drop and forget decisions over
+  a host's life, at boot, for a refused host with a new reason, and per host.
+- `hosts/hostRoomsRunner.test.ts`: a load installs live rooms and writes
+  the cache; stubs never write it; a failed load falls back to stubs; the
+  1, 2, 5, 5 s retries, their cancel and disposal; a superseded load is
+  discarded; drop keeps and forget removes the cache.
+- `hosts/roomListCache.test.ts`: the round trip, only three fields,
+  corrupt input, removal, inert stubs.
+- `hosts/hostDimming.test.ts`, `hosts/offlineRoom.test.ts`,
+  `roomReorderGuard.test.ts`: which room is dimmed and refused.
+- `hosts/hostsStore.test.ts`: unknown until the first list, one start for
+  many subscribers, a failed list keeps the old one.
+- `roomsProjectionHosts.test.ts`: `replace` and the room order across
+  daemons.
+- `controlCenter/offline.test.ts`: `guardOffline`.
+
+There is no component test. The React files (`HostCardView`, `HostUiContext`,
+`HostsStatusSeg`, the tabs and slots) and the guards inside the hooks
+(`useRoomsArchive`, `useHarnessActions`, `useRoomsRepoIdentity`,
+`useRoomStripNav`, `useAppBackgroundWiring`, `useHostRooms`) are not
+reached by a test; only the pure rules they call are.
+
+### Differences from the sections above
+
+- Figure 3 is kept. As built there is no `refused_revoked`,
+  `refused_certificate` or `refused_version` state: see Figure 7 and slice
+  12. A connected host is split into "rooms loading" and "rooms live".
+- D6 says the cache holds "ids, names, order and repo group". As built the
+  order is the array's order, and the repo group is `repoRoot`.
+- D6's card list (offline, revoked, needs update) grew to ten kinds, one per
+  row of the table above.
+- The mismatch card names the two protocol versions, as "Version skew"
+  asks, but not build strings.
+- Slice 12 retried `InvalidEndpoint` as `failed`. A bad address or key
+  cannot come right by waiting, so it is now refused.
+- Slice 14 did not name loading a remote host's rooms. It is built here:
+  `db_load_rooms` with `daemon` on each new connection.
+- The status bar of an offline room shows no branch and no cwd. A stub holds
+  only an id, a name and a repo root, and `liveBranches` can still hold the
+  branch from when the host was connected. The bar shows the hosts segment,
+  plan usage and the urgent segment only.
+- Decisions confirmed on 2026-12-20: a disabled host's rooms are hidden;
+  the needs-update card shows the plain command `skeind update`.
+- A disabled host is hidden, not dimmed, and has no status bar segment.
+  `isDisabled` in `hostPresence.ts` is the one place that decides it, so a
+  dimmed "disabled" card is a change in one function.
+
+### Known limits
+
+- `ConnectError::Tls` still retries as `failed`. The client reports a TLS
+  setup failure and a handshake failure that is not a key mismatch with the
+  same variant, so one cannot be told from the other. A TLS setup failure
+  that retries as offline is deferred to a follow-up issue.
+- A host removed while the app was closed leaves its cache entry. `forget`
+  fires only for a host the app saw in its list in the same run.
+- A `stopped` connection is never retried by the app. Its card offers Retry
+  now. For a remote host `stopped` follows a shutdown.
+- The `reconnecting` card has no button, because the backoff already runs
+  and Retry now would change nothing.
+- A connected host whose room load keeps failing stays on the Connecting
+  card and the stubs, with retries every 5 s, and no message says why
+  (the failure goes to the log).
+- The cache lives in the webview's `localStorage`: it is per app profile
+  and is cleared with the webview's data.
+
+### Left for later
+
+- The strip grouped by host, the host badge and the devices UI (#988).
 - The host picker for New room and the folder browser (#990).
 - Remote gating of client-local path features (#991).
 - The design preview tunnel (#992).

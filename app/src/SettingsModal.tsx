@@ -25,6 +25,7 @@ import { NotificationSettings } from "./SettingsNotifications.tsx";
 import { VersionNoticeSettings } from "./SettingsVersionNotice.tsx";
 import type { Density, HarnessKind, SpawnSettings, Theme } from "./types.ts";
 import { useFocusRestore } from "./useFocusRestore.ts";
+import { type SettingsSection, useSettingsSectionScroll } from "./useSettingsSectionScroll.ts";
 import "./Settings.css";
 import "./modal.css";
 import "./SpawnEnvPanel.css";
@@ -87,6 +88,8 @@ interface SettingsModalProps {
 	stopDaemonOnQuit: boolean;
 	onStopDaemonOnQuit: (v: boolean) => void;
 	onClose: () => void;
+	/** #989: scroll this section into view once on open; absent = the top. */
+	initialSection?: SettingsSection | undefined;
 }
 
 export const SettingsModal = ({
@@ -129,9 +132,11 @@ export const SettingsModal = ({
 	stopDaemonOnQuit,
 	onStopDaemonOnQuit,
 	onClose,
+	initialSection,
 }: SettingsModalProps) => {
 	useFocusRestore();
 	const hostsApi = useHosts();
+	const hostsRef = useSettingsSectionScroll("hosts", initialSection);
 
 	// The environment panel is the only save-required form in Settings —
 	// every other control applies on change, so dismissing the modal used
@@ -246,7 +251,9 @@ export const SettingsModal = ({
 						onEnvDirtyChange={setEnvDirty}
 					/>
 
-					<SettingsHosts api={hostsApi} />
+					<div ref={hostsRef}>
+						<SettingsHosts api={hostsApi} />
+					</div>
 
 					<DaemonSettings stopOnQuit={stopDaemonOnQuit} onChange={onStopDaemonOnQuit} />
 

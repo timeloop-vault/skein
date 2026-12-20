@@ -684,7 +684,8 @@ will tell you:
     │   │   │                        #   the daemon. localDaemon.ts remembers the local id from
     │   │   │                        #   the first `daemon-state` with one (resolveLocalDaemonId.ts
     │   │   │                        #   asks the shell at boot). roomCreateTarget.ts: a new room
-    │   │   │                        #   goes to the active room's daemon, else the local one
+    │   │   │                        #   goes to the active room's daemon, else the local one,
+    │   │   │                        #   and the local one too when that host is not live (#989)
     │   │   ├── hosts/               # Settings > Hosts and the host selector (#987): useHosts (the
     │   │   │                        #   `hosts_*` commands, re-list on `skein://hosts-changed`, remote
     │   │   │                        #   `daemon-state` applied by id), hostsModel (form checks, status
@@ -695,7 +696,22 @@ will tell you:
     │   │   │                        #   host is enabled; a remote target loads that daemon's settings
     │   │   │                        #   (useRemoteSettings) and every panel command names it
     │   │   │                        #   (`useSettingsInvoke`); the branch template and
-    │   │   │                        #   `default_agents_import` stay local
+    │   │   │                        #   `default_agents_import` stay local. Since #989: hostsStore +
+    │   │   │                        #   appHostsStore (the one host-list store Settings and the
+    │   │   │                        #   rooms store share), hostPresence (state -> live / hidden /
+    │   │   │                        #   dimmed + the card kinds and wording, the status segment),
+    │   │   │                        #   roomListCache (D6: `{id, name, repoRoot?}` per host in
+    │   │   │                        #   localStorage `skein:hostRooms:<daemonId>`, nothing else),
+    │   │   │                        #   hostRooms (load / stub / drop / forget) + hostRoomsRunner
+    │   │   │                        #   (loads, retries 1/2/5 s then 5 s, cache writes),
+    │   │   │                        #   presenceWithLoad, offlineRoom (`isOfflineRoom`, the one
+    │   │   │                        #   rule), hostDimming, HostUiContext, HostCardView
+    │   │   │                        #   (the raw state message is `HostCard.detail`, its own muted
+    │   │   │                        #   line), HostsStatusSeg; the status bar shows no branch or
+    │   │   │                        #   cwd for an offline room. daemonGone.ts (src/):
+    │   │   │                        #   `quietWhenDaemonGone` keeps unmount cleanup calls
+    │   │   │                        #   (git_watch_stop, harness_detach, events detach) from
+    │   │   │                        #   raising rejections once a host's daemon is gone. A disabled host is hidden, not dimmed
     │   │   ├── prefsKeyMigration.ts # Rewrites bare room/harness ids in lastActiveRoom,
     │   │   │                        #   designPicks, rightPaneTabs, dockedDesign and the
     │   │   │                        #   `liveContext:layout:<key>` items to local-daemon keys at
@@ -712,7 +728,14 @@ will tell you:
     │   │   │                        #   watermark); an event is read by its top-level `daemon`
     │   │   │                        #   and an untagged one is dropped with a warning. Events queue
     │   │   │                        #   only between that daemon's `begin` and `finish`; one from a
-    │   │   │                        #   daemon with no slot is dropped (its load covers it)
+    │   │   │                        #   daemon with no slot is dropped (its load covers it).
+    │   │   │                        #   Since #989 `replace(daemon, rooms)` swaps one daemon's
+    │   │   │                        #   rooms (stubs, or none) and closes its slot, and
+    │   │   │                        #   `setHostOrder` keeps local rooms first, then each host's
+    │   │   │                        #   in host-list order. useHostRooms.ts (called by
+    │   │   │                        #   useRoomsStore) wires the host list, the projection and
+    │   │   │                        #   hosts/hostRoomsRunner; roomReorderGuard.ts refuses a
+    │   │   │                        #   reorder for an offline host
     │   │   ├── roomLifecycleCommands.ts # Room lifecycle command builders + `request*` helpers
     │   │   │                        #   (rename, reorder, create, archive, unarchive, delete,
     │   │   │                        #   retire, repoint), #758 batch 2. roomPatch.ts =
@@ -856,8 +879,9 @@ will tell you:
     │       │                        #   `Retry-After` as floor, `connect_remote`, `shut_down`.
     │       │                        #   state.rs `DaemonState::Refused { reason: RefusedReason, .. }`
     │       │                        #   (revoked, expired, unauthorized, keyMismatch, deviceLimit,
-    │       │                        #   wrongDaemon, noToken): terminal, never retried by the app;
-    │       │                        #   only `failed` retries by itself. launcher.rs `remote_seams`
+    │       │                        #   wrongDaemon, noToken, badEndpoint (#989: an `InvalidEndpoint`)):
+    │       │                        #   terminal, never retried by the app; only `failed` retries by
+    │       │                        #   itself (`Tls` too, known limit). launcher.rs `remote_seams`
     │       │                        #   (no launcher, no tray). tagging.rs `DaemonTagged`: every
     │       │                        #   forwarded event gets a top-level `daemon` (the id)
     │       ├── src/hosts/           # Remote hosts (#987), Tauri-free except app.rs: model (`HostEntry`,
@@ -1123,6 +1147,19 @@ will tell you:
   hydrating flag, queue and seq watermark, events are read by their
   top-level `daemon`, and the client keys rooms and harnesses by
   `RoomKey` / `HarnessKey`, `<daemonId>/<id>`, see `daemonKeys.ts`).
+  **Remote host rooms (#989):** the webview loads each connected paired
+  host's rooms (`db_load_rooms` with `daemon`) on every new connection
+  (`useHostRooms.ts`, `hosts/hostRooms.ts` decides, `hostRoomsRunner.ts`
+  runs; a failed load is retried 1, 2, 5 s then every 5 s). While an enabled
+  host is not connected (or its rooms are not loaded yet) its rooms are
+  stubs from the `skein:hostRooms:<daemonId>` cache (`{id, name,
+  repoRoot?}` only, written from live rooms only): dimmed tabs, a host card
+  for the harness column, a note for the right pane. A disabled host's
+  rooms are hidden, its cache kept. No command is sent and no sign-off,
+  status or branch is read for an offline room (`isOfflineRoom`,
+  `guardOffline`); the cache never holds a sign-off. A host's failure never
+  touches the local load's retry card or #167 state. See
+  docs/skeind-p3-design.md, "Slice 14 as built (#989)".
   **Coalesced (#594, now by the daemon, #729):** a
   change to which rooms/harnesses exist or their
   scope (the structural key: ids, names, order, archived/retired, cwd, repo/branch, harness agent/session/remote/frontEnd/shellClaim, attribution)

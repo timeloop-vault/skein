@@ -3,6 +3,8 @@ import { ContextMark } from "./ContextMarks.tsx";
 import { StatusDot, TabNameInput } from "./components.tsx";
 import { contextHarnessRefs } from "./contextHarnessIds.ts";
 import { useRoomActivity } from "./harnessActivity.ts";
+import { useHostUi } from "./hosts/HostUiContext.tsx";
+import { groupDimming } from "./hosts/hostDimming.ts";
 import { groupDisplayName, groupRooms, type StripSegment, segmentId } from "./roomGroups.ts";
 import { type RoomDragWiring, useStableRooms } from "./roomStripShared.tsx";
 import "./RoomStrip.css";
@@ -64,10 +66,14 @@ export const GroupTab = ({
 	const isDragged = drag?.kind === "room" && drag.id === segId;
 	const dropSide = dropTarget?.kind === "room" && dropTarget.id === segId ? dropTarget.side : null;
 	const displayName = groupDisplayName(seg);
+	const hostUi = useHostUi();
+	// #989: dimmed only when every room of the group is on a host that is not connected.
+	const dimmed = groupDimming(groupRooms(seg), hostUi.presenceOf, hostUi.hostName);
 
 	return (
 		<div
-			className={`sk-tab sk-group-tab ${active ? "active" : ""} ${isDragged ? "dragging" : ""} ${dropSide ? `drop-${dropSide}` : ""}`}
+			className={`sk-tab sk-group-tab ${active ? "active" : ""} ${isDragged ? "dragging" : ""} ${dropSide ? `drop-${dropSide}` : ""} ${dimmed ? "sk-tab-host-dimmed" : ""}`}
+			title={dimmed?.title}
 			data-drag-kind="room"
 			data-drag-id={segId}
 			data-drag-seg={segId}
@@ -112,7 +118,7 @@ export const GroupTab = ({
 						{displayName}
 					</span>
 				)}
-				{badge > 0 && <span className="tab-badge">{badge}</span>}
+				{!dimmed && badge > 0 && <span className="tab-badge">{badge}</span>}
 				<ContextMark harnesses={ctxRefs} />
 				{hasAttention && <span className="tab-attention-dot" title="New room" />}
 				<span className="sk-group-count">({roomCount})</span>

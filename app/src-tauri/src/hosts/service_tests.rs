@@ -368,6 +368,30 @@ async fn disable_keeps_the_token_and_enable_reconnects_with_it() {
 }
 
 #[tokio::test]
+async fn disabling_a_refused_or_mismatched_host_ends_its_supervisor() {
+    let refused = DaemonState::Refused {
+        reason: RefusedReason::Revoked,
+        message: "m".into(),
+    };
+    let mismatch = DaemonState::Mismatch {
+        kind: crate::daemon_conn::MismatchKind::Protocol,
+        daemon: "2".into(),
+        app: "1".into(),
+    };
+    for stuck in [refused, mismatch] {
+        let rig = Rig::new();
+        rig.pair("d1", SECRET).await;
+        rig.conns.states.lock().insert("d1".into(), stuck);
+
+        let view = rig.svc.set_enabled("d1", false).await.unwrap();
+
+        assert!(!view.enabled && view.state.is_none());
+        assert!(rig.conns.removes.lock().contains(&"d1".to_owned()));
+        assert!(rig.conns.state("d1").is_none());
+    }
+}
+
+#[tokio::test]
 async fn enabling_an_already_connected_host_changes_nothing() {
     let rig = Rig::new();
     rig.pair("d1", SECRET).await;

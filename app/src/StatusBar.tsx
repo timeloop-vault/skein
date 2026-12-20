@@ -8,6 +8,9 @@ import { HARNESS_KINDS } from "./data.tsx";
 import { EnvProfileChip } from "./EnvProfileChip.tsx";
 import { AgentStatusBarSeg, LiveStatusBarChip } from "./HarnessColumn.tsx";
 import { harnessActivity, statusLabel } from "./harnessActivity.ts";
+import { HostsStatusSeg } from "./hosts/HostsStatusSeg.tsx";
+import { useHostUi } from "./hosts/HostUiContext.tsx";
+import { isOfflineRoom } from "./hosts/offlineRoom.ts";
 import { PlanUsageSeg } from "./PlanUsageSeg.tsx";
 import type { ActiveRoomKey } from "./roomKeys.ts";
 import type { Harness, Room } from "./types.ts";
@@ -25,7 +28,8 @@ export const StatusBar = ({
 	switchRoom,
 	onSwitchEnvProfile,
 }: {
-	activeHarness: Harness;
+	/** Absent for a stub room of a host that is not connected (#989). */
+	activeHarness?: Harness | undefined;
 	room: Room;
 	liveBranches: Record<RoomKey, string | null>;
 	notifyUrgent: boolean;
@@ -36,21 +40,30 @@ export const StatusBar = ({
 	switchRoom: (key: RoomKey) => void;
 	onSwitchEnvProfile: (name: string | null) => void;
 }) => {
+	// An offline room is a cached stub: `liveBranches` can still hold the
+	// branch from when its host was connected, and that is host data.
+	const { presenceOf } = useHostUi();
+	const offline = isOfflineRoom(room, presenceOf);
 	return (
 		<div className="sk-statusbar">
-			<span className="seg">
-				<HChip kind={activeHarness.kind} />
-				<span>{HARNESS_KINDS[activeHarness.kind].name}</span>
-			</span>
-			<AgentStatusBarSeg harness={activeHarness} />
-			{/* #49 phase A: name the keyboard holder. Bodies are
-			    mutually exclusive, so this is purely informative —
-			    but "who has the keyboard" should never need guessing. */}
-			<span className="seg" title="Keyboard input goes to the active body">
-				⌨ {HARNESS_KINDS[activeHarness.kind].capabilities.pty ? "terminal" : "editor"}
-			</span>
-			<LiveStatusBarChip harness={activeHarness} room={room} />
+			{activeHarness && (
+				<>
+					<span className="seg">
+						<HChip kind={activeHarness.kind} />
+						<span>{HARNESS_KINDS[activeHarness.kind].name}</span>
+					</span>
+					<AgentStatusBarSeg harness={activeHarness} />
+					{/* #49 phase A: name the keyboard holder. Bodies are
+					    mutually exclusive, so this is purely informative —
+					    but "who has the keyboard" should never need guessing. */}
+					<span className="seg" title="Keyboard input goes to the active body">
+						⌨ {HARNESS_KINDS[activeHarness.kind].capabilities.pty ? "terminal" : "editor"}
+					</span>
+					<LiveStatusBarChip harness={activeHarness} room={room} />
+				</>
+			)}
 			{(() => {
+				if (offline) return null;
 				// Prefer the live branch (updated on every watcher tick) but
 				// fall back to room.branch on first render before LiveStatus
 				// has had a chance to refresh. Issue #18.
@@ -65,14 +78,17 @@ export const StatusBar = ({
 					</span>
 				);
 			})()}
-			{room.cwd && (
+			{!offline && room.cwd && (
 				<span className="seg sk-statusbar-cwd" title={room.cwd}>
 					{room.cwd}
 				</span>
 			)}
 			<span className="spacer" />
+			<HostsStatusSeg />
 			<PlanUsageSeg />
-			<EnvProfileChip activeHarness={activeHarness} onSwitch={onSwitchEnvProfile} />
+			{activeHarness && (
+				<EnvProfileChip activeHarness={activeHarness} onSwitch={onSwitchEnvProfile} />
+			)}
 			{notifyUrgent &&
 				(() => {
 					// #86: a harness blocked on permission ranks above a

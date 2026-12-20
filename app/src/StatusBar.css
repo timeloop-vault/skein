@@ -36,6 +36,20 @@
 .sk-statusbar .dot-tiny.st-permission::after {
 	content: none;
 }
+/* #989: a remote host is not connected. A button reset to look like a seg. */
+.sk-statusbar .sk-statusbar-host {
+	background: none;
+	border: 0;
+	border-left: 1px solid var(--line);
+	font: inherit;
+	letter-spacing: inherit;
+	color: var(--warn);
+	padding: 0 6px;
+	cursor: pointer;
+}
+.sk-statusbar .sk-statusbar-host:hover {
+	color: var(--fg-0);
+}
 /* L5d — urgent segment. Highlights a non-active room that has
    pending notifications so the user has a single click to jump
    to whatever needs attention most. */

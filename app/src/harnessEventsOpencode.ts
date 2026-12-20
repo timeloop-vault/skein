@@ -6,6 +6,7 @@
 // `harnessEvents.ts`.
 
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { isDaemonGoneError } from "./daemonGone.ts";
 import { type HarnessKey, splitHarnessKey } from "./daemonKeys.ts";
 import { observedAgents } from "./harnessAgent.ts";
 import { guardChannelHandler } from "./harnessEventsShared.ts";
@@ -110,6 +111,7 @@ export function attachOpencodeEvents(
 		// The process this was observed on is going away (#248).
 		observedAgents.forget(key);
 		void invoke("opencode_events_detach", { daemon, harnessId }).catch((err: unknown) => {
+			if (isDaemonGoneError(err)) return;
 			const msg = err instanceof Error ? err.message : String(err);
 			console.warn(`[skein] opencode_events_detach failed for ${harnessId}:`, msg);
 		});

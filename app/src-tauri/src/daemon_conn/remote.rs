@@ -69,14 +69,21 @@ pub(super) fn classify_remote(
                 Some(*retry_after),
             );
         }
+        // The client's own detail is left out: it never names key material,
+        // but the user's next step is the same whatever it was.
+        ConnectError::InvalidEndpoint(_) => refused(
+            RefusedReason::BadEndpoint,
+            "This host's stored address or key is not usable. Remove the host and pair it again.",
+        ),
         ConnectError::NotRunning => DaemonState::Failed {
             message: not_reachable(daemon_id),
         },
+        // `Tls` stays retried: the client reports a TLS setup failure and a
+        // non-pin handshake failure with the same variant.
         ConnectError::Io(_)
         | ConnectError::NotOwner
         | ConnectError::Protocol(_)
         | ConnectError::Timeout
-        | ConnectError::InvalidEndpoint(_)
         | ConnectError::Tls(_)
         | ConnectError::Http(_) => DaemonState::Failed {
             message: error.to_string(),
@@ -314,7 +321,11 @@ mod tests {
             (ConnectError::NotOwner, None, "failed"),
             (ConnectError::Protocol("p".into()), None, "failed"),
             (ConnectError::Timeout, None, "failed"),
-            (ConnectError::InvalidEndpoint("e".into()), None, "failed"),
+            (
+                ConnectError::InvalidEndpoint("e".into()),
+                Some(R::BadEndpoint),
+                "refused",
+            ),
             (ConnectError::Tls("t".into()), None, "failed"),
             (ConnectError::Http(502), None, "failed"),
         ];
@@ -406,11 +417,20 @@ mod tests {
 
     #[test]
     fn a_refusal_message_names_no_secret() {
-        for e in [ConnectError::Unauthorized, ConnectError::KeyMismatch] {
+        for e in [
+            ConnectError::Unauthorized,
+            ConnectError::KeyMismatch,
+            ConnectError::InvalidEndpoint("the token cannot be sent as a header".into()),
+        ] {
             let (DaemonState::Refused { message, .. }, _) = classify_remote(&e, "d1") else {
                 panic!("expected refused");
             };
-            assert!(!message.to_lowercase().contains("token"), "{message}");
+            let lower = message.to_lowercase();
+            assert!(!lower.contains("token"), "{message}");
+            assert!(
+                !lower.contains("code") && !lower.contains("hash"),
+                "{message}"
+            );
         }
     }
 }

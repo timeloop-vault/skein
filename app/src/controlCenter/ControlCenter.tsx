@@ -97,6 +97,8 @@ export interface ControlCenterProps {
 	onFocus: (room: RoomKey, harness?: HarnessKey) => void;
 	todos: readonly VisibleTodo[];
 	todoActions: TodoActions;
+	/** Rooms of a host that is not connected (#989): no daemon read for them. */
+	offline: ReadonlySet<RoomKey>;
 	/** Moves the view into its own window (#493). */
 	onPopOut?: () => void;
 }
@@ -109,9 +111,10 @@ export function ControlCenter({
 	onFocus,
 	todos,
 	todoActions,
+	offline,
 	onPopOut,
 }: ControlCenterProps) {
-	const { sections, now } = useControlCenterSections(rooms, segments, visible);
+	const { sections, now } = useControlCenterSections(rooms, segments, visible, offline);
 	const header = onPopOut ? (
 		<div className="cc-toolbar">
 			<button

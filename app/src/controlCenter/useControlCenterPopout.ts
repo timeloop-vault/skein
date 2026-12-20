@@ -55,12 +55,14 @@ export function useControlCenterPopout(
 	/** The manual todo list (#335) and its mutations. */
 	todos: VisibleTodo[],
 	todoActions: TodoActions,
+	/** Rooms of a host that is not connected (#989). */
+	offline: ReadonlySet<RoomKey>,
 ) {
 	const [poppedOut, setPoppedOut] = useState(false);
 	const poppedOutRef = useRef(false);
 	poppedOutRef.current = poppedOut;
 
-	const { sections, now } = useControlCenterSections(rooms, segments, poppedOut);
+	const { sections, now } = useControlCenterSections(rooms, segments, poppedOut, offline);
 	const latest = useRef<CcSnapshotPayload>({ sections, activeRoomKey, now, todos });
 	latest.current = { sections, activeRoomKey, now, todos };
 	const throttle = useRef<Throttled<CcSnapshotPayload> | null>(null);

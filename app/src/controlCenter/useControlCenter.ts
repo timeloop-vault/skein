@@ -20,6 +20,7 @@ export function useControlCenter(
 	roomSelectSeq: number,
 	selectHarness: (room: RoomKey, harness: HarnessKey) => void,
 	todos: TodosApi,
+	offline: ReadonlySet<RoomKey>,
 ) {
 	const [open, setOpen] = useState(false);
 	const onFocus = useCallback(
@@ -44,6 +45,7 @@ export function useControlCenter(
 		onDock,
 		visibleTodos,
 		todoActions,
+		offline,
 	);
 	const { poppedOut, poppedOutRef, raise, open: openPopout } = popout;
 	// Never run the in-app view under a live pop-out (both run the data hook).
@@ -79,6 +81,7 @@ export function useControlCenter(
 		onFocus,
 		todos: visibleTodos,
 		todoActions,
+		offline,
 		onPopOut,
 	};
 	return { open, toggle, toggleRef, openPopout, props };

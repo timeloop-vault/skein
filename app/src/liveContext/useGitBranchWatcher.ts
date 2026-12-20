@@ -11,6 +11,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { useEffect, useRef } from "react";
+import { quietWhenDaemonGone } from "../daemonGone.ts";
 import type { DaemonId } from "../daemonKeys.ts";
 import { pageGenArg } from "../pageBoot.ts";
 import { spanAsync } from "../perfTelemetry.ts";
@@ -62,7 +63,7 @@ export function useGitBranchWatcher(
 			.then((id) => {
 				if (id === null) return;
 				if (cancelled) {
-					void invoke("git_watch_stop", { daemon, id });
+					void quietWhenDaemonGone(invoke("git_watch_stop", { daemon, id }), "git_watch_stop");
 					return;
 				}
 				watchId = id;
@@ -75,7 +76,11 @@ export function useGitBranchWatcher(
 		return () => {
 			cancelled = true;
 			refreshRef.current = null;
-			if (watchId) void invoke("git_watch_stop", { daemon, id: watchId });
+			if (watchId)
+				void quietWhenDaemonGone(
+					invoke("git_watch_stop", { daemon, id: watchId }),
+					"git_watch_stop",
+				);
 		};
 	}, [daemon, cwd]);
 

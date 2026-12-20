@@ -39,6 +39,19 @@ export interface RoomsProjection {
 	 * changes).
 	 */
 	apply(payload: RoomsChanged): RoomsUpdater | null;
+	/**
+	 * Replaces `daemon`'s rooms with `rooms` as they are (stubs, or none) and
+	 * closes its slot: its events are dropped until the next `begin`. Used while
+	 * a host is not connected (#989); other daemons' rooms are untouched.
+	 */
+	replace(daemon: DaemonId, rooms: readonly Room[]): RoomsUpdater;
+	/**
+	 * Sets the order of the remote hosts. Every updater this projection returns
+	 * keeps the local daemon's rooms (any daemon not listed) first, then each
+	 * host's in this order, each daemon keeping its own order. The returned
+	 * updater applies the new order to rooms already in state.
+	 */
+	setHostOrder(hosts: readonly DaemonId[]): RoomsUpdater;
 }
 
 interface DaemonSlot {
@@ -50,7 +63,31 @@ interface DaemonSlot {
 	watermark: number;
 }
 
+/** `mine` takes the places `daemon`'s rooms held in `prev`; extra ones go last. */
+function splice(prev: readonly Room[], daemon: DaemonId, mine: readonly Room[]): Room[] {
+	let next = 0;
+	const out: Room[] = [];
+	for (const r of prev) {
+		if (r.daemon !== daemon) out.push(r);
+		else if (next < mine.length) out.push(mine[next++] as Room);
+	}
+	while (next < mine.length) out.push(mine[next++] as Room);
+	return out;
+}
+
 export function createRoomsProjection(): RoomsProjection {
+	// Rank by daemon: anything that is not a listed host (the local daemon) is
+	// 0, hosts follow in list order. A stable sort then keeps each daemon's own
+	// order, which `roomPut` appends to and `roomsOrder` rearranges.
+	let hostRank = new Map<DaemonId, number>();
+	const rankOf = (r: Room): number => hostRank.get(r.daemon) ?? 0;
+	const ordered = (rooms: readonly Room[]): readonly Room[] => {
+		let sorted = true;
+		for (let i = 1; i < rooms.length && sorted; i++) {
+			sorted = rankOf(rooms[i - 1] as Room) <= rankOf(rooms[i] as Room);
+		}
+		return sorted ? rooms : [...rooms].sort((a, b) => rankOf(a) - rankOf(b));
+	};
 	// A slot exists from `begin` or `finish`. Events are queued only while a
 	// load is in flight (between begin and finish). An event from a daemon with
 	// no slot is dropped: any load for it is requested after its own `begin`,
@@ -76,18 +113,17 @@ export function createRoomsProjection(): RoomsProjection {
 			s.queued = [];
 			s.hydrating = false;
 			const fresh = rows.map((r) => toClientRoom(daemon, r));
-			return (prev) => {
-				// Replace the daemon's rooms; keep the slots of the other daemons'.
-				const mine = applyRoomChanges(fresh, daemon, changes);
-				let next = 0;
-				const out: Room[] = [];
-				for (const r of prev) {
-					if (r.daemon !== daemon) out.push(r);
-					else if (next < mine.length) out.push(mine[next++] as Room);
-				}
-				while (next < mine.length) out.push(mine[next++] as Room);
-				return out;
-			};
+			// Replace the daemon's rooms; keep the slots of the other daemons'.
+			return (prev) => [...ordered(splice(prev, daemon, applyRoomChanges(fresh, daemon, changes)))];
+		},
+		replace(daemon, rooms) {
+			// No slot = events dropped (see the note above `slots`).
+			slots.delete(daemon);
+			return (prev) => [...ordered(splice(prev, daemon, rooms))];
+		},
+		setHostOrder(hosts) {
+			hostRank = new Map(hosts.map((d, i) => [d, i + 1]));
+			return (prev) => [...ordered(prev)];
 		},
 		apply(payload) {
 			if (payload.changes.length === 0) return null;
@@ -113,7 +149,11 @@ export function createRoomsProjection(): RoomsProjection {
 			}
 			if (covered(s, payload.seq)) return null;
 			const changes = payload.changes;
-			return (prev) => applyRoomChanges(prev, daemon, changes);
+			return (prev) => {
+				const next = applyRoomChanges(prev, daemon, changes);
+				// A new room is appended; it must not land after another daemon's.
+				return next === prev ? next : [...ordered(next)];
+			};
 		},
 	};
 }

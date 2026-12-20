@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { RoomKey } from "./daemonKeys.ts";
 import { requestReorderHarnesses } from "./harnessLifecycleCommands.ts";
 import { reorderedHarnessIds } from "./harnessReorder.ts";
+import type { HostPresenceOf } from "./hosts/offlineRoom.ts";
 import type { FolderInfoDto } from "./NewRoomDialog.tsx";
 import {
 	defaultsFor,
@@ -44,6 +45,7 @@ import {
 import type { ActiveRoomKey } from "./roomKeys.ts";
 import { requestReorderRooms } from "./roomLifecycleCommands.ts";
 import { daemonRoomOrder } from "./roomReorder.ts";
+import { liveRoomOrder } from "./roomReorderGuard.ts";
 import type { Room } from "./types.ts";
 
 export function useRoomStripNav(
@@ -59,7 +61,12 @@ export function useRoomStripNav(
 	// #418: rooms whose folder holds a different repository — kept out of
 	// grouping so they never join the repo now at their path.
 	ungroupedKeys: ReadonlySet<RoomKey>,
+	// #989: how a host's rooms are shown (null = local); an offline host's
+	// rooms are never reordered.
+	hostPresenceOf: HostPresenceOf,
 ) {
+	const hostPresenceOfRef = useRef(hostPresenceOf);
+	hostPresenceOfRef.current = hostPresenceOf;
 	const [showNewRoom, setShowNewRoom] = useState(false);
 	const ungroupedRef = useRef(ungroupedKeys);
 	ungroupedRef.current = ungroupedKeys;
@@ -90,8 +97,11 @@ export function useRoomStripNav(
 			side,
 			ungroupedRef.current,
 		);
-		if (!order) return;
-		requestReorderRooms(order.daemon, order.roomIds).catch((err) => {
+		// #989: never send an order for a host that is not connected.
+		const from = roomsRef.current.find((r) => r.key === fromKey);
+		const live = liveRoomOrder(order, from?.daemon ?? null, hostPresenceOfRef.current);
+		if (!live) return;
+		requestReorderRooms(live.daemon, live.roomIds).catch((err) => {
 			console.warn("[skein] reorder rooms refused:", err);
 		});
 	};

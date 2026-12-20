@@ -39,7 +39,11 @@ async fn settle() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn each_refusing_error_is_one_attempt_and_no_reconnect_loop() {
-    let cases: [(fn() -> ConnectError, RefusedReason); 4] = [
+    let cases: [(fn() -> ConnectError, RefusedReason); 5] = [
+        (
+            || ConnectError::InvalidEndpoint("the address is empty".into()),
+            RefusedReason::BadEndpoint,
+        ),
         (|| ConnectError::Unauthorized, RefusedReason::Unauthorized),
         (|| ConnectError::KeyMismatch, RefusedReason::KeyMismatch),
         (|| ConnectError::DeviceLimit, RefusedReason::DeviceLimit),
@@ -231,6 +235,26 @@ async fn a_user_retry_leaves_refused() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_user_retry_leaves_a_protocol_mismatch() {
+    let rig = Rig::remote(DAEMON_ID);
+    rig.bring_daemon_up();
+    let attempts = fault(&rig.sup, |n| {
+        (n == 0).then_some(ConnectError::VersionMismatch {
+            client: 1,
+            daemon: 2,
+            message: String::new(),
+        })
+    });
+    rig.sup.connect_remote().await;
+    assert!(matches!(rig.sup.state(), DaemonState::Mismatch { .. }));
+
+    let state = rig.sup.start().await;
+
+    assert!(matches!(state, DaemonState::Connected { .. }), "{state:?}");
+    assert_eq!(attempts.load(Ordering::SeqCst), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_local_daemon_classifies_as_before() {
     for error in [
         ConnectError::Unauthorized,
@@ -321,6 +345,22 @@ async fn removing_an_offline_host_ends_its_retries() {
     assert!(at_removal >= 2, "it was retrying");
     assert!(attempts.load(Ordering::SeqCst) <= at_removal + 1);
     assert_eq!(rig.recorded().len(), events);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn removing_a_refused_host_ends_its_supervisor() {
+    let local = Rig::new();
+    let rig = Rig::remote("r1");
+    let set = DaemonSet::new(local.sup.clone());
+    set.add_remote("r1".to_owned(), rig.sup.clone());
+    fault(&rig.sup, |_| Some(ConnectError::Unauthorized));
+    rig.sup.connect_remote().await;
+    assert!(refused(&rig.sup.state()).is_some());
+
+    assert!(set.remove_remote("r1"));
+
+    assert!(matches!(rig.sup.state(), DaemonState::Stopped { .. }));
+    assert!(set.resolve(Some("r1")).is_err());
 }
 
 #[tokio::test(flavor = "multi_thread")]

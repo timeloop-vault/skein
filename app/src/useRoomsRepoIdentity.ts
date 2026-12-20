@@ -9,6 +9,7 @@ import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback 
 import { reportActionFailure } from "./argvFailure.ts";
 import { harnessKey, type RoomKey } from "./daemonKeys.ts";
 import { reportHarnessSession } from "./harnessSessionReport.ts";
+import { type HostPresenceOf, isOfflineRoomKey } from "./hosts/offlineRoom.ts";
 import { sessionsToClearOnRepoint } from "./missingFolder.ts";
 import type { FolderInfoDto } from "./NewRoomDialog.tsx";
 import type { RenameTarget } from "./RoomStrip.tsx";
@@ -30,6 +31,7 @@ export interface RoomsRepoIdentityDeps {
 	lastUsedByGroupRef: MutableRefObject<LastUsedByGroup>;
 	setActiveRoomId: Dispatch<SetStateAction<ActiveRoomKey>>;
 	setRenaming: Dispatch<SetStateAction<RenameTarget | null>>;
+	hostPresenceOf: HostPresenceOf;
 }
 
 export function useRoomsRepoIdentity(d: RoomsRepoIdentityDeps) {
@@ -40,6 +42,7 @@ export function useRoomsRepoIdentity(d: RoomsRepoIdentityDeps) {
 		lastUsedByGroupRef,
 		setActiveRoomId,
 		setRenaming,
+		hostPresenceOf,
 	} = d;
 
 	// #164: "Recreate worktree" on a MissingFolderCard. Only ever called
@@ -152,6 +155,8 @@ export function useRoomsRepoIdentity(d: RoomsRepoIdentityDeps) {
 	// what is left worth keeping: archive + retire (#417) without the
 	// close confirm, moving focus as closeRoom does.
 	const retireMismatchedRoom = async (key: RoomKey) => {
+		// #989: no daemon to ask for a room of a host that is not connected.
+		if (isOfflineRoomKey(key, hostPresenceOf)) return;
 		try {
 			await requestArchiveAndRetireRoom(key);
 		} catch (err) {
