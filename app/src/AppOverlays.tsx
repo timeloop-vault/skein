@@ -52,7 +52,7 @@ export const AppOverlays = ({
 }: {
 	showNewRoom: boolean;
 	defaultCwd: string;
-	newRoomSeed: { cwd: string; defaults: FolderDefaults | undefined };
+	newRoomSeed: { cwd: string; defaults: FolderDefaults | undefined; local: boolean };
 	defaultAgents: DefaultAgents;
 	newRoomMemory: NewRoomMemory;
 	branchTemplate: string;
@@ -100,7 +100,10 @@ export const AppOverlays = ({
 					appBranchTemplate={branchTemplate}
 					recent={recentRoomFolders}
 					onRemember={rememberRoomFolder}
-					onCommit={createRoom}
+					onCommit={(args) =>
+						// #991: a folder opened from outside is created on the local daemon.
+						createRoom(newRoomSeed.local ? { ...args, fromLocalFolder: true } : args)
+					}
 					onCancel={() => setShowNewRoom(false)}
 				/>
 			)}

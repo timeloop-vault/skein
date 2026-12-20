@@ -170,6 +170,11 @@ fn fs(r: &FsRequest) -> Vec<Claim> {
         | FsRequest::ReadFileText { path }
         | FsRequest::ReadImageBytes { path }
         | FsRequest::WriteFileText { path, .. } => vec![scoped(path)],
+        // The candidates are not claimed: the handler answers `null` for each
+        // one outside every room, so one out-of-scope candidate must not
+        // refuse the whole batch.
+        FsRequest::ResolvePaths { cwd, .. } => vec![scoped(cwd)],
+        FsRequest::PathInRoom { root, path } => vec![scoped(root), scoped(path)],
     }
 }
 

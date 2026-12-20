@@ -21,6 +21,14 @@ pub enum FsRequest {
         content: String,
         expected_mtime_ms: i64,
     },
+    /// `fs.resolvePaths` (#991): which terminal path candidates exist on the
+    /// host inside a room; a JSON array of `null` or absolute path, in order.
+    ResolvePaths {
+        cwd: String,
+        candidates: Vec<String>,
+    },
+    /// `fs.pathInRoom` (#991): `null` or `path` relative to `root`, `/`-joined.
+    PathInRoom { root: String, path: String },
 }
 
 impl FsRequest {
@@ -32,6 +40,8 @@ impl FsRequest {
             Self::ReadFileText { .. } => "readFileText",
             Self::ReadImageBytes { .. } => "readImageBytes",
             Self::WriteFileText { .. } => "writeFileText",
+            Self::ResolvePaths { .. } => "resolvePaths",
+            Self::PathInRoom { .. } => "pathInRoom",
         }
     }
 }

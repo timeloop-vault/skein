@@ -292,11 +292,17 @@ export function useHarnessCreation(
 		hermesProfile: profileArg,
 		branch,
 		repoRoot,
+		fromLocalFolder,
 	}: CreateRoomArgs): Promise<CreateRoomResult> => {
 		const sid = newId("s");
 		const hid = newId("h");
-		// #986: the target daemon is the active room's, else the local one.
-		const daemon = createTargetDaemon(activeRoomIdRef.current, localDaemonId());
+		// #986: the target daemon is the active room's, else the local one;
+		// #991: a folder opened from outside is always the local daemon's.
+		const daemon = createTargetDaemon(
+			activeRoomIdRef.current,
+			localDaemonId(),
+			fromLocalFolder === true,
+		);
 		// Display name from the trailing path component — `D:\code\skein`
 		// → `skein`. Cosmetic; the actual cwd is what spawns use. #241:
 		// also the room's initial `name` (no "local · " prefix) — the user

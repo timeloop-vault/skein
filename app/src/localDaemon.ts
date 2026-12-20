@@ -49,3 +49,13 @@ export function isLocalDaemonEvent(
 export function localDaemonId(): DaemonId | null {
 	return store.get();
 }
+
+/**
+ * Whether `daemon` is provably another host than this computer's. Only true
+ * once the local id is known and differs; an unknown local id keeps the
+ * pre-remote behaviour (treated as local), so features that use this
+ * computer's disk are refused only on proof.
+ */
+export function isRemoteDaemon(daemon: string, local: string | null = store.get()): boolean {
+	return local !== null && daemon !== local;
+}

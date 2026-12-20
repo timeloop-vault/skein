@@ -3277,6 +3277,219 @@ are new packages. The root `Cargo.lock` does not change.
 - Remote gating of client-local path features (#991).
 - The design preview tunnel (#992).
 
+## Slice 16 as built (#991)
+
+Features that use a path on this computer are now gated by the host of the
+room they act on. A local room behaves as before. `PROTO_VERSION` is 15: the
+`fs` group gains two requests, `resolvePaths` and `pathInRoom`, with golden
+tests in `skein-proto` `request/tests.rs`.
+
+### Where it lives
+
+- `skein-proto` `request/fs.rs`: `FsRequest::ResolvePaths {cwd, candidates}`
+  and `FsRequest::PathInRoom {root, path}`, named `fs.resolvePaths` and
+  `fs.pathInRoom`.
+- `skein-daemon` `fs/terminal_paths.rs` (tests in `fs/terminal_paths/tests.rs`):
+  `resolve_paths_impl` and `path_in_room_impl`. `path_in_room_impl` is the old
+  app-side `files_path_in_room`, moved. `dispatch/fs.rs` calls both on the
+  blocking pool.
+- `skein-daemon` `dispatch/remote_scope/claims.rs`: the claims of the two
+  requests (below).
+- `app/src-tauri` `terminal_paths.rs`: `resolve_terminal_paths` and
+  `open_terminal_path`. `commands/fs.rs`: `files_path_in_room`, now a
+  forwarder.
+- `app/src`: `terminalPathLinks.ts` and `pathClick.ts` (links),
+  `terminalDrop.ts` and `useTerminalDrop.ts` (drop), `localDaemon.ts`
+  (`isRemoteDaemon`), `filesControl.ts` and `designOpen.ts` (open in room),
+  `argvFailure.ts` (`reportRoomNotice`), `roomCreateTarget.ts`,
+  `useRoomStripNav.ts`, `useOpenRequests.ts` and `AppOverlays.tsx` (New room
+  from an opened folder).
+
+### What is gated
+
+```mermaid
+flowchart LR
+    subgraph here["This computer"]
+        DROP["File drop on a terminal"]
+        LINK["Resolve a path link"]
+        CLICK["Click on a path link"]
+        OPENER["OS opener"]
+        OUT["skein shim or open link"]
+        NEW["New room from the folder"]
+        LOCALRES["Resolved here"]
+        INS["Path inserted"]
+        LOCALD["Local daemon"]
+        X1["Refused: nothing inserted"]
+        X2["Refused: local_only"]
+        X3["Notice, no open"]
+    end
+    subgraph host["The room's host"]
+        RES["fs.resolvePaths"]
+        PIR["fs.pathInRoom"]
+        VIEW["Files or Design harness"]
+    end
+    DROP -->|local room| INS
+    DROP -->|remote room| X1
+    LINK -->|local room| LOCALRES
+    LINK -->|remote room| RES
+    CLICK --> PIR
+    PIR -->|file in the room| VIEW
+    PIR -->|no, local room| OPENER
+    PIR -->|no, remote room| X3
+    OPENER -->|local daemon| OK["File opened"]
+    OPENER -->|any other daemon| X2
+    OUT -->|rooms of the local daemon only| LOCALD
+    LOCALD --> NEW
+    NEW -->|always| LOCALD
+```
+
+The diagram renders this section; the text is authoritative.
+
+| Feature | Local room | Remote room | Where it is enforced |
+|---|---|---|---|
+| File drop into a terminal | Inserts the dropped paths, behind the daemon's `insert` gate. | Refused in the drop overlay; nothing is inserted. | `terminalDrop.ts` `remoteDropRefusal`, read by `useTerminalDrop.ts` for the overlay and again on the drop. |
+| Terminal path link: which text is a link | The app stats the candidates on this disk, any path. | `fs.resolvePaths` on the host: only paths that exist inside a stored room folder. | `terminal_paths.rs` `resolve_terminal_paths` (by the `daemon` argument); host side `fs/terminal_paths.rs`. |
+| Link click, in the room's Files or Design harness | `fs.pathInRoom` answers; a file in the room opens in Files (`.html` and `.htm` in Design). | The same, on the host's disk. | `filesControl.ts`, `designOpen.ts`, `commands/fs.rs`; host side `path_in_room_impl`. |
+| Link click, OS opener | Cmd or Ctrl opens externally, and a declined Shift click falls back to it. | Never used. Both click styles try the room; a decline shows a toast (`REMOTE_PATH_NOTICE`). | `pathClick.ts` `pathClickStep`; `terminalPathLinks.ts`; and `open_terminal_path` refuses any daemon but the local one with `local_only`. |
+| `skein <path>` and `skein://open` | Matched against the local daemon's rooms. | Never matched: a path on this computer names no remote room. | `open_request/take.rs` reads the local daemon's rooms only (as before); the shim is unchanged. |
+| New room from an opened folder | Created on the local daemon. | Created on the local daemon, even when the active room is remote. | `roomCreateTarget.ts` `createTargetDaemon(.., fromLocalFolder)`. `useOpenRequests.ts` marks the folder local, `useRoomStripNav.ts` keeps it in the seed and `AppOverlays.tsx` passes it on. |
+
+A room counts as remote only when the local daemon's id is known and the
+room's daemon differs (`isRemoteDaemon`). Until the id is known, a room is
+treated as local, so a feature is refused only on proof.
+
+### The requests
+
+`fs.resolvePaths {cwd, candidates}` answers one JSON array, the same length
+and order as `candidates`. An entry is `null` or the absolute path:
+
+- `cwd` must be in scope (`ensure_room_scope`), else the request is an error,
+  like the other fs requests.
+- A relative candidate resolves against `cwd`, a `~/` or `~\` one against the
+  host user's home directory, an absolute one stands alone.
+- Each candidate is first checked lexically against the stored room folders,
+  with no disk access: `.` and `..` are resolved on the text (a `..` above
+  the root refuses), `\\?\C:\` reads as `C:\`, and the comparison is per
+  component, case-insensitive on Windows only. Both the stored and the
+  canonical spelling of each folder count. A candidate outside every folder is
+  `null` and is never stat'ed or canonicalized, so a UNC or device path makes
+  no outbound connection from the host.
+- A candidate that passes is canonicalized, which doubles as the exists
+  check, and its canonical form must be inside a canonical room folder. An
+  entry is `null` for a path that does not exist, is not absolute, or fails
+  either check. The reply is no existence oracle for the rest of the disk.
+- The room folders are loaded once per request. A room whose folder is a
+  filesystem root (`/`, `C:\`, a bare UNC share root, by either spelling)
+  is skipped, as in slice 7: it would put the whole disk in scope.
+- Entries from the 65th on are `null`.
+- The path is returned as resolved, not canonicalized: on Windows the
+  canonical form is a `\\?\` path some handlers refuse.
+
+`fs.pathInRoom {root, path}` answers `null` or a string. `root` must be in
+scope. Both sides are canonicalized, so links and case compare equal. The
+answer is the `/`-joined path relative to `root` when `path` is an existing
+regular file under it, else `null` (a directory, `root` itself, a path
+outside it, a missing path).
+
+The claims, in `claims.rs`: `resolvePaths` claims `cwd` only, so one
+candidate outside every room does not refuse the batch; the handler answers
+`null` for it. `pathInRoom` claims `root` and `path`. A remote origin is
+refused by the slice 7 gate with the codes in that section.
+
+### In the app
+
+- `files_path_in_room` is a forwarder for every daemon, so a local room is
+  checked by the local daemon too. The `daemon` argument is the room's.
+- `resolve_terminal_paths` answers the local daemon in the app itself, as
+  before: this disk, any path, not scoped to the room (an agent's screenshots
+  live outside the worktree). For a remote daemon it forwards
+  `fs.resolvePaths`. It never stats a remote path locally.
+- `open_terminal_path` is refused `local_only` before the opener is reached
+  when the daemon is remote or unknown. If the webview still reads a remote
+  room as local (the short window at startup before the local id is known),
+  that refusal reaches the click, which shows the same "on another host"
+  toast (`isLocalOnlyRefusal` in `pathClick.ts`).
+- A click on a link in a remote room tries `openInRoomFiles` (or
+  `openInRoomDesign` for `.html` and `.htm`). If it opens, nothing else
+  happens. If it declines or fails, `reportRoomNotice` shows an info toast in
+  that room.
+- A New room seeded from an opened folder passes `fromLocalFolder`, so
+  `createTargetDaemon` returns the local daemon whatever room is active. If
+  the local id is not known yet it falls through to the normal rule.
+
+### Tests
+
+- `skein-proto`: golden JSON and `name()` for both requests, and the
+  `PROTO_VERSION` literal in the hello golden tests.
+- `skein-daemon`, `fs/terminal_paths/tests.rs`: absolute, relative, `~/`,
+  directory and missing candidates; only candidates inside a room kept; the
+  64-candidate cap keeps the length; a `cwd` outside every room is refused; a
+  symlink (Unix) or directory link (Windows, symlink or junction) out of the
+  room gives `null`; out-of-room and `..` candidates are `null` whether or not
+  they exist; UNC and device candidates are `null`; the lexical gate table
+  (per OS); a room stored under a non-canonical spelling; a `~/` whose home is
+  outside every room; a filesystem-root room contributes no roots while a
+  neighbouring room still resolves, and the root detection table; the
+  `pathInRoom` cases.
+- `skein-daemon`, `dispatch/remote_scope/family_tests.rs`: one remote refusal
+  per request, and that a batch with an outside candidate is not refused.
+- `skein-daemon`, `dispatch/group_tests.rs`: both requests through the
+  dispatcher.
+- `skein-daemon`, `transport/net/tests/client_fs.rs`: both requests from a
+  real `skein-client` connection over loopback `wss`. An in-room candidate is
+  linked, an outside, a missing and a `..` candidate are `null`, `pathInRoom`
+  answers the relative path, and a `cwd` or a `path` outside every room is
+  refused `outside_remote_scope`.
+- `app/src` vitest: `pathClick`, `terminalDrop`, `terminalPathLinks`,
+  `roomCreateTarget`, `localDaemon`, `filesControl` and `designOpen`.
+- `app/src-tauri`, `terminal_paths.rs`: a remote or unknown daemon never
+  reaches the opener (`local_only`), the route follows the daemon and errors
+  on an unknown one, and the local resolve keeps order and the cap.
+
+### Differences from the sections above
+
+- The slice text says the drop is "refused with a notice". As built the
+  refusal is the drop overlay's reason text and the drop inserts nothing; no
+  toast is shown.
+- The slice text says open-from-outside and the shim are "limited to local
+  rooms". Nothing had to change in Rust: `open_request/take.rs` already read
+  only the local daemon's rooms. The change is on the New room path, which
+  used to follow the active room's daemon.
+- `resolve_terminal_paths` for the local daemon stays in the app and is not
+  scoped to a room. Only the remote answer is scoped.
+- `files_path_in_room` is also scoped now for a local room: its `root` must be
+  a stored room folder.
+
+### Known limits
+
+- Dropping a file into a remote room's terminal is refused. There is no
+  upload.
+- `~/` in a remote room's output resolves against the host user's home
+  directory. A path in a remote room that is outside every room folder is
+  not a link, even for a file the user could read.
+- A relative path resolves against the harness's spawn `cwd`, as for a local
+  room.
+- A remote room opened before the local id is known is treated as local until
+  the id arrives. A drop is then not refused in the overlay, and a click
+  tries the opener. The app still refuses the opener for a remote daemon
+  with `local_only`, since it routes by the daemon, not by that id, and the
+  click shows the "on another host" toast. File drop has no Rust backstop in
+  that window: a drop into a remote room is inserted as for a local one.
+- A symlink or junction that already exists inside a room and points to a
+  network location is still followed by the canonical check.
+- On a case-insensitive macOS volume a candidate whose case differs from the
+  stored and the canonical spelling of the room folder reads as `null`.
+- The Unix symlink test does not run on Windows, and the junction test does
+  not run on Unix.
+
+### Left for later
+
+- Upload on file drop (backlog, slice 20).
+- The design preview tunnel (#992).
+- The New room host picker and folder browser (#990).
+- One resolve path through the daemon for every room, with local rooms
+  keeping links outside the room and the OS opener (#1016).
+
 ## Slice 19 as built (#994)
 
 `skeind update [--version X] [--identifier ID] [--data-dir DIR]` replaces the

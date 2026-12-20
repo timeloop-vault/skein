@@ -5,7 +5,16 @@
 import { type DaemonId, daemonOfRoom } from "./daemonKeys.ts";
 import type { ActiveRoomKey } from "./roomKeys.ts";
 
-export function createTargetDaemon(activeRoom: ActiveRoomKey, local: DaemonId | null): DaemonId {
+// `fromLocalFolder` (#991): the folder came from open-from-outside (`skein .`,
+// a link), so it names a path on THIS machine and the room goes to the local
+// daemon whatever room is active. If the local id is not known yet this falls
+// through to the normal rule, as before.
+export function createTargetDaemon(
+	activeRoom: ActiveRoomKey,
+	local: DaemonId | null,
+	fromLocalFolder = false,
+): DaemonId {
+	if (fromLocalFolder && local !== null) return local;
 	if (activeRoom !== "") return daemonOfRoom(activeRoom);
 	if (local !== null) return local;
 	throw new Error("no daemon to create the room on: the local daemon has not reported its id yet");

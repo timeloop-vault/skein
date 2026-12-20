@@ -34,7 +34,7 @@ export function useOpenRequests(
 	activeRoomIdRef: MutableRefObject<ActiveRoomKey>,
 	unarchiveRoomRef: MutableRefObject<(room: RoomKey) => Promise<void>>,
 	openNewRoom: () => Promise<void>,
-	openNewRoomAt: (folder: string) => void,
+	openNewRoomAt: (folder: string, local?: boolean) => void,
 	loaded: boolean,
 	loadedRef: MutableRefObject<boolean>,
 	jumpDeps: KeyedJumpDeps,
@@ -77,7 +77,8 @@ export function useOpenRequests(
 				return;
 			}
 			case "newRoom":
-				openNewRoomAtRef.current(action.folder);
+				// #991: an opened folder is a local path.
+				openNewRoomAtRef.current(action.folder, true);
 				return;
 			case "missing": {
 				// The `skein` command checks the path itself, so this is

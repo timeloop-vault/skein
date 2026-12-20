@@ -95,6 +95,29 @@ fn fs_requests_round_trip_with_camel_case_fields() {
 }
 
 #[test]
+fn fs_path_requests_round_trip_with_camel_case_names() {
+    let req = Request::Fs(FsRequest::ResolvePaths {
+        cwd: "c".into(),
+        candidates: vec!["a".into(), "b".into()],
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "fs", "request": {"type": "resolvePaths", "cwd": "c",
+            "candidates": ["a", "b"]}})
+    );
+    assert_eq!(req.name(), "fs.resolvePaths");
+    let req = Request::Fs(FsRequest::PathInRoom {
+        root: "r".into(),
+        path: "p".into(),
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "fs", "request": {"type": "pathInRoom", "root": "r", "path": "p"}})
+    );
+    assert_eq!(req.name(), "fs.pathInRoom");
+}
+
+#[test]
 fn spawn_env_requests_round_trip_with_camel_case_fields() {
     let req = Request::SpawnEnv(SpawnEnvRequest::ListHarnessAgents {
         kind: crate::harness_kind::HarnessKind::Claude,

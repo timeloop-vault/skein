@@ -40,6 +40,18 @@ pub async fn read_image_bytes(
     call_bytes(&daemon, Request::Fs(FsRequest::ReadImageBytes { path })).await
 }
 
+/// `Some(rel)` when `path` is an existing regular file inside `root` (`rel`
+/// is `/`-joined, relative to `root`), else null (#991). Asked of the daemon
+/// that owns `root`, local or remote; the check is its `fs/terminal_paths.rs`.
+#[tauri::command]
+pub async fn files_path_in_room(
+    root: String,
+    path: String,
+    daemon: DaemonArg,
+) -> Result<serde_json::Value, String> {
+    call_json(&daemon, Request::Fs(FsRequest::PathInRoom { root, path })).await
+}
+
 /// Write `content` to `path` — the Files editor's save (#185). Same
 /// room scope as the reads. `expected_mtime_ms` is the staleness token
 /// from `read_file_text` (or a previous save): the write is refused if

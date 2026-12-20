@@ -1,5 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { inRoomTarget, pathClickAction } from "./pathClick.ts";
+import {
+	type InRoomResult,
+	inRoomTarget,
+	isLocalOnlyRefusal,
+	pathClickAction,
+	pathClickStep,
+} from "./pathClick.ts";
+
+describe("isLocalOnlyRefusal (#991)", () => {
+	it("matches a string or an Error that starts with local_only", () => {
+		expect(isLocalOnlyRefusal("local_only: this path is on another host")).toBe(true);
+		expect(isLocalOnlyRefusal(new Error("local_only: this path is on another host"))).toBe(true);
+	});
+	it("rejects anything else", () => {
+		expect(isLocalOnlyRefusal("spawn failed")).toBe(false);
+		expect(isLocalOnlyRefusal("x local_only")).toBe(false);
+		expect(isLocalOnlyRefusal({ message: "local_only" })).toBe(false);
+		expect(isLocalOnlyRefusal(null)).toBe(false);
+	});
+});
 
 const ev = (metaKey: boolean, ctrlKey: boolean, shiftKey: boolean) => ({
 	metaKey,
@@ -46,5 +65,28 @@ describe("inRoomTarget", () => {
 		expect(inRoomTarget(".html")).toBe("files");
 		expect(inRoomTarget("/r/.htm")).toBe("files");
 		expect(inRoomTarget("C:\\r\\.HTML")).toBe("files");
+	});
+});
+
+describe("pathClickStep (#991)", () => {
+	const results: InRoomResult[] = ["pending", "opened", "declined"];
+	it("local external click never tries the room", () => {
+		expect(pathClickStep("external", false, "pending")).toBe("external");
+	});
+	it("local Shift click tries the room, then falls back to external", () => {
+		expect(pathClickStep("files", false, "pending")).toBe("try-in-room");
+		expect(pathClickStep("files", false, "opened")).toBe("done");
+		expect(pathClickStep("files", false, "declined")).toBe("external");
+	});
+	it("remote: both chords try the room, a decline is a notice", () => {
+		for (const action of ["files", "external"] as const) {
+			expect(pathClickStep(action, true, "pending")).toBe("try-in-room");
+			expect(pathClickStep(action, true, "opened")).toBe("done");
+			expect(pathClickStep(action, true, "declined")).toBe("notice");
+		}
+	});
+	it("remote never yields external", () => {
+		for (const action of ["files", "external"] as const)
+			for (const r of results) expect(pathClickStep(action, true, r)).not.toBe("external");
 	});
 });

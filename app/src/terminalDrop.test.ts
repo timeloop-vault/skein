@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { GateResult } from "./harnessInputGate.ts";
-import { createDropGate } from "./terminalDrop.ts";
+import { createDropGate, REMOTE_DROP_REFUSAL, remoteDropRefusal } from "./terminalDrop.ts";
 
 const flush = async () => {
 	for (let i = 0; i < 5; i++) await Promise.resolve();
@@ -73,5 +73,17 @@ describe("createDropGate", () => {
 		resolvers[0]?.({ ok: false, reason: "old" });
 		await flush();
 		expect(set).toHaveBeenLastCalledWith({ ok: true });
+	});
+});
+
+describe("remoteDropRefusal (#991)", () => {
+	it("refuses a harness on another host with the notice", () => {
+		expect(remoteDropRefusal("d-2", "d-1")).toEqual({ ok: false, reason: REMOTE_DROP_REFUSAL });
+	});
+	it("allows a local harness", () => {
+		expect(remoteDropRefusal("d-1", "d-1")).toBeNull();
+	});
+	it("allows when the local id is unknown", () => {
+		expect(remoteDropRefusal("d-2", null)).toBeNull();
 	});
 });

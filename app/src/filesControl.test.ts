@@ -1,12 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { roomKey } from "./daemonKeys.ts";
+import { TEST_DAEMON } from "./testDaemon.ts";
+
+const invoke = vi.fn();
+vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a) }));
+
 import {
 	joinRootRel,
 	leafOfRel,
+	openInRoomFiles,
 	parentOfRel,
 	pickFilesHarness,
 	registerFilesPane,
 	requestFilesOpen,
 	resetFilesControl,
+	setOpenInFilesHandler,
 } from "./filesControl.ts";
 import { hk } from "./phaseTestSupport.ts";
 import type { Harness } from "./types.ts";
@@ -46,6 +54,24 @@ describe("path helpers", () => {
 		expect(parentOfRel("b.ts")).toBe("");
 		expect(leafOfRel("src/a/b.ts")).toBe("b.ts");
 		expect(leafOfRel("b.ts")).toBe("b.ts");
+	});
+});
+
+describe("openInRoomFiles", () => {
+	it("asks the room's daemon whether the path is inside the room", async () => {
+		invoke.mockReset();
+		invoke.mockResolvedValue("src/a.ts");
+		const open = vi.fn().mockResolvedValue(true);
+		setOpenInFilesHandler({ rootOf: () => "/r", open });
+		const key = roomKey(TEST_DAEMON, "r1");
+		expect(await openInRoomFiles(key, "/r/src/a.ts")).toBe(true);
+		expect(invoke).toHaveBeenCalledWith("files_path_in_room", {
+			daemon: TEST_DAEMON,
+			root: "/r",
+			path: "/r/src/a.ts",
+		});
+		expect(open).toHaveBeenCalledWith(key, "src/a.ts");
+		setOpenInFilesHandler(null);
 	});
 });
 

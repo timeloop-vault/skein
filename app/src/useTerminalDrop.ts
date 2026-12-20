@@ -13,14 +13,15 @@ import type { PhysicalPosition } from "@tauri-apps/api/dpi";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { Terminal } from "@xterm/xterm";
 import { type RefObject, useEffect, useState } from "react";
-import type { HarnessKey } from "./daemonKeys.ts";
+import { daemonOfHarness, type HarnessKey } from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import { checkGate } from "./gateCheck.ts";
 import { harnessActivity } from "./harnessActivity.ts";
 import { formatDroppedPaths, harnessInput, insertText } from "./harnessInput.ts";
 import type { GateResult } from "./harnessInputGate.ts";
 import { checkRegistered } from "./harnessInputGate.ts";
-import { createDropGate } from "./terminalDrop.ts";
+import { localDaemonId } from "./localDaemon.ts";
+import { createDropGate, remoteDropRefusal } from "./terminalDrop.ts";
 import type { HarnessKind } from "./types.ts";
 
 /// Returns what the drag overlay shows: null while nothing is dragged over
@@ -39,8 +40,10 @@ export function useTerminalDrop(
 		let cancelled = false;
 		let unlisten: (() => void) | null = null;
 
+		const remoteRefusal = () => remoteDropRefusal(daemonOfHarness(harnessKey), localDaemonId());
 		const gate = createDropGate({
 			local: () =>
+				remoteRefusal() ??
 				checkRegistered({
 					capabilities: HARNESS_KINDS[harnessKind].capabilities,
 					activity: harnessActivity.get(harnessKey),
@@ -76,6 +79,7 @@ export function useTerminalDrop(
 				}
 				if (payload.type === "drop") {
 					gate.end();
+					if (remoteRefusal()) return;
 					if (insidePane(payload.position) && payload.paths.length > 0) {
 						insertText(harnessKey, harnessKind, formatDroppedPaths(payload.paths))
 							.then((result) => {

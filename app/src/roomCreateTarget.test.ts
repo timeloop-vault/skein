@@ -12,6 +12,17 @@ describe("createTargetDaemon", () => {
 	it("falls back to the local daemon with no active room", () => {
 		expect(createTargetDaemon("", local)).toBe(local);
 	});
+	it("a folder opened from outside goes to the local daemon whatever room is active (#991)", () => {
+		expect(createTargetDaemon(roomKey(remote, "r1"), local, true)).toBe(local);
+		expect(createTargetDaemon("", local, true)).toBe(local);
+	});
+	it("a normal New room with a remote room active stays on that remote", () => {
+		expect(createTargetDaemon(roomKey(remote, "r1"), local, false)).toBe(remote);
+	});
+	it("an unknown local id keeps the old rule for an opened folder", () => {
+		expect(createTargetDaemon(roomKey(remote, "r1"), null, true)).toBe(remote);
+		expect(() => createTargetDaemon("", null, true)).toThrow("no daemon");
+	});
 	it("throws when there is neither", () => {
 		expect(() => createTargetDaemon("", null)).toThrow("no daemon");
 	});

@@ -33,6 +33,7 @@ describe("openInRoomDesign", () => {
 		setOpenInDesignHandler({ rootOf, open });
 		expect(await openInRoomDesign(roomKey(TEST_DAEMON, "r1"), "/elsewhere/a.html")).toBe(false);
 		expect(invoke).toHaveBeenCalledWith("files_path_in_room", {
+			daemon: TEST_DAEMON,
 			root: "/r",
 			path: "/elsewhere/a.html",
 		});
