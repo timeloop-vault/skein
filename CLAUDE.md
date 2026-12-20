@@ -63,7 +63,9 @@ will tell you:
   webview and OS shell), the daemon `skeind` (rooms, PTYs, phase, the
   agent API) and the tray helper `skein-tray`. The app reaches skeind
   over a local socket (owner-only named pipe on Windows, Unix socket
-  elsewhere); there is no embedded mode and no fallback
+  elsewhere); there is no embedded mode and no fallback. Since epic #585
+  the app can also hold connections to remote skeind daemons
+  (`DaemonSet`, one supervisor per daemon); see docs/remote-mode.md
 - **axum** on skeind's tokio runtime, for the localhost
   agent API + MCP endpoint (#213) — the hyper/http/tower stack under it
   was already locked via reqwest
@@ -1133,8 +1135,10 @@ will tell you:
     │   ├── remote-harness.md        # The `remote` harness kind (#568): ssh + tmux, no daemon;
     │   │                            #   what works, what is lost. Argv builder: harness_argv/remote.rs in skein-daemon (#730)
     │   ├── skeind-host.md           # Host setup for a headless skeind (#993): package, login, systemd/launchd, `skeind update` (#994) and the manual fallback
+    │   ├── remote-mode.md           # The user doc for remote mode (#995): security model, pairing, host states, the release-notes rule for PROTO_VERSION bumps
+    │   ├── remote-mode-acceptance.md # The live acceptance record for #585 (2026-12-20): each acceptance line, keepalive and reconnect measurements, findings
     │   ├── explainers/              # Single-file HTML explainers (inline CSS and SVG, light and dark,
-    │   │                            #   no network): skeind-remote-mode.html (the P3 design),
+    │   │                            #   no network): skeind-remote-mode.html (remote mode as built),
     │   │                            #   hosts-pairing.html (pairing and connecting as built, #987),
     │   │                            #   daemon-owned-terminal.html. The doc they render stays authoritative
     │   ├── structured-harness-recon.md # Recon (#935): ACP as a structured harness front-end per kind,
@@ -2081,6 +2085,9 @@ the agent API from a shell harness); macOS isn't covered yet.
   `delete_branch_on_merge` setting), so agents only check it is gone
   and delete a remote branch only if it survived the merge; the local
   branch and worktree stay until the worktree-sweep skill removes them.
+- **A change to `PROTO_VERSION` strands paired remote hosts** until each
+  runs `skeind update`, so the release notes must say so (docs/remote-mode.md,
+  "Release-notes rule").
 - **Keyboard shortcuts** only via the `BINDINGS` table in
   `shortcuts.ts`; prefer letters/digits (Swedish layout — AltGr =
   Ctrl+Alt collides with punctuation chords) and agree bindings with
@@ -2098,6 +2105,9 @@ injection), and Claude subagent awareness — a feed row for a finished
 delegation, permission clearing for a subagent's own dialog (#276), and
 an end-of-turn deferral so a harness with subagents still working reads
 "delegating" rather than a premature "waiting" (#277).
+Remote mode has shipped too: a desktop client attached to skeind daemons
+on other hosts over TLS + WebSocket with per-device tokens (user doc:
+docs/remote-mode.md).
 What is open, what is next and what is known-weak is on GitHub — see
 "Where the work is" at the top. `git log` records what landed and when.
 

@@ -739,9 +739,9 @@ everywhere (see "The client with N daemons").
 
 **Keepalive and reconnect.** Both sides send a WebSocket ping every 20
 s. A peer silent for 60 s is dropped. The client reconnects with
-exponential backoff from 1 s to 30 s with jitter, per daemon, forever
-while the host is enabled. These are starting points, confirmed by
-measurement in slice 20.
+backoff of 1, 2, 5, 10 and then 30 s, with no jitter, per daemon, forever
+while the host is enabled. Slice 20 checked them; see "Slice 20 as built
+(#995)" for what was and was not measured.
 
 **Connection origin.** Each connection carries an origin: `Local`
 (pipe or socket) or `Remote { deviceId }`. Local behaviour is unchanged.
@@ -755,7 +755,7 @@ phase. Both go to `docs/backlog.md` with "measure first".
 
 The keepalive and reconnect numbers above are parked as starting
 points, to be confirmed in slice 20 (see "Proposed decisions not put to
-the user").
+the user"). The check happened in slice 20; see "Slice 20 as built (#995)".
 
 ## Device tokens and pairing
 
@@ -1350,9 +1350,11 @@ holders. Hardening the overlay itself.
 One item is parked. Everything else was put to Stefan and is D1 to D20.
 
 - Parked: a WebSocket ping every 20 s from both sides, a peer silent
-  for 60 s dropped, and reconnect backoff from 1 s to 30 s with jitter.
+  for 60 s dropped, and reconnect backoff from 1 s to 30 s with jitter
+  (as built: no jitter; see Slice 20 as built).
   No alternative was costed. The values are starting points, to be
-  confirmed by measurement in the acceptance pass (slice 20).
+  confirmed by measurement in the acceptance pass (slice 20). The check
+  happened; see "Slice 20 as built (#995)" for what it measured.
 
 ## Slices
 
@@ -1581,7 +1583,8 @@ each other except where a dependency says otherwise.
     backlog entries (local echo prediction, compression, headless
     Windows host, upload on file drop, client-triggered update); confirm
     the keepalive and reconnect numbers (20 s ping, 60 s drop, backoff
-    1 s to 30 s with jitter) by measurement over a real overlay link
+    1 s to 30 s with jitter (as built: no jitter; see Slice 20 as built))
+    by measurement over a real overlay link
     and change them if they do not hold.
     Depends on: all.
     Acceptance: every acceptance line of #585 is checked and recorded,
@@ -4529,6 +4532,48 @@ A live run on WSL Debian under a systemd user unit, with packages built by
   (`guard.rs`, `install_tests.rs`), not by a live crash.
 - Not built: updating from the client (parked), Windows hosts, automatic
   rollback of an interrupted update and a local-file install mode.
+
+## Slice 20 as built (#995)
+
+Slice 20 is the acceptance pass and the user documentation. No daemon or
+app code changed.
+
+What it delivered:
+
+- [remote-mode-acceptance.md](remote-mode-acceptance.md): the #585
+  acceptance lines checked live on 2026-12-20 against main at `1cd33bb`,
+  with two real hosts (macOS over Tailscale, Debian under WSL2 over a
+  local link), the keepalive and reconnect measurements, the host guide
+  check and the findings.
+- [remote-mode.md](remote-mode.md): the user guide (security model,
+  pairing, host states, devices, versions, known limits).
+- A "Remote mode" section in `docs/backlog.md` for the ideas left out on
+  purpose (echo prediction, compression, Windows host, upload, update
+  from the client).
+- The explainer `explainers/skeind-remote-mode.html` now describes remote
+  mode as built.
+- The release-notes rule: a release that changes `PROTO_VERSION` must say
+  that paired hosts need `skeind update` (also in the release-workflow
+  skill).
+
+Keepalive and reconnect outcome:
+
+- On a direct Tailscale link the host's 60 s drop of a silent client, the
+  1, 2, 5, 10 s then 30 s retry gaps and the 10 s connect timeout were
+  measured as coded. An idle connection stayed up for 7 minutes, but the
+  20 s ping cadence and the client's own 60 s rule were not isolated (the
+  client noticed the loss after 31 s, most likely through a failed send).
+  No value was changed.
+- No jitter is implemented; on 2026-12-20 it was decided to keep it that
+  way and correct the plan text, because a host has one or two desktop
+  clients.
+- A relayed path, packet loss and a silently dropping path were not
+  measured.
+
+Follow-up issues filed from the pass: #1026, #1027, #1028, #1029, #1030.
+
+See [remote-mode.md](remote-mode.md) for the guide and
+[remote-mode-acceptance.md](remote-mode-acceptance.md) for the evidence.
 
 ## Child issues
 
