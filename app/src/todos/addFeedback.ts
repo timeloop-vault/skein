@@ -10,7 +10,10 @@ import type { NewToast } from "../toastStack.ts";
 import type { Room } from "../types.ts";
 import type { TodoScope } from "./model.ts";
 
-export function todoAddMessage(scope: TodoScope, added: boolean): string {
+export function todoAddMessage(scope: TodoScope, added: boolean, offline = false): string {
+	// #989: a room of a host that is not connected takes no writes, so it never
+	// reads "Added" (or "Already in").
+	if (offline && scope === "room") return "Host not connected — todo not added";
 	const list = scope === "global" ? "global" : "room";
 	return added ? `Added to ${list} todos` : `Already in ${list} todos`;
 }
@@ -21,10 +24,12 @@ export function makeAddTodoWithFeedback(
 	roomsRef: MutableRefObject<Room[]>,
 	add: (scope: TodoScope, room: RoomKey, harness?: HarnessKey) => boolean,
 	pushToast: (entry: NewToast) => void,
+	isOffline: (room: RoomKey) => boolean = () => false,
 ): AddTodoWithFeedback {
 	return (scope, roomKey, harnessKey) => {
 		const room = roomsRef.current.find((r) => r.key === roomKey);
 		if (!room) return;
+		const offline = isOffline(roomKey);
 		const added = add(scope, roomKey, harnessKey);
 		const harness =
 			(harnessKey === undefined
@@ -38,7 +43,7 @@ export function makeAddTodoWithFeedback(
 			roomName: room.name,
 			harnessName: harness?.name ?? "",
 			state: "info",
-			message: todoAddMessage(scope, added),
+			message: todoAddMessage(scope, added, offline),
 		});
 	};
 }

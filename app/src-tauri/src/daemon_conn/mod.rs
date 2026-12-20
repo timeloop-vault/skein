@@ -39,6 +39,8 @@ pub(crate) use crate::daemon_proc::ChildWatch;
 pub(crate) use launcher::{for_app, remote_seams};
 pub(crate) use process::DaemonProcess;
 pub(crate) use set::DaemonSet;
+#[cfg(test)]
+pub(crate) use state::MismatchKind;
 pub(crate) use state::RefusedReason;
 pub(crate) use state::{DaemonState, DaemonStateEvent};
 pub(crate) use supervisor::{Config, Supervisor};

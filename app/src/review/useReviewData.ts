@@ -16,6 +16,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { quietWhenDaemonGone } from "../daemonGone.ts";
 import { type DaemonId, type RoomKey, splitRoomKey } from "../daemonKeys.ts";
 import { pageGenArg } from "../pageBoot.ts";
 import {
@@ -65,7 +66,7 @@ export function useWorktreeWatcher(
 		})
 			.then((id) => {
 				if (cancelled) {
-					void invoke("git_watch_stop", { daemon, id });
+					void quietWhenDaemonGone(invoke("git_watch_stop", { daemon, id }), "git_watch_stop");
 					return;
 				}
 				watchId = id;
@@ -76,7 +77,11 @@ export function useWorktreeWatcher(
 			});
 		return () => {
 			cancelled = true;
-			if (watchId) void invoke("git_watch_stop", { daemon, id: watchId });
+			if (watchId)
+				void quietWhenDaemonGone(
+					invoke("git_watch_stop", { daemon, id: watchId }),
+					"git_watch_stop",
+				);
 		};
 	}, [daemon, cwd, enabled]);
 }
@@ -100,7 +105,7 @@ export function useReviewDiscovery(room: RoomKey, cwd: string | undefined, gated
 		invoke<string>("review_discovery_start", { ...splitRoomKey(room), cwd })
 			.then((id) => {
 				if (cancelled) {
-					void invoke("git_watch_stop", { daemon, id });
+					void quietWhenDaemonGone(invoke("git_watch_stop", { daemon, id }), "git_watch_stop");
 					return;
 				}
 				watchId = id;
@@ -111,7 +116,11 @@ export function useReviewDiscovery(room: RoomKey, cwd: string | undefined, gated
 			});
 		return () => {
 			cancelled = true;
-			if (watchId) void invoke("git_watch_stop", { daemon, id: watchId });
+			if (watchId)
+				void quietWhenDaemonGone(
+					invoke("git_watch_stop", { daemon, id: watchId }),
+					"git_watch_stop",
+				);
 		};
 	}, [room, daemon, cwd, gated]);
 }

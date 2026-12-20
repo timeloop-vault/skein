@@ -14,6 +14,7 @@ import { claudeVersionStore } from "./claudeVersionStore.ts";
 import { confirmDialog } from "./confirmDialog.ts";
 import type { RoomKey } from "./daemonKeys.ts";
 import { filesRegistry } from "./filesRegistry.ts";
+import { type HostPresenceOf, isOfflineRoomKey } from "./hosts/offlineRoom.ts";
 import type { RenameTarget } from "./RoomStrip.tsx";
 import { forgetReported } from "./reportedSessions.ts";
 import { groupByDaemon } from "./roomCommands.ts";
@@ -35,6 +36,7 @@ export interface RoomsArchiveDeps {
 	lastUsedByGroupRef: MutableRefObject<LastUsedByGroup>;
 	setActiveRoomId: Dispatch<SetStateAction<ActiveRoomKey>>;
 	setRenaming: Dispatch<SetStateAction<RenameTarget | null>>;
+	hostPresenceOf: HostPresenceOf;
 }
 
 export function useRoomsArchive(d: RoomsArchiveDeps) {
@@ -45,9 +47,13 @@ export function useRoomsArchive(d: RoomsArchiveDeps) {
 		lastUsedByGroupRef,
 		setActiveRoomId,
 		setRenaming,
+		hostPresenceOf,
 	} = d;
 
 	const closeRoom = async (key: RoomKey) => {
+		// #989: a room of a host that is not connected has no daemon to archive
+		// it; quiet no-op, before any confirm.
+		if (isOfflineRoomKey(key, hostPresenceOf)) return;
 		// Confirm before close — rooms can hold a lot of state and the
 		// prototype has no undo (well, now there's the reopen modal —
 		// but the user shouldn't have to discover that). #242: an

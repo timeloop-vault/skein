@@ -25,7 +25,9 @@ export type RefusedReason =
 	| "keyMismatch"
 	| "deviceLimit"
 	| "wrongDaemon"
-	| "noToken";
+	| "noToken"
+	// The stored address or key is unusable. Terminal: only removing the host helps.
+	| "badEndpoint";
 
 /// What `skein://daemon-state` and `daemon_state` carry beside the state (#985):
 /// the daemon's persistent id (null until the local daemon's first hello) and

@@ -9,17 +9,19 @@
 //     you switch agents inside the same room, the diff and status
 //     stay put.
 
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import { EmptyState, Titlebar, type TitlebarProps } from "./AppChrome.tsx";
 import { AppOverlays } from "./AppOverlays.tsx";
 import { AppShell, BootBody } from "./AppShell.tsx";
+import { activeRoomView } from "./activeRoomView.ts";
 import { buildOverlayProps } from "./buildOverlayProps.ts";
 import { buildSettingsProps } from "./buildSettingsProps.ts";
 import type { PaletteItem } from "./CommandPalette.tsx";
-import { StatusDot } from "./components.tsx";
 import { ControlCenter } from "./controlCenter/ControlCenter.tsx";
 import type { RoomKey } from "./daemonKeys.ts";
 import { usePermissionHarnessIds } from "./harnessActivity.ts";
+import { HostUiContext } from "./hosts/HostUiContext.tsx";
+import { useHostUiProvider } from "./hosts/useHostUiProvider.ts";
 import { buildPaletteItems } from "./paletteItems.ts";
 import { RoomTabStrip } from "./RoomTabStrip.tsx";
 import { RoomWorkspace } from "./RoomWorkspace.tsx";
@@ -27,6 +29,7 @@ import { activeHarnessKeyOf } from "./roomKeys.ts";
 import { StatusBar } from "./StatusBar.tsx";
 import { TodoMenuProvider } from "./todos/TodoMenuProvider.tsx";
 import { useTodoWiring } from "./todos/useTodoWiring.ts";
+import { useActiveRoomFolderCheck } from "./useActiveRoomFolderCheck.ts";
 import { useAppBackgroundWiring } from "./useAppBackgroundWiring.ts";
 import { useAppHarnessMenu } from "./useAppHarnessMenu.ts";
 import { useAppSettings } from "./useAppSettings.ts";
@@ -118,6 +121,7 @@ export default function App() {
 		unarchiveRoomRef,
 		lastUsedByGroupRef,
 		store.mismatchedRooms,
+		store.hostPresenceOf,
 	);
 	const {
 		reorderRoom,
@@ -140,6 +144,7 @@ export default function App() {
 		setShowPicker,
 		setRenaming,
 		roomsRef,
+		store.hostPresenceOf,
 	);
 	const {
 		startRenameRoom,
@@ -169,6 +174,7 @@ export default function App() {
 		setShowPicker,
 		setShowNewRoom,
 		switchHarnessInRoom,
+		store.hostPresenceOf,
 	);
 	const { createRoomForUser: createRoom, writeBacks: wb, ensureFilesHarness } = creation;
 	useOpenInFiles(roomsRef, activeRoomIdRef, switchRoom, switchHarnessInRoom, ensureFilesHarness);
@@ -203,16 +209,7 @@ export default function App() {
 		reorderHarness,
 	);
 
-	// #164: re-check the active room's folder every time it becomes
-	// active — covers a folder deleted (or a worktree removed) while
-	// Skein was pointed at a different tab, which no watcher tells us
-	// about. Hydrate and unarchive cover the other two ways a room
-	// starts being rendered.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: roomsRef comes from useRoomsStore (#19) — a ref, stable across renders, but biome can't prove that through a destructured custom-hook return.
-	useEffect(() => {
-		const room = roomsRef.current.find((r) => r.key === activeRoomId);
-		if (room) void checkRoomFolder(room);
-	}, [activeRoomId, checkRoomFolder]);
+	useActiveRoomFolderCheck(roomsRef, activeRoomId, checkRoomFolder);
 
 	const { addTodo, cc } = useTodoWiring(store, pushToast, stripSegments, selectHarness);
 
@@ -235,19 +232,25 @@ export default function App() {
 	// Also registers the #559 OS-wide Control Center shortcut; `failed` = it could not.
 	const failed = useAppBackgroundWiring({ store, nav, actions, settings, cc, pushToast });
 
+	// #989: what the strip, slots and status bar read about remote hosts.
+	const { hostUi, settingsSection } = useHostUiProvider(store, showSettings, setShowSettings);
+
 	const titlebarProps: TitlebarProps = {
 		activeRoomLabel: room ? room.name : null,
 		onOpenSettings: () => setShowSettings(true),
 	};
 
-	const settingsProps = buildSettingsProps(
-		settings,
-		spawnEnv,
-		saveSpawnSettings,
-		room?.cwd ?? defaultCwd,
-		() => setShowSettings(false),
-		failed,
-	);
+	const settingsProps = {
+		...buildSettingsProps(
+			settings,
+			spawnEnv,
+			saveSpawnSettings,
+			room?.cwd ?? defaultCwd,
+			() => setShowSettings(false),
+			failed,
+		),
+		initialSection: settingsSection,
+	};
 
 	// Phase 4 / #19: items the command palette offers (paletteItems.ts).
 	// Still called as a plain function every render, not useMemo'd — see
@@ -328,70 +331,69 @@ export default function App() {
 		);
 	}
 
-	if (!room || !activeHarness) {
-		// Shouldn't happen in practice: rooms is non-empty above.
+	// A harness-less room renders nothing, except the stub of a host that is
+	// not connected (#989): it has no harnesses by design.
+	if (!room || activeRoomView(room, activeHarness, store.hostPresenceOf) === "blank") {
 		return null;
 	}
 
 	return (
 		<AppShell theme={theme} density={density} chromeFontPt={chromeFontPt}>
-			<TodoMenuProvider addTodo={addTodo}>
-				<Titlebar {...titlebarProps} />
-				<RoomTabStrip
-					stripSegments={stripSegments}
-					activeSegment={activeSegment}
-					activeRoomId={activeRoomId}
-					onSelectSegment={onSelectSegment}
-					closeRoom={closeRoom}
-					openNewRoom={openNewRoom}
-					openNewRoomAt={openNewRoomAt}
-					openGroupPlaceholder={openGroupPlaceholder}
-					switchRoom={switchRoom}
-					dragWiring={dragWiring}
-					renaming={renaming}
-					onStartRename={startRenameRoom}
-					onRename={commitRenameRoom}
-					onRenameEnd={endRenameRoom}
-					controlCenterOpen={cc.open}
-					onToggleControlCenter={cc.toggle}
-				/>
-				<div className="cc-host" data-cc={cc.open ? "open" : "closed"}>
-					<div className="cc-workspace-slot">
-						<RoomWorkspace
-							activeRooms={activeRooms}
-							activeRoomId={activeRoomId}
-							store={store}
-							actions={actions}
-							creation={creation}
-							settings={settings}
-							defaultShell={defaultShell}
-							showPicker={showPicker}
-							setShowPicker={setShowPicker}
-							drag={dragWiring}
-							onReattachTelemetry={menu.onReattachTelemetry}
-							onEnvProfileChange={menu.onEnvProfileChange}
-						/>
+			<HostUiContext.Provider value={hostUi}>
+				<TodoMenuProvider addTodo={addTodo}>
+					<Titlebar {...titlebarProps} />
+					<RoomTabStrip
+						stripSegments={stripSegments}
+						activeSegment={activeSegment}
+						activeRoomId={activeRoomId}
+						onSelectSegment={onSelectSegment}
+						closeRoom={closeRoom}
+						openNewRoom={openNewRoom}
+						openNewRoomAt={openNewRoomAt}
+						openGroupPlaceholder={openGroupPlaceholder}
+						switchRoom={switchRoom}
+						dragWiring={dragWiring}
+						renaming={renaming}
+						onStartRename={startRenameRoom}
+						onRename={commitRenameRoom}
+						onRenameEnd={endRenameRoom}
+						controlCenterOpen={cc.open}
+						onToggleControlCenter={cc.toggle}
+					/>
+					<div className="cc-host" data-cc={cc.open ? "open" : "closed"}>
+						<div className="cc-workspace-slot">
+							<RoomWorkspace
+								activeRooms={activeRooms}
+								activeRoomId={activeRoomId}
+								store={store}
+								actions={actions}
+								creation={creation}
+								settings={settings}
+								defaultShell={defaultShell}
+								showPicker={showPicker}
+								setShowPicker={setShowPicker}
+								drag={dragWiring}
+								onReattachTelemetry={menu.onReattachTelemetry}
+								onEnvProfileChange={menu.onEnvProfileChange}
+							/>
+						</div>
+						<ControlCenter {...cc.props} />
 					</div>
-					<ControlCenter {...cc.props} />
-				</div>
-				<StatusBar
-					activeHarness={activeHarness}
-					room={room}
-					liveBranches={settings.liveBranches}
-					notifyUrgent={settings.notifyUrgent}
-					activeRooms={activeRooms}
-					activeRoomId={activeRoomId}
-					permissionHarnessIds={permissionHarnessIds}
-					jumpToHarness={jumpToHarness}
-					switchRoom={switchRoom}
-					onSwitchEnvProfile={menu.onSwitchEnvProfile}
-				/>
-				<AppOverlays {...overlayProps} />
-			</TodoMenuProvider>
+					<StatusBar
+						activeHarness={activeHarness}
+						room={room}
+						liveBranches={settings.liveBranches}
+						notifyUrgent={settings.notifyUrgent}
+						activeRooms={activeRooms}
+						activeRoomId={activeRoomId}
+						permissionHarnessIds={permissionHarnessIds}
+						jumpToHarness={jumpToHarness}
+						switchRoom={switchRoom}
+						onSwitchEnvProfile={menu.onSwitchEnvProfile}
+					/>
+					<AppOverlays {...overlayProps} />
+				</TodoMenuProvider>
+			</HostUiContext.Provider>
 		</AppShell>
 	);
 }
-
-// Make the harness column status bar surface a dot for at-a-glance scan.
-// (Re-exported for completeness; not used elsewhere outside this file.)
-export { StatusDot };

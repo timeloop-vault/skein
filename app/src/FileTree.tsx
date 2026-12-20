@@ -15,6 +15,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { quietWhenDaemonGone } from "./daemonGone.ts";
 import type { DaemonId } from "./daemonKeys.ts";
 import { joinRootRel as joinPath } from "./filesControl.ts";
 import { type DirEntryDto, visibleEntries } from "./fileTreeEntries.ts";
@@ -131,7 +132,7 @@ export const FileTree = ({
 		})
 			.then((id) => {
 				if (cancelled) {
-					void invoke("git_watch_stop", { daemon, id });
+					void quietWhenDaemonGone(invoke("git_watch_stop", { daemon, id }), "git_watch_stop");
 					return;
 				}
 				watchId = id;
@@ -144,7 +145,10 @@ export const FileTree = ({
 		return () => {
 			cancelled = true;
 			if (watchId) {
-				void invoke("git_watch_stop", { daemon, id: watchId });
+				void quietWhenDaemonGone(
+					invoke("git_watch_stop", { daemon, id: watchId }),
+					"git_watch_stop",
+				);
 			}
 		};
 	}, [daemon, currentDir, refresh, visible]);

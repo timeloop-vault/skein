@@ -22,13 +22,15 @@ import {
 	useRef,
 	useState,
 } from "react";
-import type { RoomKey } from "./daemonKeys.ts";
+import type { DaemonId, RoomKey } from "./daemonKeys.ts";
+import type { HostPresence } from "./hosts/hostPresence.ts";
 import { saveLastActiveRoom } from "./prefs.ts";
 import type { RenameTarget } from "./RoomStrip.tsx";
 import { gatedRooms, recheckGate } from "./roomGate.ts";
 import type { LastUsedByGroup } from "./roomGroups.ts";
 import type { ActiveRoomKey } from "./roomKeys.ts";
 import type { Room } from "./types.ts";
+import { useHostRooms } from "./useHostRooms.ts";
 import { useRemoteRoomRepair } from "./useRemoteRoomRepair.ts";
 import { useRoomsArchive } from "./useRoomsArchive.ts";
 import { useRoomsHydrate } from "./useRoomsHydrate.ts";
@@ -106,14 +108,19 @@ export function useRoomsStore(
 	// #164: ask the daemon to re-judge a room's folder whenever the room
 	// becomes active. The verdict arrives on the room record; the answer is
 	// not used here and a failure is only logged.
+	// #989: a stub room of an offline host has no daemon to ask. Read through a
+	// ref so the callback stays stable (App re-runs it on identity change).
+	const hostPresenceOfRef = useRef<(daemon: DaemonId) => HostPresence | null>(() => null);
 	const checkRoomFolder = useCallback(async (room: Room) => {
+		const presence = hostPresenceOfRef.current(room.daemon);
+		if (presence !== null && presence.kind !== "live") return;
 		try {
 			await recheckGate(room.key);
 		} catch (err) {
 			console.warn(`[skein] gate recheck failed for room ${room.id}:`, err);
 		}
 	}, []);
-	const { hydrateRooms, flushRoomsSave } = useRoomsHydrate({
+	const { hydrateRooms, flushRoomsSave, projection } = useRoomsHydrate({
 		setRooms,
 		setActiveRoomId,
 		setLoaded,
@@ -123,6 +130,11 @@ export function useRoomsStore(
 		hydratedOnceRef,
 		loadedRef,
 	});
+	// #989: the paired hosts' rooms, live or cached stubs. Independent of
+	// `loaded` and of the local failure state above. A stub room is inert:
+	// its harnesses are empty, so nothing mounts or spawns for it.
+	const { hosts, hostPresenceOf } = useHostRooms({ projection, setRooms, rooms });
+	hostPresenceOfRef.current = hostPresenceOf;
 
 	const room = useMemo(() => rooms.find((r) => r.key === activeRoomId), [rooms, activeRoomId]);
 	const activeHarness = room?.harnesses.find((h) => h.id === room.activeHarnessId);
@@ -157,6 +169,7 @@ export function useRoomsStore(
 		lastUsedByGroupRef,
 		setActiveRoomId,
 		setRenaming,
+		hostPresenceOf,
 	});
 
 	useRemoteRoomRepair(
@@ -176,6 +189,7 @@ export function useRoomsStore(
 			lastUsedByGroupRef,
 			setActiveRoomId,
 			setRenaming,
+			hostPresenceOf,
 		});
 
 	return {
@@ -202,6 +216,8 @@ export function useRoomsStore(
 		confirmSameRepo,
 		retireMismatchedRoom,
 		checkRoomFolder,
+		hosts,
+		hostPresenceOf,
 		hydrateRooms,
 		flushRoomsSave,
 		activeRooms,

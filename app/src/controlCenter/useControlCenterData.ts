@@ -19,6 +19,7 @@ import { fetchSignoff } from "../review/signoff.ts";
 import { subagents } from "../subagents.ts";
 import type { Harness, Room } from "../types.ts";
 import {
+	guardOffline,
 	type HarnessSnapshot,
 	isTurnStart,
 	maxOrNull,
@@ -107,7 +108,12 @@ async function fetchRoom(room: Room): Promise<Remote> {
 export function useControlCenterData(
 	rooms: Room[],
 	visible: boolean,
+	// #989: rooms of a host that is not connected. No read is made for them.
+	offline: ReadonlySet<RoomKey>,
 ): ReadonlyMap<RoomKey, RoomSnapshot> {
+	const offlineRef = useRef(offline);
+	offlineRef.current = offline;
+	const offlineSig = [...offline].sort().join(",");
 	const [version, bump] = useReducer((n: number) => n + 1, 0);
 	const [remote, setRemote] = useState<ReadonlyMap<RoomKey, Remote>>(new Map());
 	const statuses = useReportedStatuses();
@@ -184,7 +190,7 @@ export function useControlCenterData(
 			}
 			inFlight = true;
 			try {
-				const current = roomsRef.current;
+				const current = roomsRef.current.filter((r) => !offlineRef.current.has(r.key));
 				const [, results] = await Promise.all([
 					reportedStatus.refresh(),
 					Promise.all(
@@ -229,7 +235,7 @@ export function useControlCenterData(
 				void u.then((off) => off());
 			}
 		};
-	}, [visible, rooms.map((r) => `${r.key}@${r.cwd ?? ""}`).join("|")]);
+	}, [visible, offlineSig, rooms.map((r) => `${r.key}@${r.cwd ?? ""}`).join("|")]);
 
 	// biome-ignore lint/correctness/useExhaustiveDependencies: version/now are the re-read triggers for the external stores
 	return useMemo(() => {
@@ -238,16 +244,22 @@ export function useControlCenterData(
 		for (const room of rooms) {
 			const r = remote.get(room.key);
 			const s = statuses.get(room.key);
-			out.set(room.key, {
-				roomKey: room.key,
-				harnesses: room.harnesses.map((h) =>
-					harnessSnapshot(h, turnStarts.current.get(h.key) ?? null),
+			out.set(
+				room.key,
+				guardOffline(
+					{
+						roomKey: room.key,
+						harnesses: room.harnesses.map((h) =>
+							harnessSnapshot(h, turnStarts.current.get(h.key) ?? null),
+						),
+						signoff: r?.signoff ?? null,
+						lastStatus: s ? { body: s.body, createdMs: s.createdMs } : null,
+						branch: r?.branch ?? room.branch ?? null,
+					},
+					offline.has(room.key),
 				),
-				signoff: r?.signoff ?? null,
-				lastStatus: s ? { body: s.body, createdMs: s.createdMs } : null,
-				branch: r?.branch ?? room.branch ?? null,
-			});
+			);
 		}
 		return out;
-	}, [rooms, remote, statuses, version, now, visible]);
+	}, [rooms, remote, statuses, version, now, visible, offline]);
 }

@@ -103,6 +103,8 @@ const REPAIR_DETAIL: Partial<Record<RefusedReason, string>> = {
 	keyMismatch: "The host's key changed since pairing. Pair again if you trust it.",
 	noToken: "The device token is missing from the keychain. Pair again.",
 	wrongDaemon: "This address now answers as a different daemon. Pair again.",
+	badEndpoint:
+		"The stored address or key for this host is not usable. Remove the host and pair again.",
 };
 
 export function hostStatus(host: HostView): HostStatus {

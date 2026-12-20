@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { asDaemonId, roomKey } from "./daemonKeys.ts";
+import type { HostPresence } from "./hosts/hostPresence.ts";
+import type { HostPresenceOf } from "./hosts/offlineRoom.ts";
 import { createTargetDaemon } from "./roomCreateTarget.ts";
 
 const local = asDaemonId("d-local");
@@ -22,6 +24,23 @@ describe("createTargetDaemon", () => {
 	it("an unknown local id keeps the old rule for an opened folder", () => {
 		expect(createTargetDaemon(roomKey(remote, "r1"), null, true)).toBe(remote);
 		expect(() => createTargetDaemon("", null, true)).toThrow("no daemon");
+	});
+	describe("host presence (#989)", () => {
+		const dimmed = { kind: "dimmed", card: {} } as unknown as HostPresence;
+		const presence: HostPresenceOf = (d) => (d === remote ? dimmed : null);
+		const livePresence: HostPresenceOf = (d) => (d === remote ? { kind: "live" } : null);
+		it("a local active room goes local", () => {
+			expect(createTargetDaemon(roomKey(local, "r1"), local, false, presence)).toBe(local);
+		});
+		it("a live host room goes to that host", () => {
+			expect(createTargetDaemon(roomKey(remote, "r1"), local, false, livePresence)).toBe(remote);
+		});
+		it("an offline host room falls back to local", () => {
+			expect(createTargetDaemon(roomKey(remote, "r1"), local, false, presence)).toBe(local);
+		});
+		it("no active room goes local", () => {
+			expect(createTargetDaemon("", local, false, presence)).toBe(local);
+		});
 	});
 	it("throws when there is neither", () => {
 		expect(() => createTargetDaemon("", null)).toThrow("no daemon");

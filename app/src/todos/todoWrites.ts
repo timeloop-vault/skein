@@ -20,6 +20,12 @@ export interface TodoWriterDeps {
 	patch: (room: RoomKey, fields: Record<string, unknown>) => Promise<void>;
 	sleep: (ms: number) => Promise<void>;
 	now: () => number;
+	/**
+	 * #989: true for a room of a host that is not connected. Asked when a queued
+	 * step is about to run, so a write queued while the host was up is dropped,
+	 * not sent, after it went away (a send could overwrite the host's real list).
+	 */
+	isOffline?: (room: RoomKey) => boolean;
 	warn: (message: string, err?: unknown) => void;
 }
 
@@ -65,6 +71,7 @@ export function createTodoWriter(deps: TodoWriterDeps): TodoWriter {
 		q: RoomQueue,
 		fn: (list: Todo[]) => Todo[],
 	): Promise<boolean> => {
+		if (deps.isOffline?.(room)) return true;
 		const stateList = deps.getList(room);
 		if (stateList === undefined) return true;
 		const base = q.carried ?? stateList;

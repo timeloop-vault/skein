@@ -3,6 +3,8 @@ import { ContextMark } from "./ContextMarks.tsx";
 import { contextHarnessRefs } from "./contextHarnessIds.ts";
 import type { DragProps } from "./dragProps.ts";
 import { HChip, StatusDot } from "./HChip.tsx";
+import { useHostUi } from "./hosts/HostUiContext.tsx";
+import { tabDimming } from "./hosts/hostDimming.ts";
 import { activeHarnessKeyOf } from "./roomKeys.ts";
 import { TabNameInput } from "./TabNameInput.tsx";
 import { useTodoMenu } from "./todos/TodoMenuProvider.tsx";
@@ -45,12 +47,17 @@ export const RoomTab = ({
 	onRenameEnd?: (() => void) | undefined;
 } & DragProps) => {
 	const openTodoMenu = useTodoMenu();
+	const hostUi = useHostUi();
+	// #989: a room of a host that is not connected is dimmed, quiet, and not
+	// closable from here (a stub has nothing to archive).
+	const dimmed = tabDimming(r, hostUi.presenceOf, hostUi.hostName);
 	const ctxKey = JSON.stringify(contextHarnessRefs([r]));
 	// biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the refs' primitive JSON
 	const ctxRefs = useMemo(() => contextHarnessRefs([r]), [ctxKey]);
 	return (
 		<div
-			className={`sk-tab ${active ? "active" : ""} ${dragging ? "dragging" : ""} ${dropSide ? `drop-${dropSide}` : ""}`}
+			className={`sk-tab ${active ? "active" : ""} ${dragging ? "dragging" : ""} ${dropSide ? `drop-${dropSide}` : ""} ${dimmed ? "sk-tab-host-dimmed" : ""}`}
+			title={dimmed?.title}
 			// #335: right-click → add this room (+ its active harness) as a todo.
 			onContextMenu={(e) => {
 				// Leave the native menu in the inline rename field (cut/copy/paste).
@@ -121,7 +128,7 @@ export const RoomTab = ({
 						{r.name}
 					</span>
 				)}
-				{r.badge > 0 && <span className="tab-badge">{r.badge}</span>}
+				{!dimmed && r.badge > 0 && <span className="tab-badge">{r.badge}</span>}
 				<ContextMark harnesses={ctxRefs} />
 				{/* #328: a room created without switching to it (`createRoom`,
 			    `{ activate: false }`) — a dot, not a count, since there is
@@ -132,7 +139,7 @@ export const RoomTab = ({
 			    would archive the room `commit`/`onBlur` is about to write
 			    a name onto, and a stray click here is an easy miss when the
 			    span has just been replaced by an input in the same spot. */}
-				{!renaming && (
+				{!renaming && !dimmed && (
 					<span
 						className="sk-tab-close"
 						title="Close room"

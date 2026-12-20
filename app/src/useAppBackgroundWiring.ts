@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useGlobalControlCenterShortcut } from "./controlCenter/useGlobalShortcut.ts";
+import { isOfflineRoom } from "./hosts/offlineRoom.ts";
 import { startPhaseMirror } from "./phaseMirror.ts";
 import { startPlanUsageMirror } from "./planUsageMirror.ts";
 import { versionNoticeModeFor } from "./prefs.ts";
@@ -71,7 +72,8 @@ export function useAppBackgroundWiring(a: {
 	// The daemon delivers; `useDaemonDelivery` reports the client-only facts
 	// it needs. Scoped to active rooms only.
 	useMailDisplay(store.activeRooms);
-	useReportedDaemons(store.activeRooms); // #913
+	// #913; #989: never ask a host that is not connected (its rooms are stubs).
+	useReportedDaemons(store.activeRooms.filter((r) => !isOfflineRoom(r, store.hostPresenceOf)));
 	useDaemonDelivery();
 	useHarnessContextSizes(store.activeRooms); // #368
 

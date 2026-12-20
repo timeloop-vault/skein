@@ -3,19 +3,28 @@
 // local daemon. One small pure function, so the picker replaces just this.
 
 import { type DaemonId, daemonOfRoom } from "./daemonKeys.ts";
+import { type HostPresenceOf, isOfflineDaemon } from "./hosts/offlineRoom.ts";
 import type { ActiveRoomKey } from "./roomKeys.ts";
 
 // `fromLocalFolder` (#991): the folder came from open-from-outside (`skein .`,
 // a link), so it names a path on THIS machine and the room goes to the local
 // daemon whatever room is active. If the local id is not known yet this falls
 // through to the normal rule, as before.
+// #989: when the active room's host is not live (a cached stub room), the
+// room goes to the local daemon, so New room never aims at a host that cannot
+// take it.
 export function createTargetDaemon(
 	activeRoom: ActiveRoomKey,
 	local: DaemonId | null,
 	fromLocalFolder = false,
+	hostPresenceOf?: HostPresenceOf,
 ): DaemonId {
 	if (fromLocalFolder && local !== null) return local;
-	if (activeRoom !== "") return daemonOfRoom(activeRoom);
+	if (activeRoom !== "") {
+		const daemon = daemonOfRoom(activeRoom);
+		const offline = hostPresenceOf !== undefined && isOfflineDaemon(daemon, hostPresenceOf);
+		if (!offline || local === null) return daemon;
+	}
 	if (local !== null) return local;
 	throw new Error("no daemon to create the room on: the local daemon has not reported its id yet");
 }

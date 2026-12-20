@@ -40,6 +40,7 @@ import {
 	switchActiveHarness,
 } from "./harnessLifecycleCommands.ts";
 import { canRestart } from "./harnessRestart.ts";
+import { type HostPresenceOf, isOfflineRoomKey } from "./hosts/offlineRoom.ts";
 import { mailHold } from "./mailHold.ts";
 import { type RestartSource, sendPhaseInput } from "./phaseInput.ts";
 import type { RenameTarget } from "./RoomStrip.tsx";
@@ -64,6 +65,7 @@ export function useHarnessActions(
 	setShowPicker: Dispatch<SetStateAction<RoomKey | null>>,
 	setRenaming: Dispatch<SetStateAction<RenameTarget | null>>,
 	roomsRef: MutableRefObject<Room[]>,
+	hostPresenceOf: HostPresenceOf,
 ) {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: setRenaming is a plain useState setter passed in from App.tsx (#19) — stable across renders like any local useState, but biome can't prove that through a function parameter.
 	const startRenameRoom = useCallback(
@@ -73,7 +75,11 @@ export function useHarnessActions(
 	// biome-ignore lint/correctness/useExhaustiveDependencies: setRenaming is a plain useState setter passed in from App.tsx (#19) — stable across renders like any local useState, but biome can't prove that through a function parameter.
 	const endRenameRoom = useCallback(() => setRenaming(null), []);
 	// #758 batch 2: the daemon renames; the name follows rooms-changed.
+	// #989: a room of a host that is not connected is not renamed.
+	const hostPresenceOfRef = useRef(hostPresenceOf);
+	hostPresenceOfRef.current = hostPresenceOf;
 	const commitRenameRoom = useCallback((room: RoomKey, name: string) => {
+		if (isOfflineRoomKey(room, hostPresenceOfRef.current)) return;
 		requestRenameRoom(room, name).catch((err) => {
 			console.warn("[skein] rename room refused:", err);
 		});
@@ -328,7 +334,11 @@ export function useHarnessActions(
 	};
 
 	// #189: clicking + harness again toggles the picker closed.
-	const addHarness = (room: RoomKey) => setShowPicker((cur) => (cur === room ? null : room));
+	// #989: a stub room of a host that is not connected has no daemon to add to.
+	const addHarness = (room: RoomKey) => {
+		if (isOfflineRoomKey(room, hostPresenceOfRef.current)) return;
+		setShowPicker((cur) => (cur === room ? null : room));
+	};
 
 	return {
 		startRenameRoom,

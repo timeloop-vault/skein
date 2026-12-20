@@ -2,6 +2,7 @@
 // model. Shared by the in-app view and the pop-out broadcast (#493).
 
 import { useMemo } from "react";
+import type { RoomKey } from "../daemonKeys.ts";
 import type { StripSegment } from "../roomGroups.ts";
 import type { Room } from "../types.ts";
 import { buildControlCenter, type CCSection } from "./model.ts";
@@ -11,8 +12,9 @@ export function useControlCenterSections(
 	rooms: Room[],
 	segments: StripSegment[],
 	visible: boolean,
+	offline: ReadonlySet<RoomKey>,
 ): { sections: CCSection[]; now: number } {
-	const snaps = useControlCenterData(rooms, visible);
+	const snaps = useControlCenterData(rooms, visible, offline);
 	const sections = useMemo(
 		() => (visible ? buildControlCenter(segments, snaps) : []),
 		[visible, segments, snaps],

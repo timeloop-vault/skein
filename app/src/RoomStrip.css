@@ -191,6 +191,14 @@
 .sk-light .sk-tab-placeholder:hover {
 	background: rgba(0, 0, 0, 0.02);
 }
+/* #989: a room of a remote host that is not connected. Same weight as a
+   placeholder, but still a real, selectable tab. */
+.sk-tab-host-dimmed {
+	opacity: 0.55;
+}
+.sk-tab-host-dimmed:hover {
+	opacity: 0.85;
+}
 .tab-status-placeholder {
 	width: var(--dot, 8px);
 	height: var(--dot, 8px);

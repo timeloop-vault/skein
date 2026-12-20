@@ -45,7 +45,9 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 		loadedRef,
 	} = d;
 	// #758 batch 5: rooms state = the load + the daemon's change events.
-	const { beginHydrate, finishHydrate, flushRoomsSave } = useRoomsProjection({ setRooms });
+	const { beginHydrate, finishHydrate, flushRoomsSave, projection } = useRoomsProjection({
+		setRooms,
+	});
 	const hydrateRooms = useCallback(() => {
 		// The local id first, then begin, then the load: events are queued only
 		// from `begin` on, and the snapshot is taken after it, so it covers
@@ -146,5 +148,5 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 	// Rooms are not sent to the daemon from here any more: every write is a
 	// room command (#758) and the state follows rooms-changed, see
 	// roomsProjection.ts.
-	return { hydrateRooms, flushRoomsSave };
+	return { hydrateRooms, flushRoomsSave, projection };
 }

@@ -4,6 +4,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useState } from "react";
+import { quietWhenDaemonGone } from "./daemonGone.ts";
 import { type RoomKey, splitRoomKey } from "./daemonKeys.ts";
 import { retryDelay } from "./designPreview.ts";
 import { pageGenArg } from "./pageBoot.ts";
@@ -90,7 +91,7 @@ export const useDesignPreview = (room: RoomKey) => {
 		)
 			.then((id) => {
 				if (cancelled) {
-					void invoke("git_watch_stop", { daemon, id });
+					void quietWhenDaemonGone(invoke("git_watch_stop", { daemon, id }), "git_watch_stop");
 					return;
 				}
 				watchId = id;
@@ -100,7 +101,11 @@ export const useDesignPreview = (room: RoomKey) => {
 			});
 		return () => {
 			cancelled = true;
-			if (watchId !== null) void invoke("git_watch_stop", { daemon, id: watchId });
+			if (watchId !== null)
+				void quietWhenDaemonGone(
+					invoke("git_watch_stop", { daemon, id: watchId }),
+					"git_watch_stop",
+				);
 		};
 	}, [daemon, roomId, attempt, refreshEntries]);
 

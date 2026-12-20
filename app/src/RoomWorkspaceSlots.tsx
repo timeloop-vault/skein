@@ -4,6 +4,9 @@ import type { DesignDevice } from "./designDevice.ts";
 import { type DockedDesign, dockedDesignHarnesses } from "./designDock.ts";
 import { HarnessColumn } from "./HarnessColumn.tsx";
 import type { GateResult } from "./harnessInputGate.ts";
+import { HostCardView } from "./hosts/HostCardView.tsx";
+import { useHostUi } from "./hosts/HostUiContext.tsx";
+import { hostCardOf, roomSlots } from "./hosts/hostDimming.ts";
 import { MissingFolderCard } from "./MissingFolderCard.tsx";
 import type { DefaultAgents, VersionNoticeModes } from "./prefs.ts";
 import { RepoMismatchCard } from "./RepoMismatchCard.tsx";
@@ -139,6 +142,20 @@ export const LeftSlot = memo((p: LeftSlotProps) => {
 		[h, key, daemon],
 	);
 
+	const hostUi = useHostUi();
+	const hostCard = hostCardOf(room, hostUi.presenceOf);
+	if (roomSlots(hostCard).left === "hostCard" && hostCard !== null) {
+		// #989: a stub room of a host that is not connected has no folder to
+		// judge, so this comes before the folder and repo cards.
+		return (
+			<HostCardView
+				card={hostCard}
+				hostName={hostUi.hostName(daemon)}
+				daemonId={daemon}
+				onOpenHosts={hostUi.openHosts}
+			/>
+		);
+	}
 	if (p.missing) {
 		// #164: no HarnessColumn mounts here, so no LiveTerminal
 		// spawns anywhere — a missing folder never silently runs
@@ -239,6 +256,12 @@ export const RightSlot = memo((p: RightSlotProps) => {
 			h.showInDesign(key, pick, entry, threadId),
 		[h, key],
 	);
+	const hostUi = useHostUi();
+	// #989: nothing of Live Context or Review mounts for a room whose host
+	// is not connected, so no scope, sign-off, backfill or git watcher runs.
+	if (roomSlots(hostCardOf(r, hostUi.presenceOf)).right === "empty") {
+		return <div className="sk-right-host-note">Host not connected</div>;
+	}
 	if (!r.cwd) return null;
 	return (
 		<RightPane

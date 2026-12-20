@@ -6,6 +6,7 @@
 
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { claudeVersionStore } from "./claudeVersionStore.ts";
+import { isDaemonGoneError } from "./daemonGone.ts";
 import { type HarnessKey, splitHarnessKey } from "./daemonKeys.ts";
 import { logToRust } from "./frontendLog.ts";
 import { guardChannelHandler } from "./harnessEventsShared.ts";
@@ -166,6 +167,7 @@ export function attachClaudeEvents(
 	return () => {
 		closed = true;
 		void invoke("claude_events_detach", { daemon, harnessId }).catch((err: unknown) => {
+			if (isDaemonGoneError(err)) return;
 			const msg = err instanceof Error ? err.message : String(err);
 			console.warn(`[skein] claude_events_detach failed for ${harnessId}:`, msg);
 			logToRust(
