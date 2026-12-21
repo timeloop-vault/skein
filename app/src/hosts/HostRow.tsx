@@ -117,18 +117,29 @@ export const HostRow = ({
 	return (
 		<SettingsCard heading={heading}>
 			<SettingsRow
-				label="Enabled"
-				help={status.detail}
+				label="Connect to this host"
+				help="When off, its rooms are hidden and Skein does not connect."
 				htmlFor={switchId}
 				control={
-					<div className="sk-hosts-actions">
+					<SettingsSwitch
+						id={switchId}
+						checked={host.enabled}
+						disabled={busy}
+						onChange={(on) => void run(() => onSetEnabled(host.daemonId, on))}
+					/>
+				}
+			/>
+			<SettingsRow
+				label="Connection"
+				help={status.detail}
+				labelId={`host-connection-${host.daemonId}`}
+				control={
+					<div
+						className="sk-hosts-actions"
+						role="group"
+						aria-labelledby={`host-connection-${host.daemonId}`}
+					>
 						{buttons}
-						<SettingsSwitch
-							id={switchId}
-							checked={host.enabled}
-							disabled={busy}
-							onChange={(on) => void run(() => onSetEnabled(host.daemonId, on))}
-						/>
 					</div>
 				}
 			/>
