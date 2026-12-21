@@ -10,8 +10,9 @@
 // platform it is, so nothing here guesses from the path.
 
 import { invoke } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useState } from "react";
-import "./Settings.css";
+import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { SettingsCard, SettingsRow } from "./settings/SettingsRows.tsx";
+import "./CliShimPanel.css";
 
 /** Mirror of `cli_shim::CliShimStatus`. */
 interface CliShimStatus {
@@ -50,99 +51,120 @@ export const CliShimPanel = () => {
 		}
 	}, []);
 
-	if (!status) return error ? <div className="sk-update-msg err">{error}</div> : null;
+	if (!status) {
+		return error ? (
+			<SettingsCard heading="The skein command">
+				<SettingsRow label="Could not read the command's status" help={error} control={null} />
+			</SettingsCard>
+		) : null;
+	}
 
-	const { dir } = status;
-	return (
+	const { dir, command } = status;
+	const installed = status.state === "installed";
+	const install = () => void run("cli_shim_install");
+
+	if (status.unsupported) {
+		return (
+			<SettingsCard heading="The skein command">
+				<SettingsRow label="Not available here" help={status.unsupported} control={null} />
+			</SettingsCard>
+		);
+	}
+
+	let label: ReactNode;
+	if (installed) {
+		label = (
+			<>
+				The <code>{command}</code> command is installed
+			</>
+		);
+	} else if (status.state === "foreign") {
+		label = (
+			<>
+				A file named <code>{command}</code> is already there
+			</>
+		);
+	} else {
+		label = (
+			<>
+				The <code>{command}</code> command is not installed
+			</>
+		);
+	}
+
+	const help = (
 		<>
-			<div className="sk-help">
-				<code>{status.command} .</code> in a terminal opens that folder in Skein: it focuses the
-				room already there, reopens an archived one, or starts New room with it. Plain{" "}
-				<code>{status.command}</code> just brings Skein forward.
-			</div>
-			{status.unsupported ? (
-				<div className="sk-help">{status.unsupported}</div>
-			) : (
-				<div className="sk-update">
-					<div className="sk-update-row">
-						<span>
-							{status.state === "installed" && (
-								<>
-									Installed at <code>{status.path}</code>
-								</>
-							)}
-							{status.state === "absent" && "Not installed."}
-							{status.state === "foreign" && (
-								<>
-									<code>{status.path}</code> exists but wasn't installed by Skein, so it's left
-									alone.
-								</>
-							)}
-						</span>
-						{status.state === "absent" && (
-							<button
-								type="button"
-								className="sk-btn"
-								disabled={busy}
-								onClick={() => void run("cli_shim_install")}
-							>
-								Install
-							</button>
-						)}
-						{status.state === "installed" && status.stale && (
-							<button
-								type="button"
-								className="sk-btn"
-								disabled={busy}
-								onClick={() => void run("cli_shim_install")}
-							>
-								Update
-							</button>
-						)}
-						{status.state === "installed" && (
-							<button
-								type="button"
-								className="sk-btn ghost"
-								disabled={busy}
-								onClick={() => void run("cli_shim_uninstall")}
-							>
-								Remove
-							</button>
-						)}
-					</div>
-					{status.state === "installed" && status.stale && (
-						<div className="sk-update-msg">
-							It points at a different copy of Skein than this one. Update rewrites it.
-						</div>
-					)}
-					{status.state === "installed" && status.onPath === false && !status.windows && (
-						<div className="sk-update-msg err">
-							<code>{dir}</code> isn't on your shell's PATH, so the command won't be found. Add{" "}
-							<code>export PATH="$HOME/.local/bin:$PATH"</code> to your shell profile.
-						</div>
-					)}
-					{status.state === "installed" && status.onPath === false && status.windows && (
-						<div className="sk-update-msg err">
-							<code>{dir}</code> isn't on your user PATH, so the command won't be found.{" "}
-							<button
-								type="button"
-								className="sk-btn"
-								disabled={busy}
-								onClick={() => void run("cli_shim_install")}
-							>
-								Add to PATH
-							</button>
-						</div>
-					)}
-					{status.state === "installed" && status.onPath === true && status.windows && (
-						<div className="sk-update-msg">
-							Terminals opened before the install keep their old PATH, so open a new terminal window
-							to use <code>{status.command}</code>.
-						</div>
-					)}
-				</div>
+			Running <code>{command} .</code> in a folder opens it as a room, or focuses the room that
+			already owns it.
+			{installed && (
+				<span className="cli-note">
+					Installed at <code>{status.path}</code>
+				</span>
 			)}
-			{error && <div className="sk-update-msg err">{error}</div>}
+			{status.state === "foreign" && (
+				<span className="cli-note">
+					<code>{status.path}</code> exists but wasn't installed by Skein, so it's left alone.
+				</span>
+			)}
+			{installed && status.stale && (
+				<span className="cli-note">
+					It points at a different copy of Skein than this one. Update rewrites it.
+				</span>
+			)}
+			{installed && status.onPath === false && !status.windows && (
+				<span className="cli-note err">
+					<code>{dir}</code> isn't on your shell's PATH, so the command won't be found. Add{" "}
+					<code>export PATH="$HOME/.local/bin:$PATH"</code> to your shell profile.
+				</span>
+			)}
+			{installed && status.onPath === false && status.windows && (
+				<span className="cli-note err">
+					<code>{dir}</code> isn't on your user PATH, so the command won't be found.
+				</span>
+			)}
+			{installed && status.onPath === true && status.windows && (
+				<span className="cli-note">
+					Terminals opened before the install keep their old PATH, so open a new terminal window to
+					use <code>{command}</code>.
+				</span>
+			)}
+			{error && <span className="cli-note err">{error}</span>}
 		</>
+	);
+
+	const control = (
+		<>
+			{status.state === "absent" && (
+				<button type="button" className="sk-btn" disabled={busy} onClick={install}>
+					Install
+				</button>
+			)}
+			{installed && status.stale && (
+				<button type="button" className="sk-btn" disabled={busy} onClick={install}>
+					Update
+				</button>
+			)}
+			{installed && status.onPath === false && status.windows && (
+				<button type="button" className="sk-btn" disabled={busy} onClick={install}>
+					Add to PATH
+				</button>
+			)}
+			{installed && (
+				<button
+					type="button"
+					className="sk-btn ghost"
+					disabled={busy}
+					onClick={() => void run("cli_shim_uninstall")}
+				>
+					Remove
+				</button>
+			)}
+		</>
+	);
+
+	return (
+		<SettingsCard heading="The skein command">
+			<SettingsRow label={label} help={help} control={control} />
+		</SettingsCard>
 	);
 };

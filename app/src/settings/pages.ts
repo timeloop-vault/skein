@@ -38,7 +38,7 @@ export const SETTINGS_PAGES: readonly SettingsPageDef[] = [
 	{ id: "notifications", label: "Notifications", group: "app" },
 	{ id: "keyboard", label: "Keyboard", group: "app" },
 	{ id: "rooms", label: "Rooms", group: "app" },
-	{ id: "nudges", label: "Nudges", group: "app" },
+	{ id: "nudges", label: "Prompt library", group: "app" },
 	{ id: "commandLine", label: "Command line", group: "app" },
 	{ id: "hosts", label: "Hosts", group: "app" },
 	{ id: "about", label: "About", group: "app" },

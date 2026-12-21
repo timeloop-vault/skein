@@ -14,7 +14,8 @@ import {
 	useCustomNudges,
 } from "./customNudgeStore.ts";
 import type { CustomNudge } from "./customNudges.ts";
-import "./Settings.css";
+import { SettingsCard, SettingsRow } from "./settings/SettingsRows.tsx";
+import "./PromptLibrary.css";
 import "./CustomNudgesSection.css";
 
 /// A draft over one committed field. Same ref pattern and reasoning as
@@ -78,50 +79,57 @@ const CustomNudgeRow = ({
 	}, [autoFocus]);
 
 	return (
-		<div className="sk-nudge">
-			<div className="sk-nudge-head">
+		<SettingsRow
+			wide
+			label={
 				<input
 					ref={nameRef}
 					className="sk-input sk-custom-nudge-name"
 					type="text"
 					spellCheck={false}
 					placeholder="Name"
-					aria-label="Nudge name"
+					aria-label="Prompt name"
 					value={name.value}
 					onChange={(e) => name.onChange(e.target.value)}
 					onBlur={name.commit}
 				/>
-				<button
-					type="button"
-					className="sk-btn ghost"
-					disabled={first}
-					onClick={() => moveCustomNudge(id, -1)}
-				>
-					Move up
-				</button>
-				<button
-					type="button"
-					className="sk-btn ghost"
-					disabled={last}
-					onClick={() => moveCustomNudge(id, 1)}
-				>
-					Move down
-				</button>
-				<button type="button" className="sk-btn ghost" onClick={() => removeCustomNudge(id)}>
-					Delete
-				</button>
-			</div>
-			<textarea
-				className="sk-textarea sk-nudge-body"
-				spellCheck={false}
-				rows={4}
-				placeholder="Text to paste into the harness"
-				aria-label="Nudge body"
-				value={body.value}
-				onChange={(e) => body.onChange(e.target.value)}
-				onBlur={body.commit}
-			/>
-		</div>
+			}
+			control={
+				<div className="pl-editor">
+					<textarea
+						className="sk-textarea"
+						spellCheck={false}
+						rows={4}
+						placeholder="Text to paste into the harness"
+						aria-label="Prompt body"
+						value={body.value}
+						onChange={(e) => body.onChange(e.target.value)}
+						onBlur={body.commit}
+					/>
+					<div className="pl-actions">
+						<button
+							type="button"
+							className="sk-btn ghost"
+							disabled={first}
+							onClick={() => moveCustomNudge(id, -1)}
+						>
+							Move up
+						</button>
+						<button
+							type="button"
+							className="sk-btn ghost"
+							disabled={last}
+							onClick={() => moveCustomNudge(id, 1)}
+						>
+							Move down
+						</button>
+						<button type="button" className="sk-btn ghost" onClick={() => removeCustomNudge(id)}>
+							Delete
+						</button>
+					</div>
+				</div>
+			}
+		/>
 	);
 };
 
@@ -130,25 +138,29 @@ export const CustomNudgesSection = () => {
 	const [focusId, setFocusId] = useState<string | undefined>(undefined);
 	return (
 		<>
-			<div className="sk-help">
-				Custom nudges appear in a harness's Actions menu, after the built-ins. One with an empty
-				name or body is not shown there.
-			</div>
-			{nudges.length === 0 && <div className="sk-help">No custom nudges yet.</div>}
-			{nudges.map((nudge, i) => (
-				<CustomNudgeRow
-					key={nudge.id}
-					nudge={nudge}
-					first={i === 0}
-					last={i === nudges.length - 1}
-					autoFocus={nudge.id === focusId}
-				/>
-			))}
-			<div>
-				<button type="button" className="sk-btn ghost" onClick={() => setFocusId(addCustomNudge())}>
-					Add nudge
-				</button>
-			</div>
+			<SettingsCard heading="Custom">
+				<p className="pl-note">
+					Custom prompts appear in a harness's Actions menu, after the built-ins. One with an empty
+					name or body is not shown there.
+				</p>
+				{nudges.length === 0 && <p className="pl-note">No custom prompts yet.</p>}
+				{nudges.map((nudge, i) => (
+					<CustomNudgeRow
+						key={nudge.id}
+						nudge={nudge}
+						first={i === 0}
+						last={i === nudges.length - 1}
+						autoFocus={nudge.id === focusId}
+					/>
+				))}
+			</SettingsCard>
+			<button
+				type="button"
+				className="sk-btn ghost pl-add"
+				onClick={() => setFocusId(addCustomNudge())}
+			>
+				Add prompt
+			</button>
 		</>
 	);
 };

@@ -1,8 +1,12 @@
 import { NudgesPanel } from "../../NudgesPanel.tsx";
+import { SettingsPageHeader } from "../SettingsRows.tsx";
 
 export const NudgesPage = () => (
-	<div className="sk-field">
-		<label>Nudges</label>
+	<>
+		<SettingsPageHeader
+			title="Prompt library"
+			description="Prompts you can send to a harness from the palette and the review header."
+		/>
 		<NudgesPanel />
-	</div>
+	</>
 );

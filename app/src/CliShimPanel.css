@@ -1,0 +1,7 @@
+.cli-note {
+	display: block;
+	margin-top: 4px;
+}
+.cli-note.err {
+	color: var(--err);
+}

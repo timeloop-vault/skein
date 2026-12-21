@@ -2,8 +2,8 @@ import { SettingsHosts } from "../../hosts/SettingsHosts.tsx";
 import type { useHosts } from "../../hosts/useHosts.ts";
 import { DaemonSettings } from "../../SettingsDaemon.tsx";
 import type { SettingsDialogProps } from "../dialogProps.ts";
+import { SettingsPageHeader } from "../SettingsRows.tsx";
 
-// Background daemon sits here until slice 3 moves it.
 export const HostsPage = ({
 	api,
 	stopDaemonOnQuit,
@@ -12,6 +12,10 @@ export const HostsPage = ({
 	api: ReturnType<typeof useHosts>;
 }) => (
 	<>
+		<SettingsPageHeader
+			title="Hosts"
+			description="Computers whose daemons Skein can connect to. A host's token is kept in the OS keychain, never in a file."
+		/>
 		<SettingsHosts api={api} />
 		<DaemonSettings stopOnQuit={stopDaemonOnQuit} onChange={onStopDaemonOnQuit} />
 	</>

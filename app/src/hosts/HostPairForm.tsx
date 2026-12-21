@@ -1,10 +1,16 @@
-// The "Add host" / "Pair again" form (#987).
+// The "Add host" / "Pair again" form (#987, #1038): the pairing steps as a
+// numbered list, then the shared Settings rows for what the user types in.
 
-import { useState } from "react";
+import { writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { useEffect, useId, useRef, useState } from "react";
+import { SettingsCard, SettingsRow } from "../settings/SettingsRows.tsx";
+import "../settings/SettingsControls.css";
 import { hostErrorText } from "./hostErrorText.ts";
 import { canSubmitPair, keepsPairingString, validatePort } from "./hostsModel.ts";
+import { pairCommand } from "./pairCommand.ts";
 import type { HostView, PairArgs } from "./types.ts";
 import { isHostError } from "./types.ts";
+import "./HostPairForm.css";
 
 export interface PairPrefill {
 	address: string;
@@ -27,9 +33,27 @@ export const HostPairForm = ({
 	const [deviceName, setDeviceName] = useState(prefill?.deviceName ?? "");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const [copied, setCopied] = useState(false);
+	const copiedTimer = useRef<number | undefined>(undefined);
+	const ids = { name: useId(), address: useId(), port: useId(), code: useId() };
+
+	useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
 
 	const form = { address, port, pairingString, deviceName };
 	const parsed = validatePort(port);
+	const command = pairCommand(deviceName);
+	const named = deviceName.trim() !== "";
+
+	const copy = (): void => {
+		void writeText(command)
+			.then(() => {
+				setCopied(true);
+				window.clearTimeout(copiedTimer.current);
+				copiedTimer.current = window.setTimeout(() => setCopied(false), 1500);
+			})
+			.catch(() => {});
+	};
+
 	const submit = async (): Promise<void> => {
 		if (busy || !canSubmitPair(form) || !("port" in parsed)) return;
 		setBusy(true);
@@ -54,74 +78,120 @@ export const HostPairForm = ({
 
 	return (
 		<form
-			className="sk-hosts-form"
 			onSubmit={(e) => {
 				e.preventDefault();
 				void submit();
 			}}
 		>
-			<div className="sk-hosts-row">
-				<input
-					className="sk-input sk-hosts-address"
-					placeholder="Address (host name or IP)"
-					aria-label="Address"
-					value={address}
-					disabled={busy}
-					onChange={(e) => setAddress(e.target.value)}
-					autoComplete="off"
-					spellCheck={false}
+			<SettingsCard heading="Add a host">
+				<ol className="sk-pair-steps">
+					<li>Log in to the host, for example over ssh.</li>
+					<li>
+						Name this device, then run this there:
+						<div className="sk-pair-name">
+							<label className="sk-pair-name-label" htmlFor={ids.name}>
+								Device name
+							</label>
+							<input
+								id={ids.name}
+								className="set-text-input"
+								placeholder="Name for this device"
+								value={deviceName}
+								disabled={busy}
+								onChange={(e) => setDeviceName(e.target.value)}
+								autoComplete="off"
+								spellCheck={false}
+							/>
+						</div>
+						<div className="sk-pair-command">
+							<code>{command}</code>
+							<button
+								type="button"
+								className="sk-btn"
+								disabled={!named}
+								onClick={copy}
+								aria-label="Copy the command"
+							>
+								{copied ? "Copied" : "Copy"}
+							</button>
+						</div>
+						<div className="sk-pair-help">
+							If skeind is not found, run <code>~/.local/share/skeind/skeind</code> instead.
+						</div>
+					</li>
+					<li>
+						Paste the string it prints (it starts with <code>skeinpair1.</code>) below, with the
+						host's address and port.
+					</li>
+				</ol>
+				<SettingsRow
+					label="Address"
+					htmlFor={ids.address}
+					wide
+					control={
+						<input
+							id={ids.address}
+							className="set-text-input"
+							placeholder="host name or IP"
+							value={address}
+							disabled={busy}
+							onChange={(e) => setAddress(e.target.value)}
+							autoComplete="off"
+							spellCheck={false}
+						/>
+					}
 				/>
-				<input
-					className="sk-input sk-hosts-port"
-					placeholder="Port"
-					aria-label="Port"
-					inputMode="numeric"
-					value={port}
-					disabled={busy}
-					onChange={(e) => setPort(e.target.value)}
-					autoComplete="off"
-					spellCheck={false}
+				<SettingsRow
+					label="Port"
+					htmlFor={ids.port}
+					wide
+					control={
+						<input
+							id={ids.port}
+							className="set-text-input"
+							inputMode="numeric"
+							value={port}
+							disabled={busy}
+							onChange={(e) => setPort(e.target.value)}
+							autoComplete="off"
+							spellCheck={false}
+						/>
+					}
 				/>
-			</div>
-			<input
-				className="sk-input"
-				placeholder="Pairing string (skeinpair1.…)"
-				aria-label="Pairing string"
-				value={pairingString}
-				disabled={busy}
-				onChange={(e) => setPairingString(e.target.value)}
-				autoComplete="off"
-				autoCorrect="off"
-				autoCapitalize="off"
-				spellCheck={false}
-			/>
-			<div className="sk-help">
-				On the host, run <code>skeind pair</code> and paste what it prints. The code works once and
-				expires after a few minutes.
-			</div>
-			<input
-				className="sk-input"
-				placeholder="Name for this device"
-				aria-label="Device name"
-				value={deviceName}
-				disabled={busy}
-				onChange={(e) => setDeviceName(e.target.value)}
-				autoComplete="off"
-				spellCheck={false}
-			/>
-			{error !== null && (
-				<div className="sk-hosts-error" role="alert">
-					{error}
+				<SettingsRow
+					label="Pairing string"
+					help="The code works once and expires after five minutes."
+					htmlFor={ids.code}
+					wide
+					control={
+						<input
+							id={ids.code}
+							className="set-text-input sk-pair-mono"
+							placeholder="skeinpair1.…"
+							value={pairingString}
+							disabled={busy}
+							onChange={(e) => setPairingString(e.target.value)}
+							autoComplete="off"
+							autoCorrect="off"
+							autoCapitalize="off"
+							spellCheck={false}
+						/>
+					}
+				/>
+				{error !== null && (
+					<div className="sk-pair-error" role="alert">
+						{error}
+					</div>
+				)}
+				<div className="sk-pair-actions">
+					<button type="submit" className="sk-btn primary" disabled={busy || !canSubmitPair(form)}>
+						{busy ? "Pairing…" : "Pair"}
+					</button>
+					<button type="button" className="sk-btn ghost" disabled={busy} onClick={onCancel}>
+						Cancel
+					</button>
 				</div>
-			)}
-			<div className="sk-hosts-actions">
-				<button type="submit" className="sk-btn primary" disabled={busy || !canSubmitPair(form)}>
-					{busy ? "Pairing…" : "Pair"}
-				</button>
-				<button type="button" className="sk-btn ghost" disabled={busy} onClick={onCancel}>
-					Cancel
-				</button>
-			</div>
+			</SettingsCard>
 		</form>
 	);
 };

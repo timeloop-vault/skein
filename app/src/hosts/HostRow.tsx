@@ -1,6 +1,8 @@
-// One host in Settings > Hosts (#987).
+// One host in Settings > Hosts (#987): a Settings card, heading = name + status pill.
 
 import { useState } from "react";
+import { SettingsCard, SettingsRow } from "../settings/SettingsRows.tsx";
+import { SettingsSwitch } from "../settings/SettingsSwitch.tsx";
 import { showDevices } from "./devicesModel.ts";
 import { HostDevices } from "./HostDevices.tsx";
 import { hostErrorText } from "./hostErrorText.ts";
@@ -23,7 +25,12 @@ export const HostRow = ({
 	const [confirming, setConfirming] = useState(false);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const [devicesOpen, setDevicesOpen] = useState(false);
 	const status = hostStatus(host);
+	const devices = showDevices(host);
+	// Collapse when devices stop being shown, so the list does not reopen by itself.
+	if (!devices && devicesOpen) setDevicesOpen(false);
+	const switchId = `host-enabled-${host.daemonId}`;
 
 	const run = async (f: () => Promise<void>): Promise<void> => {
 		if (busy) return;
@@ -39,76 +46,98 @@ export const HostRow = ({
 		}
 	};
 
-	return (
-		<div className="sk-host">
-			<div className="sk-host-main">
+	const heading = (
+		<span className="sk-host-heading">
+			<span className="sk-host-name">{host.name}</span>
+			<span className="sk-host-addr">
+				{host.address}:{host.port}
+			</span>
+			<span className="sk-host-pill">
 				<span className={`sk-host-dot ${status.tone}`} aria-hidden="true" />
-				<div className="sk-host-id">
-					<span className="sk-host-name">{host.name}</span>
-					<span className="sk-host-addr">
-						{host.address}:{host.port}
-					</span>
-				</div>
-				<span className="sk-host-status">{status.label}</span>
-				<label className="sk-host-enable">
-					<input
-						type="checkbox"
-						checked={host.enabled}
+				{status.label}
+			</span>
+		</span>
+	);
+
+	const buttons = (
+		<>
+			{devices && (
+				<button
+					type="button"
+					className="sk-btn ghost"
+					aria-expanded={devicesOpen}
+					onClick={() => setDevicesOpen(!devicesOpen)}
+				>
+					Devices
+				</button>
+			)}
+			{status.action === "retry" && (
+				<button
+					type="button"
+					className="sk-btn"
+					disabled={busy}
+					onClick={() => void run(() => onRetry(host.daemonId))}
+				>
+					Retry
+				</button>
+			)}
+			{status.action === "repair" && (
+				<button type="button" className="sk-btn" disabled={busy} onClick={() => onRepair(host)}>
+					Pair again
+				</button>
+			)}
+			{confirming ? (
+				<>
+					<span className="sk-help">Remove this host and its keychain token?</span>
+					<button
+						type="button"
+						className="sk-btn primary"
 						disabled={busy}
-						onChange={(e) => void run(() => onSetEnabled(host.daemonId, e.target.checked))}
-					/>
-					Enabled
-				</label>
-			</div>
-			{status.detail !== undefined && <div className="sk-help">{status.detail}</div>}
+						onClick={() => void run(() => onRemove(host.daemonId))}
+					>
+						Remove
+					</button>
+					<button type="button" className="sk-btn ghost" onClick={() => setConfirming(false)}>
+						Keep
+					</button>
+				</>
+			) : (
+				<button
+					type="button"
+					className="sk-btn ghost"
+					disabled={busy}
+					onClick={() => setConfirming(true)}
+				>
+					Remove
+				</button>
+			)}
+		</>
+	);
+
+	return (
+		<SettingsCard heading={heading}>
+			<SettingsRow
+				label="Enabled"
+				help={status.detail}
+				htmlFor={switchId}
+				control={
+					<div className="sk-hosts-actions">
+						{buttons}
+						<SettingsSwitch
+							id={switchId}
+							checked={host.enabled}
+							disabled={busy}
+							onChange={(on) => void run(() => onSetEnabled(host.daemonId, on))}
+						/>
+					</div>
+				}
+			/>
 			{error !== null && (
 				<div className="sk-hosts-error" role="alert">
 					{error}
 				</div>
 			)}
-			{showDevices(host) && <HostDevices daemonId={host.daemonId} />}
-			<div className="sk-hosts-actions">
-				{status.action === "retry" && (
-					<button
-						type="button"
-						className="sk-btn"
-						disabled={busy}
-						onClick={() => void run(() => onRetry(host.daemonId))}
-					>
-						Retry
-					</button>
-				)}
-				{status.action === "repair" && (
-					<button type="button" className="sk-btn" disabled={busy} onClick={() => onRepair(host)}>
-						Pair again
-					</button>
-				)}
-				{confirming ? (
-					<>
-						<span className="sk-help">Remove this host and its keychain token?</span>
-						<button
-							type="button"
-							className="sk-btn primary"
-							disabled={busy}
-							onClick={() => void run(() => onRemove(host.daemonId))}
-						>
-							Remove
-						</button>
-						<button type="button" className="sk-btn ghost" onClick={() => setConfirming(false)}>
-							Keep
-						</button>
-					</>
-				) : (
-					<button
-						type="button"
-						className="sk-btn ghost"
-						disabled={busy}
-						onClick={() => setConfirming(true)}
-					>
-						Remove
-					</button>
-				)}
-			</div>
-		</div>
+			{devices && devicesOpen && <HostDevices daemonId={host.daemonId} />}
+		</SettingsCard>
 	);
 };

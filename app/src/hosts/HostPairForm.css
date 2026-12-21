@@ -1,0 +1,72 @@
+/* The Add host form (#1038). Sizes from SettingsScale.css tokens. */
+
+.sk-pair-steps {
+	margin: 0 0 12px;
+	padding-left: 22px;
+	font-size: var(--set-fs-label);
+	line-height: 1.6;
+	color: var(--fg-0);
+}
+
+.sk-pair-steps > li {
+	margin-bottom: 8px;
+}
+
+.sk-pair-name {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin: 6px 0;
+}
+
+.sk-pair-name-label {
+	font-size: var(--set-fs-help);
+	color: var(--fg-2);
+}
+
+.sk-pair-command {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin: 6px 0;
+	padding: 6px 8px;
+	border: 1px solid var(--bd-1, currentColor);
+	border-radius: 6px;
+}
+
+.sk-pair-command code {
+	flex: 1;
+	min-width: 0;
+	font-family: var(--sk-mono);
+	font-size: var(--set-fs-mono);
+	overflow-wrap: anywhere;
+	user-select: all;
+}
+
+.sk-pair-help {
+	font-size: var(--set-fs-help);
+	line-height: 1.5;
+	color: var(--fg-2);
+}
+
+.sk-pair-help code {
+	font-family: var(--sk-mono);
+	font-size: var(--set-fs-mono);
+}
+
+.sk-pair-mono {
+	font-family: var(--sk-mono);
+}
+
+.sk-pair-error {
+	margin: 8px 0;
+	font-size: var(--set-fs-help);
+	color: var(--err);
+}
+
+.sk-pair-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: 8px;
+}
