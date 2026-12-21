@@ -237,6 +237,14 @@ A LaunchAgent runs inside the user's login session, so for a headless start
 the Mac must log that user in at boot (automatic login). A LaunchDaemon
 variant is not provided.
 
+Known limit: macOS Local Network privacy blocks harnesses that skeind
+starts from reaching servers on the local network (LAN addresses). Every
+harness is a child of skeind, and as a launchd agent it gets no permission
+prompt, so the traffic is denied silently. Point such a service at an
+address that is not on the local network, for example the Tailscale address.
+Loopback is not affected. See the note in section 9 and
+[#1048](https://github.com/timeloop-vault/skein/issues/1048).
+
 ## 9. Check that it works
 
 - [ ] `~/.local/state/skeind/logs/skeind.log.*` contains
@@ -255,6 +263,36 @@ Caution: `launchctl print gui/$(id -u)/com.timeloop-vault.skeind`,
 `/proc/<pid>/environ` and the log's `captured login environment` line show
 environment variable names (`launchctl print` also shows values). These can
 include secrets such as API keys. Filter them, or do not paste them.
+
+Troubleshooting: a harness on a macOS host cannot reach a server on the
+LAN. For example, an MCP server at a LAN address fails at once with
+`ECONNREFUSED` (about 15 ms in the case reported in #1048), while the same
+request from an ssh login shell on the Mac works. macOS Local Network
+privacy attributes the harness's traffic to skeind, which is ad-hoc signed
+with an identifier (`skeind-<hash>`) that changes with each build. A launchd
+agent is never asked, and even a grant made by hand would name that build's
+identifier and would likely stop applying after `skeind update`.
+
+To confirm, run this on the Mac in a second terminal:
+
+```sh
+log stream --info --predicate \
+  'process == "UserEventAgent" AND eventMessage CONTAINS "LocalNetwork"'
+```
+
+While the log stream runs, run this in a shell harness in a room on the
+host, then again from an ssh login shell:
+
+```sh
+curl -v http://<lan-host>:<port>/
+```
+
+It is refused at once in the harness, with the log line
+`LocalNetwork: found bundle id skeind-<hash> by PID` at the same second,
+and connects over ssh. Workaround: use an address
+that is not on the local network, such as the service host's Tailscale
+address (`100.x.y.z`). Loopback is not affected. See
+[#1048](https://github.com/timeloop-vault/skein/issues/1048).
 
 ## 10. Updating
 
