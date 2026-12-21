@@ -1140,7 +1140,8 @@ will tell you:
     │   ├── explainers/              # Single-file HTML explainers (inline CSS and SVG, light and dark,
     │   │                            #   no network): skeind-remote-mode.html (remote mode as built),
     │   │                            #   hosts-pairing.html (pairing and connecting as built, #987),
-    │   │                            #   daemon-owned-terminal.html. The doc they render stays authoritative
+    │   │                            #   daemon-owned-terminal.html, settings-redesign.html (the Settings
+    │   │                            #   redesign mockup, epic #1035). The doc they render stays authoritative
     │   ├── structured-harness-recon.md # Recon (#935): ACP as a structured harness front-end per kind,
     │   │                            #   and A2A as an opt-in gateway on skeind. Research; #937 built the claude part (see docs/structured-mode.md)
     │   ├── structured-mode.md       # Structured mode for claude (#937): prerequisites, switching, how it
