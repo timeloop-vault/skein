@@ -40,7 +40,7 @@ const Stepper = ({
 		>
 			−
 		</button>
-		<span className="set-stepper-value">{value} pt</span>
+		<span className="set-stepper-value">{value}</span>
 		<button
 			className="set-stepper-btn"
 			type="button"

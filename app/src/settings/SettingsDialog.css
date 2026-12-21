@@ -8,39 +8,56 @@
 	height: min(90vh, max(640px, min(85vh, 960px)));
 	max-width: 92vw;
 	max-height: 90vh;
+	background: var(--bg-2);
+}
+
+/* Themed scrollbars for the dialog and every scroller inside it.
+   scrollbar-width is not inherited, hence the descendant selector. */
+.sk-settings-dialog,
+.sk-settings-dialog * {
+	scrollbar-width: thin;
+	scrollbar-color: var(--bg-3) transparent;
 }
 
 .sk-settings-head {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
-	padding: 12px 16px 12px 20px;
+	box-sizing: border-box;
+	min-height: calc(var(--cfs) * 3.6667);
+	padding: 0 16px;
 	border-bottom: 1px solid var(--line);
 	flex: none;
 }
 
 .sk-settings-head h2 {
 	margin: 0;
-	font-size: calc(var(--cfs) * 1.1667);
-	font-weight: 500;
+	font-size: var(--set-fs-section);
+	font-weight: 600;
+	line-height: 1.4;
 	color: var(--fg-0);
-	letter-spacing: -0.01em;
 }
 
 .sk-settings-close {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: calc(var(--cfs) * 2.1667);
+	height: calc(var(--cfs) * 2.1667);
+	padding: 0;
 	background: transparent;
-	border: 0;
-	color: var(--fg-2);
-	font-size: calc(var(--cfs) * 1.5);
-	line-height: 1;
-	padding: 2px 8px;
+	border: 1px solid var(--line-strong);
 	border-radius: 6px;
+	color: var(--fg-1);
+	font: inherit;
+	font-size: var(--set-fs-label);
+	line-height: 1;
 	cursor: pointer;
 }
 
 .sk-settings-close:hover {
 	color: var(--fg-0);
-	background: var(--bg-2, transparent);
+	background: var(--bg-3);
 }
 
 .sk-settings-main {
@@ -50,29 +67,36 @@
 }
 
 .sk-settings-nav {
-	width: 220px;
+	width: 210px;
 	flex: none;
 	overflow: auto;
 	min-height: 0;
-	padding: 12px 10px;
+	padding: 10px 0;
+	background: var(--bg-1);
 	border-right: 1px solid var(--line);
-	display: flex;
-	flex-direction: column;
-	gap: 14px;
+}
+
+/* The divider between the two groups. */
+.sk-settings-nav-group + .sk-settings-nav-group {
+	margin-top: 8px;
+	padding-top: 8px;
+	border-top: 1px solid var(--line);
 }
 
 .sk-settings-nav-heading {
-	padding: 0 8px 4px;
+	padding: 8px 16px 4px;
 	font-family: var(--sk-mono);
-	font-size: calc(var(--cfs) * 0.8125);
+	font-size: var(--set-fs-mono);
+	line-height: 1.4;
 	text-transform: uppercase;
-	letter-spacing: 0.06em;
+	letter-spacing: 0.08em;
 	color: var(--fg-2);
 }
 
 .sk-settings-nav-hint {
-	padding: 0 8px 6px;
-	font-size: calc(var(--cfs) * 0.75);
+	padding: 0 16px 4px;
+	font-size: var(--set-fs-help);
+	line-height: 1.5;
 	color: var(--fg-2);
 }
 
@@ -82,22 +106,29 @@
 	text-align: left;
 	background: transparent;
 	border: 0;
-	border-radius: 6px;
-	padding: 6px 8px;
-	font-size: calc(var(--cfs) * 0.9375);
+	border-left: 2px solid transparent;
+	border-radius: 0;
+	padding: 5px 16px;
+	font-family: inherit;
+	font-size: var(--set-fs-label);
+	line-height: 1.4;
 	color: var(--fg-1);
 	cursor: pointer;
 }
 
 .sk-settings-nav-item:hover {
 	color: var(--fg-0);
-	background: var(--bg-2, transparent);
+}
+
+.sk-settings-nav-item:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
 }
 
 .sk-settings-nav-item.active {
 	color: var(--fg-0);
-	background: var(--bg-2, transparent);
-	box-shadow: inset 2px 0 0 var(--accent, currentColor);
+	background: var(--bg-3);
+	border-left-color: var(--accent);
 }
 
 /* The unsaved-edits marker on the Environment entry. */
@@ -116,13 +147,18 @@
 	min-width: 0;
 	min-height: 0;
 	overflow: auto;
-	padding: 16px 20px;
+	padding: 24px;
 }
 
+/* Block layout: the cards' and the page header's own margins are the only
+   spacing, so local pages and the wrapped daemon pages space alike. */
 .sk-settings-page {
-	display: flex;
-	flex-direction: column;
-	gap: 14px;
+	display: block;
+}
+
+/* Page children that are neither header nor card carry no margin of their own. */
+.sk-settings-page > :where(:not(header, section)):not(:last-child) {
+	margin-bottom: 14px;
 }
 
 .sk-settings-page[hidden] {

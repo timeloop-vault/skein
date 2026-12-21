@@ -1,10 +1,24 @@
 /* The host selector at the head of the daemon group in the Settings section
    list (#987, #1036): tight, the select fills the column. */
-.sk-host-select {
+.sk-settings-dialog .sk-host-select {
 	gap: 4px;
-	margin: 0 0 6px;
+	margin: 4px 12px 2px;
 }
 
-.sk-host-select .sk-select {
+.sk-settings-dialog .sk-host-select label {
+	font-family: inherit;
+	font-size: var(--set-fs-help);
+	line-height: 1.5;
+	text-transform: none;
+	letter-spacing: normal;
+	color: var(--fg-2);
+}
+
+.sk-settings-dialog .sk-host-select .sk-select {
 	width: 100%;
+}
+
+.sk-settings-dialog .sk-host-select .sk-help {
+	font-size: var(--set-fs-help);
+	color: var(--fg-2);
 }

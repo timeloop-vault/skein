@@ -6,11 +6,14 @@ export const StringList = ({
 	items,
 	placeholder,
 	addLabel,
+	addName,
 	onChange,
 }: {
 	items: string[];
 	placeholder: string;
 	addLabel: string;
+	/** Accessible name, when the label alone is ambiguous. */
+	addName: string;
 	onChange: (next: string[]) => void;
 }) => {
 	const replace = (i: number, value: string) =>
@@ -66,7 +69,12 @@ export const StringList = ({
 					</button>
 				</div>
 			))}
-			<button type="button" className="sk-btn sk-list-add" onClick={() => onChange([...items, ""])}>
+			<button
+				type="button"
+				className="sk-btn sk-list-add"
+				aria-label={addName}
+				onClick={() => onChange([...items, ""])}
+			>
 				{addLabel}
 			</button>
 		</div>
@@ -114,9 +122,10 @@ export const EnvVarList = ({
 		<button
 			type="button"
 			className="sk-btn sk-list-add"
+			aria-label="Add environment variable"
 			onClick={() => onChange([...items, { key: "", value: "" }])}
 		>
-			Add variable
+			Add
 		</button>
 	</div>
 );

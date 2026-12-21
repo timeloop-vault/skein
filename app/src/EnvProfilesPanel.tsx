@@ -74,14 +74,7 @@ export const EnvProfilesPanel = ({ draft, setDraft, onRename, onDelete }: Props)
 			<SettingsRow
 				label="Active profile"
 				htmlFor="set-env-active-profile"
-				help={
-					<>
-						Named sets of variables layered on top of the variables below. Applies to harnesses
-						started after the change; restart a running one to pick it up. Loopback is always kept
-						in <code>NO_PROXY</code>. On macOS and Linux variable names are case-sensitive:{" "}
-						<code>HTTP_PROXY</code> and <code>http_proxy</code> are different variables.
-					</>
-				}
+				help="Applies to harnesses started after the change; restart a running one to pick it up."
 				control={
 					<select
 						id="set-env-active-profile"
@@ -149,9 +142,10 @@ export const EnvProfilesPanel = ({ draft, setDraft, onRename, onDelete }: Props)
 				<button
 					type="button"
 					className="sk-btn sk-list-add"
+					aria-label="Add profile"
 					onClick={() => setDraft(addProfile(draft))}
 				>
-					Add profile
+					Add
 				</button>
 			</div>
 		</>

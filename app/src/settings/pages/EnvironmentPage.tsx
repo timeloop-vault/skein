@@ -7,30 +7,32 @@ import { useTargetName } from "../useTargetName.ts";
 export const EnvironmentPage = ({ envBanner }: { envBanner?: React.ReactNode }) => {
 	const host = useTargetName();
 	return (
-		<DaemonPage>
-			{(v, reportEnvDirty) => (
-				<>
-					<SettingsPageHeader
-						title="Environment"
-						host={host}
-						description="What a harness's shell starts with."
-					/>
-					{envBanner}
-					<SpawnEnvPanel
-						settings={v.spawnSettings}
-						degraded={v.degraded}
-						settingsPath={v.settingsPath}
-						onSave={v.onSave}
-						onDirtyChange={reportEnvDirty}
-					>
-						<SettingsInjection
-							spawnSettings={v.spawnSettings}
+		<>
+			<SettingsPageHeader
+				title="Environment"
+				host={host}
+				description="What a harness's shell starts with."
+			/>
+			<DaemonPage>
+				{(v, reportEnvDirty) => (
+					<>
+						{envBanner}
+						<SpawnEnvPanel
+							settings={v.spawnSettings}
 							degraded={v.degraded}
+							settingsPath={v.settingsPath}
 							onSave={v.onSave}
-						/>
-					</SpawnEnvPanel>
-				</>
-			)}
-		</DaemonPage>
+							onDirtyChange={reportEnvDirty}
+						>
+							<SettingsInjection
+								spawnSettings={v.spawnSettings}
+								degraded={v.degraded}
+								onSave={v.onSave}
+							/>
+						</SpawnEnvPanel>
+					</>
+				)}
+			</DaemonPage>
+		</>
 	);
 };

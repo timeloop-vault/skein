@@ -4,7 +4,7 @@
 	border-collapse: collapse;
 }
 .set-shortcuts td {
-	padding: 7px 14px;
+	padding: 6px 14px;
 	border-top: 1px solid var(--line);
 }
 .set-shortcut-label {

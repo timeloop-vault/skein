@@ -1,4 +1,4 @@
-// One host in Settings > Hosts (#987): a Settings card, heading = name + status pill.
+// One host in Settings > Hosts (#987): a Settings card, heading = name, state at the right.
 
 import { useState } from "react";
 import { SettingsCard, SettingsRow } from "../settings/SettingsRows.tsx";
@@ -52,10 +52,13 @@ export const HostRow = ({
 			<span className="sk-host-addr">
 				{host.address}:{host.port}
 			</span>
-			<span className="sk-host-pill">
-				<span className={`sk-host-dot ${status.tone}`} aria-hidden="true" />
-				{status.label}
-			</span>
+		</span>
+	);
+
+	const state = (
+		<span className="sk-host-state">
+			<span className={`sk-host-dot ${status.tone}`} aria-hidden="true" />
+			{status.label}
 		</span>
 	);
 
@@ -64,7 +67,7 @@ export const HostRow = ({
 			{devices && (
 				<button
 					type="button"
-					className="sk-btn ghost"
+					className="sk-btn"
 					aria-expanded={devicesOpen}
 					onClick={() => setDevicesOpen(!devicesOpen)}
 				>
@@ -104,7 +107,7 @@ export const HostRow = ({
 			) : (
 				<button
 					type="button"
-					className="sk-btn ghost"
+					className="sk-btn"
 					disabled={busy}
 					onClick={() => setConfirming(true)}
 				>
@@ -115,7 +118,7 @@ export const HostRow = ({
 	);
 
 	return (
-		<SettingsCard heading={heading}>
+		<SettingsCard heading={heading} headingControl={state}>
 			<SettingsRow
 				label="Connect to this host"
 				help="When off, its rooms are hidden and Skein does not connect."

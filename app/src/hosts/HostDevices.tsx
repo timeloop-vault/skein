@@ -1,6 +1,7 @@
 // The devices list of one connected host, with revoke (#988, design D11).
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { SettingsRow } from "../settings/SettingsRows.tsx";
 import { devicesList, devicesRevoke } from "./api.ts";
 import {
 	deviceRowText,
@@ -71,72 +72,72 @@ export const HostDevices = ({ daemonId }: { daemonId: string }) => {
 	const now = Date.now();
 	return (
 		<div className="sk-host-devices">
-			<div className="sk-hosts-actions">
-				<button
-					type="button"
-					className="sk-btn ghost"
-					disabled={loading}
-					onClick={() => void load()}
-				>
+			<div className="sk-devices-bar">
+				<button type="button" className="sk-btn" disabled={loading} onClick={() => void load()}>
 					Refresh
 				</button>
 			</div>
-			{loading && devices === null && <div className="sk-help">Loading devices...</div>}
+			{loading && devices === null && (
+				<div className="sk-help sk-devices-loading">Loading devices...</div>
+			)}
 			{error !== null && (
 				<div className="sk-hosts-error" role="alert">
 					{error}
 				</div>
 			)}
-			{devices !== null && (
-				<ul className="sk-devices">
-					{sortDevices(devices).map((d) => {
-						const t = deviceRowText(d, now);
-						return (
-							<li key={d.id} className="sk-device">
-								<div className="sk-device-main">
+			{devices !== null &&
+				sortDevices(devices).map((d) => {
+					const t = deviceRowText(d, now);
+					return (
+						<SettingsRow
+							key={d.id}
+							label={
+								<>
 									<span className="sk-host-name">{t.name}</span>
 									{t.own && <span className="sk-device-own">this device</span>}
-									<span className="sk-help">
-										{[t.created, t.lastUsed, t.expiry, t.revoked, t.connections]
-											.filter((x) => x !== undefined)
-											.join(" · ")}
-									</span>
-								</div>
-								{t.canRevoke &&
-									(confirmId === d.id ? (
-										<div className="sk-hosts-actions">
-											<span className="sk-help">{revokeConfirmText(d)}</span>
-											<button
-												type="button"
-												className="sk-btn primary"
-												disabled={busy}
-												onClick={() => void revoke(d)}
-											>
-												Revoke
-											</button>
-											<button
-												type="button"
-												className="sk-btn ghost"
-												onClick={() => setConfirmId(null)}
-											>
-												Keep
-											</button>
-										</div>
-									) : (
+								</>
+							}
+							help={[t.created, t.lastUsed, t.expiry, t.revoked, t.connections]
+								.filter((x) => x !== undefined)
+								.join(" · ")}
+							control={
+								t.canRevoke &&
+								(confirmId === d.id ? (
+									<div className="sk-hosts-actions">
+										<span className="sk-help">{revokeConfirmText(d)}</span>
 										<button
 											type="button"
-											className="sk-btn ghost"
+											className="sk-btn primary"
 											disabled={busy}
-											onClick={() => setConfirmId(d.id)}
+											onClick={() => void revoke(d)}
+											aria-label={`Revoke ${t.name}`}
 										>
 											Revoke
 										</button>
-									))}
-							</li>
-						);
-					})}
-				</ul>
-			)}
+										<button
+											type="button"
+											className="sk-btn ghost"
+											onClick={() => setConfirmId(null)}
+											aria-label={`Keep ${t.name}`}
+										>
+											Keep
+										</button>
+									</div>
+								) : (
+									<button
+										type="button"
+										className="sk-btn"
+										disabled={busy}
+										onClick={() => setConfirmId(d.id)}
+										aria-label={`Revoke ${t.name}`}
+									>
+										Revoke
+									</button>
+								))
+							}
+						/>
+					);
+				})}
 		</div>
 	);
 };

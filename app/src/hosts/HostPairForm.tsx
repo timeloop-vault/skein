@@ -1,5 +1,5 @@
-// The "Add host" / "Pair again" form (#987, #1038): the pairing steps as a
-// numbered list, then the shared Settings rows for what the user types in.
+// The "Add host" / "Pair again" form (#987, #1038): one card of shared Settings
+// rows, with the numbered pairing steps between the fields.
 
 import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { useEffect, useId, useRef, useState } from "react";
@@ -78,60 +78,85 @@ export const HostPairForm = ({
 
 	return (
 		<form
+			className="sk-pair-form"
 			onSubmit={(e) => {
 				e.preventDefault();
 				void submit();
 			}}
 		>
 			<SettingsCard heading="Add a host">
-				<ol className="sk-pair-steps">
-					<li>Log in to the host, for example over ssh.</li>
-					<li>
-						Name this device, then run this there:
-						<div className="sk-pair-name">
-							<label className="sk-pair-name-label" htmlFor={ids.name}>
-								Device name
-							</label>
-							<input
-								id={ids.name}
-								className="set-text-input"
-								placeholder="Name for this device"
-								value={deviceName}
-								disabled={busy}
-								onChange={(e) => setDeviceName(e.target.value)}
-								autoComplete="off"
-								spellCheck={false}
-							/>
-						</div>
-						<div className="sk-pair-command">
-							<code>{command}</code>
-							<button
-								type="button"
-								className="sk-btn"
-								disabled={!named}
-								onClick={copy}
-								aria-label="Copy the command"
-							>
-								{copied ? "Copied" : "Copy"}
-							</button>
-						</div>
-						<div className="sk-pair-help">
+				<SettingsRow
+					label={
+						<span className="sk-pair-step">
+							<span className="sk-pair-num">1</span>
+							<span>Log in to the host, for example over ssh.</span>
+						</span>
+					}
+					control={null}
+				/>
+				<SettingsRow
+					label={
+						<span className="sk-pair-step">
+							<span className="sk-pair-num">2</span>
+							<span>Name this device, then run this there:</span>
+						</span>
+					}
+					control={null}
+				/>
+				<SettingsRow
+					label="Device name"
+					htmlFor={ids.name}
+					control={
+						<input
+							id={ids.name}
+							className="set-text-input set-mono"
+							placeholder="Name for this device"
+							value={deviceName}
+							disabled={busy}
+							onChange={(e) => setDeviceName(e.target.value)}
+							autoComplete="off"
+							spellCheck={false}
+						/>
+					}
+				/>
+				<SettingsRow
+					label={<code className="sk-pair-command">{command}</code>}
+					help={
+						<>
 							If skeind is not found, run <code>~/.local/share/skeind/skeind</code> instead.
-						</div>
-					</li>
-					<li>
-						Paste the string it prints (it starts with <code>skeinpair1.</code>) below, with the
-						host's address and port.
-					</li>
-				</ol>
+						</>
+					}
+					control={
+						<button
+							type="button"
+							className="sk-btn"
+							disabled={!named}
+							onClick={copy}
+							aria-label="Copy the command"
+						>
+							{copied ? "Copied" : "Copy"}
+						</button>
+					}
+				/>
+				<SettingsRow
+					label={
+						<span className="sk-pair-step">
+							<span className="sk-pair-num">3</span>
+							<span>
+								Paste the string it prints (it starts with <code>skeinpair1.</code>) below, with the
+								host's address and port.
+							</span>
+						</span>
+					}
+					control={null}
+				/>
 				<SettingsRow
 					label="Address"
 					htmlFor={ids.address}
-					wide
 					control={
 						<input
 							id={ids.address}
-							className="set-text-input"
+							className="set-text-input set-mono"
 							placeholder="host name or IP"
 							value={address}
 							disabled={busy}
@@ -144,11 +169,10 @@ export const HostPairForm = ({
 				<SettingsRow
 					label="Port"
 					htmlFor={ids.port}
-					wide
 					control={
 						<input
 							id={ids.port}
-							className="set-text-input"
+							className="set-text-input set-mono"
 							inputMode="numeric"
 							value={port}
 							disabled={busy}
@@ -162,11 +186,10 @@ export const HostPairForm = ({
 					label="Pairing string"
 					help="The code works once and expires after five minutes."
 					htmlFor={ids.code}
-					wide
 					control={
 						<input
 							id={ids.code}
-							className="set-text-input sk-pair-mono"
+							className="set-text-input set-mono"
 							placeholder="skeinpair1.…"
 							value={pairingString}
 							disabled={busy}

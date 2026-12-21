@@ -40,8 +40,7 @@ export const EnvToggles = ({
 			switchId="set-env-wheel"
 			help={
 				<>
-					Passes <code>--settings {'{"wheelScrollAccelerationEnabled":false}'}</code> to each Claude
-					harness, inside Skein only.
+					Passes <code>--settings</code> to each Claude harness, inside Skein only.
 				</>
 			}
 			control={
@@ -57,7 +56,7 @@ export const EnvToggles = ({
 		<SettingsRow
 			label="Run harnesses at lower CPU priority"
 			switchId="set-env-priority"
-			help="Below-normal priority (Windows) or nice 10, so a busy build yields to your desktop. Applies to harnesses started after the change; running harnesses keep their priority until restarted."
+			help="Below-normal priority or nice 10, for harnesses started after the change."
 			control={
 				<SettingsSwitch
 					id="set-env-priority"

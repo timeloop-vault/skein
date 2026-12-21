@@ -135,8 +135,7 @@ export const NudgesPanel = () => {
 	return (
 		<>
 			<p className="pl-note">
-				The body is pasted into the harness as one message — only when the harness is waiting at the
-				end of its turn, never mid-response.
+				Pasted as one message, only when the harness is waiting at the end of its turn.
 			</p>
 			{(Object.keys(SCOPE_LABEL) as NudgeScope[]).map((scope) => {
 				const defs = nudgesInScope(scope);
