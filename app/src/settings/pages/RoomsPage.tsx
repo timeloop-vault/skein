@@ -1,6 +1,13 @@
-import { BranchTemplateSettings } from "../../SettingsAgents.tsx";
+import { BranchTemplateSettings } from "../BranchTemplateSettings.tsx";
 import type { SettingsDialogProps } from "../dialogProps.ts";
+import { SettingsPageHeader } from "../SettingsRows.tsx";
 
 export const RoomsPage = (p: SettingsDialogProps) => (
-	<BranchTemplateSettings branchTemplate={p.branchTemplate} onBranchTemplate={p.onBranchTemplate} />
+	<>
+		<SettingsPageHeader title="Rooms" description="Defaults for new rooms." />
+		<BranchTemplateSettings
+			branchTemplate={p.branchTemplate}
+			onBranchTemplate={p.onBranchTemplate}
+		/>
+	</>
 );

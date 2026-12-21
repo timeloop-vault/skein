@@ -1,0 +1,9 @@
+/* The Settings type scale (#1037), from the accepted mockup (12px chrome font =
+   1). Defined once on the dialog root; pages use these and nothing else. */
+.sk-settings-dialog {
+	--set-fs-title: calc(var(--cfs) * 1.5);
+	--set-fs-section: calc(var(--cfs) * 1.0833);
+	--set-fs-label: calc(var(--cfs) * 1.0833);
+	--set-fs-help: var(--cfs);
+	--set-fs-mono: calc(var(--cfs) * 0.875);
+}

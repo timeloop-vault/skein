@@ -104,7 +104,7 @@ interface Binding {
 	action: ShortcutAction;
 }
 
-const BINDINGS: Binding[] = [
+export const BINDINGS: Binding[] = [
 	// Primary-only actions.
 	{ code: "KeyN", action: "newRoom" },
 	{ code: "KeyW", action: "closeRoom" },
@@ -203,3 +203,65 @@ export const hints = {
 		? "Next harness (⌘ ⇧ → for next room, ⌘ ← / ⌘ ⇧ ← for previous)"
 		: `Next harness (${modLabel} ${roomSecGlyph} → next room, ${modLabel} ← / ${modLabel} ${roomSecGlyph} ← previous)`,
 } as const;
+
+// The read-only list Settings > Keyboard shows (#1037). Derived from BINDINGS
+// and SCHEME, so it follows the matcher; labels are per action, never per key.
+const ACTION_LABELS: Record<ShortcutAction, string> = {
+	newRoom: "New room",
+	closeRoom: "Close room",
+	closeHarness: "Close harness",
+	palette: "Command palette",
+	files: "Files",
+	review: "Toggle review pane",
+	settings: "Settings",
+	addHarness: "Add harness",
+	reloadWindow: "Reload window",
+	nextRoom: "Next room",
+	prevRoom: "Previous room",
+	nextHarness: "Next harness",
+	prevHarness: "Previous harness",
+	nextAlertedRoom: "Next room needing attention",
+	prevAlertedRoom: "Previous room needing attention",
+	nextAlertedHarness: "Next harness needing attention",
+	prevAlertedHarness: "Previous harness needing attention",
+	fontInc: "Larger interface font",
+	fontDec: "Smaller interface font",
+	controlCenter: "All rooms (Control Center)",
+	addRoomTodo: "Add room todo",
+	addGlobalTodo: "Add global todo",
+	jumpRoom: "Jump to room 1-9",
+};
+
+const KEY_NAMES: Record<string, string> = {
+	Comma: ",",
+	Equal: "=",
+	Minus: "-",
+	ArrowLeft: "←",
+	ArrowRight: "→",
+	Tab: "Tab",
+};
+
+const keyName = (code: string): string =>
+	KEY_NAMES[code] ?? code.replace(/^Key/, "").replace(/^Digit/, "");
+
+export interface ShortcutListItem {
+	action: ShortcutAction;
+	label: string;
+	/** The chord as shown, e.g. "⌘+⇧+W" or "Alt+Ctrl+→". */
+	chord: string;
+}
+
+/** Every app shortcut with its label and the chord for this platform. */
+export const shortcutListForDisplay = (): ShortcutListItem[] => {
+	const item = (b: Binding): ShortcutListItem => ({
+		action: b.action,
+		label: ACTION_LABELS[b.action],
+		chord: [modLabel, b.roomAxis ? roomSecGlyph : "", b.shift ? "⇧" : "", keyName(b.code)]
+			.filter(Boolean)
+			.join("+"),
+	});
+	return [
+		...BINDINGS.map(item),
+		{ action: "jumpRoom", label: ACTION_LABELS.jumpRoom, chord: `${modLabel}+1-9` },
+	];
+};

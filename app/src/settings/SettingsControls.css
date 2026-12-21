@@ -1,0 +1,191 @@
+/* Controls for the converted Settings pages (#1037): switch, text input,
+   segmented choice, stepper, update status. Font sizes come only from the
+   --set-fs-* scale. */
+
+/* A page that renders its own SettingsPageHeader replaces the dialog's
+   generic page title, so the title never shows twice. Stopgap: goes when
+   every page renders SettingsPageHeader (#1038-#1040). */
+.sk-settings-page:has(.set-page-head) > .sk-settings-page-head {
+	display: none;
+}
+
+.set-switch {
+	appearance: none;
+	-webkit-appearance: none;
+	position: relative;
+	flex: none;
+	width: 32px;
+	height: 18px;
+	margin: 0;
+	border-radius: 9px;
+	background: var(--bg-3);
+	border: 1px solid var(--line-strong);
+	cursor: pointer;
+}
+.set-switch::after {
+	content: "";
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	background: var(--fg-2);
+}
+.set-switch:checked {
+	background: var(--accent);
+	border-color: var(--accent);
+}
+.set-switch:checked::after {
+	left: 16px;
+	background: var(--bg-2);
+}
+.set-switch:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 2px;
+}
+.set-switch:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.set-row-warn {
+	display: block;
+	margin-top: 4px;
+	color: var(--warn, var(--fg-1));
+}
+
+.set-text-input {
+	width: 100%;
+	box-sizing: border-box;
+	padding: 5px 8px;
+	font-family: var(--sk-mono);
+	font-size: var(--set-fs-mono);
+	color: var(--fg-0);
+	background: var(--bg-2);
+	border: 1px solid var(--line-strong);
+	border-radius: 4px;
+}
+/* Inline in the control column (branch template). */
+.set-text-input-inline {
+	width: auto;
+	min-width: 180px;
+}
+.set-text-input:focus {
+	outline: none;
+	border-color: var(--accent);
+}
+
+/* The mockup's joined box: minus, value, plus. */
+.set-stepper {
+	display: inline-flex;
+	align-items: center;
+	height: 26px;
+	box-sizing: border-box;
+	border: 1px solid var(--line-strong);
+	border-radius: 6px;
+	background: var(--bg-2);
+	overflow: hidden;
+	font-size: var(--set-fs-label);
+	color: var(--fg-0);
+}
+.set-stepper-btn {
+	align-self: stretch;
+	padding: 0 9px;
+	font: inherit;
+	color: inherit;
+	background: transparent;
+	border: 0;
+	cursor: pointer;
+}
+.set-stepper-btn:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+.set-stepper-btn:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
+}
+.set-stepper-value {
+	padding: 0 9px;
+	min-width: 40px;
+	text-align: center;
+	border-left: 1px solid var(--line);
+	border-right: 1px solid var(--line);
+}
+
+.set-seg {
+	display: inline-flex;
+	border: 1px solid var(--line-strong);
+	border-radius: 6px;
+	overflow: hidden;
+}
+.set-seg button {
+	font: inherit;
+	font-size: var(--set-fs-label);
+	padding: 4px 12px;
+	background: var(--bg-2);
+	color: var(--fg-1);
+	border: 0;
+	cursor: pointer;
+}
+.set-seg button + button {
+	border-left: 1px solid var(--line-strong);
+}
+.set-seg button[aria-pressed="true"] {
+	background: var(--bg-3);
+	color: var(--fg-0);
+}
+
+.set-status {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	align-items: flex-start;
+	font-family: var(--sk-mono);
+	font-size: var(--set-fs-mono);
+	color: var(--fg-2);
+}
+.set-status.ok {
+	color: var(--ok);
+}
+.set-status.err {
+	color: var(--err);
+}
+.set-status .err {
+	color: var(--err);
+}
+.set-status-notes {
+	margin: 0;
+	padding: 8px 10px;
+	background: var(--bg-2);
+	border: 1px solid var(--line);
+	border-radius: 4px;
+	font-size: var(--set-fs-mono);
+	color: var(--fg-1);
+	white-space: pre-wrap;
+	max-height: 120px;
+	overflow: auto;
+	align-self: stretch;
+}
+.set-row-help .err {
+	color: var(--err);
+}
+.set-proxy-edit {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.set-proxy-edit .sk-input {
+	flex: 1;
+	min-width: 220px;
+}
+
+/* On the converted pages the global buttons, selects and inputs use the Settings
+   scale. Last, so the (0,3,0) selectors follow the lower ones. Goes with the
+   :has() stopgap above. */
+.sk-settings-page:has(.set-page-head) .sk-btn,
+.sk-settings-page:has(.set-page-head) .sk-select,
+.sk-settings-page:has(.set-page-head) .sk-input {
+	font-size: var(--set-fs-label);
+}

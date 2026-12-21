@@ -2,7 +2,6 @@ import { NotificationSettings } from "../../SettingsNotifications.tsx";
 import { VersionNoticeSettings } from "../../SettingsVersionNotice.tsx";
 import type { SettingsDialogProps } from "../dialogProps.ts";
 
-// Claude Code updates sits here until slice 2 moves it.
 export const NotificationsPage = (p: SettingsDialogProps) => (
 	<>
 		<NotificationSettings

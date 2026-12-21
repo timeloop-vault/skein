@@ -1,7 +1,9 @@
-// Settings → the OS-wide Control Center shortcut (#559).
+// Settings → the OS-wide Control Center shortcut (#559, rows #1037).
 
+import { SettingsCard, SettingsRow } from "./settings/SettingsRows.tsx";
+import { SettingsSwitch } from "./settings/SettingsSwitch.tsx";
 import { GLOBAL_CONTROL_CENTER_LABEL } from "./shortcuts.ts";
-import "./Settings.css";
+import "./settings/SettingsControls.css";
 
 export const GlobalShortcutSettings = ({
 	enabled,
@@ -12,23 +14,22 @@ export const GlobalShortcutSettings = ({
 	failed: boolean;
 	onChange: (v: boolean) => void;
 }) => (
-	<div className="sk-field">
-		<label>System-wide shortcut</label>
-		<div className="sk-toggles">
-			<label className="sk-toggle">
-				<input type="checkbox" checked={enabled} onChange={(e) => onChange(e.target.checked)} />
-				<span className="sk-toggle-label">
-					<span className="sk-toggle-title">
-						System-wide shortcut to raise the Control Center ({GLOBAL_CONTROL_CENTER_LABEL})
-					</span>
-					<span className="sk-toggle-sub">
-						Works even when Skein is not focused. Opens the pop-out if it is closed.
-					</span>
-				</span>
-			</label>
-		</div>
-		{enabled && failed && (
-			<div className="sk-help">Couldn't register the shortcut — another app may be using it.</div>
-		)}
-	</div>
+	<SettingsCard heading="System-wide shortcut">
+		<SettingsRow
+			label="Open the Control Center"
+			help={
+				<>
+					Press <span className="set-mono">{GLOBAL_CONTROL_CENTER_LABEL}</span> from any
+					application.
+					{enabled && failed && (
+						<span className="set-row-warn">
+							Couldn't register the shortcut — another app may be using it.
+						</span>
+					)}
+				</>
+			}
+			htmlFor="sk-global-cc-shortcut"
+			control={<SettingsSwitch id="sk-global-cc-shortcut" checked={enabled} onChange={onChange} />}
+		/>
+	</SettingsCard>
 );

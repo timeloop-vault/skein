@@ -1,0 +1,115 @@
+/* Page header, card and row (#1037). Font sizes come only from the
+   --set-fs-* scale in SettingsScale.css. */
+.set-page-head {
+	margin: 0 0 16px;
+}
+.set-page-title {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin: 0 0 4px;
+	font-size: var(--set-fs-title);
+	font-weight: 600;
+	line-height: 1.3;
+	color: var(--fg-0);
+}
+.set-host-chip {
+	font-family: var(--sk-mono);
+	font-size: var(--set-fs-mono);
+	font-weight: 400;
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+	color: var(--fg-1);
+	background: var(--bg-3);
+	border: 1px solid var(--line-strong);
+	border-radius: 10px;
+	padding: 1px 8px;
+}
+.set-page-desc {
+	margin: 0;
+	font-size: var(--set-fs-help);
+	line-height: 1.5;
+	color: var(--fg-2);
+}
+
+.set-card {
+	background: var(--bg-1);
+	border: 1px solid var(--line-strong);
+	border-radius: 8px;
+	margin: 0 0 14px;
+}
+.set-card-heading {
+	margin: 0;
+	padding: 10px 14px;
+	font-size: var(--set-fs-section);
+	font-weight: 600;
+	line-height: 1.4;
+	color: var(--fg-0);
+}
+
+.set-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px 16px;
+	padding: 10px 14px;
+}
+.set-row + .set-row,
+.set-card-heading + .set-row {
+	border-top: 1px solid var(--line);
+}
+.set-row-wide {
+	flex-direction: column;
+	align-items: stretch;
+	gap: 8px;
+}
+.set-row-text {
+	flex: 1 1 16em;
+	min-width: min(100%, 14em);
+}
+.set-row-label {
+	display: block;
+	font-size: var(--set-fs-label);
+	line-height: 1.4;
+	color: var(--fg-0);
+}
+.set-row-help {
+	display: block;
+	font-size: var(--set-fs-help);
+	line-height: 1.5;
+	color: var(--fg-2);
+}
+.set-row-help code,
+.set-page-desc code {
+	font-family: var(--sk-mono);
+	font-size: var(--set-fs-mono);
+}
+.set-row-control {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex: 0 1 auto;
+	min-width: 0;
+	max-width: 60%;
+	margin-left: auto;
+	font-size: var(--set-fs-label);
+}
+.set-row-control select,
+.set-row-control input:not([type="checkbox"]) {
+	min-width: 0;
+	max-width: 100%;
+	text-overflow: ellipsis;
+}
+.set-row-control .sk-select {
+	font-family: inherit;
+}
+.set-row-wide .set-row-control {
+	flex: 1;
+	max-width: none;
+	margin-left: 0;
+}
+.set-mono {
+	font-family: var(--sk-mono);
+	font-size: var(--set-fs-mono);
+}

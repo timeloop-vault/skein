@@ -1,7 +1,8 @@
 // Settings → Claude Code update notice (#491).
 
 import type { VersionNoticeMode } from "./claudeVersion.ts";
-import "./Settings.css";
+import { SettingsCard, SettingsRow } from "./settings/SettingsRows.tsx";
+import "./settings/SettingsControls.css";
 
 const OPTIONS: { mode: VersionNoticeMode; label: string }[] = [
 	{ mode: "off", label: "Off" },
@@ -16,25 +17,25 @@ export const VersionNoticeSettings = ({
 	mode: VersionNoticeMode;
 	onChange: (mode: VersionNoticeMode) => void;
 }) => (
-	<div className="sk-field">
-		<label>Claude Code updates</label>
-		<div className="sk-help">
-			Badge marks a harness running an older Claude Code with a Restart action. Auto-restart resumes
-			the conversation in a fresh process once the harness has been waiting for you for a few
-			seconds, so a question it just asked stays in the history but any open picker or dialog is
-			gone.
-		</div>
-		<div className="sk-radio-row">
-			{OPTIONS.map((o) => (
-				<button
-					key={o.mode}
-					type="button"
-					className={`sk-radio-card ${mode === o.mode ? "selected" : ""}`}
-					onClick={() => onChange(o.mode)}
-				>
-					<div className="top">{o.label}</div>
-				</button>
-			))}
-		</div>
-	</div>
+	<SettingsCard heading="Claude Code updates">
+		<SettingsRow
+			labelId="sk-version-notice-label"
+			label="On a newer version"
+			help="What to do when a newer Claude Code is installed while a harness runs."
+			control={
+				<div className="set-seg" role="group" aria-labelledby="sk-version-notice-label">
+					{OPTIONS.map((o) => (
+						<button
+							key={o.mode}
+							type="button"
+							aria-pressed={mode === o.mode}
+							onClick={() => onChange(o.mode)}
+						>
+							{o.label}
+						</button>
+					))}
+				</div>
+			}
+		/>
+	</SettingsCard>
 );
