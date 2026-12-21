@@ -1,0 +1,52 @@
+/* The Environment page (#1040): the card bodies the row pattern does not
+   cover, and the Save / Discard bar. */
+.sk-env {
+	display: flex;
+	flex-direction: column;
+	gap: 0;
+}
+.sk-env > .sk-env-banner {
+	margin-bottom: 14px;
+}
+.set-env-block {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px 14px;
+	border-top: 1px solid var(--line);
+}
+.set-env-block .sk-help,
+.set-env-block .sk-env-banner {
+	margin: 0;
+}
+.set-env-status {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	font-size: var(--set-fs-label);
+}
+
+.set-env-bar {
+	position: sticky;
+	bottom: -16px;
+	z-index: 2;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin: 0 -20px -16px;
+	padding: 10px 20px;
+	background: var(--bg-2);
+	border-top: 1px solid var(--line-strong);
+	font-size: var(--set-fs-label);
+}
+.set-env-bar.dirty {
+	background: color-mix(in srgb, var(--accent) 12%, var(--bg-2));
+	border-top-color: var(--accent);
+}
+.set-env-bar-buttons {
+	display: flex;
+	gap: 8px;
+	margin-left: auto;
+}

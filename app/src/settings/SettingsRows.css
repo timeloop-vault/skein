@@ -46,6 +46,12 @@
 	line-height: 1.4;
 	color: var(--fg-0);
 }
+.set-card-heading-split {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+}
 
 .set-row {
 	display: flex;

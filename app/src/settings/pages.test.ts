@@ -22,7 +22,12 @@ describe("settings pages", () => {
 			"hosts",
 			"about",
 		]);
-		expect(pagesInGroup("daemon").map((p) => p.id)).toEqual(["agents", "context", "environment"]);
+		expect(pagesInGroup("daemon").map((p) => p.id)).toEqual([
+			"agents",
+			"context",
+			"tools",
+			"environment",
+		]);
 		expect(SETTINGS_PAGES.map((p) => p.group)).toEqual([
 			...pagesInGroup("app").map(() => "app"),
 			...pagesInGroup("daemon").map(() => "daemon"),

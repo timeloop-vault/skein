@@ -12,6 +12,7 @@ export type SettingsPageId =
 	| "about"
 	| "agents"
 	| "context"
+	| "tools"
 	| "environment";
 
 export type SettingsGroup = "app" | "daemon";
@@ -44,6 +45,7 @@ export const SETTINGS_PAGES: readonly SettingsPageDef[] = [
 	{ id: "about", label: "About", group: "app" },
 	{ id: "agents", label: "Agents", group: "daemon" },
 	{ id: "context", label: "Context", group: "daemon" },
+	{ id: "tools", label: "Tools", group: "daemon" },
 	{ id: "environment", label: "Environment", group: "daemon" },
 ];
 

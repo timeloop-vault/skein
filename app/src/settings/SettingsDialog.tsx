@@ -83,7 +83,8 @@ export const SettingsDialog = (props: SettingsDialogProps) => {
 
 	const envBanner = envWarned && (
 		<div className="sk-env-banner sk-env-warn">
-			You have unsaved environment changes. Save or revert them, or press Escape again to discard.
+			You have unsaved environment changes. Save or discard them, or press Escape again to close
+			anyway.
 		</div>
 	);
 

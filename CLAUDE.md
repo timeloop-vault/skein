@@ -830,6 +830,13 @@ will tell you:
     │   │   │                        #   SettingsSectionList.tsx = the two groups, host selector at the
     │   │   │                        #   daemon group's head; pageComponents.tsx = page id -> page;
     │   │   │                        #   dialogProps.ts, initialPage.ts; pages/ = one file per page
+    │   │   │                        #   Since #1040 the Environment page is cards (useEnvDraft.ts = the one
+    │   │   │                        #   draft with Save / Discard; Env*Card.tsx); the Tools page
+    │   │   │                        #   (SettingsTools.tsx) and the "What Skein injects" card
+    │   │   │                        #   (SettingsInjection.tsx) save on toggle through
+    │   │   │                        #   spawnEnv/useInstantSetting.ts (load, patch one field, whole-settings
+    │   │   │                        #   save, refused while settings.json is unreadable; no wire change);
+    │   │   │                        #   the Environment save takes those fields from a fresh load
     │   │   ├── ReopenRoomModal.tsx  # Archived-rooms browser (close = archive, never delete)
     │   │   ├── FilesBody.tsx        # Files pillar B (#185): CodeMirror 6 buffers, save +
     │   │   │   FileTree.tsx         #   write; editor.ts = CM setup; FileTree = dir listing;
