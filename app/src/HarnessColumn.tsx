@@ -139,24 +139,24 @@ export interface HarnessColumnProps {
 	onDesignDeviceChange: DeviceChangeHandler;
 	dockedDesign: DockedDesign;
 	/** Dock or undock a design harness (#551); room scope bound by the caller. */
-	onDesignDock: (harnessId: string, docked: boolean) => void;
+	onDesignDock: (harness: HarnessKey, docked: boolean) => void;
 	/** Reveal a docked design harness in the right pane. */
-	onDesignShow: (harnessId: string) => void;
+	onDesignShow: (harness: HarnessKey) => void;
 	// SSE-captured opencode session-id callback (per harness, room
 	// scope already bound by App).
-	onOpencodeSessionCaptured: (harnessId: string, sessionId: string) => void;
+	onOpencodeSessionCaptured: (harness: HarnessKey, sessionId: string) => void;
 	// #116: opencode followed its TUI onto a different root session
 	// (per harness, room scope already bound by App).
-	onOpencodeSessionFollowed: (harnessId: string, sessionId: string) => void;
+	onOpencodeSessionFollowed: (harness: HarnessKey, sessionId: string) => void;
 	// #517: persist / release an opencode followed from the post-exit shell.
-	opencodeShellClaim: (harnessId: string) => ShellClaimSink;
+	opencodeShellClaim: (harness: HarnessKey) => ShellClaimSink;
 	// #410: "Reattach telemetry" — room scope already bound by App,
 	// forwarded to `HarnessActionsMenu` for the room's active harness.
-	onReattachTelemetry: (harnessId: string) => void;
+	onReattachTelemetry: (harness: HarnessKey) => void;
 	// #490: room scope already bound by RoomWorkspace.
-	onRestartHarness: (harnessId: string) => Promise<GateResult>;
+	onRestartHarness: (harness: HarnessKey) => Promise<GateResult>;
 	/** #615: per-harness env profile override (undefined = follow global). */
-	onEnvProfileChange: (harnessId: string, name: string | undefined) => void;
+	onEnvProfileChange: (harness: HarnessKey, name: string | undefined) => void;
 	/** #491: per-kind update-notice mode (Settings). */
 	versionNoticeModes: VersionNoticeModes;
 }
@@ -334,9 +334,9 @@ const HarnessColumnImpl = ({
 							defaultShell={defaultShell}
 							docked={dockedDesign[h.key] === true}
 							onShellRequest={(argv) => onHarnessShellRequest(room.key, h.key, argv)}
-							onSessionCaptured={(sid) => onOpencodeSessionCaptured(h.id, sid)}
-							onSessionFollowed={(sid) => onOpencodeSessionFollowed(h.id, sid)}
-							opencodeClaim={opencodeShellClaim(h.id)}
+							onSessionCaptured={(sid) => onOpencodeSessionCaptured(h.key, sid)}
+							onSessionFollowed={(sid) => onOpencodeSessionFollowed(h.key, sid)}
+							opencodeClaim={opencodeShellClaim(h.key)}
 							onEntryChange={onDesignEntryChange}
 							onDeviceChange={onDesignDeviceChange}
 							onDesignDock={onDesignDock}

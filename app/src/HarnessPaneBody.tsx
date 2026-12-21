@@ -7,7 +7,7 @@ import {
 	type DeviceChangeHandler,
 	type EntryChangeHandler,
 } from "./DesignHarnessBody.tsx";
-import type { RoomKey } from "./daemonKeys.ts";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import { HARNESS_KINDS } from "./data.tsx";
 import { FilesBody } from "./FilesBody.tsx";
 import { launchOf, runsItsTool, spawnArgv } from "./harnessLaunch.ts";
@@ -103,8 +103,8 @@ interface HarnessPaneBodyProps extends Omit<HarnessBodyProps, "roomId" | "roomKe
 	docked: boolean;
 	onEntryChange: EntryChangeHandler;
 	onDeviceChange: DeviceChangeHandler;
-	onDesignDock: (harnessId: string, docked: boolean) => void;
-	onDesignShow: (harnessId: string) => void;
+	onDesignDock: (harness: HarnessKey, docked: boolean) => void;
+	onDesignShow: (harness: HarnessKey) => void;
 }
 
 export const HarnessPaneBody = ({
@@ -126,8 +126,8 @@ export const HarnessPaneBody = ({
 		if (docked) {
 			return (
 				<DesignDockedPlaceholder
-					onShow={() => onDesignShow(h.id)}
-					onUndock={() => onDesignDock(h.id, false)}
+					onShow={() => onDesignShow(h.key)}
+					onUndock={() => onDesignDock(h.key, false)}
 				/>
 			);
 		}
@@ -138,7 +138,7 @@ export const HarnessPaneBody = ({
 				visible={body.visible}
 				onEntryChange={onEntryChange}
 				onDeviceChange={onDeviceChange}
-				dock={{ docked: false, onToggle: () => onDesignDock(h.id, true) }}
+				dock={{ docked: false, onToggle: () => onDesignDock(h.key, true) }}
 			/>
 		);
 	}

@@ -54,7 +54,7 @@ export const HarnessActionsMenu = ({
 	// #615: set (name) or clear (undefined) this harness's env profile
 	// override. Takes effect at the next spawn; the menu stays open so
 	// Restart is right below.
-	onEnvProfileChange: (harnessId: string, name: string | undefined) => void;
+	onEnvProfileChange: (harness: HarnessKey, name: string | undefined) => void;
 	activeHarness: Harness | undefined;
 	cwd: string | undefined;
 	// #490: re-checks its own gate against live state and refuses with a
@@ -229,7 +229,7 @@ export const HarnessActionsMenu = ({
 							harness={activeHarness}
 							active={envProfiles.active}
 							names={envProfiles.names}
-							onChoose={(name) => onEnvProfileChange(activeHarness.id, name)}
+							onChoose={(name) => onEnvProfileChange(activeHarness.key, name)}
 						/>
 					)}
 					{state.kind === "menu" && state.restart && (
