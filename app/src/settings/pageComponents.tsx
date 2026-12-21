@@ -15,6 +15,7 @@ import { KeyboardPage } from "./pages/KeyboardPage.tsx";
 import { NotificationsPage } from "./pages/NotificationsPage.tsx";
 import { NudgesPage } from "./pages/NudgesPage.tsx";
 import { RoomsPage } from "./pages/RoomsPage.tsx";
+import { StatusPage } from "./pages/StatusPage.tsx";
 import { ToolsPage } from "./pages/ToolsPage.tsx";
 import type { SettingsPageId } from "./pages.ts";
 
@@ -43,4 +44,5 @@ export const PAGE_RENDERERS: Record<SettingsPageId, (a: PageRenderArgs) => React
 	context: () => <ContextPage />,
 	tools: () => <ToolsPage />,
 	environment: ({ envBanner }) => <EnvironmentPage envBanner={envBanner} />,
+	status: () => <StatusPage />,
 };

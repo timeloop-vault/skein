@@ -1,6 +1,6 @@
-// The daemon the daemon-group Settings pages talk to (#1036), lifted out of
-// SettingsDaemonGroup. The dialog calls `useDaemonTarget` once and provides the
-// value; each page reads it through `DaemonPage`.
+// The daemon the daemon-group Settings pages talk to (#1036). The dialog calls
+// `useDaemonTarget` once and provides the value; each page reads it through
+// `DaemonPage`.
 
 import { createContext, useCallback, useContext, useEffect, useState } from "react";
 import type { DaemonId } from "../daemonKeys.ts";

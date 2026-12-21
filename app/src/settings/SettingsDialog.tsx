@@ -1,5 +1,5 @@
 // The Settings dialog (#1036, epic #1035): a section list on the left, one
-// page on the right. Replaces SettingsModal's single scrolling column.
+// page on the right.
 //
 // Every page the user has opened stays mounted (hidden), so a draft survives a
 // page switch until the dialog closes. An outside click does not close it. The

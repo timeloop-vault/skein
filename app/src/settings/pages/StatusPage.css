@@ -1,0 +1,16 @@
+/* The Settings Status page (#1042): the agent API status dot, centred on its text. */
+.set-status-value {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+.set-status-dot {
+	display: inline-block;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--err);
+}
+.set-status-dot.up {
+	background: var(--ok);
+}

@@ -1,10 +1,8 @@
-// Settings → About: version, the in-app updater and (until #1042 moves it to
-// the Status page) the agent review API status. Tauri's updater plugin
+// Settings → About: version and the in-app updater. Tauri's updater plugin
 // handles the cryptographic verification (against the pubkey in
 // tauri.conf.json) and writes the new bundle in place.
 
 import { getVersion } from "@tauri-apps/api/app";
-import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { check } from "@tauri-apps/plugin-updater";
 import { useCallback, useEffect, useState } from "react";
@@ -30,13 +28,6 @@ type UpdateState =
 // while the old binary is still the one running.
 let installedThisSession = false;
 
-/// Mirror of `agent_api::state::AgentApiStatus` (#213).
-interface AgentApiStatus {
-	/** The bound port, or null when the listener never came up. */
-	port: number | null;
-	error: string | null;
-}
-
 // #614: the plugin can't be hooked globally, so resolve the proxy per check.
 // The URL may hold credentials: it is never rendered or logged.
 const checkWithProxy = async () => {
@@ -48,7 +39,7 @@ const checkWithProxy = async () => {
 };
 
 export const AboutSettings = () => {
-	// Updater UI: pulled into the modal so the user can check + install
+	// Updater UI: on the About page so the user can check + install
 	// updates from a discoverable surface. Tauri's updater plugin
 	// handles the cryptographic verification (against the pubkey in
 	// tauri.conf.json) and writes the new bundle in place.
@@ -60,19 +51,6 @@ export const AboutSettings = () => {
 				// #505: a failed lookup must not be an unhandled rejection.
 				console.warn("[skein] getVersion failed:", err);
 				setVersion("unknown");
-			});
-	}, []);
-
-	// #213: whether the agent-facing review API came up. Shown because
-	// the alternative is an agent whose review tools silently do not
-	// exist, which looks like a broken harness rather than a bound port
-	// that never bound (#176).
-	const [agentApi, setAgentApi] = useState<AgentApiStatus | undefined>(undefined);
-	useEffect(() => {
-		void invoke<AgentApiStatus>("agent_api_status")
-			.then(setAgentApi)
-			.catch((err: unknown) => {
-				setAgentApi({ port: null, error: err instanceof Error ? err.message : String(err) });
 			});
 	}, []);
 
@@ -241,23 +219,6 @@ export const AboutSettings = () => {
 					}
 				/>
 				<UpdaterProxyField />
-				{/* Temporary: #1042 moves the agent API status to the Status page. */}
-				{agentApi && (
-					<SettingsRow
-						label="Agent API"
-						help={
-							agentApi.port != null ? (
-								"Review tools for agents in this session."
-							) : (
-								<>
-									<div className="err">{agentApi.error ?? "unknown reason"}</div>
-									<div>Review tools for agents in this session.</div>
-								</>
-							)
-						}
-						control={<span>{agentApi.port != null ? "Running" : "Down"}</span>}
-					/>
-				)}
 			</SettingsCard>
 		</>
 	);

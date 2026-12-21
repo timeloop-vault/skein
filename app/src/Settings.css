@@ -21,7 +21,7 @@
 	color: var(--warn);
 }
 
-/* Updater UI inside the settings modal — current version + check button
+/* Updater UI inside the Settings dialog — current version + check button
    plus a multi-state result row underneath. */
 .sk-update {
 	display: flex;
@@ -85,23 +85,6 @@
 	font-size: calc(var(--cfs) * 0.9167);
 	color: var(--fg-3);
 	line-height: 1.4;
-}
-.sk-nudges {
-	display: flex;
-	flex-direction: column;
-	gap: 12px;
-}
-.sk-nudge-group {
-	display: flex;
-	flex-direction: column;
-	gap: 10px;
-}
-.sk-nudge-group-label {
-	font-family: var(--sk-mono);
-	font-size: calc(var(--cfs) * 0.8333);
-	color: var(--fg-3);
-	text-transform: uppercase;
-	letter-spacing: 0.08em;
 }
 .sk-nudge {
 	display: flex;
