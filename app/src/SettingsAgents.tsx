@@ -101,16 +101,13 @@ export const BranchTemplateSettings = ({
 	</div>
 );
 
-/** The daemon-backed agent settings: default agents and the context limits.
- *  `daemon` names a remote daemon (#987); absent = the local one. */
-export const AgentSettings = ({
+/** Default agents only (#1036). `daemon` names a remote daemon (#987); absent = the local one. */
+export const DefaultAgentsSettings = ({
 	defaultAgents,
 	onDefaultAgent,
 	agentCwd,
 	daemon,
 	noFolderNote,
-	spawnSettings,
-	onSpawnSettings,
 }: {
 	defaultAgents: DefaultAgents;
 	onDefaultAgent: (kind: HarnessKind, agent: string | undefined) => Promise<string | null>;
@@ -118,51 +115,56 @@ export const AgentSettings = ({
 	daemon?: DaemonId;
 	/** Replaces the generic "no folder" reason while `agentCwd` is empty. */
 	noFolderNote?: string;
-	spawnSettings: SpawnSettings | null;
-	onSpawnSettings: (next: SpawnSettings) => Promise<void>;
 }) => {
 	// #730: a refused or failed save snaps the select back; say why.
 	const [saveError, setSaveError] = useState<string | null>(null);
 	return (
-		<>
-			<div className="sk-field">
-				<label>Default agents</label>
-				<div className="sk-help">
-					The agent a new harness of each kind starts as. The <code>+ harness</code> picker
-					highlights it, so Enter takes it, and New room fills it in unless the folder remembers its
-					own. (tool default) names no agent and leaves it to the tool's own setting.
-				</div>
-				{saveError && (
-					<div className="sk-env-banner sk-env-err">
-						Couldn't save the default agent: {saveError}
-					</div>
-				)}
-				{HARNESS_ORDER.filter(kindHasAgents).map((kind) => (
-					<DefaultAgentField
-						key={kind}
-						kind={kind}
-						cwd={agentCwd}
-						{...(daemon ? { daemon } : {})}
-						{...(noFolderNote ? { noFolderNote } : {})}
-						value={defaultAgentFor(defaultAgents, kind)}
-						onChange={(agent) => {
-							setSaveError(null);
-							void onDefaultAgent(kind, agent).then(setSaveError);
-						}}
-					/>
-				))}
+		<div className="sk-field">
+			<label>Default agents</label>
+			<div className="sk-help">
+				The agent a new harness of each kind starts as. The <code>+ harness</code> picker highlights
+				it, so Enter takes it, and New room fills it in unless the folder remembers its own. (tool
+				default) names no agent and leaves it to the tool's own setting.
 			</div>
-
-			<ContextThresholdField
-				value={spawnSettings?.contextThreshold}
-				loaded={spawnSettings !== null}
-				onSpawnSettings={onSpawnSettings}
-			/>
-			<ContextLimitsEditor
-				value={spawnSettings?.contextLimits}
-				loaded={spawnSettings !== null}
-				onSpawnSettings={onSpawnSettings}
-			/>
-		</>
+			{saveError && (
+				<div className="sk-env-banner sk-env-err">Couldn't save the default agent: {saveError}</div>
+			)}
+			{HARNESS_ORDER.filter(kindHasAgents).map((kind) => (
+				<DefaultAgentField
+					key={kind}
+					kind={kind}
+					cwd={agentCwd}
+					{...(daemon ? { daemon } : {})}
+					{...(noFolderNote ? { noFolderNote } : {})}
+					value={defaultAgentFor(defaultAgents, kind)}
+					onChange={(agent) => {
+						setSaveError(null);
+						void onDefaultAgent(kind, agent).then(setSaveError);
+					}}
+				/>
+			))}
+		</div>
 	);
 };
+
+/** The context threshold and per-agent limits (#1036). */
+export const ContextSettings = ({
+	spawnSettings,
+	onSpawnSettings,
+}: {
+	spawnSettings: SpawnSettings | null;
+	onSpawnSettings: (next: SpawnSettings) => Promise<void>;
+}) => (
+	<>
+		<ContextThresholdField
+			value={spawnSettings?.contextThreshold}
+			loaded={spawnSettings !== null}
+			onSpawnSettings={onSpawnSettings}
+		/>
+		<ContextLimitsEditor
+			value={spawnSettings?.contextLimits}
+			loaded={spawnSettings !== null}
+			onSpawnSettings={onSpawnSettings}
+		/>
+	</>
+);

@@ -1,7 +1,7 @@
 // Pure branch-name logic for the New Room dialog (#227): the worktree
 // branch template, slug derivation and `git check-ref-format`-style
 // validation. No React, no Tauri — the wiring into App.tsx and
-// SettingsModal is a later step.
+// the Settings dialog is a later step.
 
 /**
  * Lowercase, non-alphanumeric-collapsed slug from free-form task text.

@@ -1,7 +1,6 @@
-import type { ComponentProps } from "react";
 import type { VersionNoticeMode } from "./claudeVersion.ts";
 import { versionNoticeModeFor, withVersionNoticeMode } from "./prefs.ts";
-import type { SettingsModal } from "./SettingsModal.tsx";
+import type { SettingsDialogProps } from "./settings/dialogProps.ts";
 import type { HarnessKind, SpawnSettingsPayload } from "./types.ts";
 import {
 	CHROME_FONT_MAX,
@@ -11,17 +10,17 @@ import {
 	type useAppSettings,
 } from "./useAppSettings.ts";
 
-// The Settings modal's props, assembled from the app-settings state, the
+// The Settings dialog's props, assembled from the app-settings state, the
 // spawn-env mirror (null before it loads) and the two values that come
 // from elsewhere in App.
 export function buildSettingsProps(
 	s: ReturnType<typeof useAppSettings>,
 	spawnEnv: SpawnSettingsPayload | null,
-	saveSpawnSettings: ComponentProps<typeof SettingsModal>["onSpawnSettings"],
+	saveSpawnSettings: SettingsDialogProps["onSpawnSettings"],
 	agentCwd: string,
 	onClose: () => void,
 	globalCcShortcutFailed = false,
-): ComponentProps<typeof SettingsModal> {
+): SettingsDialogProps {
 	return {
 		theme: s.theme,
 		density: s.density,

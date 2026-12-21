@@ -233,7 +233,7 @@ export default function App() {
 	const failed = useAppBackgroundWiring({ store, nav, actions, settings, cc, pushToast });
 
 	// #989: what the strip, slots and status bar read about remote hosts.
-	const { hostUi, settingsSection } = useHostUiProvider(store, showSettings, setShowSettings);
+	const { hostUi, settingsPage } = useHostUiProvider(store, showSettings, setShowSettings);
 
 	const titlebarProps: TitlebarProps = {
 		activeRoomLabel: room ? room.name : null,
@@ -249,7 +249,7 @@ export default function App() {
 			() => setShowSettings(false),
 			failed,
 		),
-		initialSection: settingsSection,
+		initialPage: settingsPage,
 	};
 
 	// Phase 4 / #19: items the command palette offers (paletteItems.ts).

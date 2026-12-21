@@ -1,11 +1,10 @@
-/* The host-scoped group of Settings (#987): the selector and the panels that
-   follow it. The accent edge shows only while a remote host is the target. */
-.sk-host-group {
-	border-left: 3px solid transparent;
-	padding-left: 12px;
-	margin-left: -15px;
+/* The host selector at the head of the daemon group in the Settings section
+   list (#987, #1036): tight, the select fills the column. */
+.sk-host-select {
+	gap: 4px;
+	margin: 0 0 6px;
 }
 
-.sk-host-group.remote {
-	border-left-color: var(--accent, currentColor);
+.sk-host-select .sk-select {
+	width: 100%;
 }

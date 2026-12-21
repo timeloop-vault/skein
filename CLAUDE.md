@@ -713,9 +713,10 @@ will tell you:
     │   │   │                        #   useHostWorkspaceRoot (#990: the `workspaces_*` wrappers; Settings'
     │   │   │                        #   Default agents ask a remote host about its root)), hostsModel (form checks, status
     │   │   │                        #   text per state, which button), SettingsHosts/HostRow/
-    │   │   │                        #   HostPairForm. SettingsDaemonGroup holds the daemon-backed
-    │   │   │                        #   panels (default agents, context limits and nudge, Shell &
-    │   │   │                        #   environment) behind SettingsHostSelect, shown only while a
+    │   │   │                        #   HostPairForm. The daemon pages (settings/pages/AgentsPage,
+    │   │   │                        #   ContextPage, EnvironmentPage) follow the host selector
+    │   │   │                        #   (SettingsHostSelect) at the head of the daemon group in the
+    │   │   │                        #   Settings section list, shown only while a
     │   │   │                        #   host is enabled; a remote target loads that daemon's settings
     │   │   │                        #   (useRemoteSettings) and every panel command names it
     │   │   │                        #   (`useSettingsInvoke`); the branch template and
@@ -821,7 +822,14 @@ will tell you:
     │   │   │                        #   only) is what a top-level click/Alt+N returns to
     │   │   ├── shortcuts.ts         # ALL keyboard shortcuts: one platform-agnostic BINDINGS
     │   │   │                        #   table (#151); LiveTerminal swallows via isAppShortcut
-    │   │   ├── SettingsModal.tsx    # Settings + in-app updater UI
+    │   │   ├── settings/            # The Settings dialog (#1036, epic #1035): SettingsDialog.tsx = shell
+    │   │   │                        #   with a section list and one page at a time (visited pages stay
+    │   │   │                        #   mounted until close); pages.ts = the page registry (id, label,
+    │   │   │                        #   group) the section list and later the palette read;
+    │   │   │                        #   daemonTarget.tsx = the host target the daemon pages follow;
+    │   │   │                        #   SettingsSectionList.tsx = the two groups, host selector at the
+    │   │   │                        #   daemon group's head; pageComponents.tsx = page id -> page;
+    │   │   │                        #   dialogProps.ts, initialPage.ts; pages/ = one file per page
     │   │   ├── ReopenRoomModal.tsx  # Archived-rooms browser (close = archive, never delete)
     │   │   ├── FilesBody.tsx        # Files pillar B (#185): CodeMirror 6 buffers, save +
     │   │   │   FileTree.tsx         #   write; editor.ts = CM setup; FileTree = dir listing;

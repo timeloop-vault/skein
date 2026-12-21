@@ -1,0 +1,139 @@
+/* The Settings dialog shell (#1036): fixed head, a section list and a page
+   area that each scroll on their own. Rows and panels inside pages keep
+   Settings.css; restyling them is #1037. */
+.sk-modal.sk-settings-dialog {
+	width: 880px;
+	height: 640px;
+	max-width: 92vw;
+	max-height: 90vh;
+}
+
+.sk-settings-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 12px 16px 12px 20px;
+	border-bottom: 1px solid var(--line);
+	flex: none;
+}
+
+.sk-settings-head h2 {
+	margin: 0;
+	font-size: calc(var(--cfs) * 1.1667);
+	font-weight: 500;
+	color: var(--fg-0);
+	letter-spacing: -0.01em;
+}
+
+.sk-settings-close {
+	background: transparent;
+	border: 0;
+	color: var(--fg-2);
+	font-size: calc(var(--cfs) * 1.5);
+	line-height: 1;
+	padding: 2px 8px;
+	border-radius: 6px;
+	cursor: pointer;
+}
+
+.sk-settings-close:hover {
+	color: var(--fg-0);
+	background: var(--bg-2, transparent);
+}
+
+.sk-settings-main {
+	display: flex;
+	flex: 1;
+	min-height: 0;
+}
+
+.sk-settings-nav {
+	width: 220px;
+	flex: none;
+	overflow: auto;
+	min-height: 0;
+	padding: 12px 10px;
+	border-right: 1px solid var(--line);
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.sk-settings-nav-heading {
+	padding: 0 8px 4px;
+	font-family: var(--sk-mono);
+	font-size: calc(var(--cfs) * 0.8125);
+	text-transform: uppercase;
+	letter-spacing: 0.06em;
+	color: var(--fg-2);
+}
+
+.sk-settings-nav-hint {
+	padding: 0 8px 6px;
+	font-size: calc(var(--cfs) * 0.75);
+	color: var(--fg-2);
+}
+
+.sk-settings-nav-item {
+	display: block;
+	width: 100%;
+	text-align: left;
+	background: transparent;
+	border: 0;
+	border-radius: 6px;
+	padding: 6px 8px;
+	font-size: calc(var(--cfs) * 0.9375);
+	color: var(--fg-1);
+	cursor: pointer;
+}
+
+.sk-settings-nav-item:hover {
+	color: var(--fg-0);
+	background: var(--bg-2, transparent);
+}
+
+.sk-settings-nav-item.active {
+	color: var(--fg-0);
+	background: var(--bg-2, transparent);
+	box-shadow: inset 2px 0 0 var(--accent, currentColor);
+}
+
+.sk-settings-page-area {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	overflow: auto;
+	padding: 16px 20px;
+}
+
+.sk-settings-page {
+	display: flex;
+	flex-direction: column;
+	gap: 14px;
+}
+
+.sk-settings-page[hidden] {
+	display: none;
+}
+
+.sk-settings-page-head {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.sk-settings-page-head h3 {
+	margin: 0;
+	font-size: calc(var(--cfs) * 1.0833);
+	font-weight: 500;
+	color: var(--fg-0);
+}
+
+.sk-settings-host-chip {
+	font-family: var(--sk-mono);
+	font-size: calc(var(--cfs) * 0.8125);
+	color: var(--fg-1);
+	border: 1px solid var(--line-strong);
+	border-radius: 999px;
+	padding: 1px 8px;
+}

@@ -12,7 +12,8 @@ import type { CreateRoomArgs } from "./NewRoomDialogTypes.ts";
 import { Toast, type ToastEntry } from "./notifications.tsx";
 import type { DefaultAgents, FolderDefaults, NewRoomMemory } from "./prefs.ts";
 import { ReopenRoomModal } from "./ReopenRoomModal.tsx";
-import { SettingsModal } from "./SettingsModal.tsx";
+import type { SettingsDialogProps } from "./settings/dialogProps.ts";
+import { SettingsDialog } from "./settings/SettingsDialog.tsx";
 import type { Room } from "./types.ts";
 import "./AppOverlays.css";
 import "./notifications.css";
@@ -68,7 +69,7 @@ export const AppOverlays = ({
 	paletteItems: PaletteItem[];
 	setShowPalette: (show: boolean) => void;
 	showSettings: boolean;
-	settingsProps: React.ComponentProps<typeof SettingsModal>;
+	settingsProps: SettingsDialogProps;
 	showReopen: boolean;
 	archivedRooms: Room[];
 	// #411: every room, for the "closed by <room>" attribution — see
@@ -112,7 +113,7 @@ export const AppOverlays = ({
 				/>
 			)}
 			{showPalette && <CommandPalette items={paletteItems} onClose={() => setShowPalette(false)} />}
-			{showSettings && <SettingsModal {...settingsProps} />}
+			{showSettings && <SettingsDialog {...settingsProps} />}
 			{showReopen && (
 				<ReopenRoomModal
 					rooms={archivedRooms}
