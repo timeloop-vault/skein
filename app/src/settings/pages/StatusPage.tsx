@@ -65,7 +65,7 @@ export const StatusPage = () => {
 					help={help(api)}
 					control={
 						api ? (
-							<span>
+							<span className="set-status-value">
 								<span
 									className={
 										api.up === undefined
