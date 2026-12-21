@@ -138,8 +138,9 @@ that turns out to be this computer's own skeind is refused ("wrong daemon").
 
 A host row in Settings, Hosts has these controls:
 
-- **Enabled** off hides the host's rooms and closes its connection. The
-  token and the cached room list are kept. On connects again.
+- **Connect to this host** off hides the host's rooms and closes its
+  connection. The token and the cached room list are kept. On connects
+  again.
 - **Remove** deletes the entry, the token and the cache. The device stays
   on the host until someone revokes it there.
 - **Retry** and **Pair again** appear for the states in section 7. Pair
