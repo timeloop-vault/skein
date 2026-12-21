@@ -28,7 +28,7 @@ export const GlobalShortcutSettings = ({
 					)}
 				</>
 			}
-			htmlFor="sk-global-cc-shortcut"
+			switchId="sk-global-cc-shortcut"
 			control={<SettingsSwitch id="sk-global-cc-shortcut" checked={enabled} onChange={onChange} />}
 		/>
 	</SettingsCard>

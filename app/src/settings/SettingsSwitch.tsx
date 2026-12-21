@@ -1,8 +1,11 @@
 // The one on/off control of the Settings pages (#1037): a real checkbox with
-// role="switch", drawn as the mockup's pill. Label it through SettingsRow's
-// `htmlFor` (pass the same `id`) or `ariaLabel`.
+// role="switch", drawn as the mockup's pill. Only the switch itself toggles
+// (#1058): its name comes from `aria-labelledby`, pointing at the label span
+// SettingsRow (`switchId`, same `id`) or SettingsCard (`headingSwitchId`)
+// renders, or from `ariaLabel`, which wins.
 
 import "./SettingsControls.css";
+import { switchLabelId } from "./switchLabel.ts";
 
 export interface SettingsSwitchProps {
 	id: string;
@@ -28,6 +31,7 @@ export const SettingsSwitch = ({
 		checked={checked}
 		disabled={disabled}
 		aria-label={ariaLabel}
+		aria-labelledby={ariaLabel ? undefined : switchLabelId(id)}
 		onChange={(e) => onChange(e.target.checked)}
 	/>
 );

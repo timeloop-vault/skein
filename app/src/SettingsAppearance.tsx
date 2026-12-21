@@ -157,7 +157,7 @@ export const AppearanceSettings = ({
 		<SettingsCard heading="Terminal">
 			<SettingsRow
 				label="Copy on select"
-				htmlFor="sk-copy-on-select"
+				switchId="sk-copy-on-select"
 				help="Copy selected terminal text to the clipboard."
 				control={
 					<SettingsSwitch id="sk-copy-on-select" checked={copyOnSelect} onChange={onCopyOnSelect} />

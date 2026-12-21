@@ -32,7 +32,7 @@ export const NotificationSettings = ({
 		<SettingsCard heading="When a harness needs you">
 			<SettingsRow
 				label="Badge on tabs"
-				htmlFor="sk-notify-badge"
+				switchId="sk-notify-badge"
 				help="A count on the room tab."
 				control={
 					<SettingsSwitch id="sk-notify-badge" checked={notifyBadge} onChange={onNotifyBadge} />
@@ -40,7 +40,7 @@ export const NotificationSettings = ({
 			/>
 			<SettingsRow
 				label="Toast"
-				htmlFor="sk-notify-toast"
+				switchId="sk-notify-toast"
 				help="A card that slides in for a few seconds; click it to jump there."
 				control={
 					<SettingsSwitch id="sk-notify-toast" checked={notifyToast} onChange={onNotifyToast} />
@@ -48,7 +48,7 @@ export const NotificationSettings = ({
 			/>
 			<SettingsRow
 				label="Urgent in status bar"
-				htmlFor="sk-notify-urgent"
+				switchId="sk-notify-urgent"
 				help="Points to the room with the most unattended events."
 				control={
 					<SettingsSwitch id="sk-notify-urgent" checked={notifyUrgent} onChange={onNotifyUrgent} />
@@ -56,7 +56,7 @@ export const NotificationSettings = ({
 			/>
 			<SettingsRow
 				label="OS notification"
-				htmlFor="sk-notify-os"
+				switchId="sk-notify-os"
 				help="A system banner when Skein is not focused. macOS asks for permission the first time."
 				control={<SettingsSwitch id="sk-notify-os" checked={notifyOs} onChange={onNotifyOs} />}
 			/>

@@ -5,6 +5,7 @@
 import type { ReactNode } from "react";
 import "./SettingsScale.css";
 import "./SettingsRows.css";
+import { switchLabelId } from "./switchLabel.ts";
 
 export interface SettingsPageHeaderProps {
 	title: string;
@@ -30,17 +31,24 @@ export interface SettingsCardProps {
 	heading?: ReactNode;
 	/** Control at the right end of the heading (a group switch). */
 	headingControl?: ReactNode;
-	/** With `headingControl`: the control's id, making the heading its label. */
-	headingFor?: string;
+	/** With `headingControl`: the id of the SettingsSwitch in it. The heading
+	 * names the switch (aria-labelledby) but is not a `<label>`: clicking it
+	 * toggles nothing. */
+	headingSwitchId?: string;
 	children: ReactNode;
 }
 
-export function SettingsCard({ heading, headingControl, headingFor, children }: SettingsCardProps) {
+export function SettingsCard({
+	heading,
+	headingControl,
+	headingSwitchId,
+	children,
+}: SettingsCardProps) {
 	if (heading && headingControl) {
 		return (
 			<section className="set-card">
 				<h4 className="set-card-heading set-card-heading-split">
-					{headingFor ? <label htmlFor={headingFor}>{heading}</label> : <span>{heading}</span>}
+					<span id={headingSwitchId ? switchLabelId(headingSwitchId) : undefined}>{heading}</span>
 					{headingControl}
 				</h4>
 				{children}
@@ -60,24 +68,36 @@ export interface SettingsRowProps {
 	help?: ReactNode;
 	/** Right-aligned control (below the label when `wide`). */
 	control: ReactNode;
-	/** The control's element id: the label then becomes a `<label for>`. */
+	/** A text input's or select's element id: the label then becomes a `<label for>`. */
 	htmlFor?: string;
+	/** The id of the SettingsSwitch in `control`. The label is a plain span that
+	 * names the switch (aria-labelledby), so clicking it toggles nothing. */
+	switchId?: string;
 	/** Full-width control under the label (text inputs, lists). */
 	wide?: boolean;
-	/** Id for the label element, for `aria-labelledby` on a control group. */
+	/** Id for the label element, for `aria-labelledby` on a control group.
+	 * Ignored with `switchId`, which fixes the id (`switchLabelId`). */
 	labelId?: string;
 }
 
-export function SettingsRow({ label, help, control, htmlFor, wide, labelId }: SettingsRowProps) {
+export function SettingsRow({
+	label,
+	help,
+	control,
+	htmlFor,
+	switchId,
+	wide,
+	labelId,
+}: SettingsRowProps) {
 	return (
 		<div className={wide ? "set-row set-row-wide" : "set-row"}>
 			<div className="set-row-text">
-				{htmlFor ? (
+				{htmlFor && !switchId ? (
 					<label className="set-row-label" htmlFor={htmlFor} id={labelId}>
 						{label}
 					</label>
 				) : (
-					<span className="set-row-label" id={labelId}>
+					<span className="set-row-label" id={switchId ? switchLabelId(switchId) : labelId}>
 						{label}
 					</span>
 				)}

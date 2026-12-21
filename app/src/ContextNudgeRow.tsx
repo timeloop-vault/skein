@@ -88,7 +88,7 @@ export const ContextNudgeRow = ({
 		<SettingsCard heading="Context limit nudge">
 			<SettingsRow
 				label="Nudge harnesses"
-				htmlFor="sk-context-nudge-enabled"
+				switchId="sk-context-nudge-enabled"
 				help="Tell a harness when it passes its limit."
 				control={
 					<SettingsSwitch

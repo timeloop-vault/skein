@@ -15,7 +15,7 @@ export const DaemonSettings = ({
 		<SettingsRow
 			label="Stop the daemon when I quit Skein"
 			help="Off keeps running harnesses alive after the window closes."
-			htmlFor="stop-daemon-on-quit"
+			switchId="stop-daemon-on-quit"
 			control={<SettingsSwitch id="stop-daemon-on-quit" checked={stopOnQuit} onChange={onChange} />}
 		/>
 	</SettingsCard>
