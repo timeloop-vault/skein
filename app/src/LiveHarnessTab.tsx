@@ -17,7 +17,7 @@ export const LiveHarnessTab = ({
 }: Parameters<typeof HarnessTab>[0] & {
 	// #491: this kind's update-notice mode, and the in-place restart (#490).
 	versionMode: VersionNoticeMode;
-	onVersionRestart: (harnessId: HarnessKey) => Promise<GateResult>;
+	onVersionRestart: (harness: HarnessKey) => Promise<GateResult>;
 }) => {
 	const activity = useHarnessActivity(props.h.key);
 	const agent = agentLabel(props.h, useObservedAgent(props.h.key));

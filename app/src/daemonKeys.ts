@@ -10,6 +10,10 @@ export type HarnessKey = string & { readonly __brand: "HarnessKey" };
 
 const SEP = "/";
 
+/** A bare wire id: a plain string, not one of the branded strings above, so a
+ *  key cannot be wrapped a second time (#1060). */
+export type BareId = string & { readonly __brand?: never };
+
 /** A daemon id is a UUID; "/" is the key separator, so it cannot appear. */
 export function asDaemonId(raw: string): DaemonId {
 	if (raw === "" || raw.includes(SEP)) {
@@ -22,6 +26,10 @@ function join(daemon: DaemonId, id: string): string {
 	if (id === "") {
 		throw new Error("empty id in key");
 	}
+	// #1060: a key widened to `string` gets past the types.
+	if (id.startsWith(`${daemon}${SEP}`)) {
+		throw new Error(`id is already a key: ${JSON.stringify(id)}`);
+	}
 	return `${daemon}${SEP}${id}`;
 }
 
@@ -33,11 +41,11 @@ function split(key: string): { daemon: DaemonId; id: string } {
 	return { daemon: key.slice(0, at) as DaemonId, id: key.slice(at + 1) };
 }
 
-export function roomKey(daemon: DaemonId, roomId: string): RoomKey {
+export function roomKey(daemon: DaemonId, roomId: BareId): RoomKey {
 	return join(daemon, roomId) as RoomKey;
 }
 
-export function harnessKey(daemon: DaemonId, harnessId: string): HarnessKey {
+export function harnessKey(daemon: DaemonId, harnessId: BareId): HarnessKey {
 	return join(daemon, harnessId) as HarnessKey;
 }
 

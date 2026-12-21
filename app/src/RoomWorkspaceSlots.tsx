@@ -1,5 +1,5 @@
 import { memo, type PointerEvent as ReactPointerEvent, useCallback, useMemo } from "react";
-import { type HarnessKey, harnessKey, type RoomKey } from "./daemonKeys.ts";
+import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import type { DesignDevice } from "./designDevice.ts";
 import { type DockedDesign, dockedDesignHarnesses } from "./designDock.ts";
 import { HarnessColumn } from "./HarnessColumn.tsx";
@@ -105,42 +105,33 @@ export const LeftSlot = memo((p: LeftSlotProps) => {
 		[p.draggedHarnessId, p.dropTargetHarnessId, p.dropSide, h],
 	);
 	const onDesignDock = useCallback(
-		(harnessId: string, docked: boolean) =>
-			h.designDock(key, harnessKey(daemon, harnessId), docked),
-		[h, key, daemon],
+		(harness: HarnessKey, docked: boolean) => h.designDock(key, harness, docked),
+		[h, key],
 	);
-	const onDesignShow = useCallback(
-		(harnessId: string) => h.designShow(key, harnessKey(daemon, harnessId)),
-		[h, key, daemon],
-	);
+	const onDesignShow = useCallback((harness: HarnessKey) => h.designShow(key, harness), [h, key]);
 	const onOpencodeSessionCaptured = useCallback(
-		(harnessId: string, sid: string) => h.sessionCaptured(key, harnessKey(daemon, harnessId), sid),
-		[h, key, daemon],
+		(harness: HarnessKey, sid: string) => h.sessionCaptured(key, harness, sid),
+		[h, key],
 	);
 	const onOpencodeSessionFollowed = useCallback(
-		(harnessId: string, sid: string) => h.sessionFollowed(key, harnessKey(daemon, harnessId), sid),
-		[h, key, daemon],
+		(harness: HarnessKey, sid: string) => h.sessionFollowed(key, harness, sid),
+		[h, key],
 	);
 	const opencodeShellClaim = useCallback(
-		(harnessId: string) => ({
-			set: (sid: string, port?: number) =>
-				h.shellClaimSet(key, harnessKey(daemon, harnessId), sid, port),
-			release: () => h.shellClaimRelease(key, harnessKey(daemon, harnessId)),
+		(harness: HarnessKey) => ({
+			set: (sid: string, port?: number) => h.shellClaimSet(key, harness, sid, port),
+			release: () => h.shellClaimRelease(key, harness),
 		}),
-		[h, key, daemon],
+		[h, key],
 	);
 	const onReattachTelemetry = useCallback(
-		(harnessId: string) => h.reattach(key, harnessKey(daemon, harnessId)),
-		[h, key, daemon],
+		(harness: HarnessKey) => h.reattach(key, harness),
+		[h, key],
 	);
-	const onRestartHarness = useCallback(
-		(harnessId: string) => h.restart(key, harnessKey(daemon, harnessId)),
-		[h, key, daemon],
-	);
+	const onRestartHarness = useCallback((harness: HarnessKey) => h.restart(key, harness), [h, key]);
 	const onEnvProfileChange = useCallback(
-		(harnessId: string, name: string | undefined) =>
-			h.envProfile(key, harnessKey(daemon, harnessId), name),
-		[h, key, daemon],
+		(harness: HarnessKey, name: string | undefined) => h.envProfile(key, harness, name),
+		[h, key],
 	);
 
 	const hostUi = useHostUi();

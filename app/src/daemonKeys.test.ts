@@ -14,6 +14,7 @@ import {
 	splitHarnessKey,
 	splitRoomKey,
 } from "./daemonKeys.ts";
+import type { HarnessColumnProps } from "./HarnessColumn.tsx";
 
 const A = asDaemonId("aaaa-1111");
 const B = asDaemonId("bbbb-2222");
@@ -54,6 +55,12 @@ describe("keys", () => {
 		expect(() => roomKey(A, "")).toThrow();
 		expect(() => harnessKey(A, "")).toThrow();
 	});
+	it("throws on wrapping a key a second time", () => {
+		const rk: string = roomKey(A, "r1");
+		const hk: string = harnessKey(A, "h1");
+		expect(() => roomKey(A, rk)).toThrow();
+		expect(() => harnessKey(A, hk)).toThrow();
+	});
 });
 
 describe("parse", () => {
@@ -89,6 +96,24 @@ describe("brands (compile-time)", () => {
 		// @ts-expect-error a HarnessKey is not a RoomKey
 		const d: RoomKey = hk;
 		expect([a, b, c, d]).toHaveLength(4);
+	});
+	it("refuses a key where a bare id is wanted", () => {
+		const rk = roomKey(A, "r1");
+		const hk = harnessKey(A, "h1");
+		// @ts-expect-error a RoomKey is not a bare id
+		expect(() => roomKey(A, rk)).toThrow();
+		// @ts-expect-error a HarnessKey is not a bare id
+		expect(() => harnessKey(A, hk)).toThrow();
+	});
+	it("keeps the harness column's callbacks on keys", () => {
+		const id: string = "h1";
+		// @ts-expect-error restart takes a HarnessKey
+		const a: Parameters<HarnessColumnProps["onRestartHarness"]>[0] = id;
+		// @ts-expect-error reattach takes a HarnessKey
+		const b: Parameters<HarnessColumnProps["onReattachTelemetry"]>[0] = id;
+		// @ts-expect-error env profile takes a HarnessKey
+		const c: Parameters<HarnessColumnProps["onEnvProfileChange"]>[0] = id;
+		expect([a, b, c]).toHaveLength(3);
 	});
 });
 
