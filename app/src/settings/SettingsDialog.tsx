@@ -21,6 +21,8 @@ import "../SpawnEnvPanel.css";
 import "../hosts/SettingsHosts.css";
 import "../hosts/SettingsHostSelect.css";
 import "./SettingsDialog.css";
+import "./SettingsScale.css";
+import "./SettingsControls.css";
 
 export const SettingsDialog = (props: SettingsDialogProps) => {
 	const { onClose, initialPage } = props;
@@ -104,7 +106,7 @@ export const SettingsDialog = (props: SettingsDialogProps) => {
 						aria-label="Close settings"
 						onClick={closeGuarded}
 					>
-						×
+						✕
 					</button>
 				</div>
 				<div className="sk-settings-main">

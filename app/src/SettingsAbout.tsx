@@ -189,7 +189,7 @@ export const AboutSettings = () => {
 			<SettingsCard>
 				<SettingsRow
 					label="Version"
-					help={result ?? <span className="set-mono">Skein {version || "—"}</span>}
+					help={result ?? <span className="set-mono">{version || "—"}</span>}
 					control={
 						<>
 							{update.status === "available" && (

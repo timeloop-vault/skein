@@ -78,14 +78,14 @@
 
 .set-env-bar {
 	position: sticky;
-	bottom: -16px;
+	bottom: -24px;
 	z-index: 2;
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
 	gap: 12px;
-	margin: 0 -20px -16px;
-	padding: 10px 20px;
+	margin: 0 -24px -24px;
+	padding: 10px 24px;
 	background: var(--bg-2);
 	border-top: 1px solid var(--line-strong);
 	font-size: var(--set-fs-label);

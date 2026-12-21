@@ -113,28 +113,28 @@ export function isHostConnected(host: HostView): boolean {
 }
 
 export function hostStatus(host: HostView): HostStatus {
-	if (!host.enabled) return { label: "Disabled", tone: "off" };
+	if (!host.enabled) return { label: "disabled", tone: "off" };
 	const s = host.state;
-	if (s === null) return { label: "Not connected", tone: "off" };
+	if (s === null) return { label: "not connected", tone: "off" };
 	switch (s.state) {
 		case "connecting":
-			return { label: "Connecting", tone: "busy" };
+			return { label: "connecting", tone: "busy" };
 		case "reconnecting":
-			return { label: "Reconnecting", tone: "busy" };
+			return { label: "reconnecting", tone: "busy" };
 		case "connected":
-			return { label: "Connected", tone: "ok" };
+			return { label: "connected", tone: "ok" };
 		case "failed":
 			return {
-				label: "Offline",
+				label: "offline",
 				tone: "warn",
 				detail: `${s.message} Retrying by itself.`,
 				action: "retry",
 			};
 		case "stopped":
-			return { label: "Stopped", tone: "warn", detail: s.reason, action: "retry" };
+			return { label: "stopped", tone: "warn", detail: s.reason, action: "retry" };
 		case "mismatch":
 			return {
-				label: "Version mismatch",
+				label: "version mismatch",
 				tone: "warn",
 				detail:
 					s.kind === "protocol"
@@ -145,7 +145,7 @@ export function hostStatus(host: HostView): HostStatus {
 		case "refused":
 			if (s.reason === "deviceLimit") {
 				return {
-					label: "Refused",
+					label: "refused",
 					tone: "warn",
 					detail:
 						"This device already has the most connections the host allows, for example from several Skein windows or computers sharing this pairing. Close one, then retry.",
@@ -153,7 +153,7 @@ export function hostStatus(host: HostView): HostStatus {
 				};
 			}
 			return {
-				label: "Refused",
+				label: "refused",
 				tone: "warn",
 				detail: REPAIR_DETAIL[s.reason] ?? s.message,
 				action: "repair",

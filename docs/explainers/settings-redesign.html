@@ -50,7 +50,7 @@
   /* ---- the mock dialog ---- */
   .strip { background: var(--dim); padding: 24px 12px; border-radius: 8px; overflow-x: auto; }
   .dlg { position: relative; width: 880px; max-width: min(100%, 92vw); height: 640px; max-height: 90vh; margin: 0 auto; background: var(--bg-2);
-    border: 1px solid var(--line-strong); border-radius: 10px; display: flex; flex-direction: column;
+    border: 1px solid var(--line-strong); border-radius: 10px; display: flex; flex-direction: column; box-shadow: 0 24px 80px rgba(0,0,0,.5);
     color: var(--fg-0); font: var(--t-label); }
   .dlg > input { position: absolute; opacity: 0; pointer-events: none; }
   .hd { display: flex; align-items: center; justify-content: space-between; padding: 0 16px; height: 44px; flex: none;
@@ -97,7 +97,7 @@
   .tag { font: var(--t-mono); color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 0 6px; margin-left: 6px; }
   .card { position: relative; background: var(--bg-1); border: 1px solid var(--line-strong); border-radius: 8px; margin: 0 0 14px; }
   .ch { font: var(--t-section); padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; }
-  .ch + .row, .ch + table { border-top: 1px solid var(--line); }
+  .ch + .row, .ch + table, .row + table.t { border-top: 1px solid var(--line); }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 14px; position: relative; }
   .row + .row { border-top: 1px solid var(--line); }
   .l { min-width: 0; }
@@ -131,6 +131,11 @@
     border-top: 1px solid var(--accent); font: var(--t-label); border-radius: 0 0 8px 8px; position: relative; }
   .notice { font: var(--t-help); color: var(--fg-1); background: var(--bg-3); border-radius: 6px; padding: 8px 12px; margin: 0 0 14px; }
   .ro { color: var(--fg-1); }
+  .kc { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 4px;
+    font: 700 9px var(--sk-mono); color: #fff; margin-right: 8px; vertical-align: text-bottom; }
+  .kc.cc { background: #c96442; }
+  .kc.oc { background: #5b8a72; }
+  .l b.kl { display: flex; align-items: center; }
 
   /* numbered badges */
   .nb { position: absolute; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: var(--bg-2);
@@ -225,6 +230,7 @@
 
           <section class="pg" id="g-pl">
             <h3 class="pt">Prompt library</h3><p class="pd">Prompts you can send to a harness from the palette and the review header.</p>
+            <p class="hp" style="margin:0 0 14px">Pasted as one message, only when the harness is waiting at the end of its turn.</p>
             <div class="card">
               <div class="row"><div class="l"><b>Ask for tests</b><small>Please add tests for the change you just made...</small></div><div class="c"><span class="btn">Edit</span></div></div>
               <div class="row"><div class="l"><b>Summarise progress</b><small>In five lines, tell me what is done and what is left...</small></div><div class="c"><span class="btn">Edit</span></div></div>
@@ -235,17 +241,18 @@
           <section class="pg" id="g-cl">
             <h3 class="pt">Command line</h3><p class="pd">Open folders in Skein from a terminal.</p>
             <div class="card"><div class="ch">The skein command</div>
-              <div class="row"><div class="l"><b>The <span class="mono">skein</span> command is installed</b><small>Running <span class="mono">skein .</span> in a folder opens it as a room, or focuses the room that already owns it.</small></div><div class="c"><span class="btn">Remove</span></div></div></div>
+              <div class="row"><div class="l"><b>The <span class="mono">skein</span> command is installed</b><small>Running <span class="mono">skein .</span> in a folder opens it as a room, or focuses the room that already owns it. Installed at <span class="mono">~/.local/bin/skein</span>.</small></div><div class="c"><span class="btn">Remove</span></div></div></div>
           </section>
 
           <section class="pg" id="g-ho">
-            <h3 class="pt">Hosts</h3><p class="pd">Computers whose daemons Skein can connect to.</p>
-            <div class="card"><div class="ch">build-box <span class="hp"><span class="dot"></span> connected</span></div>
-              <div class="row"><div class="l"><b>Connect to this host</b></div><div class="c"><i class="tog on"></i></div></div>
+            <h3 class="pt">Hosts</h3><p class="pd">Computers whose daemons Skein can connect to. Tokens are kept in the OS keychain.</p>
+            <div class="card"><div class="ch"><span>build-box <span class="hp">build-box.example:7443</span></span><span class="hp"><span class="dot"></span> connected</span></div>
+              <div class="row"><div class="l"><b>Connect to this host</b><small>When off, its rooms are hidden and Skein does not connect.</small></div><div class="c"><i class="tog on"></i></div></div>
               <div class="row"><div class="l"><b>Connection</b></div><div class="c"><span class="btn">Devices</span><span class="btn">Remove</span></div></div></div>
-            <div class="card"><div class="ch">laptop <span class="hp"><span class="dot off"></span> offline</span></div>
-              <div class="row"><div class="l"><b>Connect to this host</b></div><div class="c"><i class="tog on"></i></div></div>
+            <div class="card"><div class="ch"><span>laptop <span class="hp">laptop.example:7443</span></span><span class="hp"><span class="dot off"></span> offline</span></div>
+              <div class="row"><div class="l"><b>Connect to this host</b><small>When off, its rooms are hidden and Skein does not connect.</small></div><div class="c"><i class="tog on"></i></div></div>
               <div class="row"><div class="l"><b>Connection</b></div><div class="c"><span class="btn">Retry</span><span class="btn">Remove</span></div></div></div>
+            <div style="margin:0 0 14px"><span class="btn">Add host</span> <small style="color:var(--fg-2)">opens the form below in its place</small></div>
             <div class="card"><div class="ch">Add a host<span class="nb tl" style="left:auto;right:8px;top:-10px">10</span></div>
               <div class="row"><div class="l"><b><span class="num">1</span> Log in to the host, for example over ssh.</b></div></div>
               <div class="row"><div class="l"><b><span class="num">2</span> Name this device, then run this there:</b></div></div>
@@ -255,7 +262,8 @@
               <div class="row"><div class="l"><b><span class="num">3</span> Paste the string it prints (it starts with skeinpair1.) below, with the host's address and port.</b></div></div>
               <div class="row"><div class="l"><b>Address</b></div><div class="c"><span class="inp mono">&nbsp;</span></div></div>
               <div class="row"><div class="l"><b>Port</b></div><div class="c"><span class="inp mono">&nbsp;</span></div></div>
-              <div class="row"><div class="l"><b>Pairing string</b><small>The code works once and expires after five minutes.</small></div><div class="c"><span class="inp mono">&nbsp;</span><span class="btn pri">Pair</span></div></div></div>
+              <div class="row"><div class="l"><b>Pairing string</b><small>The code works once and expires after five minutes.</small></div><div class="c"><span class="inp mono">&nbsp;</span></div></div>
+              <div class="row" style="justify-content:flex-end"><div class="c"><span class="btn pri">Pair</span><span class="btn">Cancel</span></div></div></div>
             <div class="card"><div class="ch">This computer's daemon</div>
               <div class="row"><div class="l"><b>Stop the daemon when I quit Skein</b><small>Off keeps running harnesses alive after the window closes.</small></div><div class="c"><i class="tog"></i></div></div></div>
           </section>
@@ -271,20 +279,21 @@
             <h3 class="pt">About</h3><p class="pd">Version and updates.</p>
             <div class="card">
               <div class="row"><div class="l"><b>Version</b><small class="mono">0.2.0 (example)</small></div><div class="c"><span class="btn">Check for updates</span></div></div>
-              <div class="row"><div class="l"><b>Update proxy</b><small>Leave empty to connect directly.</small></div><div class="c"><span class="inp mono">&nbsp;</span></div></div></div>
+              <div class="row"><div class="l"><b>Update proxy</b><small>Leave empty to use the proxy environment variables or the system's manual proxy.</small></div><div class="c"><span class="inp mono">&nbsp;</span></div></div></div>
           </section>
 
           <section class="pg" id="g-ag">
             <h3 class="pt">Agents<span class="chip">This computer</span></h3><p class="pd">Which agent a new harness starts with.</p>
             <div class="card"><div class="ch">Default agent per harness kind</div>
-              <div class="row"><div class="l"><b>Claude Code</b></div><div class="c"><span class="sel">No default <span>&#9662;</span></span></div></div>
-              <div class="row"><div class="l"><b>opencode</b></div><div class="c"><span class="sel">build <span>&#9662;</span></span></div></div></div>
+              <div class="row"><div class="l"><b class="kl"><span class="kc cc">CC</span>Claude Code</b></div><div class="c"><span class="sel">No default <span>&#9662;</span></span></div></div>
+              <div class="row"><div class="l"><b class="kl"><span class="kc oc">oc</span>opencode</b></div><div class="c"><span class="sel">build <span>&#9662;</span></span></div></div></div>
           </section>
 
           <section class="pg" id="g-cx">
             <h3 class="pt">Context<span class="chip">This computer</span></h3><p class="pd">When a harness has used too much of its context.</p>
             <div class="card"><div class="ch">Context limit</div>
               <div class="row"><div class="l"><b>Default threshold</b><small>Tokens, used when no per-agent limit matches.</small></div><div class="c"><span class="inp mono">200000</span></div></div>
+              <div class="row"><div class="l"><b>Limit per agent</b><small>First matching pattern wins; <code>*</code> and <code>?</code> are wildcards, and case matters.</small></div></div>
               <table class="t"><tr><th>Agent</th><th class="r">Limit</th></tr><tr><td>claude-*</td><td class="r mono">200000</td></tr><tr><td>opencode-*</td><td class="r mono">128000</td></tr></table>
               <div class="row"><span class="btn">Add</span></div></div>
             <div class="card"><div class="ch">Context limit nudge</div>
@@ -296,44 +305,53 @@
             <h3 class="pt">Tools<span class="chip">This computer</span></h3><p class="pd">Which Skein tools agents on this daemon can use.</p>
             <p class="notice">Running harnesses keep their tool list until restarted.<span class="tag">#684</span></p>
             <div class="card"><div class="ch">Review <i class="tog on"></i></div>
+              <div class="row"><div class="l"><small>Read review comments and the diff, answer them, check the sign-off.</small></div></div>
               <div class="row"><div class="l"><b class="mono">list_comments</b></div><div class="c"><i class="tog on"></i></div></div>
               <div class="row"><div class="l"><b class="mono">reply</b></div><div class="c"><i class="tog on"></i></div></div>
               <div class="row"><div class="l"><b class="mono">mark_addressed</b></div><div class="c"><i class="tog on"></i></div></div></div>
             <div class="card"><div class="ch">Mail <i class="tog on"></i></div>
+              <div class="row"><div class="l"><small>Message other harnesses and rooms.</small></div></div>
               <div class="row"><div class="l"><b class="mono">send_message</b></div><div class="c"><i class="tog on"></i></div></div>
               <div class="row"><div class="l"><b class="mono">read_messages</b></div><div class="c"><i class="tog on"></i></div></div></div>
             <div class="card"><div class="ch">Rooms <i class="tog on"></i></div>
+              <div class="row"><div class="l"><small>Opens real rooms and agent processes.</small></div></div>
               <div class="row"><div class="l"><b class="mono">create_room</b></div><div class="c"><i class="tog on"></i></div></div>
               <div class="row"><div class="l"><b class="mono">close_room</b></div><div class="c"><i class="tog on"></i></div></div>
               <div class="row"><div class="l"><b class="mono">open_harness</b></div><div class="c"><i class="tog on"></i></div></div></div>
-            <div class="card"><div class="ch">Directory <i class="tog on"></i></div></div>
-            <div class="card"><div class="ch">Design <i class="tog on"></i></div></div>
+            <div class="card"><div class="ch">Directory <i class="tog on"></i></div>
+              <div class="row"><div class="l"><small>Read-only, across all rooms.</small></div></div></div>
+            <div class="card"><div class="ch">Design <i class="tog on"></i></div>
+              <div class="row"><div class="l"><small>The design-pane verbs, for the agent's own room only.</small></div></div></div>
             <div class="card"><div class="ch"><span>Settings<span class="tag">#669</span></span><i class="tog"></i></div></div>
           </section>
 
           <section class="pg" id="g-en">
             <h3 class="pt">Environment<span class="chip">This computer</span></h3><p class="pd">What a harness's shell starts with.</p>
             <div class="card"><div class="ch">Shell and PATH</div>
-              <div class="row"><div class="l"><b>How to capture the environment</b></div><div class="c"><span class="sel">Login shell <span>&#9662;</span></span></div></div>
-              <div class="row"><div class="l"><b>Shell path</b></div><div class="c"><span class="inp mono">/bin/zsh</span></div></div>
-              <div class="row"><div class="l"><b>Additional PATH directories</b></div><div class="c"><span class="inp mono" style="flex-direction:column;align-items:flex-start;height:auto;padding:3px 10px"><span>~/.local/bin</span><span>~/.cargo/bin</span></span><span class="btn">Add</span></div></div>
-              <div class="row"><div class="l"><b>Hide the host terminal from harnesses</b></div><div class="c"><i class="tog on"></i></div></div>
-              <div class="row"><div class="l"><b>Turn off Claude Code's scroll acceleration</b></div><div class="c"><i class="tog"></i></div></div>
-              <div class="row"><div class="l"><b>Run harnesses at lower CPU priority</b></div><div class="c"><i class="tog on"></i></div></div></div>
+              <div class="row"><div class="l"><b>How to capture the environment</b><small>Sources your whole startup chain, like a new terminal window.</small></div><div class="c"><span class="sel">Login + interactive shell <span>&#9662;</span></span></div></div>
+              <div class="row"><div class="l"><b>Shell path</b><small>Used by new Shell harnesses; a path that isn't runnable is saved but ignored.</small></div><div class="c"><span class="inp mono">/bin/zsh</span></div></div>
+              <div class="row"><div class="l"><b>Additional PATH directories</b><small>Prepended to your shell's PATH; <code>~</code>, <code>$VAR</code> and <code>%VAR%</code> expand and missing folders are skipped.</small></div><div class="c"><span class="inp mono" style="flex-direction:column;align-items:flex-start;height:auto;padding:3px 10px"><span>~/.local/bin</span><span>~/.cargo/bin</span></span><span class="btn">Add</span></div></div>
+              <div class="row"><div class="l"><b>Hide the host terminal from harnesses</b><small>Stops markers like TERM_PROGRAM and TMUX leaking into agent CLIs.</small></div><div class="c"><i class="tog on"></i></div></div>
+              <div class="row"><div class="l"><b>Turn off Claude Code's scroll acceleration</b><small>Passes <code>--settings</code> to each Claude harness, inside Skein only.</small></div><div class="c"><i class="tog"></i></div></div>
+              <div class="row"><div class="l"><b>Run harnesses at lower CPU priority</b><small>Below-normal priority or nice 10, for harnesses started after the change.</small></div><div class="c"><i class="tog on"></i></div></div></div>
             <div class="card"><div class="ch">Environment profiles</div>
               <div class="row"><div class="l"><b>work</b></div><div class="c"><span class="btn">Edit</span></div></div>
               <div class="row"><div class="l"><b>offline</b></div><div class="c"><span class="btn">Edit</span></div></div>
               <div class="row"><span class="btn">Add</span></div></div>
             <div class="card"><div class="ch">Environment variables</div>
+              <div class="row"><div class="l"><small>Forced into every harness, for things a GUI launch loses like <code>JAVA_HOME</code> or <code>NVM_DIR</code>.</small></div></div>
               <table class="t"><tr><th>Name</th><th>Value</th></tr><tr><td class="mono">EDITOR</td><td class="mono">vim</td></tr><tr><td class="mono">RUST_LOG</td><td class="mono">info</td></tr></table>
               <div class="row"><span class="btn">Add</span></div></div>
             <div class="card"><div class="ch">Preview</div>
-              <div class="row"><div class="l"><b class="mono">PATH = &hellip; (14 entries)</b><small>The environment a new harness will get.</small></div><div class="c"><span class="btn">Re-probe</span></div></div></div>
+              <div class="row"><div class="l"><b class="mono">PATH = &hellip; (14 entries)</b><small>The environment a new harness will get.</small></div><div class="c"><span class="btn">Re-probe</span></div></div>
+              <div class="row"><div class="l"><small class="mono">yours &nbsp;~/.local/bin</small><small class="mono">shell &nbsp;/opt/homebrew/bin</small><small class="mono">shell &nbsp;/usr/bin</small></div></div>
+              <div class="row"><div class="l"><small class="mono">claude &nbsp;~/.local/bin/claude</small><small class="mono">opencode &nbsp;/opt/homebrew/bin/opencode</small><small class="mono">git &nbsp;/usr/bin/git</small></div></div>
+              <div class="row"><div class="l"><b>From your login shell</b><small>3 variables your shell exports reach every harness. Values aren't shown.</small><small class="mono">EDITOR &nbsp;LANG &nbsp;NVM_DIR</small></div></div></div>
             <div class="card"><div class="ch"><span>What Skein injects<span class="tag">#904</span></span></div>
               <div class="row"><div class="l"><small>These switches save when changed.</small></div></div>
-              <div class="row"><div class="l"><b>Claude Code plugin</b></div><div class="c"><i class="tog on"></i></div></div>
-              <div class="row"><div class="l"><b>opencode config</b></div><div class="c"><i class="tog on"></i></div></div>
-              <div class="row"><div class="l"><b>Hermes</b></div><div class="c"><i class="tog on"></i></div></div>
+              <div class="row"><div class="l"><b>Claude Code plugin</b><small>Passed with <code>--plugin-dir</code> for that session only; nothing is installed.</small></div><div class="c"><i class="tog on"></i></div></div>
+              <div class="row"><div class="l"><b>opencode config</b><small>Turn off to use <code>OPENCODE_CONFIG</code> for a config file of your own.</small></div><div class="c"><i class="tog on"></i></div></div>
+              <div class="row"><div class="l"><b>Hermes</b><small>Uses Skein's profile <code>skein</code>, which does not read your Hermes <code>.env</code>.</small></div><div class="c"><i class="tog on"></i></div></div>
               <div class="row"><div class="l"><b>Status line wrapper</b><small class="ro">active &mdash; user status line found</small></div></div></div>
             <div class="pbar"><span>Unsaved changes</span><span class="c"><span class="btn">Discard</span><span class="btn pri">Save</span></span><span class="nb pb" style="right:4px;top:-10px;margin-top:0">6</span></div>
           </section>
@@ -377,6 +395,14 @@
     <li><b>Command palette.</b> Each page is a palette item ("Settings: Appearance", ...) that opens the dialog on that page. No new keyboard shortcut.</li>
     <li><b>Names.</b> Today's local "Nudges" becomes "Prompt library"; the per-daemon "Automatic nudges" becomes "Context limit nudge" on the Context page. "Stop the daemon when I quit" moves to the Hosts page under "This computer's daemon".</li>
     <li><b>Add host shows the pairing steps</b> in the form itself: log in to the host, name the device, run <code>skeind pair --name &lt;device&gt;</code>, paste the printed <code>skeinpair1...</code> string.</li>
+    <li><b>Departures agreed in #1056.</b>
+      <ul>
+        <li>Rows that had no help text keep one short line in the app, and the mockup now shows it.</li>
+        <li>Add host is a button that opens the form, which ends with Pair and Cancel.</li>
+        <li>Each harness kind on the Agents page has a small coloured chip before its name.</li>
+        <li>The Environment preview also lists the PATH entries, the programs found and the login shell's variable names.</li>
+        <li>The dialog has a drop shadow and is sized relative to the window.</li>
+      </ul></li>
   </ol>
   <p>Build order: #1036 the dialog shell first. #1037 rows and type scale after it. Then #1038 (Prompt library, Command line, Hosts), #1039 (Agents, Context), #1040 (Environment, Tools) and #1042 (Status) each after #1037; #1038, #1039 and #1040 can run side by side. #1041 palette items needs only #1036.</p>
 

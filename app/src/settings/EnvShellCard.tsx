@@ -25,7 +25,7 @@ export const EnvShellCard = ({
 			help={
 				canProbe
 					? CAPTURE_OPTIONS.find((o) => o.value === draft.capture)?.desc
-					: "Windows has no login shell to ask. Skein reads your system and user PATH from the registry on every spawn, so a change applies without a reboot."
+					: "Windows has no login shell: PATH is read from the registry on every spawn."
 			}
 			control={
 				<select
@@ -46,16 +46,7 @@ export const EnvShellCard = ({
 		<SettingsRow
 			label="Shell path"
 			htmlFor="set-env-shell"
-			help={
-				<>
-					Absolute path to a shell binary.{" "}
-					{canProbe
-						? "Asked for your PATH and used by new Shell harnesses."
-						: "Used by new Shell harnesses."}{" "}
-					Existing harnesses keep the shell they were created with; the Enter-for-shell prompt on an
-					exited harness uses the new one. A path that isn't runnable is saved but ignored.
-				</>
-			}
+			help="Used by new Shell harnesses; a path that isn't runnable is saved but ignored."
 			control={
 				<input
 					id="set-env-shell"
@@ -72,16 +63,16 @@ export const EnvShellCard = ({
 			label="Additional PATH directories"
 			help={
 				<>
-					Prepended to the PATH your shell reported. <code>~</code>, <code>$VAR</code> and{" "}
-					<code>%VAR%</code> are expanded; directories that don't exist are skipped. Skein never
-					replaces the captured PATH.
+					Prepended to your shell's PATH; <code>~</code>, <code>$VAR</code> and <code>%VAR%</code>{" "}
+					expand and missing folders are skipped.
 				</>
 			}
 			control={
 				<StringList
 					items={draft.pathPrepend}
 					placeholder="~/tools/bin"
-					addLabel="Add directory"
+					addLabel="Add"
+					addName="Add directory"
 					onChange={(pathPrepend) => setDraft({ ...draft, pathPrepend })}
 				/>
 			}

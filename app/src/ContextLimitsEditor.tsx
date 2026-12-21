@@ -112,9 +112,8 @@ export const ContextLimitsEditor = ({
 			labelId="sk-cl-label"
 			help={
 				<>
-					First matching pattern wins. Agents with no match use the default threshold. A pattern is
-					the agent's name; <code>*</code> matches any run of characters and <code>?</code> one
-					character, case-sensitive.
+					First matching pattern wins; <code>*</code> and <code>?</code> are wildcards, and case
+					matters.
 				</>
 			}
 			control={
@@ -203,12 +202,13 @@ export const ContextLimitsEditor = ({
 						<button
 							type="button"
 							className="sk-btn sk-list-add"
+							aria-label="Add limit"
 							disabled={!loaded}
 							onClick={() =>
 								setRows((rs) => [...rs, { pattern: "", limit: "", body: "", showBody: false }])
 							}
 						>
-							+ Add limit
+							Add
 						</button>
 					</div>
 					<div className="sk-cl-actions">

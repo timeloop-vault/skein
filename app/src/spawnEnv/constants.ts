@@ -4,17 +4,17 @@ export const CAPTURE_OPTIONS: { value: CaptureMode; label: string; desc: string 
 	{
 		value: "login-interactive",
 		label: "Login + interactive shell",
-		desc: "Sources your whole startup chain (.zshenv, .zprofile, .zshrc). Closest to what a new terminal window gives you — interactive-only files are where version managers and package managers install themselves.",
+		desc: "Sources your whole startup chain, like a new terminal window.",
 	},
 	{
 		value: "login",
 		label: "Login files only",
-		desc: "Skips .zshrc and friends. Faster, and avoids prompt frameworks and completion loading. Use this if your interactive config is slow or fragile.",
+		desc: "Skips .zshrc and friends; use it if your interactive config is slow or fragile.",
 	},
 	{
 		value: "none",
 		label: "Don't ask a shell",
-		desc: "Use the environment Skein itself was launched with, plus your additions below. Honest choice if you always start Skein from a terminal — and the escape hatch if a probe misbehaves.",
+		desc: "Uses Skein's own launch environment plus your additions below.",
 	},
 ];
 

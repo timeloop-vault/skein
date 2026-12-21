@@ -58,12 +58,12 @@
 	width: 100%;
 	box-sizing: border-box;
 	padding: 5px 8px;
-	font-family: var(--sk-mono);
-	font-size: var(--set-fs-mono);
-	color: var(--fg-0);
+	font-family: inherit;
+	font-size: var(--set-fs-label);
+	color: var(--fg-1);
 	background: var(--bg-2);
 	border: 1px solid var(--line-strong);
-	border-radius: 4px;
+	border-radius: 6px;
 }
 /* Inline in the control column (branch template). */
 .set-text-input-inline {
@@ -122,14 +122,14 @@
 .set-seg button {
 	font: inherit;
 	font-size: var(--set-fs-label);
-	padding: 4px 12px;
-	background: var(--bg-2);
+	padding: 3px 12px;
+	background: transparent;
 	color: var(--fg-1);
 	border: 0;
 	cursor: pointer;
 }
 .set-seg button + button {
-	border-left: 1px solid var(--line-strong);
+	border-left: 1px solid var(--line);
 }
 .set-seg button[aria-pressed="true"] {
 	background: var(--bg-3);
@@ -180,10 +180,83 @@
 	min-width: 220px;
 }
 
-/* On the Settings pages the global buttons, selects and inputs use the Settings
-   scale. Last, so these selectors follow the lower ones. */
-.sk-settings-page .sk-btn,
-.sk-settings-page .sk-select,
-.sk-settings-page .sk-input {
+/* A note above or between cards. */
+.sk-settings-dialog .set-notice {
+	margin: 0 0 14px;
+	padding: 8px 12px;
+	background: var(--bg-3);
+	border: 0;
+	border-radius: 6px;
+	font-size: var(--set-fs-help);
+	line-height: 1.5;
+	color: var(--fg-1);
+}
+
+/* Inside the dialog the global buttons, selects and inputs take the Settings
+   look. Scoped to the dialog root: base.css and modal.css serve the whole app. */
+.sk-settings-dialog .sk-btn {
+	height: calc(var(--cfs) * 2.1667);
+	padding: 0 10px;
+	border-radius: 6px;
+	background: var(--bg-3);
 	font-size: var(--set-fs-label);
+	font-weight: 400;
+	line-height: 1;
+}
+.sk-settings-dialog .sk-btn:hover:not(:disabled) {
+	filter: brightness(1.08);
+}
+.sk-settings-dialog .sk-btn.primary {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: var(--bg-2);
+}
+.sk-settings-dialog .sk-btn.ghost {
+	background: transparent;
+}
+.sk-settings-dialog .sk-btn.ghost:hover:not(:disabled) {
+	background: var(--bg-3);
+}
+/* EnvironmentPage.css keeps a disabled button's resting fill on hover. */
+.sk-settings-dialog .sk-env .sk-btn:not(.primary):disabled:hover {
+	background: var(--bg-3);
+}
+
+.sk-settings-dialog .sk-select {
+	height: calc(var(--cfs) * 2.1667);
+	padding: 0 10px;
+	border-radius: 6px;
+	border-color: var(--line-strong);
+	font-family: var(--sk-sans);
+	font-size: var(--set-fs-label);
+}
+.sk-settings-dialog input.sk-input,
+.sk-settings-dialog input.set-text-input {
+	height: calc(var(--cfs) * 2.1667);
+	padding: 0 10px;
+	border-radius: 6px;
+	border-color: var(--line-strong);
+	font-family: inherit;
+	font-size: var(--set-fs-label);
+	color: var(--fg-1);
+}
+.sk-settings-dialog .sk-select:focus,
+.sk-settings-dialog input.sk-input:focus,
+.sk-settings-dialog input.set-text-input:focus {
+	border-color: var(--accent);
+}
+/* Values that are code: paths, patterns, numbers, variables. */
+.sk-settings-dialog input.set-mono,
+.sk-settings-dialog input.set-text-input-inline,
+.sk-settings-dialog input.sk-cl-pattern,
+.sk-settings-dialog input.sk-cl-limit,
+.sk-settings-dialog .sk-env input.sk-input {
+	font-family: var(--sk-mono);
+}
+/* Zero specificity, so list rows that need to shrink still can. */
+:where(.sk-settings-dialog) :where(input.sk-input, input.set-text-input) {
+	min-width: 150px;
+}
+.sk-settings-dialog .set-row-control input.set-text-input-inline {
+	min-width: 150px;
 }

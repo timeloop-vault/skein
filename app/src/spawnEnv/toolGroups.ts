@@ -38,7 +38,7 @@ export const TOOL_GROUPS: readonly ToolGroupInfo[] = [
 	},
 	{
 		key: "design",
-		label: "Design pane",
+		label: "Design",
 		tools: [
 			"list_design_harnesses",
 			"get_design_state",

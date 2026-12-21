@@ -64,7 +64,8 @@ export function SettingsCard({
 }
 
 export interface SettingsRowProps {
-	label: ReactNode;
+	/** Absent for a row that is only a note. */
+	label?: ReactNode;
 	help?: ReactNode;
 	/** Right-aligned control (below the label when `wide`). */
 	control: ReactNode;
@@ -92,7 +93,7 @@ export function SettingsRow({
 	return (
 		<div className={wide ? "set-row set-row-wide" : "set-row"}>
 			<div className="set-row-text">
-				{htmlFor && !switchId ? (
+				{!label ? null : htmlFor && !switchId ? (
 					<label className="set-row-label" htmlFor={htmlFor} id={labelId}>
 						{label}
 					</label>

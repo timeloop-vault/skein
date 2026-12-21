@@ -104,8 +104,7 @@ export const ContextNudgeRow = ({
 				htmlFor="sk-context-nudge-body"
 				help={
 					<>
-						Sent by Skein once when a harness's context passes its limit. {"{tokens}"} and{" "}
-						{"{limit}"} are replaced with the numbers.
+						{"{tokens}"} and {"{limit}"} are replaced with the numbers.
 						{limit === null && (
 							<span className="sk-ctxnudge-muted">
 								{" "}

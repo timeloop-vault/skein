@@ -50,7 +50,9 @@ export const UpdaterProxyField = () => {
 							updater.json could not be read and was ignored: {dto.loadWarning}
 						</div>
 					)}
-					<div>Leave empty to connect directly.</div>
+					<div>
+						Leave empty to use the proxy environment variables or the system's manual proxy.
+					</div>
 					{dto?.setting != null && <div>Current: {dto.setting}</div>}
 					{dto && <div>{describeEffective(dto.effective)}</div>}
 				</>

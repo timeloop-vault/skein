@@ -97,9 +97,10 @@ export const CliShimPanel = () => {
 			Running <code>{command} .</code> in a folder opens it as a room, or focuses the room that
 			already owns it.
 			{installed && (
-				<span className="cli-note">
-					Installed at <code>{status.path}</code>
-				</span>
+				<>
+					{" "}
+					Installed at <code>{status.path}</code>.
+				</>
 			)}
 			{status.state === "foreign" && (
 				<span className="cli-note">
@@ -152,7 +153,7 @@ export const CliShimPanel = () => {
 			{installed && (
 				<button
 					type="button"
-					className="sk-btn ghost"
+					className="sk-btn"
 					disabled={busy}
 					onClick={() => void run("cli_shim_uninstall")}
 				>

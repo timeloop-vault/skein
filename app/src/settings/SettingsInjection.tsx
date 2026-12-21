@@ -38,6 +38,7 @@ export const SettingsInjection = ({
 
 	return (
 		<SettingsCard heading="What Skein injects">
+			<SettingsRow help="These switches save when changed." control={null} />
 			{config?.error && (
 				<div className="sk-env-banner sk-env-err">
 					{config.error} — agents in every room will have no review tools.
@@ -48,18 +49,14 @@ export const SettingsInjection = ({
 					{error}
 				</div>
 			)}
-			<p className="sk-help">These switches save when changed.</p>
 			<SettingsRow
 				label="Claude Code plugin"
 				switchId="set-inject-claude"
 				help={
 					config?.claudePlugin ? (
 						<>
-							Appends{" "}
-							<code>
-								{config.claudeFlag} {config.claudePlugin}
-							</code>{" "}
-							for that session only; nothing is installed.
+							Passed with <code title={config.claudePlugin}>{config.claudeFlag}</code> for that
+							session only; nothing is installed.
 						</>
 					) : (
 						"The shipped plugin didn't resolve, so there is nothing to inject."
@@ -80,11 +77,8 @@ export const SettingsInjection = ({
 				help={
 					config?.opencodeConfig ? (
 						<>
-							Sets{" "}
-							<code>
-								{config.opencodeVar}={config.opencodeConfig}
-							</code>
-							. Turn this off to use that variable for a config file of your own.
+							Turn off to use <code title={config.opencodeConfig}>{config.opencodeVar}</code> for a
+							config file of your own.
 						</>
 					) : (
 						"The shipped config didn't resolve, so there is nothing to inject."
@@ -104,10 +98,8 @@ export const SettingsInjection = ({
 				switchId="set-inject-hermes"
 				help={
 					<>
-						Skein's own profile <code>{profile}</code> carries the review tools. Turning this off
-						removes the entry on the next start. That profile does not read your Hermes{" "}
-						<code>.env</code>: put your provider key in your shell environment or in the environment
-						variables.
+						Uses Skein's profile <code>{profile}</code>, which does not read your Hermes{" "}
+						<code>.env</code>.
 					</>
 				}
 				control={

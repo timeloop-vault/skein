@@ -14,14 +14,12 @@
 	font-weight: 400;
 	color: var(--fg-3);
 }
-.sk-host-pill {
+.sk-host-state {
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
-	padding: 1px 8px;
-	border: 1px solid var(--line);
-	border-radius: 999px;
-	font-size: var(--set-fs-small, 0.9em);
+	flex: none;
+	font-size: var(--set-fs-help);
 	font-weight: 400;
 	color: var(--fg-2);
 }
@@ -55,33 +53,30 @@
 .sk-hosts-error {
 	color: var(--err);
 }
-.sk-host-devices {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	padding-top: 8px;
+.set-row-control .sk-hosts-actions {
+	justify-content: flex-end;
 }
-.sk-devices {
-	list-style: none;
+/* Inside a card, errors take the row inset and a hairline. */
+.set-card > .sk-hosts-error,
+.sk-host-devices > .sk-hosts-error {
 	margin: 0;
-	padding: 0;
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
+	padding: 8px 14px;
+	border-top: 1px solid var(--line);
 }
-.sk-device {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	gap: 8px;
+.sk-host-devices,
+.sk-host-devices > * + * {
+	border-top: 1px solid var(--line);
 }
-.sk-device-main {
+.sk-devices-bar {
 	display: flex;
-	flex-wrap: wrap;
-	align-items: baseline;
-	gap: 8px;
+	justify-content: flex-end;
+	padding: 8px 14px;
+}
+.sk-devices-loading {
+	padding: 10px 14px;
 }
 .sk-device-own {
+	margin-left: 8px;
 	color: var(--ok);
-	font-size: calc(var(--cfs) * 0.9167);
+	font-size: var(--set-fs-help);
 }

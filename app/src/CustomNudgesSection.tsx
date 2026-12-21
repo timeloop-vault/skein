@@ -140,8 +140,7 @@ export const CustomNudgesSection = () => {
 		<>
 			<SettingsCard heading="Custom">
 				<p className="sk-custom-nudge-note">
-					Custom prompts appear in a harness's Actions menu, after the built-ins. One with an empty
-					name or body is not shown there.
+					Listed after the built-ins in the Actions menu, unless the name or body is empty.
 				</p>
 				{nudges.length === 0 && <p className="sk-custom-nudge-note">No custom prompts yet.</p>}
 				{nudges.map((nudge, i) => (

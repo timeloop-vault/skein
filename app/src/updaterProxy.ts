@@ -42,7 +42,7 @@ export const updaterDiagnose = (): Promise<UpdaterDiagnosisDto> => invoke("updat
 
 export const describeEffective = (e: EffectiveProxyDto): string => {
 	if (e.url == null) {
-		return "No proxy set: using the system's manual proxy settings, if any (PAC files are not evaluated)";
+		return "No proxy set: using the system proxy, if any (PAC files are not evaluated)";
 	}
 	const from =
 		e.source === "setting"

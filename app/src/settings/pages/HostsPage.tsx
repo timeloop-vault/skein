@@ -14,7 +14,7 @@ export const HostsPage = ({
 	<>
 		<SettingsPageHeader
 			title="Hosts"
-			description="Computers whose daemons Skein can connect to. A host's token is kept in the OS keychain, never in a file."
+			description="Computers whose daemons Skein can connect to. Tokens are kept in the OS keychain."
 		/>
 		<SettingsHosts api={api} />
 		<DaemonSettings stopOnQuit={stopDaemonOnQuit} onChange={onStopDaemonOnQuit} />

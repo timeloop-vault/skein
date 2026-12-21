@@ -1,81 +1,44 @@
 /* The Add host form (#1038). Sizes from SettingsScale.css tokens. */
 
-.sk-pair-steps {
-	/* Same inset as .set-row (10px 14px), so the numbers start at the
-	   heading and row-label edge and the content ends at the inputs' edge. */
-	margin: 0;
-	padding: 10px 14px;
-	list-style: none;
-	counter-reset: pair-step;
-	font-size: var(--set-fs-label);
-	line-height: 1.6;
-	color: var(--fg-0);
-}
-
-.sk-pair-steps > li {
-	position: relative;
-	padding-left: 22px;
-	counter-increment: pair-step;
-}
-
-.sk-pair-steps > li::before {
-	content: counter(pair-step) ".";
-	position: absolute;
-	left: 0;
-}
-
-.sk-pair-steps > li + li {
-	margin-top: 8px;
-}
-
-.sk-pair-name {
+.sk-pair-step {
 	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	margin: 6px 0;
+	gap: 8px;
 }
 
-.sk-pair-name-label {
-	font-size: var(--set-fs-help);
-	color: var(--fg-2);
+.sk-pair-num {
+	flex: none;
+	min-width: 14px;
+	font-family: var(--sk-mono);
+	font-size: var(--set-fs-mono);
+	/* The label's line height, so the number sits on the first text line. */
+	line-height: calc(var(--set-fs-label) * 1.4);
+	color: var(--accent);
+}
+
+.sk-pair-step code {
+	font-family: var(--sk-mono);
+	font-size: var(--set-fs-mono);
 }
 
 .sk-pair-command {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	margin: 6px 0;
-	padding: 6px 8px;
-	border: 1px solid var(--bd-1, currentColor);
-	border-radius: 6px;
-}
-
-.sk-pair-command code {
-	flex: 1;
-	min-width: 0;
+	display: inline-block;
+	padding: 2px 6px;
+	border-radius: 4px;
+	background: var(--bg-3);
 	font-family: var(--sk-mono);
 	font-size: var(--set-fs-mono);
 	overflow-wrap: anywhere;
 	user-select: all;
 }
 
-.sk-pair-help {
-	font-size: var(--set-fs-help);
-	line-height: 1.5;
-	color: var(--fg-2);
-}
-
-.sk-pair-help code {
-	font-family: var(--sk-mono);
-	font-size: var(--set-fs-mono);
-}
-
-.sk-pair-mono {
-	font-family: var(--sk-mono);
+/* .set-text-input is 100% wide, which needs a sized column beside a label. */
+.sk-pair-form .set-row-control .set-text-input {
+	width: 20em;
 }
 
 .sk-pair-error {
-	margin: 8px 14px;
+	padding: 8px 14px;
+	border-top: 1px solid var(--line);
 	font-size: var(--set-fs-help);
 	color: var(--err);
 }
@@ -83,7 +46,9 @@
 .sk-pair-actions {
 	display: flex;
 	align-items: center;
+	justify-content: flex-end;
 	gap: 8px;
-	/* Same inset as .set-row, so the buttons line up with the row labels. */
+	/* Same inset as .set-row, so the buttons line up with the inputs. */
 	padding: 8px 14px 10px;
+	border-top: 1px solid var(--line);
 }

@@ -3,9 +3,8 @@
 import { groupEnabled, TOOL_GROUPS } from "../spawnEnv/toolGroups.ts";
 import { useInstantSetting } from "../spawnEnv/useInstantSetting.ts";
 import type { SpawnSettings } from "../types.ts";
-import { SettingsCard, SettingsPageHeader } from "./SettingsRows.tsx";
+import { SettingsCard } from "./SettingsRows.tsx";
 import { SettingsSwitch } from "./SettingsSwitch.tsx";
-import { useTargetName } from "./useTargetName.ts";
 
 export const SettingsTools = ({
 	spawnSettings,
@@ -17,16 +16,10 @@ export const SettingsTools = ({
 	onSave: (next: SpawnSettings) => Promise<void>;
 }) => {
 	const { write, busy, error } = useInstantSetting(onSave);
-	const host = useTargetName();
 	const disabled = spawnSettings === null || degraded !== null || busy;
 	return (
 		<>
-			<SettingsPageHeader
-				title="Tools"
-				host={host}
-				description="Which Skein tools agents on this daemon can use."
-			/>
-			<p className="sk-help">Running harnesses keep their tool list until restarted.</p>
+			<p className="set-notice">Running harnesses keep their tool list until restarted.</p>
 			{degraded && (
 				<div className="sk-env-banner sk-env-err" role="alert">
 					{degraded}
