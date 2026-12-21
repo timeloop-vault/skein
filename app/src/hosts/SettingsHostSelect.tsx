@@ -1,4 +1,5 @@
-// The host selector above the daemon-backed Settings panels (#987).
+// The host selector at the head of the daemon group in the Settings section
+// list (#987, #1036).
 
 import { type TargetOption, targetOptions } from "./settingsTarget.ts";
 import type { HostView } from "./types.ts";
@@ -36,9 +37,5 @@ export const SettingsHostSelect = ({
 			))}
 		</select>
 		{lockedReason !== null && <div className="sk-help">{lockedReason}</div>}
-		<div className="sk-help">
-			Default agents, context limits, the context nudge and Shell &amp; environment belong to one
-			computer's skeind. Everything else in Settings stays on this device.
-		</div>
 	</div>
 );

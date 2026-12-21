@@ -3135,11 +3135,16 @@ device name. Pair again is prefilled with the host's address and port and
 an empty name. The form clears the pairing string after `pairing_refused`
 or `interrupted`, because the code is spent.
 
-The daemon-backed Settings panels sit in one group, `SettingsDaemonGroup`:
+The daemon-backed Settings panels sit in one group (since #1036 the daemon
+pages of the Settings dialog, `settings/pages/`, which follow the selector):
 default agents, the context threshold and the per-agent context limits, the
 automatic context-limit nudge (`ContextNudgeRow`, moved out of the Nudges
-panel), and Shell & environment. The group has a "Settings for" selector
-only when at least one host is enabled. Its options are "This computer",
+panel), and Shell & environment (the Agents, Context and Environment pages).
+The "Settings for" selector sits at the head of the daemon group in the
+Settings section list (#1036) and is hidden when no host is enabled; it is
+locked while the environment form has unsaved edits. Each daemon page shows
+the chosen host as a chip beside its title, and switching target remounts
+those pages and drops their drafts. Its options are "This computer",
 then every enabled host in list order; a host that is not `connected` is
 listed but disabled, with its status label as the reason. The selection is
 local to the modal and not saved. If the selected host stops being enabled
@@ -3649,13 +3654,12 @@ exists for it either.
 ### Open Hosts settings
 
 The card button and the status bar segment call `openHosts` from
-`HostUiContext`. `useHostUiProvider` sets a `settingsSection` of `hosts` and
+`HostUiContext`. `useHostUiProvider` sets a `settingsPage` of `hosts` and
 opens Settings. Since the move to `hosts/useHostUiProvider.ts` that hook
-holds the request, not `App.tsx` itself. `SettingsModal` takes it as
-`initialSection`, and the wrapper of the Hosts section
-(`useSettingsSectionScroll.ts`) scrolls itself
-into view once when it mounts. The request is cleared when Settings
-closes, so any other way of opening Settings starts at the top.
+holds the request, not `App.tsx` itself. `SettingsDialog` takes it as
+`initialPage` and opens on the Hosts page. The request is cleared when
+Settings closes, so any other way of opening Settings starts on the
+default page.
 
 ### Tests
 
@@ -3794,7 +3798,7 @@ Webview:
   `defaultWorktreeGit`), `useWorktreeProbe.ts`, `harnessCreation.ts`
   (`roomCreated`), `useHarnessCreation.ts` (`CreateRoomArgs.daemon` wins over
   `createTargetDaemon`), `prefs.ts` (`NewRoomMemory.hosts`),
-  `hosts/SettingsDaemonGroup.tsx` and `SettingsAgents.tsx`.
+  `settings/pages/AgentsPage.tsx` and `SettingsAgents.tsx`.
 
 ### The flow
 
