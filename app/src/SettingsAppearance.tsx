@@ -1,15 +1,57 @@
-// Settings → appearance and terminal controls: theme, density, the two
-// font sizes and copy-on-select. All apply on change.
+// Settings → Appearance: theme, density, the two font sizes and
+// copy-on-select. All apply on change.
 
-import { isMac } from "./shortcuts.ts";
+import { SettingsCard, SettingsPageHeader, SettingsRow } from "./settings/SettingsRows.tsx";
+import { SettingsSwitch } from "./settings/SettingsSwitch.tsx";
 import type { Density, Theme } from "./types.ts";
-import "./Settings.css";
+import "./settings/SettingsControls.css";
 
 const DENSITY_OPTIONS: { value: Density; label: string; desc: string }[] = [
 	{ value: "compact", label: "Compact", desc: "Tightest. More on screen at once." },
 	{ value: "regular", label: "Regular", desc: "Default. Balanced spacing." },
 	{ value: "comfy", label: "Comfy", desc: "Roomier. Easier to scan." },
 ];
+
+const THEME_OPTIONS: { value: Theme; label: string }[] = [
+	{ value: "dark", label: "Dark" },
+	{ value: "light", label: "Light" },
+];
+
+const Stepper = ({
+	name,
+	value,
+	min,
+	max,
+	onChange,
+}: {
+	name: string;
+	value: number;
+	min: number;
+	max: number;
+	onChange: (v: number) => void;
+}) => (
+	<div className="set-stepper">
+		<button
+			className="set-stepper-btn"
+			type="button"
+			aria-label={`Decrease ${name}`}
+			onClick={() => onChange(Math.max(min, value - 1))}
+			disabled={value <= min}
+		>
+			−
+		</button>
+		<span className="set-stepper-value">{value} pt</span>
+		<button
+			className="set-stepper-btn"
+			type="button"
+			aria-label={`Increase ${name}`}
+			onClick={() => onChange(Math.min(max, value + 1))}
+			disabled={value >= max}
+		>
+			+
+		</button>
+	</div>
+);
 
 export const AppearanceSettings = ({
 	theme,
@@ -43,111 +85,84 @@ export const AppearanceSettings = ({
 	onCopyOnSelect: (v: boolean) => void;
 }) => (
 	<>
-		<div className="sk-field">
-			<label>Theme</label>
-			<div className="sk-radio-row">
-				<button
-					type="button"
-					className={`sk-radio-card ${theme === "dark" ? "selected" : ""}`}
-					onClick={() => onTheme("dark")}
-				>
-					<div className="top">Dark</div>
-					<div className="desc">Default. Easier on the eyes.</div>
-				</button>
-				<button
-					type="button"
-					className={`sk-radio-card ${theme === "light" ? "selected" : ""}`}
-					onClick={() => onTheme("light")}
-				>
-					<div className="top">Light</div>
-					<div className="desc">High-contrast for daylight work.</div>
-				</button>
-			</div>
-		</div>
-
-		<div className="sk-field">
-			<label htmlFor="sk-density">Density</label>
-			<select
-				id="sk-density"
-				className="sk-select"
-				value={density}
-				onChange={(e) => onDensity(e.target.value as Density)}
-			>
-				{DENSITY_OPTIONS.map((opt) => (
-					<option key={opt.value} value={opt.value}>
-						{opt.label} — {opt.desc}
-					</option>
-				))}
-			</select>
-		</div>
-
-		<div className="sk-field">
-			<label>Terminal font size</label>
-			<div className="sk-stepper">
-				<button
-					type="button"
-					className="sk-btn ghost"
-					onClick={() => onFontSize(Math.max(fontMin, fontSize - 1))}
-					disabled={fontSize <= fontMin}
-				>
-					−
-				</button>
-				<span className="sk-stepper-value">{fontSize} pt</span>
-				<button
-					type="button"
-					className="sk-btn ghost"
-					onClick={() => onFontSize(Math.min(fontMax, fontSize + 1))}
-					disabled={fontSize >= fontMax}
-				>
-					+
-				</button>
-			</div>
-		</div>
-
-		<div className="sk-field">
-			<div className="sk-toggles">
-				<label className="sk-toggle">
-					<input
-						type="checkbox"
-						checked={copyOnSelect}
-						onChange={(e) => onCopyOnSelect(e.target.checked)}
+		<SettingsPageHeader title="Appearance" description="Theme, density and font sizes." />
+		<SettingsCard heading="Theme">
+			<SettingsRow
+				labelId="sk-theme-label"
+				label="Colour theme"
+				help="Applies to the whole window."
+				control={
+					<div className="set-seg" role="group" aria-labelledby="sk-theme-label">
+						{THEME_OPTIONS.map((o) => (
+							<button
+								key={o.value}
+								type="button"
+								aria-pressed={theme === o.value}
+								onClick={() => onTheme(o.value)}
+							>
+								{o.label}
+							</button>
+						))}
+					</div>
+				}
+			/>
+		</SettingsCard>
+		<SettingsCard heading="Layout">
+			<SettingsRow
+				label="Density"
+				htmlFor="sk-density"
+				help="Row height and spacing in lists and tabs."
+				control={
+					<select
+						id="sk-density"
+						className="sk-select"
+						value={density}
+						onChange={(e) => onDensity(e.target.value as Density)}
+					>
+						{DENSITY_OPTIONS.map((opt) => (
+							<option key={opt.value} value={opt.value} title={opt.desc}>
+								{opt.label}
+							</option>
+						))}
+					</select>
+				}
+			/>
+			<SettingsRow
+				label="Chrome font size"
+				help="Tabs, panes and dialogs."
+				control={
+					<Stepper
+						name="chrome font size"
+						value={chromeFontSize}
+						min={chromeFontMin}
+						max={chromeFontMax}
+						onChange={onChromeFontSize}
 					/>
-					<span className="sk-toggle-label">
-						<span className="sk-toggle-title">Copy on select</span>
-						<span className="sk-toggle-sub">
-							Finishing a mouse selection in a terminal copies it immediately — no Ctrl+C needed.{" "}
-							{isMac ? "Option+drag" : "Shift+drag"} still forces a selection over an agent's TUI
-							when it's capturing the mouse.
-						</span>
-					</span>
-				</label>
-			</div>
-		</div>
-
-		<div className="sk-field">
-			<label>Chrome font size</label>
-			<div className="sk-help">
-				UI text — tabs, cards, the activity feed, the status bar. The terminal is unaffected.
-			</div>
-			<div className="sk-stepper">
-				<button
-					type="button"
-					className="sk-btn ghost"
-					onClick={() => onChromeFontSize(Math.max(chromeFontMin, chromeFontSize - 1))}
-					disabled={chromeFontSize <= chromeFontMin}
-				>
-					−
-				</button>
-				<span className="sk-stepper-value">{chromeFontSize} pt</span>
-				<button
-					type="button"
-					className="sk-btn ghost"
-					onClick={() => onChromeFontSize(Math.min(chromeFontMax, chromeFontSize + 1))}
-					disabled={chromeFontSize >= chromeFontMax}
-				>
-					+
-				</button>
-			</div>
-		</div>
+				}
+			/>
+			<SettingsRow
+				label="Terminal font size"
+				help="Harness terminals only."
+				control={
+					<Stepper
+						name="terminal font size"
+						value={fontSize}
+						min={fontMin}
+						max={fontMax}
+						onChange={onFontSize}
+					/>
+				}
+			/>
+		</SettingsCard>
+		<SettingsCard heading="Terminal">
+			<SettingsRow
+				label="Copy on select"
+				htmlFor="sk-copy-on-select"
+				help="Copy selected terminal text to the clipboard."
+				control={
+					<SettingsSwitch id="sk-copy-on-select" checked={copyOnSelect} onChange={onCopyOnSelect} />
+				}
+			/>
+		</SettingsCard>
 	</>
 );

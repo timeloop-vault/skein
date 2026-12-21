@@ -21,32 +21,6 @@
 	color: var(--warn);
 }
 
-/* Stepper used in the settings modal — labelled −/value/+ row. */
-.sk-stepper {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-	font-family: var(--sk-mono);
-	font-size: calc(var(--cfs) * 1);
-	color: var(--fg-1);
-}
-.sk-stepper .sk-btn {
-	min-width: 28px;
-	padding: 4px 8px;
-	font-size: calc(var(--cfs) * 1.0833);
-}
-.sk-stepper-value {
-	min-width: 56px;
-	text-align: center;
-	color: var(--fg-0);
-}
-.sk-stepper-hint {
-	font-family: var(--sk-mono);
-	font-size: calc(var(--cfs) * 0.875);
-	color: var(--fg-2);
-	margin-left: 8px;
-}
-
 /* Updater UI inside the settings modal — current version + check button
    plus a multi-state result row underneath. */
 .sk-update {
@@ -60,11 +34,6 @@
 	justify-content: space-between;
 	gap: 12px;
 }
-.sk-update-version {
-	font-family: var(--sk-mono);
-	font-size: calc(var(--cfs) * 1);
-	color: var(--fg-1);
-}
 .sk-update-msg {
 	font-family: var(--sk-mono);
 	font-size: calc(var(--cfs) * 0.9167);
@@ -75,18 +44,6 @@
 }
 .sk-update-msg.err {
 	color: var(--err);
-}
-.sk-update-notes {
-	margin: 6px 0 0;
-	padding: 8px 10px;
-	background: var(--bg-2);
-	border: 1px solid var(--line);
-	border-radius: 4px;
-	font-size: calc(var(--cfs) * 0.875);
-	color: var(--fg-1);
-	white-space: pre-wrap;
-	max-height: 120px;
-	overflow: auto;
 }
 
 .sk-toggles {

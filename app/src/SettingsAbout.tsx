@@ -1,6 +1,7 @@
-// Settings → About: version, the in-app updater and the agent review API
-// status. Tauri's updater plugin handles the cryptographic verification
-// (against the pubkey in tauri.conf.json) and writes the new bundle in place.
+// Settings → About: version, the in-app updater and (until #1042 moves it to
+// the Status page) the agent review API status. Tauri's updater plugin
+// handles the cryptographic verification (against the pubkey in
+// tauri.conf.json) and writes the new bundle in place.
 
 import { getVersion } from "@tauri-apps/api/app";
 import { invoke } from "@tauri-apps/api/core";
@@ -8,9 +9,10 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { check } from "@tauri-apps/plugin-updater";
 import { useCallback, useEffect, useState } from "react";
 import { installUpdate, restartApp } from "./exitGuard.ts";
+import { SettingsCard, SettingsPageHeader, SettingsRow } from "./settings/SettingsRows.tsx";
 import { UpdaterProxyField } from "./UpdaterProxyField.tsx";
 import { formatFailure, RELEASES_URL, updaterCheckProxy, updaterDiagnose } from "./updaterProxy.ts";
-import "./Settings.css";
+import "./settings/SettingsControls.css";
 
 type UpdateState =
 	| { status: "idle" }
@@ -168,87 +170,95 @@ export const AboutSettings = () => {
 		update.status,
 	);
 
-	return (
-		<div className="sk-field">
-			<label>About</label>
-			<div className="sk-update">
-				<div className="sk-update-row">
-					<span className="sk-update-version">Skein {version || "—"}</span>
-					<button type="button" className="sk-btn" onClick={checkForUpdate} disabled={busy}>
-						{update.status === "checking" ? "Checking…" : "Check for updates"}
-					</button>
-				</div>
-				{update.status === "current" && (
-					<div className="sk-update-msg ok">You're on the latest version.</div>
-				)}
+	// The result of the last check or install is the Version row's help line;
+	// with none, the help is the version itself.
+	const result =
+		update.status === "idle" || update.status === "checking" ? undefined : (
+			<>
+				{update.status === "current" && <span>You're on the latest version.</span>}
 				{update.status === "available" && (
-					<div className="sk-update-msg">
-						<div>
+					<>
+						<span>
 							Update available: <strong>{update.version}</strong>
-						</div>
-						{update.notes && <pre className="sk-update-notes">{update.notes}</pre>}
-						<button
-							type="button"
-							className="sk-btn primary"
-							onClick={downloadAndInstall}
-							style={{ marginTop: 6 }}
-						>
-							Download & install
-						</button>
-					</div>
+						</span>
+						{update.notes && <pre className="set-status-notes">{update.notes}</pre>}
+					</>
 				)}
 				{update.status === "downloading" && (
-					<div className="sk-update-msg">
+					<span>
 						Downloading…{" "}
 						{update.total
 							? `${Math.round((update.downloaded / update.total) * 100)}%`
 							: `${(update.downloaded / 1024).toFixed(0)} KB`}
-					</div>
+					</span>
 				)}
-				{update.status === "installing" && <div className="sk-update-msg">Installing…</div>}
+				{update.status === "installing" && <span>Installing…</span>}
 				{(update.status === "ready" || update.status === "restarting") && (
-					<div className="sk-update-msg ok">
-						<div>Update installed. Restart Skein to use the new version.</div>
-						<button
-							type="button"
-							className="sk-btn primary"
-							onClick={restart}
-							disabled={update.status === "restarting"}
-							style={{ marginTop: 6 }}
-						>
-							{update.status === "restarting" ? "Restarting…" : "Restart now"}
-						</button>
-					</div>
+					<span>Update installed. Restart Skein to use the new version.</span>
 				)}
-				{update.status === "error" && (
-					<div className="sk-update-msg err">
-						{update.lines.map((line) => (
-							<div key={line}>{line}</div>
-						))}
-						<button
-							type="button"
-							className="sk-btn"
-							style={{ marginTop: 6 }}
-							onClick={() => void openUrl(RELEASES_URL)}
-						>
-							Download manually
-						</button>
-					</div>
-				)}
-				<UpdaterProxyField />
-				{agentApi &&
-					(agentApi.port != null ? (
-						<div className="sk-update-msg">
-							Agent review API on 127.0.0.1:{agentApi.port} — harnesses get{" "}
-							<code>SKEIN_REVIEW_URL</code> and <code>SKEIN_REVIEW_TOKEN</code>.
-						</div>
-					) : (
-						<div className="sk-update-msg err">
-							Agent review API is down: {agentApi.error ?? "unknown reason"}. Agents in this session
-							cannot read review comments.
+				{update.status === "error" &&
+					update.lines.map((line) => (
+						<div key={line} className="err">
+							{line}
 						</div>
 					))}
-			</div>
-		</div>
+			</>
+		);
+
+	return (
+		<>
+			<SettingsPageHeader title="About" description="Version and updates." />
+			<SettingsCard>
+				<SettingsRow
+					label="Version"
+					help={result ?? <span className="set-mono">Skein {version || "—"}</span>}
+					control={
+						<>
+							{update.status === "available" && (
+								<button type="button" className="sk-btn primary" onClick={downloadAndInstall}>
+									Download & install
+								</button>
+							)}
+							{(update.status === "ready" || update.status === "restarting") && (
+								<button
+									type="button"
+									className="sk-btn primary"
+									onClick={restart}
+									disabled={update.status === "restarting"}
+								>
+									{update.status === "restarting" ? "Restarting…" : "Restart now"}
+								</button>
+							)}
+							{update.status === "error" && (
+								<button type="button" className="sk-btn" onClick={() => void openUrl(RELEASES_URL)}>
+									Download manually
+								</button>
+							)}
+							<button type="button" className="sk-btn" onClick={checkForUpdate} disabled={busy}>
+								{update.status === "checking" ? "Checking…" : "Check for updates"}
+							</button>
+						</>
+					}
+				/>
+				<UpdaterProxyField />
+				{/* Temporary: #1042 moves the agent API status to the Status page. */}
+				{agentApi && (
+					<SettingsRow
+						label="Agent API"
+						help={
+							agentApi.port != null ? (
+								"Review tools for agents in this session."
+							) : (
+								<>
+									<div className="err">{agentApi.error ?? "unknown reason"}</div>
+									<div>Review tools for agents in this session.</div>
+								</>
+							)
+						}
+						control={<span>{agentApi.port != null ? "Running" : "Down"}</span>}
+					/>
+				)}
+			</SettingsCard>
+		</>
 	);
 };

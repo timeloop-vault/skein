@@ -86,3 +86,34 @@ describe.each(PLATFORMS)("shortcuts on $name", (p) => {
 		});
 	});
 });
+
+describe.each(PLATFORMS)("shortcutListForDisplay on $name", (p) => {
+	it("lists each action's chord once and covers every action", async () => {
+		const { shortcutListForDisplay } = await load(p.platform);
+		const list = shortcutListForDisplay();
+		const chords = list.map((i) => i.chord);
+		expect(new Set(chords).size).toBe(chords.length);
+		const actions = new Set(list.map((i) => i.action));
+		for (const a of ["newRoom", "closeHarness", "nextRoom", "prevRoom", "jumpRoom", "fontDec"]) {
+			expect(actions.has(a as never)).toBe(true);
+		}
+		expect(list.every((i) => i.label.length > 0)).toBe(true);
+	});
+
+	it("renders chords for the platform", async () => {
+		const { shortcutListForDisplay } = await load(p.platform);
+		const by = (c: string) => shortcutListForDisplay().find((i) => i.chord === c)?.action;
+		expect(by(`${p.label}+⇧+W`)).toBe("closeHarness");
+		expect(by(`${p.label}+1-9`)).toBe("jumpRoom");
+		expect(by(p.isMac ? "⌘+⇧+→" : "Alt+Ctrl+→")).toBe("nextRoom");
+		expect(by(`${p.label}+Tab`)).toBe(p.isMac ? "nextRoom" : undefined);
+	});
+
+	it("has one entry per binding plus the room-jump row, and unique (action, chord) pairs", async () => {
+		const { shortcutListForDisplay, BINDINGS } = await load(p.platform);
+		const list = shortcutListForDisplay();
+		expect(list.length).toBe(BINDINGS.length + 1);
+		const pairs = list.map((i) => `${i.action}:${i.chord}`);
+		expect(new Set(pairs).size).toBe(pairs.length);
+	});
+});

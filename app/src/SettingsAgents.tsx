@@ -79,28 +79,6 @@ const DefaultAgentField = ({
 	);
 };
 
-/** The worktree branch template: a client-local pref, not a daemon setting. */
-export const BranchTemplateSettings = ({
-	branchTemplate,
-	onBranchTemplate,
-}: {
-	branchTemplate: string;
-	onBranchTemplate: (v: string) => void;
-}) => (
-	<div className="sk-field">
-		<label htmlFor="sk-branch-template">Branch template</label>
-		<div className="sk-help">
-			{"{slug}"} is the task; a folder remembers the last prefix you used.
-		</div>
-		<input
-			id="sk-branch-template"
-			className="sk-input"
-			value={branchTemplate}
-			onChange={(e) => onBranchTemplate(e.target.value)}
-		/>
-	</div>
-);
-
 /** Default agents only (#1036). `daemon` names a remote daemon (#987); absent = the local one. */
 export const DefaultAgentsSettings = ({
 	defaultAgents,

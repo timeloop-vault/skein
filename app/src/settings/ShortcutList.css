@@ -1,0 +1,28 @@
+/* The read-only shortcut list (#1037): the mockup's table. */
+.set-shortcuts {
+	width: 100%;
+	border-collapse: collapse;
+}
+.set-shortcuts td {
+	padding: 7px 14px;
+	border-top: 1px solid var(--line);
+}
+.set-shortcut-label {
+	font-size: var(--set-fs-label);
+	color: var(--fg-0);
+}
+.set-shortcut-chord {
+	text-align: right;
+	font-family: var(--sk-mono);
+	font-size: var(--set-fs-mono);
+	color: var(--fg-1);
+	white-space: nowrap;
+}
+.set-shortcuts-note {
+	margin: 0;
+	padding: 10px 14px;
+	border-top: 1px solid var(--line);
+	font-size: var(--set-fs-help);
+	line-height: 1.5;
+	color: var(--fg-2);
+}
