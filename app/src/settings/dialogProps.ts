@@ -58,4 +58,13 @@ export interface SettingsDialogProps {
 	onClose: () => void;
 	/** The page to open on; absent = Appearance. */
 	initialPage?: SettingsPageId | undefined;
+	/** A new `seq` switches the open dialog to `page` (#1041). */
+	pageRequest?: PageRequest | undefined;
+	/** Called with the page shown, at open and on every change (#1041). */
+	onPageChange?: ((id: SettingsPageId) => void) | undefined;
+}
+
+export interface PageRequest {
+	page: SettingsPageId;
+	seq: number;
 }

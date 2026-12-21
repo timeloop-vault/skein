@@ -16,6 +16,8 @@ import { canReattachTelemetry } from "./harnessLaunch.ts";
 import { canRestart } from "./harnessRestart.ts";
 import { mailHold } from "./mailHold.ts";
 import type { ActiveRoomKey } from "./roomKeys.ts";
+import { SETTINGS_PAGES, type SettingsPageId } from "./settings/pages.ts";
+import { noSettingsPageHidden, settingsPaletteItems } from "./settings/settingsPaletteItems.ts";
 import { hints } from "./shortcuts.ts";
 import { canRedraw, redrawTerminal } from "./terminalRedraw.ts";
 import type { Harness, Room, Theme } from "./types.ts";
@@ -53,6 +55,8 @@ export interface BuildPaletteItemsParams {
 	// #615: global env profile quick switch; no items when no profiles.
 	envProfiles: { names: string[]; active: string | null };
 	onSwitchEnvProfile: (name: string | null) => void;
+	// #1041: "Settings: <page>" items.
+	openSettingsPage: (id: SettingsPageId) => void;
 }
 
 export function buildPaletteItems(params: BuildPaletteItemsParams): PaletteItem[] {
@@ -118,6 +122,9 @@ export function buildPaletteItems(params: BuildPaletteItemsParams): PaletteItem[
 		hint: hints.controlCenter,
 		invoke: toggleControlCenter,
 	});
+	paletteItems.push(
+		...settingsPaletteItems(SETTINGS_PAGES, noSettingsPageHidden, params.openSettingsPage),
+	);
 	if (room?.cwd) {
 		paletteItems.push({
 			id: "cmd:browse-files",

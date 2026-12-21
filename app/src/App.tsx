@@ -27,6 +27,7 @@ import { RoomTabStrip } from "./RoomTabStrip.tsx";
 import { RoomWorkspace } from "./RoomWorkspace.tsx";
 import { activeHarnessKeyOf } from "./roomKeys.ts";
 import { StatusBar } from "./StatusBar.tsx";
+import { useSettingsOpen } from "./settings/useSettingsOpen.ts";
 import { TodoMenuProvider } from "./todos/TodoMenuProvider.tsx";
 import { useTodoWiring } from "./todos/useTodoWiring.ts";
 import { useActiveRoomFolderCheck } from "./useActiveRoomFolderCheck.ts";
@@ -232,9 +233,8 @@ export default function App() {
 	// Also registers the #559 OS-wide Control Center shortcut; `failed` = it could not.
 	const failed = useAppBackgroundWiring({ store, nav, actions, settings, cc, pushToast });
 
-	// #989: what the strip, slots and status bar read about remote hosts.
-	const { hostUi, settingsPage } = useHostUiProvider(store, showSettings, setShowSettings);
-
+	const settingsOpen = useSettingsOpen(setShowSettings);
+	const hostUi = useHostUiProvider(store, settingsOpen.openSettingsPage);
 	const titlebarProps: TitlebarProps = {
 		activeRoomLabel: room ? room.name : null,
 		onOpenSettings: () => setShowSettings(true),
@@ -249,7 +249,7 @@ export default function App() {
 			() => setShowSettings(false),
 			failed,
 		),
-		initialPage: settingsPage,
+		...settingsOpen.dialogProps,
 	};
 
 	// Phase 4 / #19: items the command palette offers (paletteItems.ts).
@@ -276,6 +276,7 @@ export default function App() {
 		closeHarness: actions.closeHarness,
 		cycleAlertedRoom,
 		cycleAlertedHarness,
+		openSettingsPage: settingsOpen.openSettingsPage,
 		...menu,
 	});
 
