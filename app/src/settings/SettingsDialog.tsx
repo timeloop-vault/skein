@@ -6,7 +6,7 @@
 // environment panel is the only save-required form: its first dismissal warns
 // and jumps to its page, a second one discards.
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useHosts } from "../hosts/useHosts.ts";
 import { useFocusRestore } from "../useFocusRestore.ts";
 import { DaemonTargetContext, useDaemonTarget } from "./daemonTarget.tsx";
@@ -42,6 +42,17 @@ export const SettingsDialog = (props: SettingsDialogProps) => {
 		setPageState(id);
 		setVisited((v) => (v.has(id) ? v : new Set(v).add(id)));
 	}, []);
+
+	// #1041: report the shown page; a changed request seq switches page.
+	const { pageRequest, onPageChange } = props;
+	useEffect(() => onPageChange?.(page), [page, onPageChange]);
+	const seenSeq = useRef(pageRequest?.seq);
+	useEffect(() => {
+		if (pageRequest && pageRequest.seq !== seenSeq.current) {
+			seenSeq.current = pageRequest.seq;
+			setPage(pageRequest.page);
+		}
+	}, [pageRequest, setPage]);
 
 	const { envDirty } = target;
 	const [envWarned, setEnvWarned] = useState(false);
