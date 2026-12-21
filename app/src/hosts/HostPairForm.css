@@ -1,15 +1,31 @@
 /* The Add host form (#1038). Sizes from SettingsScale.css tokens. */
 
 .sk-pair-steps {
-	margin: 0 0 12px;
-	padding-left: 22px;
+	/* Same inset as .set-row (10px 14px), so the numbers start at the
+	   heading and row-label edge and the content ends at the inputs' edge. */
+	margin: 0;
+	padding: 10px 14px;
+	list-style: none;
+	counter-reset: pair-step;
 	font-size: var(--set-fs-label);
 	line-height: 1.6;
 	color: var(--fg-0);
 }
 
 .sk-pair-steps > li {
-	margin-bottom: 8px;
+	position: relative;
+	padding-left: 22px;
+	counter-increment: pair-step;
+}
+
+.sk-pair-steps > li::before {
+	content: counter(pair-step) ".";
+	position: absolute;
+	left: 0;
+}
+
+.sk-pair-steps > li + li {
+	margin-top: 8px;
 }
 
 .sk-pair-name {
@@ -59,7 +75,7 @@
 }
 
 .sk-pair-error {
-	margin: 8px 0;
+	margin: 8px 14px;
 	font-size: var(--set-fs-help);
 	color: var(--err);
 }
@@ -68,5 +84,6 @@
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	margin-top: 8px;
+	/* Same inset as .set-row, so the buttons line up with the row labels. */
+	padding: 8px 14px 10px;
 }

@@ -1,7 +1,6 @@
 // Settings > Hosts (#987): remote skeind hosts this app can connect to.
 
 import { useState } from "react";
-import { SettingsCard } from "../settings/SettingsRows.tsx";
 import { HostPairForm, type PairPrefill } from "./HostPairForm.tsx";
 import { HostRow } from "./HostRow.tsx";
 import type { useHosts } from "./useHosts.ts";
@@ -17,16 +16,12 @@ export const SettingsHosts = ({ api }: { api: ReturnType<typeof useHosts> }) => 
 	return (
 		<>
 			{loadError !== null && (
-				<SettingsCard>
-					<div className="sk-hosts-error" role="alert">
-						Could not load hosts: {loadError}
-					</div>
-				</SettingsCard>
+				<p className="sk-hosts-error" role="alert">
+					Could not load hosts: {loadError}
+				</p>
 			)}
 			{hosts.length === 0 && loadError === null && (
-				<SettingsCard>
-					<div className="sk-help">No hosts yet. Add one to work on a remote machine.</div>
-				</SettingsCard>
+				<p className="sk-hosts-empty">No hosts yet. Add one to work on a remote machine.</p>
 			)}
 			{hosts.map((h) => (
 				<HostRow

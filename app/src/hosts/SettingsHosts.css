@@ -45,9 +45,15 @@
 	flex-wrap: wrap;
 	gap: 8px;
 }
+.sk-hosts-error,
+.sk-hosts-empty {
+	margin: 0 0 14px;
+	font-size: var(--set-fs-help);
+	line-height: 1.5;
+	color: var(--fg-2);
+}
 .sk-hosts-error {
 	color: var(--err);
-	font-size: calc(var(--cfs) * 0.9167);
 }
 .sk-host-devices {
 	display: flex;

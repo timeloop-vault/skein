@@ -139,11 +139,11 @@ export const CustomNudgesSection = () => {
 	return (
 		<>
 			<SettingsCard heading="Custom">
-				<p className="pl-note">
+				<p className="sk-custom-nudge-note">
 					Custom prompts appear in a harness's Actions menu, after the built-ins. One with an empty
 					name or body is not shown there.
 				</p>
-				{nudges.length === 0 && <p className="pl-note">No custom prompts yet.</p>}
+				{nudges.length === 0 && <p className="sk-custom-nudge-note">No custom prompts yet.</p>}
 				{nudges.map((nudge, i) => (
 					<CustomNudgeRow
 						key={nudge.id}
@@ -154,13 +154,11 @@ export const CustomNudgesSection = () => {
 					/>
 				))}
 			</SettingsCard>
-			<button
-				type="button"
-				className="sk-btn ghost pl-add"
-				onClick={() => setFocusId(addCustomNudge())}
-			>
-				Add prompt
-			</button>
+			<div className="sk-custom-nudge-actions">
+				<button type="button" className="sk-btn" onClick={() => setFocusId(addCustomNudge())}>
+					Add prompt
+				</button>
+			</div>
 		</>
 	);
 };

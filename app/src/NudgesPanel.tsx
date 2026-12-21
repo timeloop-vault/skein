@@ -88,12 +88,15 @@ const NudgeRow = ({ def, overrides }: { def: NudgeDef; overrides: NudgeOverrides
 		if (draft !== resolved) setNudgeBody(def.id, draft);
 	};
 
+	// The page is the Prompt library: show "Land", not the registry's "Nudge: land".
+	const title = def.label.replace(/^Nudge:\s*/, "").replace(/^./, (c) => c.toUpperCase());
+
 	return (
 		<SettingsRow
 			wide
 			label={
 				<>
-					{def.label}
+					{title}
 					{edited && <span className="pl-edited">edited</span>}
 				</>
 			}
@@ -104,7 +107,7 @@ const NudgeRow = ({ def, overrides }: { def: NudgeDef; overrides: NudgeOverrides
 						className="sk-textarea"
 						spellCheck={false}
 						rows={4}
-						aria-label={def.label}
+						aria-label={title}
 						value={draft}
 						onChange={(e) => handleChange(e.target.value)}
 						onBlur={commit}
