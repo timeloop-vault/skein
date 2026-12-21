@@ -96,7 +96,7 @@ port.
 The full guide is [skeind-host.md](skeind-host.md). In outline:
 
 1. Download the signed `skeind-<version>-<os>.tar.gz` from the release and
-   unpack it.
+   unpack it, and link `skeind` into `~/.local/bin`.
 2. Install Claude Code and opencode on the host, log in, and make their
    directory part of the login shell's PATH.
 3. Start `skeind` under systemd or launchd with `--listen <addr:port>` (for
