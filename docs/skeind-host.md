@@ -63,6 +63,12 @@ echo '<pubkey from tauri.conf.json>' | base64 -d > skein.pub
 minisign -Vm skeind-$V-$OS.tar.gz -x skeind.minisig -p skein.pub
 ```
 
+Stock macOS has no `minisign`. Install it with `brew install minisign` on
+macOS or `sudo apt install minisign` on Debian and Ubuntu; elsewhere use the
+binaries on the minisign page. Or verify on another machine that has it, then
+copy the verified archive to the host, for example
+`scp skeind-$V-$OS.tar.gz <host>:`.
+
 The signature is also bound to the release version: it is made with
 `tauri signer sign --app-version`, which puts the version in the trusted
 comment that the signature covers, so a verifier can check the version too.
@@ -79,6 +85,18 @@ tar -xzf skeind-$V-$OS.tar.gz --strip-components=1 -C ~/.local/share/skeind
 `--version` prints the release version for a release package (a build from
 source prints the Cargo version with a `-dev+<short sha>` suffix).
 
+Put `skeind` on PATH with a link:
+
+```sh
+mkdir -p ~/.local/bin
+ln -sf ~/.local/share/skeind/skeind ~/.local/bin/skeind
+```
+
+Every later `skeind ...` command in this guide, and in
+[remote-mode.md](remote-mode.md), relies on this link. `skeind update`
+follows the link to the real install, so the link survives updates.
+`~/.local/bin` must be on the login PATH (section 4).
+
 The unit files stay in `~/.local/share/skeind/units/`. This is for a first
 install; to update a running host, use `skeind update` (section 10).
 
@@ -94,13 +112,26 @@ So on the host:
 
 - Install Claude Code and opencode, each by its own docs
   (https://code.claude.com/docs for Claude Code).
-- Make sure `claude` and `opencode` are on PATH in that shell: export their
-  directory (often `~/.local/bin`) from `~/.profile` or `~/.zprofile`, or from
-  the rc file your shell reads when it is login and interactive.
+- Make sure `claude`, `opencode` and `skeind` are on PATH in that shell.
+  Claude Code's installer puts `claude` in `~/.local/bin`, which is not on the
+  macOS login PATH by default, and the `skeind` link from section 3 lives
+  there too. Add the directory:
+  - macOS (zsh is the default login shell):
+    `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile`
+  - Linux with bash: the same line in `~/.profile`. If `~/.bash_profile`
+    exists, a bash login shell reads it and skips `~/.profile`, so add the
+    line there instead. zsh on Linux uses `~/.zprofile`.
 - Export everything else a harness needs there too.
 
-Check with `$SHELL -l -i -c 'command -v claude opencode'`. Expect one path
-per tool. A missing tool prints nothing, with no error.
+Check with `$SHELL -l -i -c 'command -v claude opencode skeind'`. Expect one
+path per tool. A missing tool prints nothing, with no error. `-l -i` matches
+the probe (login and interactive), so it also reads rc files such as
+`~/.zshrc` or `~/.bashrc`.
+
+The probe runs once, when skeind starts. After you change the login profile,
+restart skeind if it is already running (`systemctl --user restart skeind`
+on Linux,
+`launchctl kickstart -k gui/$(id -u)/com.timeloop-vault.skeind` on macOS).
 
 The service's own environment is deliberately bare (for example
 `PATH=/usr/bin:/bin...`). The login-shell probe supplies PATH and the rest of
@@ -128,7 +159,12 @@ itself.
   (Pro, Max, Team and Enterprise plans) and saves nothing. Export it in the
   login profile from step 4, not in the unit file, so no secret sits in a
   unit: `export CLAUDE_CODE_OAUTH_TOKEN=...`. The probe carries it to the
-  harnesses.
+  harnesses, but only at skeind start, so restart a running skeind to pick it
+  up: on macOS `launchctl kickstart -k gui/$(id -u)/com.timeloop-vault.skeind`,
+  on Linux `systemctl --user restart skeind`. Running harnesses on the host
+  stop; conversations resume. On a first install, with the service not
+  started yet (sections 7 and 8), there is nothing to do. The same holds for
+  any later change to the token, `ANTHROPIC_API_KEY` or `CLAUDE_CONFIG_DIR`.
 - `ANTHROPIC_API_KEY` works for API billing. Precedence is
   `ANTHROPIC_API_KEY`, then `CLAUDE_CODE_OAUTH_TOKEN`, then `/login`
   credentials, so a stale API key overrides a subscription.
@@ -140,7 +176,8 @@ https://code.claude.com/docs/en/troubleshoot-install.
 
 ## 6. The host-command variables (D16)
 
-`skeind pair`, `skeind devices` and `skeind update` find the running
+`skeind pair`, `skeind devices` and `skeind update` (here `skeind` is the
+`~/.local/bin` link from section 3) find the running
 daemon from flags or environment. Put these in the login profile so they work
 from an SSH shell:
 
@@ -376,7 +413,8 @@ harnesses stop; conversations resume.
 Stop and disable the service (`systemctl --user disable --now skeind`, or
 `launchctl bootout` as above), remove the unit
 (`~/.config/systemd/user/skeind.service` or the plist in
-`~/Library/LaunchAgents/`), and remove `~/.local/share/skeind`.
+`~/Library/LaunchAgents/`), remove the link `~/.local/bin/skeind`, and remove
+`~/.local/share/skeind`.
 
 `~/.local/state/skeind` holds `skein.db`, the device tokens and the TLS key
 (`tls/`). Removing it forgets every paired device.
