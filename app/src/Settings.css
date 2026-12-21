@@ -21,7 +21,7 @@
 	color: var(--warn);
 }
 
-/* Updater UI inside the settings modal — current version + check button
+/* Updater UI inside the Settings dialog — current version + check button
    plus a multi-state result row underneath. */
 .sk-update {
 	display: flex;

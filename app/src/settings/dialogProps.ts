@@ -1,5 +1,5 @@
-// The props of the Settings dialog (#1036): SettingsModal's, with
-// `initialPage` in place of `initialSection`.
+// The props of the Settings dialog (#1036); `initialPage` picks the page it
+// opens on.
 
 import type { VersionNoticeMode } from "../claudeVersion.ts";
 import type { DefaultAgents } from "../prefs.ts";

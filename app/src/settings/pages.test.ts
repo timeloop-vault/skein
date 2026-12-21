@@ -27,6 +27,7 @@ describe("settings pages", () => {
 			"context",
 			"tools",
 			"environment",
+			"status",
 		]);
 		expect(SETTINGS_PAGES.map((p) => p.group)).toEqual([
 			...pagesInGroup("app").map(() => "app"),
