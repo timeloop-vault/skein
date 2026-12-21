@@ -100,6 +100,17 @@
 	box-shadow: inset 2px 0 0 var(--accent, currentColor);
 }
 
+/* The unsaved-edits marker on the Environment entry. */
+.sk-settings-nav-dot {
+	display: inline-block;
+	width: 7px;
+	height: 7px;
+	margin-left: 6px;
+	border-radius: 50%;
+	vertical-align: middle;
+	background: var(--accent);
+}
+
 .sk-settings-page-area {
 	flex: 1;
 	min-width: 0;
@@ -116,26 +127,4 @@
 
 .sk-settings-page[hidden] {
 	display: none;
-}
-
-.sk-settings-page-head {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-}
-
-.sk-settings-page-head h3 {
-	margin: 0;
-	font-size: calc(var(--cfs) * 1.0833);
-	font-weight: 500;
-	color: var(--fg-0);
-}
-
-.sk-settings-host-chip {
-	font-family: var(--sk-mono);
-	font-size: calc(var(--cfs) * 0.8125);
-	color: var(--fg-1);
-	border: 1px solid var(--line-strong);
-	border-radius: 999px;
-	padding: 1px 8px;
 }

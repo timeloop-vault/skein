@@ -41,7 +41,7 @@ export const SettingsSectionList = ({
 						hosts={hosts}
 						selected={target}
 						onSelect={onTarget}
-						lockedReason={locked ? "Save or revert your changes to switch." : null}
+						lockedReason={locked ? "Save or discard your changes to switch." : null}
 					/>
 				)}
 				{pagesInGroup(group).map((p) => (
@@ -53,6 +53,9 @@ export const SettingsSectionList = ({
 						onClick={() => onPage(p.id)}
 					>
 						{p.label}
+						{p.id === "environment" && locked && (
+							<span className="sk-settings-nav-dot" role="img" aria-label="unsaved changes" />
+						)}
 					</button>
 				))}
 			</div>

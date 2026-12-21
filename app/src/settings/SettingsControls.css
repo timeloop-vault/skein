@@ -2,13 +2,6 @@
    segmented choice, stepper, update status. Font sizes come only from the
    --set-fs-* scale. */
 
-/* A page that renders its own SettingsPageHeader replaces the dialog's
-   generic page title, so the title never shows twice. Stopgap: goes when
-   every page renders SettingsPageHeader (#1038-#1040). */
-.sk-settings-page:has(.set-page-head) > .sk-settings-page-head {
-	display: none;
-}
-
 .set-switch {
 	appearance: none;
 	-webkit-appearance: none;
@@ -181,11 +174,10 @@
 	min-width: 220px;
 }
 
-/* On the converted pages the global buttons, selects and inputs use the Settings
-   scale. Last, so the (0,3,0) selectors follow the lower ones. Goes with the
-   :has() stopgap above. */
-.sk-settings-page:has(.set-page-head) .sk-btn,
-.sk-settings-page:has(.set-page-head) .sk-select,
-.sk-settings-page:has(.set-page-head) .sk-input {
+/* On the Settings pages the global buttons, selects and inputs use the Settings
+   scale. Last, so these selectors follow the lower ones. */
+.sk-settings-page .sk-btn,
+.sk-settings-page .sk-select,
+.sk-settings-page .sk-input {
 	font-size: var(--set-fs-label);
 }

@@ -28,10 +28,25 @@ export function SettingsPageHeader({ title, host, description }: SettingsPageHea
 
 export interface SettingsCardProps {
 	heading?: ReactNode;
+	/** Control at the right end of the heading (a group switch). */
+	headingControl?: ReactNode;
+	/** With `headingControl`: the control's id, making the heading its label. */
+	headingFor?: string;
 	children: ReactNode;
 }
 
-export function SettingsCard({ heading, children }: SettingsCardProps) {
+export function SettingsCard({ heading, headingControl, headingFor, children }: SettingsCardProps) {
+	if (heading && headingControl) {
+		return (
+			<section className="set-card">
+				<h4 className="set-card-heading set-card-heading-split">
+					{headingFor ? <label htmlFor={headingFor}>{heading}</label> : <span>{heading}</span>}
+					{headingControl}
+				</h4>
+				{children}
+			</section>
+		);
+	}
 	return (
 		<section className="set-card">
 			{heading ? <h4 className="set-card-heading">{heading}</h4> : null}

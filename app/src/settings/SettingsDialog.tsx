@@ -83,7 +83,8 @@ export const SettingsDialog = (props: SettingsDialogProps) => {
 
 	const envBanner = envWarned && (
 		<div className="sk-env-banner sk-env-warn">
-			You have unsaved environment changes. Save or revert them, or press Escape again to discard.
+			You have unsaved environment changes. Save or discard them, or press Escape again to close
+			anyway.
 		</div>
 	);
 
@@ -122,12 +123,6 @@ export const SettingsDialog = (props: SettingsDialogProps) => {
 							const body = PAGE_RENDERERS[p.id]({ props, hostsApi, envBanner });
 							return (
 								<section key={p.id} className="sk-settings-page" hidden={p.id !== page}>
-									<div className="sk-settings-page-head">
-										<h3>{p.label}</h3>
-										{daemon && target.withSelect && (
-											<span className="sk-settings-host-chip">{target.value.targetName}</span>
-										)}
-									</div>
 									{daemon ? (
 										<DaemonTargetContext.Provider value={target.value}>
 											{body}
