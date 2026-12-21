@@ -2,8 +2,10 @@
    area that each scroll on their own. Rows and panels inside pages keep
    Settings.css; restyling them is #1037. */
 .sk-modal.sk-settings-dialog {
-	width: 880px;
-	height: 640px;
+	/* Grows with the window: about 75vw x 85vh, at least 880 x 640 and at most
+	   1280 x 960, and never past 92vw / 90vh in a small window. */
+	width: min(92vw, max(880px, min(75vw, 1280px)));
+	height: min(90vh, max(640px, min(85vh, 960px)));
 	max-width: 92vw;
 	max-height: 90vh;
 }
