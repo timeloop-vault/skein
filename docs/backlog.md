@@ -8,10 +8,11 @@ moves into an active phase, delete it here.
 
 ## UX surfaces
 
-- **Settings panel proper** — API keys per harness kind, default
-  starting harness, default worktree placement, permission mode. The
-  cog modal currently covers theme/density/font/scale only because
-  we've kept the surface tiny.
+- **Settings redesign** — tracked as epic #1035 (mockup:
+  [`docs/explainers/settings-redesign.html`](explainers/settings-redesign.html)).
+  The older wish list here (API keys per harness kind, default starting
+  harness, default worktree placement, permission mode) is not part of
+  that epic: default agents already exist, the rest stays parked.
 - **Real onboarding tour** — chapter 1's tour was fixture-driven and
   got deleted in chapter 2 phase 1. A real "create your first room"
   walk-through is a separate product surface, not a fixture re-skin.

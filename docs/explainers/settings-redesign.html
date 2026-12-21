@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings redesign</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg-0: #f5f3ee; --bg-1: #faf8f3; --bg-2: #ffffff; --bg-3: #ece9e1;
+    --line: rgba(20, 18, 14, .07); --line-strong: rgba(20, 18, 14, .14);
+    --fg-0: #1a1814; --fg-1: #4a4740; --fg-2: #7a766c; --fg-3: #b0aca0;
+    --accent: #b8513a; --accent-soft: rgba(184, 81, 58, .10);
+    --ok: #547f5b; --warn: #a87a2c; --dim: rgba(20, 18, 14, .35);
+    --sk-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --sk-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --t-title: 600 18px/1.3 var(--sk-sans);
+    --t-section: 600 13px/1.4 var(--sk-sans);
+    --t-label: 400 13px/1.4 var(--sk-sans);
+    --t-help: 400 12px/1.5 var(--sk-sans);
+    --t-mono: 400 10.5px/1.4 var(--sk-mono);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg-0: #0d0e10; --bg-1: #131418; --bg-2: #181a1f; --bg-3: #20232a;
+      --line: rgba(255, 255, 255, .06); --line-strong: rgba(255, 255, 255, .12);
+      --fg-0: #e8e6df; --fg-1: #b6b3aa; --fg-2: #7a786f; --fg-3: #4a4944;
+      --accent: #c96442; --accent-soft: rgba(201, 100, 66, .14);
+      --ok: #7aa37f; --warn: #d4a657; --dim: rgba(0, 0, 0, .55);
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 2rem 1rem 4rem; background: var(--bg-0); color: var(--fg-0);
+    font: 400 1rem/1.6 var(--sk-sans); text-align: left; }
+  main { max-width: 64rem; margin: 0 auto; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 .5rem; }
+  h2 { font-size: 1.35rem; margin: 2.5rem 0 .75rem; }
+  .note { font-size: .9rem; color: var(--fg-1); border-left: 3px solid var(--accent); padding: .25rem .75rem; margin: 0 0 1rem; }
+  code { font-family: var(--sk-mono); font-size: .9em; }
+  figure.fig { margin: 0; padding: 1rem; background: var(--bg-1); border: 1px solid var(--line-strong); border-radius: .75rem; }
+  figure.fig > svg { width: 100%; height: auto; display: block; color: var(--fg-0); }
+  figcaption { margin-top: .75rem; font-weight: 600; }
+  ol.what li { margin-bottom: .6rem; }
+  ol.what li::marker { color: var(--accent); font-weight: 700; }
+  table.map { border-collapse: collapse; width: 100%; font-size: .95rem; }
+  table.map th, table.map td { text-align: left; padding: .35rem .6rem; border-bottom: 1px solid var(--line-strong); vertical-align: top; }
+  table.map th { font: var(--t-mono); text-transform: uppercase; letter-spacing: .08em; color: var(--fg-2); }
+  .scroll { overflow-x: auto; }
+
+  /* ---- the mock dialog ---- */
+  .strip { background: var(--dim); padding: 24px 12px; border-radius: 8px; overflow-x: auto; }
+  .dlg { position: relative; width: 880px; max-width: min(100%, 92vw); height: 640px; max-height: 90vh; margin: 0 auto; background: var(--bg-2);
+    border: 1px solid var(--line-strong); border-radius: 10px; display: flex; flex-direction: column;
+    color: var(--fg-0); font: var(--t-label); }
+  .dlg > input { position: absolute; opacity: 0; pointer-events: none; }
+  .hd { display: flex; align-items: center; justify-content: space-between; padding: 0 16px; height: 44px; flex: none;
+    border-bottom: 1px solid var(--line); }
+  .hd b { font: var(--t-section); }
+  .x { width: 26px; height: 26px; border-radius: 6px; border: 1px solid var(--line-strong); display: grid; place-items: center;
+    color: var(--fg-1); position: relative; }
+  .body { display: flex; flex: 1; min-height: 0; }
+  nav { width: 210px; flex: none; background: var(--bg-1); border-right: 1px solid var(--line); overflow-y: auto; padding: 10px 0; }
+  .gl { font: var(--t-mono); text-transform: uppercase; letter-spacing: .08em; color: var(--fg-2); padding: 8px 16px 4px; position: relative; }
+  nav label { position: relative; display: block; padding: 5px 16px; font: var(--t-label); color: var(--fg-1); border-left: 2px solid transparent; cursor: pointer; }
+  nav label:hover { color: var(--fg-0); }
+  nav hr { border: 0; border-top: 1px solid var(--line); margin: 8px 0; }
+  .hsel { margin: 4px 12px 2px; position: relative; }
+  .hsel .sel { width: 100%; justify-content: space-between; }
+  .hsel .lbl { display: block; font: var(--t-help); color: var(--fg-2); margin-bottom: 4px; }
+  .nt { font: var(--t-mono); color: var(--accent); margin-left: 6px; }
+  .ud { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-left: 6px; vertical-align: middle; }
+  .pbar { position: sticky; bottom: -24px; margin: 0 -24px -24px; padding: 10px 24px; display: flex; align-items: center; justify-content: space-between;
+    background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--bg-2); border-top: 1px solid var(--accent); font: var(--t-label); z-index: 2; }
+  .code { display: flex; align-items: center; gap: 8px; }
+  .code .mono { font-size: 11px; background: var(--bg-3); border-radius: 4px; padding: 2px 6px; }
+  .num { font: var(--t-mono); color: var(--accent); min-width: 14px; }
+  .hsel small { display: block; font: var(--t-help); color: var(--fg-2); margin-top: 4px; }
+  .pages { flex: 1; overflow-y: auto; padding: 24px; position: relative; }
+  .pg { display: none; }
+  #r-ap:checked ~ .body #g-ap, #r-no:checked ~ .body #g-no, #r-kb:checked ~ .body #g-kb, #r-ro:checked ~ .body #g-ro,
+  #r-pl:checked ~ .body #g-pl, #r-cl:checked ~ .body #g-cl, #r-ho:checked ~ .body #g-ho, #r-di:checked ~ .body #g-di,
+  #r-ab:checked ~ .body #g-ab, #r-ag:checked ~ .body #g-ag, #r-cx:checked ~ .body #g-cx, #r-to:checked ~ .body #g-to,
+  #r-en:checked ~ .body #g-en, #r-us:checked ~ .body #g-us, #r-st:checked ~ .body #g-st { display: block; }
+  #r-ap:checked ~ .body [for=r-ap], #r-no:checked ~ .body [for=r-no], #r-kb:checked ~ .body [for=r-kb], #r-ro:checked ~ .body [for=r-ro],
+  #r-pl:checked ~ .body [for=r-pl], #r-cl:checked ~ .body [for=r-cl], #r-ho:checked ~ .body [for=r-ho], #r-di:checked ~ .body [for=r-di],
+  #r-ab:checked ~ .body [for=r-ab], #r-ag:checked ~ .body [for=r-ag], #r-cx:checked ~ .body [for=r-cx], #r-to:checked ~ .body [for=r-to],
+  #r-en:checked ~ .body [for=r-en], #r-us:checked ~ .body [for=r-us], #r-st:checked ~ .body [for=r-st] {
+    background: var(--bg-3); border-left-color: var(--accent); color: var(--fg-0); }
+  .dlg input:focus-visible ~ .body nav { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+  .pt { font: var(--t-title); margin: 0 0 4px; display: flex; align-items: center; gap: 10px; position: relative; }
+  .hp { font: var(--t-help); color: var(--fg-2); margin: 0; }
+  .pd { margin: 0 0 16px; font: var(--t-help); color: var(--fg-2); }
+  .chip { font: var(--t-mono); text-transform: uppercase; letter-spacing: .08em; color: var(--fg-1); background: var(--bg-3);
+    border: 1px solid var(--line-strong); border-radius: 10px; padding: 1px 8px; }
+  .tag { font: var(--t-mono); color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 0 6px; margin-left: 6px; }
+  .card { position: relative; background: var(--bg-1); border: 1px solid var(--line-strong); border-radius: 8px; margin: 0 0 14px; }
+  .ch { font: var(--t-section); padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; }
+  .ch + .row, .ch + table { border-top: 1px solid var(--line); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 10px 14px; position: relative; }
+  .row + .row { border-top: 1px solid var(--line); }
+  .l { min-width: 0; }
+  .l b { display: block; font: var(--t-label); color: var(--fg-0); }
+  .l small { display: block; font: var(--t-help); color: var(--fg-2); }
+  .c { display: flex; align-items: center; gap: 8px; flex: none; font: var(--t-label); }
+  .mono { font-family: var(--sk-mono); }
+  .tog { width: 32px; height: 18px; border-radius: 9px; background: var(--bg-3); border: 1px solid var(--line-strong); position: relative; display: inline-block; }
+  .tog::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--fg-2); }
+  .tog.on { background: var(--accent); border-color: var(--accent); }
+  .tog.on::after { left: 16px; background: var(--bg-2); }
+  .sel, .inp, .btn, .step { display: inline-flex; align-items: center; gap: 8px; height: 26px; padding: 0 10px; border-radius: 6px;
+    border: 1px solid var(--line-strong); background: var(--bg-2); color: var(--fg-0); font: var(--t-label); }
+  .btn { background: var(--bg-3); }
+  .btn.pri { background: var(--accent); border-color: var(--accent); color: var(--bg-2); }
+  .inp { color: var(--fg-1); min-width: 150px; }
+  .step { padding: 0; gap: 0; }
+  .step span { padding: 0 9px; }
+  .step span + span { border-left: 1px solid var(--line); }
+  .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 6px; overflow: hidden; }
+  .seg span { padding: 3px 12px; font: var(--t-label); color: var(--fg-1); }
+  .seg span + span { border-left: 1px solid var(--line); }
+  .seg .a { background: var(--bg-3); color: var(--fg-0); }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }
+  .dot.off { background: var(--fg-3); }
+  table.t { width: 100%; border-collapse: collapse; font: var(--t-label); }
+  table.t th { font: var(--t-mono); text-transform: uppercase; letter-spacing: .08em; color: var(--fg-2); text-align: left; padding: 6px 14px; font-weight: 400; }
+  table.t td { padding: 6px 14px; border-top: 1px solid var(--line); }
+  table.t td.r, table.t th.r { text-align: right; }
+  .bar { display: flex; align-items: center; justify-content: space-between; padding: 8px 14px; background: var(--accent-soft);
+    border-top: 1px solid var(--accent); font: var(--t-label); border-radius: 0 0 8px 8px; position: relative; }
+  .notice { font: var(--t-help); color: var(--fg-1); background: var(--bg-3); border-radius: 6px; padding: 8px 12px; margin: 0 0 14px; }
+  .ro { color: var(--fg-1); }
+
+  /* numbered badges */
+  .nb { position: absolute; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: var(--bg-2);
+    font: 700 11px/20px var(--sk-sans); text-align: center; z-index: 3; pointer-events: none; }
+  .nb.tl { top: -10px; left: -10px; }
+  .nb.r  { right: -26px; top: 50%; margin-top: -10px; }
+  .nb.l  { left: -2px; top: 50%; margin-top: -10px; }
+  .nb.lft{ left: -20px; top: 50%; margin-top: -10px; }
+  .nb.xb { top: -8px; right: -8px; }
+  .nb.pb { right: 4px; top: 50%; margin-top: -10px; }
+
+  /* svg */
+  .w { fill: none; stroke: currentColor; stroke-width: 2; }
+  .wf { fill: var(--bg-1); stroke: currentColor; stroke-width: 2; }
+  .bl { stroke: var(--fg-2); stroke-width: 2; fill: none; }
+  .sv { font: 600 14px var(--sk-sans); fill: currentColor; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Settings redesign</h1>
+  <p class="note">Source, non-normative. Renders the Settings redesign epic, issue #1035 in this repository; the issue text is authoritative. Mockup only: no control here does anything except switch pages.</p>
+  <p>Today Settings is one 560px scroll column holding eleven stacked sections. It is hard to scan, the type sizes drift between sections, and a stray click outside closes it. The redesign is a wider dialog with a section list on the left and one page at a time on the right. Settings that live on this computer sit in one group, settings that live on a daemon in another, with a single host selector for the second group. It also leaves room for the pages the open issues need: Tools, Usage and Status.</p>
+
+  <h2>The new dialog</h2>
+  <figure class="fig">
+    <div class="strip">
+    <div class="dlg">
+      <span class="nb tl">1</span>
+      <input type="radio" name="pg" id="r-ap" checked>
+      <input type="radio" name="pg" id="r-no"><input type="radio" name="pg" id="r-kb"><input type="radio" name="pg" id="r-ro">
+      <input type="radio" name="pg" id="r-pl"><input type="radio" name="pg" id="r-cl"><input type="radio" name="pg" id="r-ho">
+      <input type="radio" name="pg" id="r-di"><input type="radio" name="pg" id="r-ab"><input type="radio" name="pg" id="r-ag">
+      <input type="radio" name="pg" id="r-cx"><input type="radio" name="pg" id="r-to"><input type="radio" name="pg" id="r-en">
+      <input type="radio" name="pg" id="r-us"><input type="radio" name="pg" id="r-st">
+      <div class="hd"><b>Settings</b><button type="button" class="x" aria-label="Close" style="background:none;font:inherit;padding:0;cursor:pointer">&#10005;<span class="nb xb">7</span></button></div>
+      <div class="body">
+        <nav>
+          <div class="gl">This app<span class="nb r" style="right:8px;margin-top:-10px">2</span></div>
+          <label for="r-ap">Appearance</label><label for="r-no">Notifications</label><label for="r-kb">Keyboard</label>
+          <label for="r-ro">Rooms</label><label for="r-pl">Prompt library<span class="nb r" style="right:6px">9</span></label><label for="r-cl">Command line</label>
+          <label for="r-ho">Hosts</label><label for="r-di">Diagnostics<span class="nt">#661</span></label><label for="r-ab">About</label>
+          <hr>
+          <div class="gl">Daemon</div>
+          <div class="hsel"><span class="lbl">Settings for</span><span class="sel"><span>This computer</span><span>&#9662;</span></span><small>also: build-box, laptop (offline)</small>
+            <span class="nb" style="right:-6px;top:-8px">3</span></div>
+          <label for="r-ag">Agents</label><label for="r-cx">Context</label><label for="r-to">Tools</label>
+          <label for="r-en">Environment<span class="ud" title="Unsaved changes"></span></label><label for="r-us">Usage<span class="nt">#347</span></label><label for="r-st">Status</label>
+        </nav>
+        <div class="pages">
+
+          <section class="pg" id="g-ap">
+            <h3 class="pt">Appearance<span class="nb" style="left:-22px;top:2px">4</span></h3>
+            <p class="pd">Theme, density and font sizes.</p>
+            <div class="card"><div class="ch">Theme</div>
+              <div class="row"><div class="l"><b>Colour theme</b><small>Applies to the whole window.</small></div><div class="c"><span class="seg"><span class="a">Dark</span><span>Light</span></span></div><span class="nb lft">5</span></div></div>
+            <div class="card"><div class="ch">Layout</div>
+              <div class="row"><div class="l"><b>Density</b><small>Row height and spacing in lists and tabs.</small></div><div class="c"><span class="sel">Regular <span>&#9662;</span></span></div></div>
+              <div class="row"><div class="l"><b>Chrome font size</b><small>Tabs, panes and dialogs.</small></div><div class="c"><span class="step"><span>&minus;</span><span>13</span><span>+</span></span></div></div>
+              <div class="row"><div class="l"><b>Terminal font size</b><small>Harness terminals only.</small></div><div class="c"><span class="step"><span>&minus;</span><span>13</span><span>+</span></span></div></div></div>
+            <div class="card"><div class="ch">Terminal</div>
+              <div class="row"><div class="l"><b>Copy on select</b><small>Copy selected terminal text to the clipboard.</small></div><div class="c"><i class="tog on"></i></div></div></div>
+          </section>
+
+          <section class="pg" id="g-no">
+            <h3 class="pt">Notifications</h3><p class="pd">How Skein tells you a harness needs attention.</p>
+            <div class="card"><div class="ch">When a harness needs you</div>
+              <div class="row"><div class="l"><b>Badge on tabs</b></div><div class="c"><i class="tog on"></i></div></div>
+              <div class="row"><div class="l"><b>Toast</b></div><div class="c"><i class="tog on"></i></div></div>
+              <div class="row"><div class="l"><b>Urgent in status bar</b></div><div class="c"><i class="tog on"></i></div></div>
+              <div class="row"><div class="l"><b>OS notification</b></div><div class="c"><i class="tog"></i></div></div></div>
+            <div class="card"><div class="ch">Claude Code updates</div>
+              <div class="row"><div class="l"><b>On a newer version</b><small>What to do when a newer Claude Code is installed while a harness runs.</small></div><div class="c"><span class="seg"><span>Off</span><span class="a">Badge</span><span>Auto-restart</span></span></div></div></div>
+          </section>
+
+          <section class="pg" id="g-kb">
+            <h3 class="pt">Keyboard</h3><p class="pd">One system-wide shortcut, and a reference list.</p>
+            <div class="card"><div class="ch">System-wide shortcut</div>
+              <div class="row"><div class="l"><b>Open the Control Center</b><small>Press <span class="mono">Ctrl &#8679; 0</span> from any application.</small></div><div class="c"><i class="tog on"></i></div></div></div>
+            <div class="card"><div class="ch">Shortcuts</div>
+              <table class="t"><tr><td>New room</td><td class="r mono">Alt+N</td></tr><tr><td>Command palette</td><td class="r mono">Alt+K</td></tr>
+              <tr><td>Settings</td><td class="r mono">Alt+,</td></tr><tr><td>Files</td><td class="r mono">Alt+E</td></tr>
+              <tr><td>Review</td><td class="r mono">Alt+R</td></tr></table>
+              <div class="row"><div class="l"><small>Shortcuts are fixed; this list is for reference. Example keys as shown on Windows; macOS uses &#8984;.</small></div></div></div>
+          </section>
+
+          <section class="pg" id="g-ro">
+            <h3 class="pt">Rooms</h3><p class="pd">Defaults for new rooms.</p>
+            <div class="card"><div class="ch">New rooms</div>
+              <div class="row"><div class="l"><b>Branch template</b><small>Used for the branch of a new room's worktree. Stored on this computer.</small></div><div class="c"><span class="inp mono">skein/{slug}</span></div></div></div>
+          </section>
+
+          <section class="pg" id="g-pl">
+            <h3 class="pt">Prompt library</h3><p class="pd">Prompts you can send to a harness from the palette and the review header.</p>
+            <div class="card">
+              <div class="row"><div class="l"><b>Ask for tests</b><small>Please add tests for the change you just made...</small></div><div class="c"><span class="btn">Edit</span></div></div>
+              <div class="row"><div class="l"><b>Summarise progress</b><small>In five lines, tell me what is done and what is left...</small></div><div class="c"><span class="btn">Edit</span></div></div>
+              <div class="row"><div class="l"><b>Check the review</b><small>Read the open review comments and address each one...</small></div><div class="c"><span class="btn">Edit</span></div></div></div>
+            <span class="btn">Add prompt</span>
+          </section>
+
+          <section class="pg" id="g-cl">
+            <h3 class="pt">Command line</h3><p class="pd">Open folders in Skein from a terminal.</p>
+            <div class="card"><div class="ch">The skein command</div>
+              <div class="row"><div class="l"><b>The <span class="mono">skein</span> command is installed</b><small>Running <span class="mono">skein .</span> in a folder opens it as a room, or focuses the room that already owns it.</small></div><div class="c"><span class="btn">Remove</span></div></div></div>
+          </section>
+
+          <section class="pg" id="g-ho">
+            <h3 class="pt">Hosts</h3><p class="pd">Computers whose daemons Skein can connect to.</p>
+            <div class="card"><div class="ch">build-box <span class="hp"><span class="dot"></span> connected</span></div>
+              <div class="row"><div class="l"><b>Enabled</b></div><div class="c"><i class="tog on"></i><span class="btn">Devices</span><span class="btn">Remove</span></div></div></div>
+            <div class="card"><div class="ch">laptop <span class="hp"><span class="dot off"></span> offline</span></div>
+              <div class="row"><div class="l"><b>Enabled</b></div><div class="c"><i class="tog on"></i><span class="btn">Retry</span><span class="btn">Remove</span></div></div></div>
+            <div class="card"><div class="ch">Add a host<span class="nb tl" style="left:auto;right:8px;top:-10px">10</span></div>
+              <div class="row"><div class="l"><b><span class="num">1</span> Log in to the host, for example over ssh.</b></div></div>
+              <div class="row"><div class="l"><b><span class="num">2</span> Run this there:</b><div class="code"><span class="mono">skeind pair --name &lt;this device's name&gt;</span><span class="btn">Copy</span></div>
+                <small>If the command is not found, see the host setup guide.</small></div></div>
+              <div class="row"><div class="l"><b><span class="num">3</span> Paste the string it prints (it starts with skeinpair1.) below, with the host's address and port.</b></div></div>
+              <div class="row"><div class="l"><b>Address</b></div><div class="c"><span class="inp mono">&nbsp;</span></div></div>
+              <div class="row"><div class="l"><b>Port</b></div><div class="c"><span class="inp mono">&nbsp;</span></div></div>
+              <div class="row"><div class="l"><b>Pairing string</b><small>The code works once and expires after five minutes.</small></div><div class="c"><span class="inp mono">&nbsp;</span><span class="btn pri">Pair</span></div></div></div>
+            <div class="card"><div class="ch">This computer's daemon</div>
+              <div class="row"><div class="l"><b>Stop the daemon when I quit Skein</b><small>Off keeps running harnesses alive after the window closes.</small></div><div class="c"><i class="tog"></i></div></div></div>
+          </section>
+
+          <section class="pg" id="g-di">
+            <h3 class="pt">Diagnostics</h3><p class="pd">Timing and logging for finding slow spots.</p>
+            <div class="card"><div class="ch"><span>Performance telemetry<span class="tag">#661</span></span></div>
+              <div class="row"><div class="l"><b>Basic probes</b><small>Cheap timing probes and warnings in the log.</small></div><div class="c"><i class="tog on"></i></div></div>
+              <div class="row"><div class="l"><b>Detailed sampling</b><small>Per-keystroke echo timing and system load sampling.</small></div><div class="c"><i class="tog"></i></div></div></div>
+          </section>
+
+          <section class="pg" id="g-ab">
+            <h3 class="pt">About</h3><p class="pd">Version and updates.</p>
+            <div class="card">
+              <div class="row"><div class="l"><b>Version</b><small class="mono">0.2.0 (example)</small></div><div class="c"><span class="btn">Check for updates</span></div></div>
+              <div class="row"><div class="l"><b>Update proxy</b><small>Leave empty to connect directly.</small></div><div class="c"><span class="inp mono">&nbsp;</span></div></div></div>
+          </section>
+
+          <section class="pg" id="g-ag">
+            <h3 class="pt">Agents<span class="chip">This computer</span></h3><p class="pd">Which agent a new harness starts with.</p>
+            <div class="card"><div class="ch">Default agent per harness kind</div>
+              <div class="row"><div class="l"><b>Claude Code</b></div><div class="c"><span class="sel">No default <span>&#9662;</span></span></div></div>
+              <div class="row"><div class="l"><b>opencode</b></div><div class="c"><span class="sel">build <span>&#9662;</span></span></div></div></div>
+          </section>
+
+          <section class="pg" id="g-cx">
+            <h3 class="pt">Context<span class="chip">This computer</span></h3><p class="pd">When a harness has used too much of its context.</p>
+            <div class="card"><div class="ch">Context limit</div>
+              <div class="row"><div class="l"><b>Default threshold</b><small>Tokens, used when no per-agent limit matches.</small></div><div class="c"><span class="inp mono">200000</span></div></div>
+              <table class="t"><tr><th>Agent</th><th class="r">Limit</th></tr><tr><td>claude-*</td><td class="r mono">200000</td></tr><tr><td>opencode-*</td><td class="r mono">128000</td></tr></table>
+              <div class="row"><span class="btn">Add</span></div></div>
+            <div class="card"><div class="ch">Context limit nudge</div>
+              <div class="row"><div class="l"><b>Nudge harnesses</b><small>Tell a harness when it passes its limit.</small></div><div class="c"><i class="tog on"></i></div></div></div>
+          </section>
+
+          <section class="pg" id="g-to">
+            <h3 class="pt">Tools<span class="chip">This computer</span></h3><p class="pd">Which Skein tools agents on this daemon can use.</p>
+            <p class="notice">Running harnesses keep their tool list until restarted.<span class="tag">#684</span></p>
+            <div class="card"><div class="ch">Review <i class="tog on"></i></div>
+              <div class="row"><div class="l"><b class="mono">list_comments</b></div><div class="c"><i class="tog on"></i></div></div>
+              <div class="row"><div class="l"><b class="mono">reply</b></div><div class="c"><i class="tog on"></i></div></div>
+              <div class="row"><div class="l"><b class="mono">mark_addressed</b></div><div class="c"><i class="tog on"></i></div></div></div>
+            <div class="card"><div class="ch">Mail <i class="tog on"></i></div>
+              <div class="row"><div class="l"><b class="mono">send_message</b></div><div class="c"><i class="tog on"></i></div></div>
+              <div class="row"><div class="l"><b class="mono">read_messages</b></div><div class="c"><i class="tog on"></i></div></div></div>
+            <div class="card"><div class="ch">Rooms <i class="tog on"></i></div>
+              <div class="row"><div class="l"><b class="mono">create_room</b></div><div class="c"><i class="tog on"></i></div></div>
+              <div class="row"><div class="l"><b class="mono">close_room</b></div><div class="c"><i class="tog on"></i></div></div>
+              <div class="row"><div class="l"><b class="mono">open_harness</b></div><div class="c"><i class="tog on"></i></div></div></div>
+            <div class="card"><div class="ch">Directory <i class="tog on"></i></div></div>
+            <div class="card"><div class="ch">Design <i class="tog on"></i></div></div>
+            <div class="card"><div class="ch"><span>Settings<span class="tag">#669</span></span><i class="tog"></i></div></div>
+          </section>
+
+          <section class="pg" id="g-en">
+            <h3 class="pt">Environment<span class="chip">This computer</span></h3><p class="pd">What a harness's shell starts with.</p>
+            <div class="card"><div class="ch">Shell and PATH</div>
+              <div class="row"><div class="l"><b>How to capture the environment</b></div><div class="c"><span class="sel">Login shell <span>&#9662;</span></span></div></div>
+              <div class="row"><div class="l"><b>Shell path</b></div><div class="c"><span class="inp mono">/bin/zsh</span></div></div>
+              <div class="row"><div class="l"><b>Additional PATH directories</b></div><div class="c"><span class="inp mono" style="flex-direction:column;align-items:flex-start;height:auto;padding:3px 10px"><span>~/.local/bin</span><span>~/.cargo/bin</span></span><span class="btn">Add</span></div></div>
+              <div class="row"><div class="l"><b>Hide the host terminal from harnesses</b></div><div class="c"><i class="tog on"></i></div></div>
+              <div class="row"><div class="l"><b>Turn off Claude Code's scroll acceleration</b></div><div class="c"><i class="tog"></i></div></div>
+              <div class="row"><div class="l"><b>Run harnesses at lower CPU priority</b></div><div class="c"><i class="tog on"></i></div></div></div>
+            <div class="card"><div class="ch">Environment profiles</div>
+              <div class="row"><div class="l"><b>work</b></div><div class="c"><span class="btn">Edit</span></div></div>
+              <div class="row"><div class="l"><b>offline</b></div><div class="c"><span class="btn">Edit</span></div></div>
+              <div class="row"><span class="btn">Add</span></div></div>
+            <div class="card"><div class="ch">Environment variables</div>
+              <table class="t"><tr><th>Name</th><th>Value</th></tr><tr><td class="mono">EDITOR</td><td class="mono">vim</td></tr><tr><td class="mono">RUST_LOG</td><td class="mono">info</td></tr></table>
+              <div class="row"><span class="btn">Add</span></div></div>
+            <div class="card"><div class="ch">Preview</div>
+              <div class="row"><div class="l"><b class="mono">PATH = &hellip; (14 entries)</b><small>The environment a new harness will get.</small></div><div class="c"><span class="btn">Re-probe</span></div></div></div>
+            <div class="card"><div class="ch"><span>What Skein injects<span class="tag">#904</span></span></div>
+              <div class="row"><div class="l"><small>These switches save when changed.</small></div></div>
+              <div class="row"><div class="l"><b>Claude Code plugin</b></div><div class="c"><i class="tog on"></i></div></div>
+              <div class="row"><div class="l"><b>opencode config</b></div><div class="c"><i class="tog on"></i></div></div>
+              <div class="row"><div class="l"><b>Hermes</b></div><div class="c"><i class="tog on"></i></div></div>
+              <div class="row"><div class="l"><b>Status line wrapper</b><small class="ro">active &mdash; user status line found</small></div></div></div>
+            <div class="pbar"><span>Unsaved changes</span><span class="c"><span class="btn">Discard</span><span class="btn pri">Save</span></span><span class="nb pb" style="right:4px;top:-10px;margin-top:0">6</span></div>
+          </section>
+
+          <section class="pg" id="g-us">
+            <h3 class="pt">Usage<span class="chip">This computer</span><span class="tag">#347</span></h3><p class="pd">Cost per day, model and room.</p>
+            <div class="card"><div class="ch">Window <span class="seg"><span class="a">7d</span><span>30d</span><span>Month</span><span>Custom</span></span></div>
+              <table class="t"><tr><th>Day</th><th>Model</th><th>Room</th><th class="r">Cost</th></tr>
+              <tr><td>Mon</td><td>sonnet</td><td>fix-login</td><td class="r mono">$1.20</td></tr>
+              <tr><td>Mon</td><td>opus</td><td>api-docs</td><td class="r mono">$3.05</td></tr>
+              <tr><td>Tue</td><td>sonnet</td><td>fix-login</td><td class="r mono">$0.80</td></tr>
+              <tr><td>Wed</td><td>sonnet</td><td>api-docs</td><td class="r mono">$0.45</td></tr>
+              <tr><td colspan="3"><b>Total</b></td><td class="r mono"><b>$5.50</b></td></tr></table></div>
+            <div class="row" style="padding-left:0"><span class="btn">Rebuild history</span><small class="hp">Last run: 2 rooms added</small></div>
+          </section>
+
+          <section class="pg" id="g-st">
+            <h3 class="pt">Status<span class="chip">This computer</span><span class="tag">#1023</span></h3><p class="pd">Describes the daemon chosen in the section list.</p>
+            <div class="card">
+              <div class="row"><div class="l"><b>Host name</b></div><div class="c mono">this-computer</div></div>
+              <div class="row"><div class="l"><b>Agent API</b></div><div class="c"><span class="dot"></span>listening</div></div>
+              <div class="row"><div class="l"><b>Running harnesses</b></div><div class="c mono">7</div></div></div>
+          </section>
+
+        </div>
+      </div>
+    </div>
+    </div>
+    <figcaption>Figure 1. The new dialog. Click a section on the left to switch page.</figcaption>
+  </figure>
+
+  <h2>What changes</h2>
+  <ol class="what">
+    <li><b>Wider dialog.</b> About 880px wide and 640px tall, at most 92vw by 90vh. The head stays fixed; the section list and the page scroll separately. It must still fit and scroll at the largest font sizes.</li>
+    <li><b>A section list on the left, one page at a time on the right,</b> in two groups. "This app" holds what is stored on this computer; "Daemon" holds what is stored on a daemon. Pages you have visited stay mounted while Settings is open, so switching page never drops a draft, a half-filled pairing form or a running update download. Usage and Diagnostics appear when #347 and #661 land; a page is not shown before it has content.</li>
+    <li><b>One host selector,</b> at the head of the daemon group ("Settings for"). Every page in that group follows it and shows the chosen host as a chip beside its title. With no host enabled the selector is hidden. A host that is not connected is listed but cannot be chosen.</li>
+    <li><b>One type scale:</b> page title, section heading, row label, help text, small mono label. Nothing else.</li>
+    <li><b>One row pattern:</b> label and help text on the left, the control on the right, cards with a hairline between rows.</li>
+    <li><b>Saving.</b> Every control saves when changed. The one exception is the spawn environment on the Environment page (extra PATH directories, capture mode, shell path, environment profiles, strip-host-variables, the variables table): one draft with one Save / Discard bar at the bottom of that page, so the preview shows the combined result before it applies. The Environment entry shows a dot while the draft has unsaved changes. Escape warns first while it does.</li>
+    <li><b>Closing.</b> The X button and Escape close the dialog. A click outside it does not.</li>
+    <li><b>Command palette.</b> Each page is a palette item ("Settings: Appearance", ...) that opens the dialog on that page. No new keyboard shortcut.</li>
+    <li><b>Names.</b> Today's local "Nudges" becomes "Prompt library"; the per-daemon "Automatic nudges" becomes "Context limit nudge" on the Context page. "Stop the daemon when I quit" moves to the Hosts page under "This computer's daemon".</li>
+    <li><b>Add host shows the pairing steps</b> in the form itself: log in to the host, run <code>skeind pair --name &lt;device&gt;</code>, paste the printed <code>skeinpair1...</code> string.</li>
+  </ol>
+  <p>Build order: #1036 the dialog shell first. #1037 rows and type scale after it. Then #1038 (Prompt library, Command line, Hosts), #1039 (Agents, Context), #1040 (Environment, Tools) and #1042 (Status) each after #1037; #1038, #1039 and #1040 can run side by side. #1041 palette items needs only #1036.</p>
+
+  <h2>Where everything goes</h2>
+  <figure class="fig">
+    <div class="scroll">
+    <table class="map">
+      <tr><th>Today's section</th><th>New page</th><th>Stored on</th></tr>
+      <tr><td>Theme, Density, font sizes, Copy on select</td><td>Appearance</td><td>this computer</td></tr>
+      <tr><td>Notifications</td><td>Notifications</td><td>this computer</td></tr>
+      <tr><td>Claude Code updates</td><td>Notifications</td><td>this computer</td></tr>
+      <tr><td>System-wide shortcut</td><td>Keyboard (plus a read-only shortcut list)</td><td>this computer</td></tr>
+      <tr><td>Branch template</td><td>Rooms</td><td>this computer</td></tr>
+      <tr><td>Nudges</td><td>Prompt library</td><td>this computer</td></tr>
+      <tr><td>Command line</td><td>Command line</td><td>this computer</td></tr>
+      <tr><td>Hosts, devices</td><td>Hosts</td><td>this computer</td></tr>
+      <tr><td>Background daemon</td><td>Hosts</td><td>this computer</td></tr>
+      <tr><td>About, updates</td><td>About</td><td>this computer</td></tr>
+      <tr><td>Update proxy (in About)</td><td>About</td><td>this computer</td></tr>
+      <tr><td>Agent API status (in About)</td><td>Status</td><td>daemon</td></tr>
+      <tr><td>Default agents</td><td>Agents</td><td>daemon</td></tr>
+      <tr><td>Context threshold and limits</td><td>Context</td><td>daemon</td></tr>
+      <tr><td>Automatic nudges</td><td>Context</td><td>daemon</td></tr>
+      <tr><td>Shell &amp; environment: additional PATH directories, capture mode, shell path, profiles, "Hide the host terminal from harnesses", "Turn off Claude Code's scroll acceleration", "Run harnesses at lower CPU priority", variables, preview and Re-probe</td><td>Environment</td><td>daemon</td></tr>
+      <tr><td>Review tools injection switches (Claude Code, opencode, Hermes; in Shell &amp; environment)</td><td>Environment</td><td>daemon</td></tr>
+      <tr><td>MCP tool group switches (in Shell &amp; environment)</td><td>Tools</td><td>daemon</td></tr>
+    </table>
+    </div>
+    <figcaption>Figure 2a. Where today's sections go.</figcaption>
+  </figure>
+  <figure class="fig" style="margin-top:1rem">
+    <div class="scroll">
+    <table class="map">
+      <tr><th>Issue</th><th>Place</th></tr>
+      <tr><td>#684</td><td>Tools page</td></tr>
+      <tr><td>#669</td><td>Tools page, its own group, off by default</td></tr>
+      <tr><td>#347</td><td>Usage page</td></tr>
+      <tr><td>#904</td><td>Environment page, "What Skein injects" card</td></tr>
+      <tr><td>#1023</td><td>Status page (follows the selected host)</td></tr>
+      <tr><td>#661</td><td>Diagnostics page</td></tr>
+    </table>
+    </div>
+    <figcaption>Figure 2b. Open issues and their place.</figcaption>
+  </figure>
+  <p class="note" style="margin-top:.75rem">The section names in the first column are approximate; the issue text is authoritative for the mapping.</p>
+
+  <h2>Before and after</h2>
+  <figure class="fig">
+    <svg viewBox="0 0 760 330" role="img" aria-label="A narrow single-column dialog today, and a wide dialog with a section list and one page in the redesign.">
+      <rect class="wf" x="20" y="20" width="200" height="290" rx="8"/>
+      <g class="bl"><line x1="36" y1="48" x2="150" y2="48"/><line x1="36" y1="64" x2="190" y2="64"/><line x1="36" y1="90" x2="130" y2="90"/><line x1="36" y1="106" x2="190" y2="106"/><line x1="36" y1="132" x2="140" y2="132"/><line x1="36" y1="148" x2="190" y2="148"/><line x1="36" y1="174" x2="120" y2="174"/><line x1="36" y1="190" x2="190" y2="190"/><line x1="36" y1="216" x2="150" y2="216"/><line x1="36" y1="232" x2="190" y2="232"/><line x1="36" y1="258" x2="130" y2="258"/><line x1="36" y1="274" x2="190" y2="274"/></g>
+      <text class="sv" x="20" y="326">Today: 560px, one column, eleven sections</text>
+      <rect class="wf" x="260" y="20" width="480" height="290" rx="8"/>
+      <line class="w" x1="260" y1="48" x2="740" y2="48"/>
+      <line class="w" x1="360" y1="48" x2="360" y2="310"/>
+      <g class="bl"><line x1="274" y1="68" x2="340" y2="68"/><line x1="274" y1="88" x2="340" y2="88"/><line x1="274" y1="108" x2="340" y2="108"/><line x1="274" y1="128" x2="340" y2="128"/><line x1="274" y1="158" x2="340" y2="158"/><line x1="274" y1="178" x2="340" y2="178"/><line x1="274" y1="198" x2="340" y2="198"/><line x1="380" y1="70" x2="470" y2="70"/></g>
+      <rect class="w" x="380" y="90" width="340" height="60" rx="6"/><rect class="w" x="380" y="164" width="340" height="60" rx="6"/>
+      <text class="sv" x="260" y="326">New: 880px, section list + one page</text>
+    </svg>
+    <figcaption>Figure 3. Before and after: the same settings, one long column versus a section list and one page.</figcaption>
+  </figure>
+</main>
+</body>
+</html>
