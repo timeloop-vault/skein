@@ -246,8 +246,10 @@
               <div class="row"><div class="l"><b>Enabled</b></div><div class="c"><i class="tog on"></i><span class="btn">Retry</span><span class="btn">Remove</span></div></div></div>
             <div class="card"><div class="ch">Add a host<span class="nb tl" style="left:auto;right:8px;top:-10px">10</span></div>
               <div class="row"><div class="l"><b><span class="num">1</span> Log in to the host, for example over ssh.</b></div></div>
-              <div class="row"><div class="l"><b><span class="num">2</span> Run this there:</b><div class="code"><span class="mono">skeind pair --name &lt;this device's name&gt;</span><span class="btn">Copy</span></div>
-                <small>If the command is not found, see the host setup guide.</small></div></div>
+              <div class="row"><div class="l"><b><span class="num">2</span> Name this device, then run this there:</b></div></div>
+              <div class="row"><div class="l"><b>Device name</b></div><div class="c"><span class="inp mono">&nbsp;</span></div></div>
+              <div class="row"><div class="l"><div class="code"><span class="mono">skeind pair --name &lt;this device's name&gt;</span><span class="btn">Copy</span></div>
+                <small>If <span class="mono">skeind</span> is not found, run <span class="mono">~/.local/share/skeind/skeind</span> instead.</small></div></div>
               <div class="row"><div class="l"><b><span class="num">3</span> Paste the string it prints (it starts with skeinpair1.) below, with the host's address and port.</b></div></div>
               <div class="row"><div class="l"><b>Address</b></div><div class="c"><span class="inp mono">&nbsp;</span></div></div>
               <div class="row"><div class="l"><b>Port</b></div><div class="c"><span class="inp mono">&nbsp;</span></div></div>
@@ -372,7 +374,7 @@
     <li><b>Closing.</b> The X button and Escape close the dialog. A click outside it does not.</li>
     <li><b>Command palette.</b> Each page is a palette item ("Settings: Appearance", ...) that opens the dialog on that page. No new keyboard shortcut.</li>
     <li><b>Names.</b> Today's local "Nudges" becomes "Prompt library"; the per-daemon "Automatic nudges" becomes "Context limit nudge" on the Context page. "Stop the daemon when I quit" moves to the Hosts page under "This computer's daemon".</li>
-    <li><b>Add host shows the pairing steps</b> in the form itself: log in to the host, run <code>skeind pair --name &lt;device&gt;</code>, paste the printed <code>skeinpair1...</code> string.</li>
+    <li><b>Add host shows the pairing steps</b> in the form itself: log in to the host, name the device, run <code>skeind pair --name &lt;device&gt;</code>, paste the printed <code>skeinpair1...</code> string.</li>
   </ol>
   <p>Build order: #1036 the dialog shell first. #1037 rows and type scale after it. Then #1038 (Prompt library, Command line, Hosts), #1039 (Agents, Context), #1040 (Environment, Tools) and #1042 (Status) each after #1037; #1038, #1039 and #1040 can run side by side. #1041 palette items needs only #1036.</p>
 

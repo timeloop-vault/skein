@@ -14,32 +14,26 @@ export const SettingsHosts = ({ api }: { api: ReturnType<typeof useHosts> }) => 
 		setForm((f) => ({ key: (f?.key ?? 0) + 1, prefill }));
 
 	return (
-		<div className="sk-field">
-			<label>Hosts</label>
-			<div className="sk-help">
-				Remote machines running skeind. A host's token is kept in the OS keychain, never in a file.
-			</div>
+		<>
 			{loadError !== null && (
-				<div className="sk-hosts-error" role="alert">
+				<p className="sk-hosts-error" role="alert">
 					Could not load hosts: {loadError}
-				</div>
+				</p>
 			)}
 			{hosts.length === 0 && loadError === null && (
-				<div className="sk-help">No hosts yet. Add one to work on a remote machine.</div>
+				<p className="sk-hosts-empty">No hosts yet. Add one to work on a remote machine.</p>
 			)}
-			<div className="sk-hosts-list">
-				{hosts.map((h) => (
-					<HostRow
-						key={h.daemonId}
-						host={h}
-						onSetEnabled={setEnabled}
-						onRemove={remove}
-						onRetry={retry}
-						// The device name is this device's, not the host's: left empty.
-						onRepair={(host) => open({ address: host.address, port: host.port, deviceName: "" })}
-					/>
-				))}
-			</div>
+			{hosts.map((h) => (
+				<HostRow
+					key={h.daemonId}
+					host={h}
+					onSetEnabled={setEnabled}
+					onRemove={remove}
+					onRetry={retry}
+					// The device name is this device's, not the host's: left empty.
+					onRepair={(host) => open({ address: host.address, port: host.port, deviceName: "" })}
+				/>
+			))}
 			{form === null ? (
 				<div className="sk-hosts-actions">
 					<button type="button" className="sk-btn" onClick={() => open(null)}>
@@ -54,6 +48,6 @@ export const SettingsHosts = ({ api }: { api: ReturnType<typeof useHosts> }) => 
 					onCancel={() => setForm(null)}
 				/>
 			)}
-		</div>
+		</>
 	);
 };

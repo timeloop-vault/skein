@@ -1,4 +1,4 @@
-// Settings → Nudges (#355).
+// Settings → Prompt library (#355; was "Nudges").
 //
 // #238 shipped three fixed nudge prompts; #355's registry
 // (`nudgeRegistry.ts`) turned them into data with an optional
@@ -26,7 +26,8 @@ import {
 	nudgesInScope,
 } from "./nudgeRegistry.ts";
 import { resetNudgeBody, setNudgeBody, useNudgeOverrides } from "./nudgeStore.ts";
-import "./Settings.css";
+import { SettingsCard, SettingsRow } from "./settings/SettingsRows.tsx";
+import "./PromptLibrary.css";
 
 const SCOPE_LABEL: Record<NudgeScope, string> = {
 	review: "Review",
@@ -87,30 +88,43 @@ const NudgeRow = ({ def, overrides }: { def: NudgeDef; overrides: NudgeOverrides
 		if (draft !== resolved) setNudgeBody(def.id, draft);
 	};
 
+	// The page is the Prompt library: show "Land", not the registry's "Nudge: land".
+	const title = def.label.replace(/^Nudge:\s*/, "").replace(/^./, (c) => c.toUpperCase());
+
 	return (
-		<div className="sk-nudge">
-			<div className="sk-nudge-head">
-				<span className="sk-nudge-label">{def.label}</span>
-				{edited && <span className="sk-nudge-edited">edited</span>}
-				<button
-					type="button"
-					className="sk-btn ghost sk-nudge-reset"
-					disabled={!edited}
-					onClick={() => resetNudgeBody(def.id)}
-				>
-					Reset to default
-				</button>
-			</div>
-			<div className="sk-help">{def.description}</div>
-			<textarea
-				className="sk-textarea sk-nudge-body"
-				spellCheck={false}
-				rows={4}
-				value={draft}
-				onChange={(e) => handleChange(e.target.value)}
-				onBlur={commit}
-			/>
-		</div>
+		<SettingsRow
+			wide
+			label={
+				<>
+					{title}
+					{edited && <span className="pl-edited">edited</span>}
+				</>
+			}
+			help={def.description}
+			control={
+				<div className="pl-editor">
+					<textarea
+						className="sk-textarea"
+						spellCheck={false}
+						rows={4}
+						aria-label={title}
+						value={draft}
+						onChange={(e) => handleChange(e.target.value)}
+						onBlur={commit}
+					/>
+					<div className="pl-actions">
+						<button
+							type="button"
+							className="sk-btn ghost"
+							disabled={!edited}
+							onClick={() => resetNudgeBody(def.id)}
+						>
+							Reset to default
+						</button>
+					</div>
+				</div>
+			}
+		/>
 	);
 };
 
@@ -119,27 +133,23 @@ const NudgeRow = ({ def, overrides }: { def: NudgeDef; overrides: NudgeOverrides
 export const NudgesPanel = () => {
 	const overrides = useNudgeOverrides();
 	return (
-		<div className="sk-nudges">
-			<div className="sk-help">
+		<>
+			<p className="pl-note">
 				The body is pasted into the harness as one message — only when the harness is waiting at the
 				end of its turn, never mid-response.
-			</div>
+			</p>
 			{(Object.keys(SCOPE_LABEL) as NudgeScope[]).map((scope) => {
 				const defs = nudgesInScope(scope);
 				if (defs.length === 0) return null;
 				return (
-					<div className="sk-nudge-group" key={scope}>
-						<div className="sk-nudge-group-label">{SCOPE_LABEL[scope]}</div>
+					<SettingsCard heading={SCOPE_LABEL[scope]} key={scope}>
 						{defs.map((def) => (
 							<NudgeRow key={def.id} def={def} overrides={overrides} />
 						))}
-					</div>
+					</SettingsCard>
 				);
 			})}
-			<div className="sk-nudge-group">
-				<div className="sk-nudge-group-label">Custom</div>
-				<CustomNudgesSection />
-			</div>
-		</div>
+			<CustomNudgesSection />
+		</>
 	);
 };

@@ -12,7 +12,7 @@ import { hostErrorText } from "./hostErrorText.ts";
 import type { DeviceEntry } from "./types.ts";
 
 export const HostDevices = ({ daemonId }: { daemonId: string }) => {
-	const [open, setOpen] = useState(false);
+	// Mounted by HostRow only while its Devices button is on: loads on mount.
 	const [devices, setDevices] = useState<DeviceEntry[] | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -21,8 +21,6 @@ export const HostDevices = ({ daemonId }: { daemonId: string }) => {
 
 	const alive = useRef(true);
 	const seq = useRef(0);
-	const openRef = useRef(false);
-	openRef.current = open;
 	useEffect(() => {
 		alive.current = true;
 		return () => {
@@ -46,17 +44,8 @@ export const HostDevices = ({ daemonId }: { daemonId: string }) => {
 	}, [daemonId]);
 
 	useEffect(() => {
-		if (open) {
-			void load();
-			return;
-		}
-		// Collapsed: drop the list so re-expanding shows "Loading", and ignore
-		// any request still in flight.
-		seq.current++;
-		setDevices(null);
-		setError(null);
-		setLoading(false);
-	}, [open, load]);
+		void load();
+	}, [load]);
 
 	const revoke = async (d: DeviceEntry): Promise<void> => {
 		setBusy(true);
@@ -66,7 +55,7 @@ export const HostDevices = ({ daemonId }: { daemonId: string }) => {
 			await devicesRevoke(daemonId, d.id);
 		} catch (e) {
 			failed = true;
-			if (alive.current && openRef.current && !revokeRejectionExpected(d)) {
+			if (alive.current && !revokeRejectionExpected(d)) {
 				setError(hostErrorText(e));
 			}
 		}
@@ -75,8 +64,7 @@ export const HostDevices = ({ daemonId }: { daemonId: string }) => {
 		setConfirmId(null);
 		// Revoking this device drops the host to a refused state, and the
 		// rejection (or the unmount) is expected: no error text, no reload.
-		// A section collapsed meanwhile stays cleared: no reload either.
-		if (failed || revokeRejectionExpected(d) || !openRef.current) return;
+		if (failed || revokeRejectionExpected(d)) return;
 		await load();
 	};
 
@@ -87,29 +75,19 @@ export const HostDevices = ({ daemonId }: { daemonId: string }) => {
 				<button
 					type="button"
 					className="sk-btn ghost"
-					aria-expanded={open}
-					onClick={() => setOpen(!open)}
+					disabled={loading}
+					onClick={() => void load()}
 				>
-					Devices
+					Refresh
 				</button>
-				{open && (
-					<button
-						type="button"
-						className="sk-btn ghost"
-						disabled={loading}
-						onClick={() => void load()}
-					>
-						Refresh
-					</button>
-				)}
 			</div>
-			{open && loading && devices === null && <div className="sk-help">Loading devices...</div>}
-			{open && error !== null && (
+			{loading && devices === null && <div className="sk-help">Loading devices...</div>}
+			{error !== null && (
 				<div className="sk-hosts-error" role="alert">
 					{error}
 				</div>
 			)}
-			{open && devices !== null && (
+			{devices !== null && (
 				<ul className="sk-devices">
 					{sortDevices(devices).map((d) => {
 						const t = deviceRowText(d, now);

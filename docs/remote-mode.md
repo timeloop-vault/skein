@@ -121,9 +121,10 @@ Pairing opens only from a shell on the host (D11), never over the network.
    minutes, and works once. The key hash is the host's public key hash from
    section 2, so the string carries the pin. `--expires` sets how long the
    resulting device token lives; by default it has no expiry.
-2. In the app, open Settings, Hosts, and choose Add host. Enter the host's
-   address (a name or IP, no port, no scheme), the port, the pairing string
-   and a device name. The device name is required in the form.
+2. In the app, open Settings, Hosts, and choose Add host. The form shows these steps
+   itself, with the command to copy. Enter the device name (required), the
+   host's address (a name or IP, no port, no scheme), the port and the
+   pairing string.
 3. The app checks the keychain, then redeems the code over the pinned TLS
    connection, stores the token in the keychain and a seven-field entry in
    `hosts.json` (daemon id, name, address, port, key hash, device id,
@@ -144,9 +145,9 @@ A host row in Settings, Hosts has these controls:
 - **Retry** and **Pair again** appear for the states in section 7. Pair
   again opens the form with the address and port filled in.
 
-With a host enabled, the daemon-backed Settings panels (default agents,
-context limits, nudge, Shell and environment) get a "Settings for" selector:
-"This computer" or a connected host. The panels then read and write that
+With a host enabled, the Settings pages of the Daemon group (Agents,
+Context and Environment) get a host selector at the head of that group:
+"This computer" or a connected host. The pages then read and write that
 daemon's settings. The branch template and other UI prefs stay on this
 computer.
 
