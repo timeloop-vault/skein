@@ -11,13 +11,13 @@ compaction, no restart, no handover.
 All of it lives in Settings and is saved in `settings.json`
 (`SpawnSettings`, `crates/skein-daemon/src/spawn_settings.rs`).
 
-- **The default limit**: `contextThreshold`, in tokens, set in the Agents
-  section. Unset means off for every harness that no rule below matches.
+- **The default limit**: `contextThreshold`, in tokens, the "Default
+  threshold" row in Settings > Context, "Context limit" card. Unset means off for every harness that no rule below matches.
   While no limit applies to a harness the marks still follow the newest
   row, armed, so a limit set later judges only rows that land after it.
 - **Per-agent limits**: `contextLimits`, an ordered list of
-  `{pattern, limit, body?}`, edited under the default limit in the Agents
-  section (`app/src/ContextLimitsEditor.tsx`, "Save limits"; a row that is
+  `{pattern, limit, body?}`, edited under the default threshold in the same
+  "Context limit" card (`app/src/ContextLimitsEditor.tsx`, "Save limits"; a row that is
   invalid blocks the save).
   - `pattern` is a glob on the harness's agent name (`Harness.agent`):
     `*` is any run of characters, `?` is one character. It is
@@ -25,8 +25,8 @@ All of it lives in Settings and is saved in `settings.json`
     matches.
   - `limit` is in tokens and applies even when the default limit is unset.
   - `body` is optional text for this rule only.
-- **The nudge**: `contextNudge { enabled, body }`, set in the Nudges
-  section (`app/src/ContextNudgeRow.tsx`). It is on by default, and the
+- **The nudge**: `contextNudge { enabled, body }`, set in the "Context limit
+  nudge" card of Settings > Context (`app/src/ContextNudgeRow.tsx`). It is on by default, and the
   switch is global: it covers every rule. A blank `body` means the
   default text.
 
@@ -172,6 +172,6 @@ All under `crates/skein-daemon/src/`:
 - `agent_api/verbs/context_status.rs`: the read-only verb.
 
 The nudge row is `app/src/ContextNudgeRow.tsx`, mounted in
-`app/src/NudgesPanel.tsx`. The per-agent list is
+`app/src/settings/pages/ContextPage.tsx`. The per-agent list is
 `app/src/ContextLimitsEditor.tsx`, with the matching and validation in
 `app/src/contextLimits.ts` and the store in `app/src/contextLimitsStore.ts`.

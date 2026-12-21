@@ -1,13 +1,25 @@
-.sk-ctxnudge-switch {
-	display: inline-flex;
+.sk-ctxnudge-muted {
+	color: var(--fg-3);
+}
+.sk-ctxnudge-body-col {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	width: 100%;
+	min-width: 0;
+}
+.sk-ctxnudge-body {
+	resize: vertical;
+	min-height: 4.5em;
+	font-family: inherit;
+}
+.sk-ctxnudge-actions {
+	display: flex;
 	align-items: center;
 	gap: 8px;
-	cursor: pointer;
 }
-.sk-ctxnudge-switch input[type="checkbox"] {
-	margin: 0;
-	accent-color: var(--accent);
-}
-.sk-ctxnudge-muted {
+.sk-ctxnudge-edited {
+	font-family: var(--sk-mono);
+	font-size: var(--set-fs-mono);
 	color: var(--fg-3);
 }

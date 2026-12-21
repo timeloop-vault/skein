@@ -1,4 +1,5 @@
-// Settings → agent defaults and the worktree branch template.
+// Settings → agent defaults and the context limit (#1039), on the shared
+// card/row pieces (#1037).
 
 import { useState } from "react";
 import { kindHasAgents } from "./agents.ts";
@@ -8,10 +9,12 @@ import { HChip, NO_REVIEW_TOOLS_TITLE, useAgentListing } from "./components.tsx"
 import type { DaemonId } from "./daemonKeys.ts";
 import { HARNESS_KINDS, HARNESS_ORDER } from "./data.tsx";
 import { type DefaultAgents, defaultAgentFor } from "./prefs.ts";
+import { SettingsCard, SettingsRow } from "./settings/SettingsRows.tsx";
 import type { HarnessKind, SpawnSettings } from "./types.ts";
 import "./Settings.css";
+import "./SettingsAgents.css";
 
-/** One kind's default-agent field. Its own component so each kind runs
+/** One kind's default-agent row. Its own component so each kind runs
  *  its own `useAgentListing` probe. */
 const DefaultAgentField = ({
 	kind,
@@ -46,36 +49,44 @@ const DefaultAgentField = ({
 						text: `This list may be incomplete — ${cwd === "" && noFolderNote ? noFolderNote : listing.degraded}`,
 					}
 				: null;
+	const id = `sk-default-agent-${kind}`;
 	return (
-		<div className="sk-default-agent">
-			<label htmlFor={`sk-default-agent-${kind}`}>
-				<HChip kind={kind} /> {HARNESS_KINDS[kind].name}
-			</label>
-			<select
-				id={`sk-default-agent-${kind}`}
-				className="sk-select"
-				value={value ?? ""}
-				onChange={(e) => onChange(e.target.value || undefined)}
-			>
-				<option value="">(tool default) — no agent named</option>
-				{/* The stored name always renders, even before the list lands
-				    or after it stops being offered, so the field shows what it
-				    is set to instead of sliding to (tool default). */}
-				{value !== undefined && !listed && (
-					<option value={value}>
-						{value}
-						{missing ? " — not found" : ""}
-					</option>
-				)}
-				{(listing?.agents ?? []).map((a) => (
-					<option key={a.name} value={a.name}>
-						{a.name}
-						{a.allowsReviewTools ? "" : "  ⚠ no review tools"}
-					</option>
-				))}
-			</select>
-			{note && <div className={`sk-default-agent-note ${note.cls}`}>{note.text}</div>}
-		</div>
+		<SettingsRow
+			label={
+				<>
+					<HChip kind={kind} /> {HARNESS_KINDS[kind].name}
+				</>
+			}
+			htmlFor={id}
+			help={
+				note ? <span className={`sk-default-agent-note ${note.cls}`}>{note.text}</span> : undefined
+			}
+			control={
+				<select
+					id={id}
+					className="sk-select"
+					value={value ?? ""}
+					onChange={(e) => onChange(e.target.value || undefined)}
+				>
+					<option value="">(tool default) — no agent named</option>
+					{/* The stored name always renders, even before the list lands
+					    or after it stops being offered, so the field shows what it
+					    is set to instead of sliding to (tool default). */}
+					{value !== undefined && !listed && (
+						<option value={value}>
+							{value}
+							{missing ? " — not found" : ""}
+						</option>
+					)}
+					{(listing?.agents ?? []).map((a) => (
+						<option key={a.name} value={a.name}>
+							{a.name}
+							{a.allowsReviewTools ? "" : "  ⚠ no review tools"}
+						</option>
+					))}
+				</select>
+			}
+		/>
 	);
 };
 
@@ -97,35 +108,31 @@ export const DefaultAgentsSettings = ({
 	// #730: a refused or failed save snaps the select back; say why.
 	const [saveError, setSaveError] = useState<string | null>(null);
 	return (
-		<div className="sk-field">
-			<label>Default agents</label>
-			<div className="sk-help">
-				The agent a new harness of each kind starts as. The <code>+ harness</code> picker highlights
-				it, so Enter takes it, and New room fills it in unless the folder remembers its own. (tool
-				default) names no agent and leaves it to the tool's own setting.
-			</div>
+		<>
 			{saveError && (
 				<div className="sk-env-banner sk-env-err">Couldn't save the default agent: {saveError}</div>
 			)}
-			{HARNESS_ORDER.filter(kindHasAgents).map((kind) => (
-				<DefaultAgentField
-					key={kind}
-					kind={kind}
-					cwd={agentCwd}
-					{...(daemon ? { daemon } : {})}
-					{...(noFolderNote ? { noFolderNote } : {})}
-					value={defaultAgentFor(defaultAgents, kind)}
-					onChange={(agent) => {
-						setSaveError(null);
-						void onDefaultAgent(kind, agent).then(setSaveError);
-					}}
-				/>
-			))}
-		</div>
+			<SettingsCard heading="Default agent per harness kind">
+				{HARNESS_ORDER.filter(kindHasAgents).map((kind) => (
+					<DefaultAgentField
+						key={kind}
+						kind={kind}
+						cwd={agentCwd}
+						{...(daemon ? { daemon } : {})}
+						{...(noFolderNote ? { noFolderNote } : {})}
+						value={defaultAgentFor(defaultAgents, kind)}
+						onChange={(agent) => {
+							setSaveError(null);
+							void onDefaultAgent(kind, agent).then(setSaveError);
+						}}
+					/>
+				))}
+			</SettingsCard>
+		</>
 	);
 };
 
-/** The context threshold and per-agent limits (#1036). */
+/** The "Context limit" card: the default threshold and per-agent limits. */
 export const ContextSettings = ({
 	spawnSettings,
 	onSpawnSettings,
@@ -133,7 +140,7 @@ export const ContextSettings = ({
 	spawnSettings: SpawnSettings | null;
 	onSpawnSettings: (next: SpawnSettings) => Promise<void>;
 }) => (
-	<>
+	<SettingsCard heading="Context limit">
 		<ContextThresholdField
 			value={spawnSettings?.contextThreshold}
 			loaded={spawnSettings !== null}
@@ -144,5 +151,5 @@ export const ContextSettings = ({
 			loaded={spawnSettings !== null}
 			onSpawnSettings={onSpawnSettings}
 		/>
-	</>
+	</SettingsCard>
 );

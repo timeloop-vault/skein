@@ -1,0 +1,10 @@
+/* Notes and help text inside the converted Agents and Context rows use the
+   Settings scale, not the global --cfs sizes of Settings.css / modal.css. */
+.set-row .sk-default-agent-note {
+	display: block;
+	margin-top: 4px;
+	font-size: var(--set-fs-help);
+}
+.set-row .sk-help {
+	font-size: var(--set-fs-help);
+}

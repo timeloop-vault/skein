@@ -1,3 +1,10 @@
+.sk-cl-control {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	width: 100%;
+}
+
 .sk-cl-item {
 	display: flex;
 	flex-direction: column;
@@ -6,6 +13,7 @@
 }
 
 .sk-cl-pattern {
+	min-width: 0;
 	flex: 2;
 }
 
@@ -15,8 +23,6 @@
 }
 
 .sk-cl-body {
-	width: 100%;
-	box-sizing: border-box;
 	resize: vertical;
 	font-family: inherit;
 }
@@ -25,13 +31,4 @@
 	display: flex;
 	gap: 8px;
 	margin-top: 8px;
-}
-
-/* Same look as `.sk-field label` (modal.css); a span, as the heading names no single control. */
-.sk-cl-heading {
-	font-family: var(--sk-mono);
-	font-size: calc(var(--cfs) * 0.8333);
-	color: var(--fg-2);
-	text-transform: uppercase;
-	letter-spacing: 0.08em;
 }

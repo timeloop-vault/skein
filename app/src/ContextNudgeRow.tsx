@@ -1,4 +1,4 @@
-// Settings → Nudges → "Context limit" (#689). Unlike the registry nudges this
+// Settings → Context → "Context limit nudge" card (#689, #1039). Unlike the registry nudges this
 // one is sent by the daemon, so it lives in settings.json
 // (`SpawnSettings.contextNudge`), saved like `contextThreshold`.
 
@@ -8,6 +8,8 @@ import { getContextNudge, useContextNudge } from "./contextNudgeStore.ts";
 import { useContextThreshold } from "./contextThresholdStore.ts";
 import { queueSettingsWrite } from "./envProfileStore.ts";
 import { useSettingsDaemon, useSettingsInvoke } from "./hosts/settingsDaemon.ts";
+import { SettingsCard, SettingsRow } from "./settings/SettingsRows.tsx";
+import { SettingsSwitch } from "./settings/SettingsSwitch.tsx";
 import type { SpawnSettings, SpawnSettingsPayload } from "./types.ts";
 import "./ContextNudgeRow.css";
 
@@ -83,48 +85,65 @@ export const ContextNudgeRow = ({
 	}, []);
 
 	return (
-		<div className="sk-nudge">
-			<div className="sk-nudge-head">
-				<label className="sk-nudge-label sk-ctxnudge-switch">
-					<input
-						type="checkbox"
+		<SettingsCard heading="Context limit nudge">
+			<SettingsRow
+				label="Nudge harnesses"
+				htmlFor="sk-context-nudge-enabled"
+				help="Tell a harness when it passes its limit."
+				control={
+					<SettingsSwitch
+						id="sk-context-nudge-enabled"
 						checked={stored.enabled}
-						onChange={(e) => void save({ enabled: e.target.checked })}
+						onChange={(enabled) => void save({ enabled })}
 					/>
-					Context limit
-				</label>
-				{isCustomBody(stored.body) && <span className="sk-nudge-edited">edited</span>}
-				<button
-					type="button"
-					className="sk-btn ghost sk-nudge-reset"
-					disabled={stored.body === null}
-					onClick={() => void save({ body: null })}
-				>
-					Reset to default
-				</button>
-			</div>
-			<div className="sk-help">
-				Sent by Skein once when a harness's context passes the context limit. {"{tokens}"} and{" "}
-				{"{limit}"} are replaced with the numbers.
-			</div>
-			{limit === null && (
-				<div className="sk-help sk-ctxnudge-muted">
-					Never fires until a context limit is set: Settings, Agents, "Mark harness context above".
-				</div>
-			)}
-			<textarea
-				className="sk-textarea sk-nudge-body"
-				spellCheck={false}
-				rows={4}
-				value={draft}
-				disabled={!stored.enabled}
-				onChange={(e) => {
-					setDraft(e.target.value);
-					draftRef.current = e.target.value;
-				}}
-				onBlur={commit}
+				}
 			/>
-			{error && <div className="sk-default-agent-note err">{error}</div>}
-		</div>
+			<SettingsRow
+				wide
+				label="Message"
+				htmlFor="sk-context-nudge-body"
+				help={
+					<>
+						Sent by Skein once when a harness's context passes its limit. {"{tokens}"} and{" "}
+						{"{limit}"} are replaced with the numbers.
+						{limit === null && (
+							<span className="sk-ctxnudge-muted">
+								{" "}
+								Never fires until a limit is set: see "Default threshold" on this page.
+							</span>
+						)}
+					</>
+				}
+				control={
+					<div className="sk-ctxnudge-body-col">
+						<textarea
+							id="sk-context-nudge-body"
+							className="set-text-input sk-ctxnudge-body"
+							spellCheck={false}
+							rows={4}
+							value={draft}
+							disabled={!stored.enabled}
+							onChange={(e) => {
+								setDraft(e.target.value);
+								draftRef.current = e.target.value;
+							}}
+							onBlur={commit}
+						/>
+						<div className="sk-ctxnudge-actions">
+							{isCustomBody(stored.body) && <span className="sk-ctxnudge-edited">edited</span>}
+							<button
+								type="button"
+								className="sk-btn ghost"
+								disabled={stored.body === null}
+								onClick={() => void save({ body: null })}
+							>
+								Reset to default
+							</button>
+						</div>
+						{error && <div className="sk-default-agent-note err">{error}</div>}
+					</div>
+				}
+			/>
+		</SettingsCard>
 	);
 };

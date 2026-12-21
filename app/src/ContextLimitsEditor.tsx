@@ -7,6 +7,7 @@ import { type ContextLimitRule, ruleError, toRule } from "./contextLimits.ts";
 import { formatContextTokens, parseTokenCount } from "./contextSize.ts";
 import { queueSettingsWrite } from "./envProfileStore.ts";
 import { useSettingsDaemon, useSettingsInvoke } from "./hosts/settingsDaemon.ts";
+import { SettingsRow } from "./settings/SettingsRows.tsx";
 import type { SpawnSettings, SpawnSettingsPayload } from "./types.ts";
 import "./SpawnEnvPanel.css";
 import "./ContextLimitsEditor.css";
@@ -105,124 +106,132 @@ export const ContextLimitsEditor = ({
 	};
 
 	return (
-		<div className="sk-field">
-			<span className="sk-cl-heading">Context limit per agent</span>
-			<div className="sk-help">
-				First matching pattern wins. Agents with no match use the default limit above. A pattern is
-				the agent's name; <code>*</code> matches any run of characters and <code>?</code> one
-				character, case-sensitive.
-			</div>
-			<div className="sk-list">
-				{rows.map((r, i) => {
-					const err = rowError(r);
-					return (
-						// Index keys: rows are positional and every field is user-editable.
-						<div className="sk-cl-item" key={i}>
-							<div className="sk-list-row">
-								<input
-									className="sk-input sk-cl-pattern"
-									value={r.pattern}
-									placeholder="agent, e.g. plan*"
-									spellCheck={false}
-									disabled={!loaded}
-									aria-label="Agent pattern"
-									onChange={(e) => patch(i, { pattern: e.target.value })}
-								/>
-								<input
-									className="sk-input sk-cl-limit"
-									value={r.limit}
-									placeholder="e.g. 150k"
-									spellCheck={false}
-									disabled={!loaded}
-									aria-label="Limit in tokens"
-									onChange={(e) => patch(i, { limit: e.target.value })}
-								/>
-								<button
-									type="button"
-									className="sk-btn sk-list-btn"
-									title="Custom nudge text"
-									aria-pressed={r.showBody}
-									onClick={() => patch(i, { showBody: !r.showBody })}
-								>
-									¶
-								</button>
-								<button
-									type="button"
-									className="sk-btn sk-list-btn"
-									title="Move up"
-									disabled={i === 0}
-									onClick={() => move(i, -1)}
-								>
-									↑
-								</button>
-								<button
-									type="button"
-									className="sk-btn sk-list-btn"
-									title="Move down"
-									disabled={i === rows.length - 1}
-									onClick={() => move(i, 1)}
-								>
-									↓
-								</button>
-								<button
-									type="button"
-									className="sk-btn sk-list-btn"
-									title="Remove"
-									onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}
-								>
-									✕
-								</button>
-							</div>
-							{r.showBody && (
-								<>
-									<textarea
-										className="sk-input sk-cl-body"
-										rows={3}
-										value={r.body}
-										placeholder="Nudge text for this agent (empty = the default text)"
-										aria-label="Nudge text"
-										onChange={(e) => patch(i, { body: e.target.value })}
-									/>
-									<div className="sk-help">
-										Placeholders: <code>{"{tokens}"}</code> <code>{"{limit}"}</code>{" "}
-										<code>{"{agent}"}</code>
+		<SettingsRow
+			wide
+			label="Limit per agent"
+			labelId="sk-cl-label"
+			help={
+				<>
+					First matching pattern wins. Agents with no match use the default threshold. A pattern is
+					the agent's name; <code>*</code> matches any run of characters and <code>?</code> one
+					character, case-sensitive.
+				</>
+			}
+			control={
+				<div className="sk-cl-control" role="group" aria-labelledby="sk-cl-label">
+					<div className="sk-list">
+						{rows.map((r, i) => {
+							const err = rowError(r);
+							return (
+								// Index keys: rows are positional and every field is user-editable.
+								<div className="sk-cl-item" key={i}>
+									<div className="sk-list-row">
+										<input
+											className="set-text-input sk-cl-pattern"
+											value={r.pattern}
+											placeholder="agent, e.g. plan*"
+											spellCheck={false}
+											disabled={!loaded}
+											aria-label="Agent pattern"
+											onChange={(e) => patch(i, { pattern: e.target.value })}
+										/>
+										<input
+											className="set-text-input sk-cl-limit"
+											value={r.limit}
+											placeholder="e.g. 150k"
+											spellCheck={false}
+											disabled={!loaded}
+											aria-label="Limit in tokens"
+											onChange={(e) => patch(i, { limit: e.target.value })}
+										/>
+										<button
+											type="button"
+											className="sk-btn sk-list-btn"
+											title="Custom nudge text"
+											aria-pressed={r.showBody}
+											onClick={() => patch(i, { showBody: !r.showBody })}
+										>
+											¶
+										</button>
+										<button
+											type="button"
+											className="sk-btn sk-list-btn"
+											title="Move up"
+											disabled={i === 0}
+											onClick={() => move(i, -1)}
+										>
+											↑
+										</button>
+										<button
+											type="button"
+											className="sk-btn sk-list-btn"
+											title="Move down"
+											disabled={i === rows.length - 1}
+											onClick={() => move(i, 1)}
+										>
+											↓
+										</button>
+										<button
+											type="button"
+											className="sk-btn sk-list-btn"
+											title="Remove"
+											onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}
+										>
+											✕
+										</button>
 									</div>
-								</>
-							)}
-							{err && <div className="sk-default-agent-note err">{err}</div>}
-						</div>
-					);
-				})}
-				<button
-					type="button"
-					className="sk-btn sk-list-add"
-					disabled={!loaded}
-					onClick={() =>
-						setRows((rs) => [...rs, { pattern: "", limit: "", body: "", showBody: false }])
-					}
-				>
-					+ Add limit
-				</button>
-			</div>
-			<div className="sk-cl-actions">
-				<button
-					type="button"
-					className="sk-btn primary"
-					disabled={!loaded || busy || !dirty || blocked}
-					onClick={() => void save()}
-				>
-					Save limits
-				</button>
-				<button
-					type="button"
-					className="sk-btn ghost"
-					disabled={!dirty || busy}
-					onClick={() => setRows(toRows(value ?? []))}
-				>
-					Revert
-				</button>
-			</div>
-			{error && <div className="sk-default-agent-note err">{error}</div>}
-		</div>
+									{r.showBody && (
+										<>
+											<textarea
+												className="set-text-input sk-cl-body"
+												rows={3}
+												value={r.body}
+												placeholder="Nudge text for this agent (empty = the default text)"
+												aria-label="Nudge text"
+												onChange={(e) => patch(i, { body: e.target.value })}
+											/>
+											<div className="sk-help">
+												Placeholders: <code>{"{tokens}"}</code> <code>{"{limit}"}</code>{" "}
+												<code>{"{agent}"}</code>
+											</div>
+										</>
+									)}
+									{err && <div className="sk-default-agent-note err">{err}</div>}
+								</div>
+							);
+						})}
+						<button
+							type="button"
+							className="sk-btn sk-list-add"
+							disabled={!loaded}
+							onClick={() =>
+								setRows((rs) => [...rs, { pattern: "", limit: "", body: "", showBody: false }])
+							}
+						>
+							+ Add limit
+						</button>
+					</div>
+					<div className="sk-cl-actions">
+						<button
+							type="button"
+							className="sk-btn primary"
+							disabled={!loaded || busy || !dirty || blocked}
+							onClick={() => void save()}
+						>
+							Save limits
+						</button>
+						<button
+							type="button"
+							className="sk-btn ghost"
+							disabled={!dirty || busy}
+							onClick={() => setRows(toRows(value ?? []))}
+						>
+							Revert
+						</button>
+					</div>
+					{error && <div className="sk-default-agent-note err">{error}</div>}
+				</div>
+			}
+		/>
 	);
 };
