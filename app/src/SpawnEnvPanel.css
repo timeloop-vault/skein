@@ -38,7 +38,7 @@
 }
 
 /* The resolved PATH. Long entries scroll inside their own box rather
-   than widening the modal. */
+   than widening the dialog. */
 .sk-env-path {
 	display: flex;
 	flex-direction: column;
@@ -114,8 +114,7 @@
 	color: var(--err);
 }
 
-/* Editable string / KEY=VALUE lists. First list-shaped control in the
-   settings modal — nothing existing was reusable. */
+/* Editable string / KEY=VALUE lists (the Environment page's cards). */
 .sk-list {
 	display: flex;
 	flex-direction: column;

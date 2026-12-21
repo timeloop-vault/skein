@@ -123,12 +123,6 @@ export const SettingsDialog = (props: SettingsDialogProps) => {
 							const body = PAGE_RENDERERS[p.id]({ props, hostsApi, envBanner });
 							return (
 								<section key={p.id} className="sk-settings-page" hidden={p.id !== page}>
-									<div className="sk-settings-page-head">
-										<h3>{p.label}</h3>
-										{daemon && target.withSelect && (
-											<span className="sk-settings-host-chip">{target.value.targetName}</span>
-										)}
-									</div>
 									{daemon ? (
 										<DaemonTargetContext.Provider value={target.value}>
 											{body}

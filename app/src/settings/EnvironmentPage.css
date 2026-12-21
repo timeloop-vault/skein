@@ -19,6 +19,55 @@
 .set-env-block .sk-env-banner {
 	margin: 0;
 }
+/* Help text on this page reads like SettingsRow's help: same colour, size and
+   full width (the global .sk-help is dimmer, wraps at 60ch and sizes code up). */
+.sk-env .sk-help {
+	max-width: none;
+	font-size: var(--set-fs-help);
+	line-height: 1.5;
+	color: var(--fg-2);
+}
+.sk-env .sk-help code {
+	font-family: var(--sk-mono);
+	font-size: var(--set-fs-mono);
+}
+.sk-env .sk-help.sk-env-file {
+	font-family: var(--sk-mono);
+	font-size: var(--set-fs-mono);
+	color: var(--fg-3);
+	word-break: break-all;
+}
+/* A help line or banner placed straight in a card gets the row padding. */
+.sk-env .set-card > .sk-help {
+	margin: 0;
+	padding: 10px 14px 0;
+}
+.sk-env .set-card > .sk-env-banner {
+	margin: 8px 14px 0;
+}
+/* A wide row's list fills the row; the buttons stay at the right. */
+.set-row-wide .set-row-control > .sk-list {
+	flex: 1;
+	min-width: 0;
+}
+/* Disabled controls must read as disabled (no global :disabled rule exists). */
+.sk-env .sk-btn:disabled,
+.sk-env .sk-select:disabled,
+.sk-env .sk-input:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+.sk-env .sk-btn.primary:disabled {
+	filter: grayscale(0.6);
+}
+.sk-env .sk-btn:disabled:hover {
+	background: var(--bg-2);
+	filter: none;
+}
+.sk-env .sk-btn.primary:disabled:hover {
+	background: var(--accent);
+	filter: grayscale(0.6);
+}
 .set-env-status {
 	display: flex;
 	align-items: center;
