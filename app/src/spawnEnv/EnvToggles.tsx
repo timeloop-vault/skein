@@ -18,7 +18,7 @@ export const EnvToggles = ({
 	<>
 		<SettingsRow
 			label="Hide the host terminal from harnesses"
-			htmlFor="set-env-strip"
+			switchId="set-env-strip"
 			help={
 				<>
 					Stops markers like TERM_PROGRAM and TMUX leaking into agent CLIs.
@@ -37,7 +37,7 @@ export const EnvToggles = ({
 		/>
 		<SettingsRow
 			label="Turn off Claude Code's scroll acceleration"
-			htmlFor="set-env-wheel"
+			switchId="set-env-wheel"
 			help={
 				<>
 					Passes <code>--settings {'{"wheelScrollAccelerationEnabled":false}'}</code> to each Claude
@@ -56,7 +56,7 @@ export const EnvToggles = ({
 		/>
 		<SettingsRow
 			label="Run harnesses at lower CPU priority"
-			htmlFor="set-env-priority"
+			switchId="set-env-priority"
 			help="Below-normal priority (Windows) or nice 10, so a busy build yields to your desktop. Applies to harnesses started after the change; running harnesses keep their priority until restarted."
 			control={
 				<SettingsSwitch

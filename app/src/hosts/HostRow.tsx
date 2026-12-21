@@ -119,7 +119,7 @@ export const HostRow = ({
 			<SettingsRow
 				label="Connect to this host"
 				help="When off, its rooms are hidden and Skein does not connect."
-				htmlFor={switchId}
+				switchId={switchId}
 				control={
 					<SettingsSwitch
 						id={switchId}

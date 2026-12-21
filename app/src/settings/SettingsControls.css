@@ -15,6 +15,12 @@
 	border: 1px solid var(--line-strong);
 	cursor: pointer;
 }
+/* A slightly larger click target, invisible (#1058). */
+.set-switch::before {
+	content: "";
+	position: absolute;
+	inset: -6px;
+}
 .set-switch::after {
 	content: "";
 	position: absolute;

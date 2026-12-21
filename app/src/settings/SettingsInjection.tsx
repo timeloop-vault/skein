@@ -51,7 +51,7 @@ export const SettingsInjection = ({
 			<p className="sk-help">These switches save when changed.</p>
 			<SettingsRow
 				label="Claude Code plugin"
-				htmlFor="set-inject-claude"
+				switchId="set-inject-claude"
 				help={
 					config?.claudePlugin ? (
 						<>
@@ -76,7 +76,7 @@ export const SettingsInjection = ({
 			/>
 			<SettingsRow
 				label="opencode config"
-				htmlFor="set-inject-opencode"
+				switchId="set-inject-opencode"
 				help={
 					config?.opencodeConfig ? (
 						<>
@@ -101,7 +101,7 @@ export const SettingsInjection = ({
 			/>
 			<SettingsRow
 				label="Hermes"
-				htmlFor="set-inject-hermes"
+				switchId="set-inject-hermes"
 				help={
 					<>
 						Skein's own profile <code>{profile}</code> carries the review tools. Turning this off

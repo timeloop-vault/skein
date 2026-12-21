@@ -41,7 +41,7 @@ export const SettingsTools = ({
 				<SettingsCard
 					key={g.key}
 					heading={g.label}
-					headingFor={`set-tools-${g.key}`}
+					headingSwitchId={`set-tools-${g.key}`}
 					headingControl={
 						<SettingsSwitch
 							id={`set-tools-${g.key}`}
