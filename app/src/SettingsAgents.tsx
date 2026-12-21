@@ -68,7 +68,7 @@ const DefaultAgentField = ({
 					value={value ?? ""}
 					onChange={(e) => onChange(e.target.value || undefined)}
 				>
-					<option value="">(tool default) — no agent named</option>
+					<option value="">No default</option>
 					{/* The stored name always renders, even before the list lands
 					    or after it stops being offered, so the field shows what it
 					    is set to instead of sliding to (tool default). */}
