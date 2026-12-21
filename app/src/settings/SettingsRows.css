@@ -104,6 +104,10 @@
 .set-row-control .sk-select {
 	font-family: inherit;
 }
+/* In the column layout a flex-basis is a height: size the text to its content. */
+.set-row-wide .set-row-text {
+	flex: none;
+}
 .set-row-wide .set-row-control {
 	flex: 1;
 	max-width: none;
