@@ -1,6 +1,6 @@
 // Which daemon the daemon-backed Settings panels talk to (#987). Pure: the
 // selector's options and the effective target. The selection itself is
-// modal-local state: `null` = this computer, else a host's daemon id.
+// dialog-local state: `null` = this computer, else a host's daemon id.
 
 import { hostStatus } from "./hostsModel.ts";
 import type { HostView } from "./types.ts";

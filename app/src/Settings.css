@@ -86,23 +86,6 @@
 	color: var(--fg-3);
 	line-height: 1.4;
 }
-.sk-nudges {
-	display: flex;
-	flex-direction: column;
-	gap: 12px;
-}
-.sk-nudge-group {
-	display: flex;
-	flex-direction: column;
-	gap: 10px;
-}
-.sk-nudge-group-label {
-	font-family: var(--sk-mono);
-	font-size: calc(var(--cfs) * 0.8333);
-	color: var(--fg-3);
-	text-transform: uppercase;
-	letter-spacing: 0.08em;
-}
 .sk-nudge {
 	display: flex;
 	flex-direction: column;
