@@ -2,15 +2,25 @@
 // one is sent by the daemon, so it lives in settings.json
 // (`SpawnSettings.contextNudge`), saved like `contextThreshold`.
 
-import { useEffect, useRef, useState } from "react";
-import { bodyToStore, DEFAULT_CONTEXT_NUDGE, effectiveBody, isCustomBody } from "./contextNudge.ts";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { getContextLimits, subscribeContextLimits } from "./contextLimitsStore.ts";
+import {
+	bodyToStore,
+	type ContextNudgeSettings,
+	DEFAULT_CONTEXT_NUDGE,
+	DEFAULT_CONTEXT_NUDGE_BODY,
+	effectiveBody,
+	isCustomBody,
+} from "./contextNudge.ts";
 import { getContextNudge, useContextNudge } from "./contextNudgeStore.ts";
 import { useContextThreshold } from "./contextThresholdStore.ts";
-import { queueSettingsWrite } from "./envProfileStore.ts";
-import { useSettingsDaemon, useSettingsInvoke } from "./hosts/settingsDaemon.ts";
+import { useSettingsDaemon } from "./hosts/settingsDaemon.ts";
+import { createPendingValue } from "./pendingValue.ts";
+import { keepFocus } from "./settings/ContextLimitDetail.tsx";
 import { SettingsCard, SettingsRow } from "./settings/SettingsRows.tsx";
 import { SettingsSwitch } from "./settings/SettingsSwitch.tsx";
-import type { SpawnSettings, SpawnSettingsPayload } from "./types.ts";
+import { useContextWrite } from "./settings/useContextWrite.ts";
+import type { SpawnSettings } from "./types.ts";
 import "./ContextNudgeRow.css";
 
 export const ContextNudgeRow = ({
@@ -18,70 +28,86 @@ export const ContextNudgeRow = ({
 }: {
 	onSpawnSettings: (next: SpawnSettings) => Promise<void>;
 }) => {
-	const call = useSettingsInvoke();
 	// On a remote daemon the value comes from its own loaded settings, never
 	// from the stores that mirror the local daemon.
 	const remote = useSettingsDaemon();
 	const localStored = useContextNudge();
-	const localLimit = useContextThreshold();
+	const localThreshold = useContextThreshold();
+	const localLimits = useSyncExternalStore(subscribeContextLimits, getContextLimits);
 	const stored = remote ? (remote.settings?.contextNudge ?? DEFAULT_CONTEXT_NUDGE) : localStored;
-	const limit = remote ? (remote.settings?.contextThreshold ?? null) : localLimit;
+	const threshold = remote ? (remote.settings?.contextThreshold ?? null) : localThreshold;
+	const limits = remote ? (remote.settings?.contextLimits ?? []) : localLimits;
+	const { write, busy, error } = useContextWrite(onSpawnSettings);
+	const [pending] = useState(() => createPendingValue<string | null>());
+	// The textarea's own text; null = show the saved one. It outlives a save
+	// until the saved text matches it, so neither a late echo nor a failed
+	// write takes away what was typed.
+	const [edit, setEdit] = useState<string | null>(null);
+	const [open, setOpen] = useState(false);
+	const shown = open && stored.enabled;
+	const areaRef = useRef<HTMLTextAreaElement>(null);
+	const editButtonRef = useRef<HTMLButtonElement>(null);
+	const editRef = useRef(edit);
 	const storedRef = useRef(stored);
 	storedRef.current = stored;
-	const resolved = effectiveBody(stored.body);
-	const [draft, setDraft] = useState(resolved);
-	const [error, setError] = useState<string | null>(null);
-	const draftRef = useRef(draft);
-	const resolvedRef = useRef(resolved);
 
-	// Follow the saved text when it changes from outside this row's typing
-	// (Reset, another window); it never changes mid-keystroke.
-	useEffect(() => {
-		setDraft(resolved);
-		draftRef.current = resolved;
-		resolvedRef.current = resolved;
-	}, [resolved]);
-
-	// Re-read the settings inside the shared write chain, so only the nudge
-	// changes and a Shell & environment save that landed first is kept.
-	const save = async (patch: { enabled?: boolean; body?: string | null }) => {
-		setError(null);
-		try {
-			await queueSettingsWrite(async () => {
-				const current = await call<SpawnSettingsPayload>("spawn_settings_load");
-				const base =
-					current.settings.contextNudge ?? (remote ? DEFAULT_CONTEXT_NUDGE : getContextNudge());
-				await onSpawnSettings({
-					...current.settings,
-					contextNudge: {
-						enabled: patch.enabled ?? base.enabled,
-						body: patch.body === undefined ? base.body : patch.body,
-					},
-				});
-			}, remote?.daemon ?? null);
-		} catch (err) {
-			setError(err instanceof Error ? err.message : String(err));
-		}
+	const type = (next: string | null) => {
+		editRef.current = next;
+		setEdit(next);
 	};
+
+	useEffect(() => {
+		if (!busy && editRef.current === effectiveBody(stored.body)) {
+			editRef.current = null;
+			setEdit(null);
+		}
+	}, [busy, stored.body]);
+
+	useEffect(() => {
+		if (!stored.enabled) setOpen(false);
+	}, [stored.enabled]);
+
+	useEffect(() => {
+		if (shown) areaRef.current?.focus();
+	}, [shown]);
+
+	// The write reloads the settings, so only the given field changes.
+	const save = (patch: Partial<ContextNudgeSettings>) =>
+		write((current) => ({
+			contextNudge: {
+				...(current.contextNudge ?? (remote ? DEFAULT_CONTEXT_NUDGE : getContextNudge())),
+				...patch,
+			},
+		}));
+
+	const saveBody = (body: string | null) => void pending.track(body, () => save({ body }));
 
 	const commit = () => {
-		const next = bodyToStore(draft);
-		if (next === stored.body) {
-			if (next === null) setDraft(resolved);
-			return;
-		}
-		void save({ body: next });
+		if (editRef.current === null) return;
+		const next = bodyToStore(editRef.current);
+		if (next === null) type(DEFAULT_CONTEXT_NUDGE_BODY);
+		if (next !== pending.latest(storedRef.current.body)) saveBody(next);
 	};
 
-	// Escape closes Settings without a blur; flush the draft on unmount.
+	const reset = () => {
+		if (pending.latest(storedRef.current.body) !== null) {
+			type(DEFAULT_CONTEXT_NUDGE_BODY);
+			saveBody(null);
+		} else {
+			// Only unsaved text to drop; the default is already stored or on its way.
+			type(isCustomBody(storedRef.current.body) ? DEFAULT_CONTEXT_NUDGE_BODY : null);
+		}
+		// Reset disables itself, so hand the focus on first.
+		const next = stored.enabled
+			? editButtonRef.current
+			: document.getElementById("sk-context-nudge-enabled");
+		next?.focus();
+	};
+
+	// Escape closes Settings without a blur; flush the text on unmount.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: mount-once flush reading refs
 	useEffect(() => {
-		return () => {
-			if (draftRef.current !== resolvedRef.current) {
-				const next = bodyToStore(draftRef.current);
-				if (next !== storedRef.current.body) void save({ body: next });
-			}
-		};
+		return () => commit();
 	}, []);
 
 	return (
@@ -99,50 +125,68 @@ export const ContextNudgeRow = ({
 				}
 			/>
 			<SettingsRow
-				wide
 				label="Message"
-				htmlFor="sk-context-nudge-body"
 				help={
 					<>
 						{"{tokens}"} and {"{limit}"} are replaced with the numbers.
-						{limit === null && (
+						{threshold === null && limits.length === 0 && (
 							<span className="sk-ctxnudge-muted">
 								{" "}
-								Never fires until a limit is set: see "Default threshold" on this page.
+								Never fires until a limit is set on this page.
 							</span>
 						)}
 					</>
 				}
 				control={
-					<div className="sk-ctxnudge-body-col">
-						<textarea
-							id="sk-context-nudge-body"
-							className="set-text-input sk-ctxnudge-body"
-							spellCheck={false}
-							rows={4}
-							value={draft}
+					<>
+						{isCustomBody(stored.body) && <span className="sk-ctxnudge-edited">edited</span>}
+						<button
+							type="button"
+							className="sk-btn sk-ctxnudge-btn"
+							disabled={
+								pending.latest(stored.body) === null &&
+								(edit === null || bodyToStore(edit) === null)
+							}
+							// A blur would save the typed text just before it is reset.
+							onMouseDown={keepFocus}
+							onClick={reset}
+						>
+							Reset to default
+						</button>
+						<button
+							ref={editButtonRef}
+							type="button"
+							className="sk-btn sk-ctxnudge-btn"
+							aria-expanded={shown}
+							aria-controls="sk-context-nudge-editor"
 							disabled={!stored.enabled}
-							onChange={(e) => {
-								setDraft(e.target.value);
-								draftRef.current = e.target.value;
+							onClick={() => {
+								if (shown) commit();
+								setOpen(!shown);
 							}}
-							onBlur={commit}
-						/>
-						<div className="sk-ctxnudge-actions">
-							{isCustomBody(stored.body) && <span className="sk-ctxnudge-edited">edited</span>}
-							<button
-								type="button"
-								className="sk-btn ghost"
-								disabled={stored.body === null}
-								onClick={() => void save({ body: null })}
-							>
-								Reset to default
-							</button>
-						</div>
-						{error && <div className="sk-default-agent-note err">{error}</div>}
-					</div>
+						>
+							{shown ? "Done" : "Edit"}
+						</button>
+					</>
 				}
 			/>
+			<div id="sk-context-nudge-editor" className="sk-ctxnudge-under" hidden={!shown}>
+				<textarea
+					ref={areaRef}
+					aria-label="Nudge message"
+					className="set-text-input sk-ctxnudge-body"
+					spellCheck={false}
+					rows={4}
+					value={edit ?? effectiveBody(stored.body)}
+					onChange={(e) => type(e.target.value)}
+					onBlur={commit}
+				/>
+			</div>
+			{error && (
+				<div className="sk-ctxnudge-under sk-default-agent-note err" role="alert">
+					{error}
+				</div>
+			)}
 		</SettingsCard>
 	);
 };

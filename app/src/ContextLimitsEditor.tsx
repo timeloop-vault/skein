@@ -1,52 +1,24 @@
-// Settings → per-agent context limits (#843). Stored in settings.json
-// (`SpawnSettings.contextLimits`); first matching pattern wins, no match uses
-// the default limit above. Edits are a local draft, saved with the Save button.
+// Settings → per-agent context limits (#843, table in #1063). Stored in
+// settings.json (`SpawnSettings.contextLimits`); first matching pattern wins, no
+// match uses the default limit above. There is no Save button: each edit saves.
 
-import { useEffect, useState } from "react";
-import { type ContextLimitRule, ruleError, toRule } from "./contextLimits.ts";
-import { formatContextTokens, parseTokenCount } from "./contextSize.ts";
-import { queueSettingsWrite } from "./envProfileStore.ts";
-import { useSettingsDaemon, useSettingsInvoke } from "./hosts/settingsDaemon.ts";
+import { Fragment, useId, useLayoutEffect, useRef } from "react";
+import type { ContextLimitRule } from "./contextLimits.ts";
+import { thresholdDisplay } from "./contextSize.ts";
+import { ContextLimitDetail, keepFocus } from "./settings/ContextLimitDetail.tsx";
+import {
+	addRow,
+	closeRow,
+	commitRow,
+	moveRow,
+	openRow,
+	removeRow,
+} from "./settings/contextLimitsDraft.ts";
 import { SettingsRow } from "./settings/SettingsRows.tsx";
-import type { SpawnSettings, SpawnSettingsPayload } from "./types.ts";
-import "./SpawnEnvPanel.css";
+import { useContextLimitsDraft } from "./settings/useContextLimitsDraft.ts";
+import type { SpawnSettings } from "./types.ts";
+import "./Settings.css";
 import "./ContextLimitsEditor.css";
-
-interface Row {
-	pattern: string;
-	/** What the user typed: "150k", "150000". */
-	limit: string;
-	body: string;
-	/** The custom-text box is open. */
-	showBody: boolean;
-}
-
-const limitText = (n: number): string => {
-	const compact = formatContextTokens(n);
-	return parseTokenCount(compact) === n ? compact : String(n);
-};
-
-const toRows = (rules: readonly ContextLimitRule[]): Row[] =>
-	rules.map((r) => ({
-		pattern: r.pattern,
-		limit: limitText(r.limit),
-		body: r.body ?? "",
-		showBody: (r.body ?? "").trim() !== "",
-	}));
-
-const rowError = (r: Row): string | null =>
-	ruleError({ pattern: r.pattern, limit: parseTokenCount(r.limit) });
-
-/** The rules the draft would save, or null while any row is invalid. */
-const toRules = (rows: readonly Row[]): ContextLimitRule[] | null => {
-	const out: ContextLimitRule[] = [];
-	for (const r of rows) {
-		const limit = parseTokenCount(r.limit);
-		if (ruleError({ pattern: r.pattern, limit }) !== null || typeof limit !== "number") return null;
-		out.push(toRule(r.pattern, limit, r.body));
-	}
-	return out;
-};
 
 export const ContextLimitsEditor = ({
 	value,
@@ -58,180 +30,146 @@ export const ContextLimitsEditor = ({
 	loaded: boolean;
 	onSpawnSettings: (next: SpawnSettings) => Promise<void>;
 }) => {
-	const call = useSettingsInvoke();
-	const settingsDaemon = useSettingsDaemon();
-	const [rows, setRows] = useState<Row[]>(() => toRows(value ?? []));
-	const [error, setError] = useState<string | null>(null);
-	const [busy, setBusy] = useState(false);
-
-	// Adopt what the backend confirmed (a load or our own save).
-	useEffect(() => {
-		setRows(toRows(value ?? []));
-	}, [value]);
-
-	const saved = JSON.stringify(value ?? []);
-	const pending = toRules(rows);
-	const dirty = pending === null ? true : JSON.stringify(pending) !== saved;
-	const blocked = pending === null;
-
-	const patch = (i: number, p: Partial<Row>) =>
-		setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...p } : r)));
-	const move = (i: number, delta: number) =>
-		setRows((rs) => {
-			const j = i + delta;
-			const row = rs[i];
-			if (j < 0 || j >= rs.length || row === undefined) return rs;
-			const next = [...rs];
-			next.splice(i, 1);
-			next.splice(j, 0, row);
-			return next;
-		});
-
-	const save = async () => {
-		if (pending === null) return;
-		setBusy(true);
-		setError(null);
-		try {
-			// Re-read inside the shared write chain, so a save from another
-			// section that landed first is not overwritten by a stale copy.
-			await queueSettingsWrite(async () => {
-				const current = await call<SpawnSettingsPayload>("spawn_settings_load");
-				await onSpawnSettings({ ...current.settings, contextLimits: pending });
-			}, settingsDaemon?.daemon ?? null);
-		} catch (err) {
-			setError(err instanceof Error ? err.message : String(err));
-		} finally {
-			setBusy(false);
+	const { draft, act, edit, commit, error } = useContextLimitsDraft(value, onSpawnSettings);
+	const { rows, openId } = draft;
+	const detailId = useId();
+	const root = useRef<HTMLDivElement>(null);
+	// Selectors to try, in order, once the next render is in the DOM.
+	const focusNext = useRef<string[] | null>(null);
+	useLayoutEffect(() => {
+		const wanted = focusNext.current;
+		if (wanted === null) return;
+		focusNext.current = null;
+		for (const selector of wanted) {
+			const el = root.current?.querySelector<HTMLElement>(`${selector}:not(:disabled)`);
+			if (el) {
+				el.focus();
+				return;
+			}
 		}
+	});
+
+	const toggle = (id: number) => {
+		// A row that never was valid goes away on close, so Add is the fallback.
+		focusNext.current = [`[data-edit="${id}"]`, "[data-add]"];
+		act((d) => (d.openId === id ? closeRow(commitRow(d, id)) : openRow(d, id)));
+	};
+	const add = () => {
+		focusNext.current = ['[data-cl="pattern"]'];
+		act(addRow);
+	};
+	const move = (id: number, delta: -1 | 1) => {
+		const [same, other] = delta === -1 ? ["up", "down"] : ["down", "up"];
+		focusNext.current = [`[data-cl="${same}"]`, `[data-cl="${other}"]`];
+		act((d) => moveRow(commitRow(d, id), id, delta));
+	};
+	const remove = (id: number) => {
+		focusNext.current = ["[data-add]"];
+		act((d) => removeRow(d, id));
 	};
 
 	return (
-		<SettingsRow
-			wide
-			label="Limit per agent"
-			labelId="sk-cl-label"
-			help={
-				<>
-					First matching pattern wins; <code>*</code> and <code>?</code> are wildcards, and case
-					matters.
-				</>
-			}
-			control={
-				<div className="sk-cl-control" role="group" aria-labelledby="sk-cl-label">
-					<div className="sk-list">
-						{rows.map((r, i) => {
-							const err = rowError(r);
+		<div ref={root}>
+			<SettingsRow
+				label="Limit per agent"
+				labelId="sk-cl-label"
+				help={
+					<>
+						First matching pattern wins; <code>*</code> and <code>?</code> are wildcards, and case
+						matters.
+					</>
+				}
+				control={null}
+			/>
+			{rows.length > 0 && (
+				<table className="sk-cl-table" aria-labelledby="sk-cl-label">
+					<thead>
+						<tr>
+							<th scope="col">Agent</th>
+							<th scope="col" className="sk-cl-num">
+								Limit
+							</th>
+							<th scope="col">
+								<span className="sk-cl-hidden">Edit</span>
+							</th>
+						</tr>
+					</thead>
+					<tbody>
+						{rows.map((row, i) => {
+							const open = row.id === openId;
+							const name = row.saved?.pattern ?? "new limit";
 							return (
-								// Index keys: rows are positional and every field is user-editable.
-								<div className="sk-cl-item" key={i}>
-									<div className="sk-list-row">
-										<input
-											className="set-text-input sk-cl-pattern"
-											value={r.pattern}
-											placeholder="agent, e.g. plan*"
-											spellCheck={false}
-											disabled={!loaded}
-											aria-label="Agent pattern"
-											onChange={(e) => patch(i, { pattern: e.target.value })}
-										/>
-										<input
-											className="set-text-input sk-cl-limit"
-											value={r.limit}
-											placeholder="e.g. 150k"
-											spellCheck={false}
-											disabled={!loaded}
-											aria-label="Limit in tokens"
-											onChange={(e) => patch(i, { limit: e.target.value })}
-										/>
-										<button
-											type="button"
-											className="sk-btn sk-list-btn"
-											title="Custom nudge text"
-											aria-pressed={r.showBody}
-											onClick={() => patch(i, { showBody: !r.showBody })}
-										>
-											¶
-										</button>
-										<button
-											type="button"
-											className="sk-btn sk-list-btn"
-											title="Move up"
-											disabled={i === 0}
-											onClick={() => move(i, -1)}
-										>
-											↑
-										</button>
-										<button
-											type="button"
-											className="sk-btn sk-list-btn"
-											title="Move down"
-											disabled={i === rows.length - 1}
-											onClick={() => move(i, 1)}
-										>
-											↓
-										</button>
-										<button
-											type="button"
-											className="sk-btn sk-list-btn"
-											title="Remove"
-											onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}
-										>
-											✕
-										</button>
-									</div>
-									{r.showBody && (
-										<>
-											<textarea
-												className="set-text-input sk-cl-body"
-												rows={3}
-												value={r.body}
-												placeholder="Nudge text for this agent (empty = the default text)"
-												aria-label="Nudge text"
-												onChange={(e) => patch(i, { body: e.target.value })}
-											/>
-											<div className="sk-help">
-												Placeholders: <code>{"{tokens}"}</code> <code>{"{limit}"}</code>{" "}
-												<code>{"{agent}"}</code>
-											</div>
-										</>
+								<Fragment key={row.id}>
+									<tr>
+										<td className="sk-cl-name">
+											{row.saved === null ? (
+												<span className="sk-cl-muted">New limit</span>
+											) : (
+												<>
+													{row.saved.pattern}
+													{row.saved.body && <span className="sk-cl-mark">custom text</span>}
+												</>
+											)}
+										</td>
+										<td className="sk-cl-num sk-cl-value">
+											{row.saved !== null && thresholdDisplay(row.saved.limit)}
+										</td>
+										<td>
+											<button
+												type="button"
+												className="sk-btn"
+												data-edit={row.id}
+												disabled={!loaded}
+												aria-label={open ? `Done editing ${name}` : `Edit limit for ${name}`}
+												aria-expanded={open}
+												aria-controls={open ? detailId : undefined}
+												onMouseDown={keepFocus}
+												onClick={() => toggle(row.id)}
+											>
+												{open ? "Done" : "Edit"}
+											</button>
+										</td>
+									</tr>
+									{open && (
+										<tr id={detailId}>
+											<td colSpan={3}>
+												<ContextLimitDetail
+													row={row}
+													disabled={!loaded}
+													first={i === 0}
+													last={i === rows.length - 1}
+													onEdit={(patch) => edit(row.id, patch)}
+													onCommit={(field) => commit(row.id, field)}
+													onMove={(delta) => move(row.id, delta)}
+													onRemove={() => remove(row.id)}
+												/>
+											</td>
+										</tr>
 									)}
-									{err && <div className="sk-default-agent-note err">{err}</div>}
-								</div>
+								</Fragment>
 							);
 						})}
-						<button
-							type="button"
-							className="sk-btn sk-list-add"
-							aria-label="Add limit"
-							disabled={!loaded}
-							onClick={() =>
-								setRows((rs) => [...rs, { pattern: "", limit: "", body: "", showBody: false }])
-							}
-						>
-							Add
-						</button>
-					</div>
-					<div className="sk-cl-actions">
-						<button
-							type="button"
-							className="sk-btn primary"
-							disabled={!loaded || busy || !dirty || blocked}
-							onClick={() => void save()}
-						>
-							Save limits
-						</button>
-						<button
-							type="button"
-							className="sk-btn ghost"
-							disabled={!dirty || busy}
-							onClick={() => setRows(toRows(value ?? []))}
-						>
-							Revert
-						</button>
-					</div>
-					{error && <div className="sk-default-agent-note err">{error}</div>}
+					</tbody>
+				</table>
+			)}
+			{error && (
+				<div className="sk-cl-error sk-default-agent-note err" role="alert">
+					{error}
 				</div>
-			}
-		/>
+			)}
+			<div className="set-row sk-cl-add-row">
+				<button
+					type="button"
+					className="sk-btn"
+					data-add
+					aria-label="Add limit"
+					disabled={!loaded}
+					onMouseDown={keepFocus}
+					onClick={add}
+				>
+					Add
+				</button>
+			</div>
+		</div>
 	);
 };

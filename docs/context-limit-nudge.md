@@ -9,16 +9,27 @@ compaction, no restart, no handover.
 ## Configuration
 
 All of it lives in Settings and is saved in `settings.json`
-(`SpawnSettings`, `crates/skein-daemon/src/spawn_settings.rs`).
+(`SpawnSettings`, `crates/skein-daemon/src/spawn_settings.rs`). The
+Context page has no Save button: each change is saved as it is made.
 
 - **The default limit**: `contextThreshold`, in tokens, the "Default
-  threshold" row in Settings > Context, "Context limit" card. Unset means off for every harness that no rule below matches.
+  threshold" row in Settings > Context, "Context limit" card. It is saved
+  when you leave the field or press Enter; an invalid entry stores nothing.
+  Unset means off for every harness that no rule below matches.
   While no limit applies to a harness the marks still follow the newest
   row, armed, so a limit set later judges only rows that land after it.
 - **Per-agent limits**: `contextLimits`, an ordered list of
-  `{pattern, limit, body?}`, edited under the default threshold in the same
-  "Context limit" card (`app/src/ContextLimitsEditor.tsx`, "Save limits"; a row that is
-  invalid blocks the save).
+  `{pattern, limit, body?}`, under the default threshold in the same
+  "Context limit" card (`app/src/ContextLimitsEditor.tsx`).
+  - The table shows each rule's Agent and Limit. **Edit** expands the row
+    in place (pattern, limit, nudge text, Move up, Move down, Remove) and
+    then reads **Done**. One row is open at a time. **Add** opens a new,
+    expanded row.
+  - A row is saved when you leave a field, press Enter, or use one of its
+    actions (Done, Move up, Move down, Remove).
+  - An invalid row stores nothing and shows why, and the last saved limit
+    stays in effect. Done, or closing Settings, drops the invalid text (a
+    new row that was never valid goes away).
   - `pattern` is a glob on the harness's agent name (`Harness.agent`):
     `*` is any run of characters, `?` is one character. It is
     case-sensitive and must match the whole name. A blank pattern never
@@ -28,7 +39,10 @@ All of it lives in Settings and is saved in `settings.json`
 - **The nudge**: `contextNudge { enabled, body }`, set in the "Context limit
   nudge" card of Settings > Context (`app/src/ContextNudgeRow.tsx`). It is on by default, and the
   switch is global: it covers every rule. A blank `body` means the
-  default text.
+  default text. The Message row has "Reset to default" and **Edit**, which
+  shows the text box (it reads **Done** while open, and is disabled while
+  the nudge is off). The text is saved when you leave the box, press Done
+  or close Settings.
 
 The text may use three placeholders: `{tokens}` and `{limit}` become plain
 integers, and `{agent}` becomes the agent name, or `this harness` when
@@ -171,7 +185,16 @@ All under `crates/skein-daemon/src/`:
   `context_nudge`.
 - `agent_api/verbs/context_status.rs`: the read-only verb.
 
-The nudge row is `app/src/ContextNudgeRow.tsx`, mounted in
-`app/src/settings/pages/ContextPage.tsx`. The per-agent list is
-`app/src/ContextLimitsEditor.tsx`, with the matching and validation in
-`app/src/contextLimits.ts` and the store in `app/src/contextLimitsStore.ts`.
+The Settings side, under `app/src/`, mounted by
+`settings/pages/ContextPage.tsx`:
+
+- `ContextThresholdField.tsx`: the default limit.
+- `ContextLimitsEditor.tsx`: the per-agent table, with the expanded row in
+  `settings/ContextLimitDetail.tsx`, the draft rules (pure) in
+  `settings/contextLimitsDraft.ts` and the draft's saving in
+  `settings/useContextLimitsDraft.ts`. Matching and validation are in
+  `contextLimits.ts`, the store in `contextLimitsStore.ts`.
+- `ContextNudgeRow.tsx`: the nudge card.
+- `settings/useContextWrite.ts`: the read, patch, save write all three use.
+- `pendingValue.ts`: what a field last asked to have saved, while the write
+  is in flight.

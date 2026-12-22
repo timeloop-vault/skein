@@ -1,25 +1,22 @@
 .sk-ctxnudge-muted {
 	color: var(--fg-3);
 }
-.sk-ctxnudge-body-col {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	width: 100%;
-	min-width: 0;
+/* The editor and the error sit under the Message row, at the row's inset. */
+.sk-ctxnudge-under {
+	padding: 0 14px 10px;
 }
 .sk-ctxnudge-body {
+	display: block;
 	resize: vertical;
 	min-height: 4.5em;
 	font-family: inherit;
 }
-.sk-ctxnudge-actions {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-}
 .sk-ctxnudge-edited {
 	font-family: var(--sk-mono);
 	font-size: var(--set-fs-mono);
-	color: var(--fg-3);
+	color: var(--fg-2);
+}
+.sk-ctxnudge-btn:disabled {
+	opacity: 0.5;
+	cursor: default;
 }
