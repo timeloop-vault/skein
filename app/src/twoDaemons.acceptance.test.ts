@@ -11,6 +11,7 @@ vi.mock("./frontendLog.ts", () => ({ logBoth: vi.fn(), logToRust: vi.fn() }));
 import { asDaemonId, harnessKey, roomKey } from "./daemonKeys.ts";
 import { harnessActivity } from "./harnessActivity.ts";
 import { switchActiveHarness } from "./harnessLifecycleCommands.ts";
+import { stubRooms } from "./hosts/roomListCache.ts";
 import { pickBootRoom } from "./lastActiveRoom.ts";
 import { decideOpen, type OpenTarget } from "./openRequest.ts";
 import { clickTargetKeys, resolveKeyedTarget } from "./osNotifyClick.ts";
@@ -22,6 +23,7 @@ import {
 } from "./phaseMirror.ts";
 import { phaseUpdate, wireActivity } from "./phaseTestSupport.ts";
 import { LAST_ACTIVE_ROOM_ITEM, migratePrefKeys } from "./prefsKeyMigration.ts";
+import { repairedActiveRoomId } from "./remoteRoomEffects.ts";
 import { cycleTarget, RequestedActiveHarness } from "./requestedActiveHarness.ts";
 import type { CommandDeps, RoomCommand } from "./roomCommands.ts";
 import { buildStrip } from "./roomGroups.ts";
@@ -232,5 +234,43 @@ describe("two daemons holding the same room id: saved prefs", () => {
 		const { state } = loadBoth();
 		const rooms = [state[1], state[0]] as Room[];
 		expect(pickBootRoom(rooms, saved as typeof rA, new Set())).toBe(rA);
+	});
+});
+
+describe("selection is empty, then rooms arrive from another daemon (#1026)", () => {
+	const pick = (rooms: readonly Room[], remembered: typeof rB | null = null) =>
+		repairedActiveRoomId(rooms, "", new Map(), remembered);
+
+	it("picks B's room after A finished with no rooms", () => {
+		const p = createRoomsProjection();
+		p.begin(A);
+		p.begin(B);
+		let state = p.finish(A, [], 1)([]);
+		expect(pick(state)).toBeNull();
+		state = p.finish(B, [wroom("b-room")], 1)(state);
+		expect(pick(state)).toBe(rB);
+	});
+
+	it("picks B's room when all of A's are archived", () => {
+		const p = createRoomsProjection();
+		p.begin(A);
+		p.begin(B);
+		let state = p.finish(A, [{ ...wroom("a-room"), archived: 1 } as WireRoom], 1)([]);
+		expect(pick(state, rA)).toBeNull();
+		state = p.finish(B, [wroom("b-room")], 1)(state);
+		expect(pick(state, rA)).toBe(rB);
+	});
+
+	it("keeps the pick made on B's stubs when the live rooms replace them", () => {
+		const p = createRoomsProjection();
+		p.begin(A);
+		let state = p.finish(A, [], 1)([]);
+		state = p.replace(B, stubRooms(B, [{ id: "r1", name: "b-room" }]))(state);
+		const picked = pick(state, rB);
+		expect(picked).toBe(rB);
+		p.begin(B);
+		state = p.finish(B, [wroom("b-room")], 1)(state);
+		expect(state.map((r) => r.key)).toEqual([picked]);
+		expect(repairedActiveRoomId(state, rB, new Map(), rB)).toBeNull();
 	});
 });

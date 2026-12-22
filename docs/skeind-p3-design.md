@@ -3620,6 +3620,11 @@ host's rooms in the host list's order, each daemon keeping its own order
 daemon's rooms in their own places. Grouping the strip by host and the host
 badge are #988.
 
+When nothing is selected once the local load is done, the first rooms to
+arrive (live or stubs) get one selected by the boot pick rule (the
+remembered room, else the first open one). Arriving rooms never change an
+existing selection (`repairedActiveRoomId`, #1026).
+
 ### The status bar segment
 
 `hostsStatusSegment` counts the enabled hosts whose presence is dimmed,
