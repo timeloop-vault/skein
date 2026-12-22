@@ -58,15 +58,45 @@ fn host_of_config(app: &tauri::AppHandle) -> String {
 pub(crate) struct UpdaterProxyDto {
     /// The stored setting, normalised, with credentials stripped.
     pub setting: Option<String>,
+    /// The stored setting carries a user name or password (hidden above).
+    pub setting_has_credentials: bool,
     pub effective: EffectiveProxyDto,
     /// `updater.json` existed but could not be read or parsed (the
     /// message only, never file contents). Cleared by a successful save.
     pub load_warning: Option<String>,
 }
 
+/// Any `@` counts, not only parsed userinfo: see [`redact`].
+pub(super) fn has_credentials(url: &url::Url) -> bool {
+    url.as_str().contains('@')
+}
+
+/// The stored setting for display, without credentials, and whether it had
+/// any. A hand-edited file can hold a value with no scheme or one that does
+/// not parse, so neither may be shown raw.
+pub(super) fn shown_setting(raw: &str) -> (String, bool) {
+    let raw = raw.trim();
+    let full = if raw.contains("://") {
+        raw.to_owned()
+    } else {
+        format!("http://{raw}")
+    };
+    match url::Url::parse(&full) {
+        Ok(url) => (redact(&url), has_credentials(&url)),
+        Err(_) => match raw.rsplit_once('@') {
+            Some((_, rest)) => (rest.to_owned(), true),
+            None => (raw.to_owned(), false),
+        },
+    }
+}
+
 fn snapshot(host: &str) -> UpdaterProxyDto {
+    let (setting, setting_has_credentials) = super::setting()
+        .map(|s| shown_setting(&s))
+        .map_or((None, false), |(shown, has)| (Some(shown), has));
     UpdaterProxyDto {
-        setting: super::setting().map(|s| url::Url::parse(&s).map_or(s, |u| redact(&u))),
+        setting,
+        setting_has_credentials,
         load_warning: super::load_warning(),
         effective: EffectiveProxyDto::new(&current(), host),
     }

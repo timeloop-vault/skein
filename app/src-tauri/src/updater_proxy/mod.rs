@@ -243,12 +243,18 @@ pub(crate) fn bypassed(eff: &EffectiveProxy, host: &str) -> bool {
             .is_some_and(|list| no_proxy_matches(list, host))
 }
 
-/// The URL for display or logs, without credentials.
+/// The URL for display or logs, without credentials. A slash typo
+/// (`https//user:pw@host`) parses with them in the path, so anything still
+/// before an `@` goes too.
 pub(crate) fn redact(url: &Url) -> String {
     let mut clean = url.clone();
     let _ = clean.set_password(None);
     let _ = clean.set_username("");
-    clean.to_string()
+    let shown = clean.to_string();
+    match shown.rsplit_once('@') {
+        Some((_, rest)) => rest.to_owned(),
+        None => shown,
+    }
 }
 
 /// The error's own message followed by each `source()` down the chain.

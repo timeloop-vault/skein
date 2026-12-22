@@ -39,6 +39,53 @@ fn userinfo_is_kept() {
 }
 
 #[test]
+fn credentials_are_detected() {
+    let has = |raw: &str| commands::has_credentials(&normalize_proxy(raw).unwrap().unwrap());
+    assert!(has("http://user@p:1/"));
+    assert!(has("http://user:pw@p:1/"));
+    assert!(has("http://:pw@p:1/"));
+    assert!(!has("http://p:1/"));
+}
+
+#[test]
+fn shown_setting_never_holds_credentials() {
+    let shown = |raw: &str| commands::shown_setting(raw);
+    assert_eq!(
+        shown("http://user:pw@p:1/"),
+        ("http://p:1/".to_owned(), true)
+    );
+    assert_eq!(shown("http://p:1/"), ("http://p:1/".to_owned(), false));
+    // Slash typos parse with the credentials in the path.
+    for typo in [
+        "https//user:pw@p:1",
+        "http:/user:pw@p:1",
+        "http://https//user:pw@p:1",
+        "user:12/34@p:1",
+    ] {
+        let (text, has) = shown(typo);
+        assert!(
+            has && !text.contains('@') && text.contains("p:1"),
+            "{typo}: {text}"
+        );
+        assert!(
+            !text.contains("pw") && !text.contains("34"),
+            "{typo}: {text}"
+        );
+    }
+    // Hand-edited: no scheme, an unsupported scheme, an invalid port.
+    assert_eq!(shown("user:pw@p:1"), ("http://p:1/".to_owned(), true));
+    assert_eq!(
+        shown("socks5://user:pw@p:1"),
+        ("socks5://p:1".to_owned(), true)
+    );
+    assert_eq!(
+        shown("http://user:pw@p:99999"),
+        ("p:99999".to_owned(), true)
+    );
+    assert_eq!(shown("p:99999"), ("p:99999".to_owned(), false));
+}
+
+#[test]
 fn blank_is_none() {
     assert_eq!(normalize_proxy(""), Ok(None));
     assert_eq!(normalize_proxy("  \t "), Ok(None));

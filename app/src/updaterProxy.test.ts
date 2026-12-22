@@ -1,5 +1,68 @@
 import { describe, expect, it } from "vitest";
-import { describeEffective, formatFailure, type UpdaterDiagnosisDto } from "./updaterProxy.ts";
+import {
+	commitDecision,
+	describeEffective,
+	formatFailure,
+	settleSave,
+	type UpdaterDiagnosisDto,
+} from "./updaterProxy.ts";
+
+const URL_A = "http://127.0.0.1:3128/";
+
+describe("commitDecision", () => {
+	it("stores a new value, trimmed", () => {
+		expect(commitDecision(`  ${URL_A} `, null)).toEqual({ kind: "store", value: URL_A });
+		expect(commitDecision("http://p:1/", URL_A)).toEqual({ kind: "store", value: "http://p:1/" });
+	});
+	it("clears when emptied with something stored", () => {
+		expect(commitDecision("  ", URL_A)).toEqual({ kind: "clear" });
+	});
+	it("leaves the stored (redacted) value alone", () => {
+		expect(commitDecision(` ${URL_A} `, URL_A)).toEqual({ kind: "unchanged" });
+		expect(commitDecision(" ", null)).toEqual({ kind: "unchanged" });
+	});
+});
+
+describe("settleSave", () => {
+	it("shows the stored form after a store", () => {
+		expect(settleSave("p:1", "p:1", URL_A, { ok: true, setting: "http://p:1/" })).toEqual({
+			text: "http://p:1/",
+			error: undefined,
+		});
+	});
+	it("empties after a clear", () => {
+		expect(settleSave(" ", " ", URL_A, { ok: true, setting: null })).toEqual({
+			text: "",
+			error: undefined,
+		});
+	});
+	it("keeps the text and shows the reason on rejection", () => {
+		expect(settleSave("socks5://p:1", "socks5://p:1", URL_A, { ok: false, error: "no" })).toEqual({
+			text: "socks5://p:1",
+			error: "no",
+		});
+	});
+	it("shows the new stored value when reverted while saving", () => {
+		expect(settleSave(URL_A, "p:1", URL_A, { ok: true, setting: "http://p:1/" })).toEqual({
+			text: "http://p:1/",
+			error: undefined,
+		});
+		expect(settleSave(URL_A, "ftp://p", URL_A, { ok: false, error: "no" })).toEqual({
+			text: URL_A,
+			error: undefined,
+		});
+	});
+	it("keeps what was typed while saving", () => {
+		expect(settleSave("p:12", "p:1", URL_A, { ok: true, setting: "http://p:1/" })).toEqual({
+			text: "p:12",
+			error: undefined,
+		});
+		expect(settleSave("p:12", "ftp://p", URL_A, { ok: false, error: "no" })).toEqual({
+			text: "p:12",
+			error: undefined,
+		});
+	});
+});
 
 describe("describeEffective", () => {
 	it("names the Settings source", () => {
