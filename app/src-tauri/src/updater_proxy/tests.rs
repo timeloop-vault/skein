@@ -55,6 +55,23 @@ fn shown_setting_never_holds_credentials() {
         ("http://p:1/".to_owned(), true)
     );
     assert_eq!(shown("http://p:1/"), ("http://p:1/".to_owned(), false));
+    // Slash typos parse with the credentials in the path.
+    for typo in [
+        "https//user:pw@p:1",
+        "http:/user:pw@p:1",
+        "http://https//user:pw@p:1",
+        "user:12/34@p:1",
+    ] {
+        let (text, has) = shown(typo);
+        assert!(
+            has && !text.contains('@') && text.contains("p:1"),
+            "{typo}: {text}"
+        );
+        assert!(
+            !text.contains("pw") && !text.contains("34"),
+            "{typo}: {text}"
+        );
+    }
     // Hand-edited: no scheme, an unsupported scheme, an invalid port.
     assert_eq!(shown("user:pw@p:1"), ("http://p:1/".to_owned(), true));
     assert_eq!(

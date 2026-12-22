@@ -66,8 +66,9 @@ pub(crate) struct UpdaterProxyDto {
     pub load_warning: Option<String>,
 }
 
+/// Any `@` counts, not only parsed userinfo: see [`redact`].
 pub(super) fn has_credentials(url: &url::Url) -> bool {
-    !url.username().is_empty() || url.password().is_some()
+    url.as_str().contains('@')
 }
 
 /// The stored setting for display, without credentials, and whether it had
