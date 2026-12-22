@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Titlebar, type TitlebarProps } from "./AppChrome.tsx";
+import { ConfirmDialogHost } from "./ConfirmDialog.tsx";
 import { DaemonBanner } from "./DaemonBanner.tsx";
 import { isMac } from "./shortcuts.ts";
 import "./AppChrome.css";
@@ -25,6 +26,9 @@ export const AppShell = ({
 	>
 		{children}
 		<DaemonBanner />
+		{/* #1051: in the shell so every state that can ask has a host. #242:
+		    last, so it paints above every other overlay at the same z-index. */}
+		<ConfirmDialogHost />
 	</div>
 );
 
