@@ -16,6 +16,7 @@ export interface EffectiveProxyDto {
 export interface UpdaterProxyDto {
 	/** Redacted: no credentials. Never write it back. */
 	setting: string | null;
+	settingHasCredentials: boolean;
 	loadWarning: string | null;
 	effective: EffectiveProxyDto;
 }
@@ -39,6 +40,44 @@ export const updaterProxySet = (proxy: string | null): Promise<UpdaterProxyDto> 
 export const updaterCheckProxy = (): Promise<string | null> => invoke("updater_check_proxy");
 
 export const updaterDiagnose = (): Promise<UpdaterDiagnosisDto> => invoke("updater_diagnose");
+
+export type CommitDecision =
+	| { kind: "unchanged" }
+	| { kind: "clear" }
+	| { kind: "store"; value: string };
+
+/** What committing `draft` should do. A draft equal to the redacted `stored`
+ * is unchanged: writing it back would erase the stored credentials. */
+export const commitDecision = (draft: string, stored: string | null): CommitDecision => {
+	const value = draft.trim();
+	if (value === (stored ?? "")) return { kind: "unchanged" };
+	return value === "" ? { kind: "clear" } : { kind: "store", value };
+};
+
+export interface ProxyFieldState {
+	text: string;
+	error: string | undefined;
+}
+
+export type SaveOutcome = { ok: true; setting: string | null } | { ok: false; error: string };
+
+/** The field after a save of `submitted` settles; `text` is what it holds now,
+ * `before` the stored value it showed when the save began. */
+export const settleSave = (
+	text: string,
+	submitted: string,
+	before: string,
+	outcome: SaveOutcome,
+): ProxyFieldState => {
+	// Reverted meanwhile: the save won, so `before` is stale. Left in the field,
+	// the next blur would store it, without its hidden credentials.
+	if (outcome.ok && (text === submitted || text.trim() === before)) {
+		return { text: outcome.setting ?? "", error: undefined };
+	}
+	// Typed on meanwhile: the outcome is about a value no longer shown.
+	if (text !== submitted || outcome.ok) return { text, error: undefined };
+	return { text, error: outcome.error };
+};
 
 export const describeEffective = (e: EffectiveProxyDto): string => {
 	if (e.url == null) {
