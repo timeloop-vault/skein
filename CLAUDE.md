@@ -837,6 +837,10 @@ will tell you:
     │   │   │                        #   spawnEnv/useInstantSetting.ts (load, patch one field, whole-settings
     │   │   │                        #   save, refused while settings.json is unreadable; no wire change);
     │   │   │                        #   the Environment save takes those fields from a fresh load
+    │   │   │                        #   settings/prompts/ (#1062) = the Prompt library page: one card,
+    │   │   │                        #   a collapsed row per prompt that opens in place (PromptList,
+    │   │   │                        #   PromptRow, *Fields.tsx, useDraft = save on blur and unmount,
+    │   │   │                        #   promptList.ts = the pure row model)
     │   │   ├── ReopenRoomModal.tsx  # Archived-rooms browser (close = archive, never delete)
     │   │   ├── FilesBody.tsx        # Files pillar B (#185): CodeMirror 6 buffers, save +
     │   │   │   FileTree.tsx         #   write; editor.ts = CM setup; FileTree = dir listing;
