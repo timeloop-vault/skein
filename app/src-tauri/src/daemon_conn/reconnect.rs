@@ -31,25 +31,22 @@ impl Supervisor {
         self.on_closed_with(generation, reason).await;
     }
 
-    /// [`Supervisor::on_closed`] with the host's close reason given. Only a
-    /// remote daemon is refused for one: a revoked or expired device is
-    /// `refused` and never reconnected, since the same token cannot work again.
+    /// [`Supervisor::on_closed`] with the host's close reason given. What the
+    /// end of the connection means depends on the kind, see [`End`].
     pub(super) async fn on_closed_with(&self, generation: u64, reason: Option<CloseReason>) {
-        // A daemon that announced its stop is stopped, not crashed.
         let announced = self.announced(generation);
-        let refusal = reason
-            .filter(|_| !self.0.kind.is_local())
-            .map(refused_by_close);
-        let target = match (&announced, &refusal) {
-            (Some(reason), _) => stopped_state(reason),
-            (None, Some(refused)) => refused.clone(),
-            (None, None) => DaemonState::Reconnecting,
+        let end = self.end_of(announced.as_deref(), reason);
+        let target = match &end {
+            End::Stopped(state) | End::Refused(state) => state.clone(),
+            End::Lost => DaemonState::Reconnecting,
         };
         let current = self.set_state_if(
             |state| matches!(state, DaemonState::Connected { generation: g, .. } if *g == generation),
             &target,
         );
-        let handled = announced.is_some() && matches!(self.state(), DaemonState::Stopped { .. });
+        // An announced stop may have moved the state already (`on_stopping`).
+        let handled =
+            matches!(end, End::Stopped(_)) && matches!(self.state(), DaemonState::Stopped { .. });
         if !current && !handled {
             return;
         }
@@ -58,17 +55,47 @@ impl Supervisor {
             self.0.link.set(None);
             *self.0.client.lock() = None;
         }
-        if announced.is_some() {
-            tracing::info!("the daemon announced its stop; not reconnecting");
-            return;
+        let (daemon, local) = (self.log_id(), self.is_local());
+        match end {
+            End::Stopped(_) => {
+                tracing::info!(%daemon, local, "the daemon announced its stop; not reconnecting");
+                return;
+            }
+            End::Refused(_) => {
+                tracing::warn!(
+                    %daemon,
+                    local,
+                    "the host closed the connection on purpose; not reconnecting"
+                );
+                return;
+            }
+            End::Lost => {}
         }
-        if refusal.is_some() {
-            tracing::warn!("the host closed the connection on purpose; not reconnecting");
-            return;
+        if let Some(reason) = announced {
+            tracing::warn!(
+                %daemon,
+                local,
+                ?reason,
+                "the daemon announced its stop and the connection ended; reconnecting"
+            );
+        } else {
+            tracing::warn!(%daemon, local, "the daemon connection ended; reconnecting");
         }
-        tracing::warn!("the daemon connection ended; reconnecting");
         let epoch = self.0.epoch.load(Ordering::SeqCst);
         self.retry_loop(epoch, false).await;
+    }
+
+    /// The one place local and remote differ when a connection ends. A local
+    /// daemon that announced its stop stays stopped. A remote one's
+    /// announcement does not say whether it will come back (a restart or an
+    /// update looks the same), so it is a lost link; only a close reason ends
+    /// the retries, since the same token cannot work again.
+    fn end_of(&self, announced: Option<&str>, reason: Option<CloseReason>) -> End {
+        if self.is_local() {
+            announced.map_or(End::Lost, |why| End::Stopped(stopped_state(why)))
+        } else {
+            reason.map_or(End::Lost, |why| End::Refused(refused_by_close(why)))
+        }
     }
 
     /// Attempts until connected, refused, mismatched, stopped, removed or
@@ -78,13 +105,45 @@ impl Supervisor {
     pub(super) async fn retry_loop(&self, epoch: u64, already_failed: bool) {
         let mut failures = 0_usize;
         let mut skip_attempt = already_failed;
+        // Every attempt of this outage, the caller's failed one included.
+        let mut attempts = usize::from(already_failed);
         loop {
             if !std::mem::take(&mut skip_attempt) {
-                let DaemonState::Failed { message } = self.attempt(Entry::Reconnect(epoch)).await
-                else {
-                    return;
+                let state = self.attempt(Entry::Reconnect(epoch)).await;
+                attempts += 1;
+                let message = match state {
+                    DaemonState::Failed { message } => message,
+                    // A moved epoch: an explicit start connected, not this loop.
+                    DaemonState::Connected { .. }
+                        if self.0.epoch.load(Ordering::SeqCst) == epoch =>
+                    {
+                        tracing::info!(
+                            daemon = %self.log_id(),
+                            local = self.is_local(),
+                            attempts,
+                            "connected to the daemon"
+                        );
+                        return;
+                    }
+                    state @ (DaemonState::Mismatch { .. } | DaemonState::Refused { .. })
+                        if self.0.epoch.load(Ordering::SeqCst) == epoch =>
+                    {
+                        tracing::warn!(
+                            daemon = %self.log_id(),
+                            local = self.is_local(),
+                            ?state,
+                            "the daemon cannot be used; not retrying"
+                        );
+                        return;
+                    }
+                    _ => return,
                 };
-                tracing::warn!(%message, "reconnecting to the daemon failed");
+                tracing::warn!(
+                    daemon = %self.log_id(),
+                    local = self.is_local(),
+                    error = ?message,
+                    "reconnecting to the daemon failed"
+                );
             }
             let floor = self.0.retry_floor.lock().take();
             let table = self.0.timings.backoff_for(&self.0.kind);
@@ -99,6 +158,16 @@ impl Supervisor {
             }
         }
     }
+}
+
+/// What the end of a connection means.
+enum End {
+    /// Stopped on purpose: this state, and nothing is retried.
+    Stopped(DaemonState),
+    /// The host refused this device: this state, and nothing is retried.
+    Refused(DaemonState),
+    /// Lost: `reconnecting`, with the kind's backoff and no time limit.
+    Lost,
 }
 
 /// Receives each adopted connection's end and watches it on a task of its

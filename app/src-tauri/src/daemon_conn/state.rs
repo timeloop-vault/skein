@@ -59,7 +59,10 @@ pub(crate) enum DaemonState {
         daemon: String,
         app: String,
     },
-    /// An intentional stop (update install, stop on quit): never reconnects.
+    /// An intentional stop: never reconnects. The local daemon stopped on
+    /// purpose (by this app or announced by itself), or a remote host that
+    /// was removed. A remote daemon announcing its stop does not end here:
+    /// it is reconnected like a lost link.
     Stopped {
         reason: String,
     },

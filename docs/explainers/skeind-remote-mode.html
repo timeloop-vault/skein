@@ -298,7 +298,7 @@
     </div>
     <ol class="steps">
       <li>Connected: the host answered the hello. Its rooms are live.</li>
-      <li>Offline: the host is unreachable or the link dropped. The client retries by itself, waiting 1, 2, 5, 10 and then 30 seconds between tries, with no jitter. It is the only state that does.</li>
+      <li>Offline: the host is unreachable or the link dropped, also when its daemon restarts, updates or is stopped. The client retries by itself, waiting 1, 2, 5, 10 and then 30 seconds between tries, with no jitter. It is the only state that does.</li>
       <li>Revoked: the host answered 401. You must pair again.</li>
       <li>The protocol versions differ. The card says "needs update" when the host is older and "newer than this app" when the app is older. It names both protocol versions and shows the plain command <code>skeind update</code> to run on the host. Nothing is automatic: the host leaves this state only when you retry, after running <code>skeind update</code> or updating the app.</li>
       <li>The hash of the host's public key is not the pinned one. The client never trusts it automatically. You must pair again.</li>

@@ -246,10 +246,12 @@ Behaviour that is as built but worth knowing.
   (service restart, `skeind update`) is announced to clients. The app then
   shows the host as stopped and does not reconnect by itself; Retry now
   connects again. This is the documented "a stopped connection is never
-  retried" limit (#1028).
+  retried" limit (#1028). Fixed since in #1028: the app now retries a remote
+  host after an announced stop, like a lost link.
 - **F4. Log lines carry no daemon id.** The app's log lines about a lost
   or refused daemon connection name no daemon, so with several hosts they
-  cannot be told apart from the log alone (#1029).
+  cannot be told apart from the log alone (#1029). Fixed since in #1029: the
+  lines carry the daemon id and whether it is local.
 - **F5. Claude Code's own prompts.** Claude Code asks for folder trust on
   its first start in a host folder, and its own MCP permission dialog
   appears on first use of the Skein tools. Both are Claude Code's and are
