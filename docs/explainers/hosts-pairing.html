@@ -187,7 +187,7 @@
   <p>Disabling a host keeps its token. Removing a host deletes the entry and the token. The device stays listed on the host until someone runs <code>skeind devices revoke</code> there.</p>
 
   <h2>When the app does not connect</h2>
-  <p>Each host row in Settings shows a state. Offline hosts retry by themselves, waiting 1, 2, 5, 10 and then 30 seconds between tries. Everything below is a refusal: the app stops and waits for you.</p>
+  <p>Each host row in Settings shows a state. Offline hosts retry by themselves, waiting 1, 2, 5, 10 and then 30 seconds between tries. A host restart, a <code>skeind update</code> or a stop of its daemon reconnects by itself once the daemon answers again. A host you stopped on purpose shows Offline until you disable it. Everything below is a refusal: the app stops and waits for you.</p>
   <table>
     <thead>
       <tr><th>You see</th><th>What it means</th><th>What to do</th></tr>
@@ -195,7 +195,7 @@
     <tbody>
       <tr>
         <td>Offline, "Retrying by itself"</td>
-        <td>The host cannot be reached, or is rate limiting this address.</td>
+        <td>The host cannot be reached (also while its daemon restarts or is stopped), or is rate limiting this address.</td>
         <td>Nothing. Check the host is running if it persists. Retry tries at once.</td>
       </tr>
       <tr>

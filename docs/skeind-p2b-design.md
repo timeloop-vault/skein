@@ -1971,6 +1971,9 @@ profile's `beforeDevCommand` runs the script first.
   it connects if a daemon answers, otherwise it starts a new `skeind` (and
   the tray), with a backoff between failed attempts. Killing a daemon
   while the app runs therefore brings a new one up within seconds.
+  This is about the local daemon. Since #1028 a remote host's announced
+  stop is retried like a lost link (see
+  [skeind-p3-design.md](skeind-p3-design.md), "Slice 12 as built (#987)").
 - `PROTO_VERSION` went from 4 to 5 for the read-only `rooms` request `list`
   (every stored room, archived and retired too), which the app's
   open-request resolution uses.

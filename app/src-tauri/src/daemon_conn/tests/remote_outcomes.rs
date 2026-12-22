@@ -11,6 +11,7 @@ use skein_client::{CloseReason, ConnectError};
 
 use super::fixture::{DAEMON_ID, Rig};
 use crate::daemon_conn::{DaemonSet, DaemonState, RefusedReason, Supervisor};
+use crate::socket_test_support::wait_until;
 
 /// Fails the connects `fail` asks for (by 0-based attempt number), lets the
 /// others through to the real connect; returns the attempt counter.
@@ -335,14 +336,14 @@ async fn removing_an_offline_host_ends_its_retries() {
     set.add_remote("r1".to_owned(), rig.sup.clone());
     let attempts = fault(&rig.sup, |_| Some(ConnectError::Timeout));
     rig.sup.connect_remote().await;
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    let seen = Arc::clone(&attempts);
+    wait_until("retrying", move || seen.load(Ordering::SeqCst) >= 2).await;
 
     set.remove_remote("r1");
     let at_removal = attempts.load(Ordering::SeqCst);
     let events = rig.recorded().len();
     settle().await;
 
-    assert!(at_removal >= 2, "it was retrying");
     assert!(attempts.load(Ordering::SeqCst) <= at_removal + 1);
     assert_eq!(rig.recorded().len(), events);
 }

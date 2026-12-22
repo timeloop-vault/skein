@@ -210,7 +210,12 @@ pub(crate) fn for_app(
             Supervisor::new(config, runtime, seams, page_streams)
         }
         Err(message) => {
-            tracing::error!(%message, "cannot set up the connection to skeind");
+            tracing::error!(
+                daemon = "unknown",
+                local = true,
+                %message,
+                "cannot set up the connection to skeind"
+            );
             Supervisor::unavailable(message, runtime, seams, page_streams)
         }
     }

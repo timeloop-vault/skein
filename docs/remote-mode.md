@@ -222,16 +222,16 @@ Settings, Hosts shows the label named in the first column below (a
 disabled host reads "Disabled", and one with no state yet "Not connected").
 Every refused reason shares the one label "Refused"; the reason is in the
 row text. The card title and, in brackets, its status word are in the second
-column. "Reconnecting" is a connection that was up and ended without an
-announced stop or a refusal. The Settings row's button is "Retry"; the
-card's is "Retry now".
+column. "Reconnecting" is a connection that was up and ended without a
+refusal, also when the host's daemon announced that it was stopping. The
+Settings row's button is "Retry"; the card's is "Retry now".
 
 | Settings label (state) | Card title (status word) | Retried by Skein | What to do |
 |---|---|---|---|
 | Connecting | Connecting to NAME | not applicable | wait |
 | Reconnecting (a live link dropped) | Host offline (offline) | yes, section 10 | wait; there is no button |
 | Offline (`failed`) | Host offline (offline) | yes, section 10 | check the host and network, or Retry (card: Retry now) |
-| Stopped | Host offline (offline) | no | Retry (card: Retry now) |
+| Stopped (the app shut the connection down; you should not normally see it) | Host offline (offline) | no | Retry (card: Retry now) |
 | Version mismatch, host older | Host needs update (needs update) | no | run `skeind update` on the host (the card has a Copy button), then Retry (card: Retry now) |
 | Version mismatch, host newer | Host is newer than this app (newer than this app) | no | update Skein in Settings, About, then Retry (card: Retry now) |
 | Refused, revoked or unauthorized | Access revoked (revoked) | no | Pair again |
@@ -325,10 +325,15 @@ unchanged. The host's 60 s drop, the retry gaps and the 10 s connect timeout
 were measured; an idle connection stayed up for 7 minutes, but the 20 s ping
 and the client's own 60 s rule were not isolated (the client noticed a lost
 link after 31 s, most likely through a failed send). See
-[remote-mode-acceptance.md](remote-mode-acceptance.md). A restart or stop of
-the host's daemon (a service restart, `skeind update`) is announced to
-clients, so the app shows the host as Stopped and waits for Retry now
-instead of retrying.
+[remote-mode-acceptance.md](remote-mode-acceptance.md).
+
+A restart or stop of the host's daemon (a service restart, `skeind update`, a
+stop on purpose) is announced to clients. The app treats it like a lost link:
+when the connection closes it tries again at once, then by the backoff above,
+with no time limit. The announcement does not say whether the daemon comes
+back. So a host you stopped on purpose shows Offline, "Retrying by itself",
+until you disable it. The local daemon is different: when it announces a stop,
+the app does not reconnect.
 
 ## 11. Known limits
 
@@ -354,8 +359,6 @@ instead of retrying.
 - A profile with remote rooms but no local room can show a blank window
   after a reload, because no active room is chosen when rooms arrive from a
   host after boot (#1026).
-- A host daemon restart or stop is announced, and the app then does not
-  reconnect by itself; use Retry now (#1028).
 
 ## 12. See also
 

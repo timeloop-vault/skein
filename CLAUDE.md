@@ -915,8 +915,9 @@ will tell you:
     │       │                        #   reconnect.rs (a crash re-runs connect-or-start, so a
     │       │                        #   killed skeind is replaced by a new one), restart.rs, lifecycle.rs, state.rs
     │       │                        #   (`DaemonState`, `skein://daemon-state`), stopping.rs
-    │       │                        #   (`skein://daemon-stopping` sets `Stopped`: no reconnect
-    │       │                        #   until an explicit start), swap_link.rs (one daemon's
+    │       │                        #   (`skein://daemon-stopping`: the local one goes `Stopped`, no reconnect
+    │       │                        #   until an explicit start; a remote one is retried like a
+    │       │                        #   lost link, #1028), swap_link.rs (one daemon's
     │       │                        #   swappable link slot), process.rs (ends a daemon by
     │       │                        #   pid from `<data_dir>/skeind.pid`). Since #985 the managed
     │       │                        #   state is set.rs's `DaemonSet`: one `Supervisor` per daemon

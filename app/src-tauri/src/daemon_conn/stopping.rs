@@ -1,19 +1,22 @@
 //! The daemon announcing its own stop (`skein://daemon-stopping`).
 //!
 //! The event is forwarded to the webview like any other and also told to the
-//! supervisor, so the close that follows is not taken for a crash.
+//! supervisor. What it means depends on the kind (#1028). The local daemon is
+//! `stopped`, so the close that follows is not taken for a crash. A remote one
+//! stays `connected` until the close, which is then handled like any lost
+//! link (`reconnect.rs`): the announcement is only used for the log line.
 //!
 //! Race-safety: the announcement is only *recorded* here, against the
 //! generation of the connection it arrived on (a tee per connection knows its
 //! generation, so a superseded connection's event is ignored by comparing
-//! generations later). The state moves by the same compare-and-set as every
-//! other change, in two places that both see the record: here, when the state
-//! is still `connected` for that generation, and in `on_closed`, which picks
-//! `stopped` instead of `reconnecting` for an announced generation. The
-//! second covers an event that beats `connected` being stored, or a close
-//! that beats the event's delivery. The app's own `stop`/`restart` set their
-//! state before sending `Stop`, so the compare-and-set finds a state other
-//! than `connected` and leaves it alone.
+//! generations later). A local daemon's state moves by the same
+//! compare-and-set as every other change, in two places that both see the
+//! record: here, when the state is still `connected` for that generation, and
+//! in `on_closed`, which picks `stopped` instead of `reconnecting` for an
+//! announced generation. The second covers an event that beats `connected`
+//! being stored, or a close that beats the event's delivery. The app's own
+//! `stop`/`restart` set their state before sending `Stop`, so the
+//! compare-and-set finds a state other than `connected` and leaves it alone.
 
 use std::sync::{Arc, Weak};
 
@@ -24,7 +27,7 @@ use super::supervisor::Inner;
 use super::tagging::DaemonTagged;
 use super::{DaemonState, Supervisor};
 
-/// What the user is told when the daemon stopped on purpose.
+/// What the user is told when the local daemon stopped on purpose.
 pub(super) fn stopped_state(reason: &str) -> DaemonState {
     DaemonState::Stopped {
         reason: format!("The Skein daemon was stopped ({reason})."),
@@ -82,6 +85,9 @@ impl Supervisor {
             .and_then(|v| v.get("reason").and_then(|r| r.as_str()).map(str::to_owned))
             .unwrap_or_else(|| "no reason given".to_owned());
         *self.0.announced.lock() = Some((generation, reason.clone()));
+        if !self.is_local() {
+            return;
+        }
         self.set_state_if(
             |state| matches!(state, DaemonState::Connected { generation: g, .. } if *g == generation),
             &stopped_state(&reason),

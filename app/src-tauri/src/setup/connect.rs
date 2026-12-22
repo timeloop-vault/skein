@@ -31,6 +31,7 @@ pub(super) fn daemon(app: &tauri::App) {
     let (supervisor, _link) = daemon_conn::for_app(app.handle(), calls, page_streams);
     app.manage(DaemonSet::new(supervisor.clone()));
 
+    let logged = supervisor.clone();
     let (settled, wait) = std::sync::mpsc::channel::<DaemonState>();
     tauri::async_runtime::spawn(async move {
         let state = supervisor.connect_or_start().await;
@@ -38,9 +39,16 @@ pub(super) fn daemon(app: &tauri::App) {
         let _ = settled.send(state);
     });
     if let Ok(state) = wait.recv_timeout(SETTLE_WAIT) {
-        tracing::info!(?state, "daemon connection settled");
+        tracing::info!(
+            daemon = %logged.log_id(),
+            local = logged.is_local(),
+            ?state,
+            "daemon connection settled"
+        );
     } else {
         tracing::warn!(
+            daemon = %logged.log_id(),
+            local = logged.is_local(),
             "the daemon connection did not settle within {} s; continuing",
             SETTLE_WAIT.as_secs()
         );

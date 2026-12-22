@@ -221,6 +221,12 @@ impl Supervisor {
         self.0.daemon_id.lock().clone()
     }
 
+    /// The `daemon` field of the connection log lines: the id, or `unknown`
+    /// for a local daemon that has not answered a hello yet.
+    pub(crate) fn log_id(&self) -> String {
+        self.daemon_id().unwrap_or_else(|| "unknown".to_owned())
+    }
+
     /// Whether this is the local daemon (not a remote host).
     pub(crate) fn is_local(&self) -> bool {
         self.0.kind.is_local()

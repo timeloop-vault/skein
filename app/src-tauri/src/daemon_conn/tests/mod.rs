@@ -4,6 +4,7 @@
 mod fixture;
 mod lifecycle;
 mod link;
+mod logging;
 mod remote;
 mod remote_outcomes;
 mod reply_path;

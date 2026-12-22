@@ -2990,6 +2990,21 @@ takes over (the epoch moves). A connection that was up and drops goes
 close the host announced on purpose (a reason) is `refused`, not
 `reconnecting`.
 
+Since #1028 a remote daemon's announced stop (a service restart, `skeind
+update`, a stop on purpose) is read as a lost link. The app stays
+`connected` until the connection closes, then goes `reconnecting` with its
+first attempt at once, then `failed` between attempts. There is no time
+limit: the loop runs until the host connects, is refused, mismatches, is
+disabled or removed. The announcement does not say whether the daemon comes
+back, and a crashed host was already retried forever. A close reason
+(`revoked`, `expired`) still wins and is never retried. So a remote goes
+`stopped` only when its supervisor is shut down (see below). The local
+daemon is unchanged: an announced stop is `stopped` and is not retried.
+
+Since #1029 the app's connection log lines carry the daemon id and whether
+it is the local daemon, and a successful reconnect logs one line with the
+id and the number of attempts.
+
 The local daemon's states, backoff (1, 2, 5) and close handling are
 unchanged: a close reason is ignored for it, and `refused` cannot occur
 for it (the banner shows it like `failed` if it ever did).
@@ -3484,7 +3499,10 @@ Notes on the table:
   `reconnecting`: `NAME cannot be reached. Skein is reconnecting by
   itself.` `stopped`: `The connection to NAME was stopped. Retry now
   connects again.` and the state's reason when it has one. Nothing retries
-  a stopped connection, so its text makes no such claim.
+  a stopped connection, so its text makes no such claim. Since #1028 a
+  remote host is `stopped` only after its supervisor is shut down, so a user
+  should not normally see this body. A host whose daemon stops shows the
+  `reconnecting` and `failed` bodies.
 - A card with the action Open Hosts settings opens Settings scrolled to the
   Hosts section (see "Open Hosts settings" below).
 
@@ -3740,7 +3758,10 @@ reached by a test; only the pure rules they call are.
 - A host removed while the app was closed leaves its cache entry. `forget`
   fires only for a host the app saw in its list in the same run.
 - A `stopped` connection is never retried by the app. Its card offers Retry
-  now. For a remote host `stopped` follows a shutdown.
+  now. For a remote host `stopped` follows a shutdown (since #1028 an
+  announced stop does not lead there).
+- A remote host stopped on purpose shows Host offline and is retried until
+  it is disabled or removed (#1028).
 - The `reconnecting` card has no button, because the backoff already runs
   and Retry now would change nothing.
 - A connected host whose room load keeps failing stays on the Connecting

@@ -2,7 +2,9 @@
 //! connect or a close is read, how long it waits between attempts, and how it
 //! is shut down for good when the host is removed.
 //!
-//! Offline is the only state a remote retries by itself. A refusal (the host
+//! Offline is the only state a remote retries by itself, and a daemon that
+//! announced its own stop counts as offline (#1028): nothing says whether it
+//! will come back. A refusal (the host
 //! said no, or is not the host it was paired with) is terminal until the user
 //! acts, because retrying it only repeats the refusal (and a 401 repeated is a
 //! lockout). No message here ever contains the device token or a pairing code:
