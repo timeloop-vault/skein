@@ -43,10 +43,11 @@ import { canRestart } from "./harnessRestart.ts";
 import { type HostPresenceOf, isOfflineRoomKey } from "./hosts/offlineRoom.ts";
 import { mailHold } from "./mailHold.ts";
 import { type RestartSource, sendPhaseInput } from "./phaseInput.ts";
+import { type ShellStartResult, startPostExitShell } from "./postExitShell.ts";
 import type { RenameTarget } from "./RoomStrip.tsx";
 import { forgetReported } from "./reportedSessions.ts";
 import { requestedActive } from "./requestedActiveHarness.ts";
-import { requestRestart, requestStartShell } from "./roomCommands.ts";
+import { requestRestart } from "./roomCommands.ts";
 import { type ActiveRoomKey, activeHarnessKeyOf } from "./roomKeys.ts";
 import { requestRenameRoom } from "./roomLifecycleCommands.ts";
 import { patchHarness } from "./roomPatch.ts";
@@ -216,12 +217,15 @@ export function useHarnessActions(
 
 	// #752: Enter on an exited pane records the post-exit shell as the
 	// harness's launch mode; the tool's `cmd` stays on the record.
-	const startShell = (room: RoomKey, harness: HarnessKey, argv: string[]) => {
+	const startShell = async (room: RoomKey, harness: HarnessKey): Promise<ShellStartResult> => {
 		// #758: the daemon's `startShell` sets launch, clears the claim and bumps
 		// restartGen, so the pane remounts on the rooms-changed echo. No local write.
-		requestStartShell(room, harness, argv).catch((err: unknown) => {
-			console.warn("[skein] start_shell failed:", err);
+		const result = await startPostExitShell(room, harness, () => {
+			const h = findHarness(room, harness);
+			return h ? (h.restartGen ?? 0) : null;
 		});
+		if (result.status === "failed") console.warn("[skein] start_shell failed:", result.reason);
+		return result;
 	};
 
 	// #490: restart a harness in place — kill its process and respawn from

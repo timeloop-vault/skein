@@ -1,6 +1,6 @@
 // Standalone window/app-level effects, extracted out of App.tsx (#19)
-// — pure move, no behaviour change. Owns the boot-time default-shell /
-// default-cwd probe, the quit-confirmation wiring (#185's onCloseRequested
+// — pure move, no behaviour change. Owns the boot-time default-cwd
+// probe, the quit-confirmation wiring (#185's onCloseRequested
 // + the macOS Cmd+Q skein://quit-requested route), the Esc-closes-the-
 // harness-picker listener (#189), the skein://open-settings listener
 // (Preferences… menu item), the #132 shared status-popover attach, and
@@ -26,7 +26,6 @@ export function useAppWindowEffects(
 	showPicker: RoomKey | null,
 	setShowPicker: Dispatch<SetStateAction<RoomKey | null>>,
 	setShowSettings: Dispatch<SetStateAction<boolean>>,
-	setDefaultShell: Dispatch<SetStateAction<string[]>>,
 	setDefaultCwd: Dispatch<SetStateAction<string>>,
 	/** #331: read the latest `rooms` for the status-popover breakdown.
 	 *  A function rather than the array itself — this hook mounts
@@ -50,11 +49,10 @@ export function useAppWindowEffects(
 		};
 	}, []);
 
-	// Phase 1: pull platform defaults once at boot. New harnesses spawn
+	// Phase 1: pull the default cwd once at boot. New harnesses spawn
 	// into these until Phase 4 wires real worktrees / per-room cwd.
-	// biome-ignore lint/correctness/useExhaustiveDependencies: setDefaultShell/setDefaultCwd are plain useState setters passed in from App.tsx (#19) — stable across renders, but biome can't prove that through a function parameter.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: setDefaultCwd is a plain useState setter passed in from App.tsx (#19) — stable across renders, but biome can't prove that through a function parameter.
 	useEffect(() => {
-		void invoke<string[]>("default_shell").then(setDefaultShell);
 		void invoke<string>("default_cwd").then(setDefaultCwd);
 	}, []);
 

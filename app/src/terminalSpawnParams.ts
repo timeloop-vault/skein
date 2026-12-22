@@ -6,6 +6,7 @@ import type { FitAddon } from "@xterm/addon-fit";
 import type { Terminal } from "@xterm/xterm";
 import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import type { ShellClaimSink } from "./opencodeShellClaim.ts";
+import type { ShellStartResult } from "./postExitShell.ts";
 import type { FrameView } from "./terminalFrames.ts";
 import type { HarnessKind, LaunchMode } from "./types.ts";
 
@@ -44,8 +45,7 @@ export interface UseTerminalSpawnParams {
 	hintTimerRef: { current: ReturnType<typeof setTimeout> | null };
 	sessionIdRef: { current: string | undefined };
 	claudeAdapterRef: { current: { detach: () => void; sessionId: string } | null };
-	defaultShellRef: { current: string[] };
-	onShellRequestRef: { current: (argv: string[]) => void };
+	onShellRequestRef: { current: () => Promise<ShellStartResult> };
 	/** The stored record's tool argv + launch mode: the daemon's expectation (#752). */
 	expectCmd: string[];
 	expectLaunch: LaunchMode;

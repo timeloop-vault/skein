@@ -27,6 +27,7 @@ import type { Terminal } from "@xterm/xterm";
 import { useEffect, useRef, useState } from "react";
 import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
 import type { ShellClaimSink } from "./opencodeShellClaim.ts";
+import type { ShellStartResult } from "./postExitShell.ts";
 import type { FrameView } from "./terminalFrames.ts";
 import type { HarnessKind, LaunchMode } from "./types.ts";
 import { OVERLAY_CLOSED_EVENT } from "./useFocusRestore.ts";
@@ -91,14 +92,11 @@ interface LiveTerminalProps {
 	fontSize: number;
 	// #158: copy a mouse selection to the clipboard the moment it's made
 	// (Settings → "Copy on select", default true). Read through a ref
-	// (`copyOnSelectRef` below), like `defaultShellRef` — toggling it
+	// (`copyOnSelectRef` below), like `onShellRequestRef` — toggling it
 	// must apply to an already-running terminal without respawning the
 	// PTY, so it cannot be a dep of the mountKey-only effect that owns
 	// the mouseup listener.
 	copyOnSelect: boolean;
-	// Default shell argv (from `default_shell`). Used when the user
-	// presses Enter on the post-exit prompt to drop into a usable shell.
-	defaultShell: string[];
 	// True iff this terminal is the one the user can currently see
 	// and interact with: its room is active, no picker is up in
 	// front of it, and it's the room's active harness. We focus the
@@ -108,7 +106,7 @@ interface LiveTerminalProps {
 	visible: boolean;
 	// Records the post-exit shell (#752) as this harness's launch mode, so a
 	// Skein restart re-spawns the shell instead of the dead CLI.
-	onShellRequest: (argv: string[]) => void;
+	onShellRequest: () => Promise<ShellStartResult>;
 	// The STORED record's tool argv and launch mode, sent to the daemon as the
 	// record expectation (`cmd` above is what runs: the shell argv in shell mode).
 	expectCmd: string[];
@@ -138,7 +136,6 @@ export const LiveTerminal = ({
 	opencodeClaim,
 	fontSize,
 	copyOnSelect,
-	defaultShell,
 	visible,
 	onShellRequest,
 	expectCmd,
@@ -192,15 +189,12 @@ export const LiveTerminal = ({
 	const claudeAdapterRef = useRef<{ detach: () => void; sessionId: string } | null>(null);
 
 	// Sync the latest props into refs so the long-lived effect's closure
-	// always reads current values. defaultShell starts empty and gets
-	// hydrated by the async `default_shell` invoke; onShellRequest is
-	// recreated on every App render. Refs avoid having to re-run the
-	// PTY-owning effect on those changes.
-	const defaultShellRef = useRef(defaultShell);
-	defaultShellRef.current = defaultShell;
+	// always reads current values. onShellRequest is recreated on every
+	// App render. Refs avoid having to re-run the PTY-owning effect on
+	// those changes.
 	const onShellRequestRef = useRef(onShellRequest);
 	onShellRequestRef.current = onShellRequest;
-	// #158: same reasoning as defaultShellRef — the mouseup listener set
+	// #158: same reasoning as onShellRequestRef — the mouseup listener set
 	// up once per mountKey reads this at fire time, not at effect-setup
 	// time, so toggling the Settings checkbox takes effect immediately.
 	const copyOnSelectRef = useRef(copyOnSelect);
@@ -240,7 +234,6 @@ export const LiveTerminal = ({
 		hintTimerRef,
 		sessionIdRef,
 		claudeAdapterRef,
-		defaultShellRef,
 		onShellRequestRef,
 		copyOnSelectRef,
 		setHint,

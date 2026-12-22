@@ -240,7 +240,8 @@ Behaviour that is as built but worth knowing.
 - **F2. Enter for shell on a remote harness.** "Press Enter for shell" on
   an exited or failed remote harness asks the host to run the client's
   shell. A Windows client made a Linux host try `powershell.exe`
-  (#1027).
+  (#1027). Fixed since: the app now asks the room's own daemon for its
+  shell.
 - **F3. Host restart is not retried.** A host daemon restart or stop
   (service restart, `skeind update`) is announced to clients. The app then
   shows the host as stopped and does not reconnect by itself; Retry now

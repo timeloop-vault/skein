@@ -14,6 +14,7 @@ import { launchOf, runsItsTool, spawnArgv } from "./harnessLaunch.ts";
 import { mountKeyFor } from "./harnessMounts.ts";
 import { LiveTerminal } from "./LiveTerminal.tsx";
 import type { ShellClaimSink } from "./opencodeShellClaim.ts";
+import type { ShellStartResult } from "./postExitShell.ts";
 import { StructuredView } from "./structured/StructuredView.tsx";
 import type { Harness, Room } from "./types.ts";
 
@@ -24,9 +25,8 @@ interface HarnessBodyProps {
 	// so toggling it applies to an already-running terminal without a
 	// respawn. Threaded down exactly like fontSize.
 	copyOnSelect: boolean;
-	defaultShell: string[];
 	visible: boolean;
-	onShellRequest: (argv: string[]) => void;
+	onShellRequest: () => Promise<ShellStartResult>;
 	// Stamped on every `harness_actions` row this harness emits
 	// (issue #80). Threaded down to LiveTerminal → attachClaudeEvents.
 	roomId: string;
@@ -49,7 +49,6 @@ const HarnessBody = ({
 	harness,
 	fontSize,
 	copyOnSelect,
-	defaultShell,
 	visible,
 	onShellRequest,
 	roomId,
@@ -89,7 +88,6 @@ const HarnessBody = ({
 				opencodeClaim={opencodeClaim}
 				fontSize={fontSize}
 				copyOnSelect={copyOnSelect}
-				defaultShell={defaultShell}
 				visible={visible}
 				onShellRequest={onShellRequest}
 			/>

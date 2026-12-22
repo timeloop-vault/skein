@@ -13,6 +13,7 @@ import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import type { Terminal } from "@xterm/xterm";
 import { daemonOfHarness, type HarnessKey } from "./daemonKeys.ts";
 import { harnessInput } from "./harnessInput.ts";
+import type { ShellStartResult } from "./postExitShell.ts";
 import { isAppShortcut, isMac, isWindows } from "./shortcuts.ts";
 import type { ClipboardPlatform } from "./terminalClipboard.ts";
 import {
@@ -50,8 +51,7 @@ export interface TerminalInteractionsDeps {
 	/// Whether the owning effect has torn down — settle guards for
 	/// promises that resolve after teardown.
 	isCancelled: () => boolean;
-	defaultShellRef: { current: string[] };
-	onShellRequestRef: { current: (argv: string[]) => void };
+	onShellRequestRef: { current: () => Promise<ShellStartResult> };
 	ptyIdRef: { current: string | null };
 	/// #808: the attach id for `pty_write` (omitted while unknown).
 	attachIdRef: { current: number | null };
@@ -74,7 +74,6 @@ export function attachTerminalInteractions(
 		imagePaste,
 		getPhase,
 		isCancelled,
-		defaultShellRef,
 		onShellRequestRef,
 		ptyIdRef,
 		attachIdRef,
@@ -111,6 +110,11 @@ export function attachTerminalInteractions(
 				if (isCancelled()) return;
 				showHint("Copy failed", HINT_MS_INFO);
 			});
+	};
+
+	const showShellFailure = () => {
+		if (isCancelled()) return;
+		showHint("Couldn't start a shell. Press Enter to try again", HINT_MS_INFO);
 	};
 
 	// Copy binding plus the post-exit prompt keys.
@@ -200,15 +204,19 @@ export function attachTerminalInteractions(
 
 		if (getPhase() === "exited") {
 			if (e.key === "Enter") {
-				const shell = defaultShellRef.current;
-				if (shell.length > 0) {
-					// onShellRequest records the shell as the harness's
-					// launch mode (#752). HarnessBody derives mountKey from
-					// the launch mode, so this triggers an
-					// unmount + remount and a clean shell spawns into a
-					// fresh xterm. Just hand off and let React do it.
-					onShellRequestRef.current(shell);
-				}
+				// onShellRequest records the room host's shell as the
+				// harness's launch mode (#752). HarnessBody derives mountKey
+				// from the launch mode, so this triggers an unmount +
+				// remount and a clean shell spawns into a fresh xterm.
+				void onShellRequestRef
+					.current()
+					.then((result) => {
+						if (result.status === "failed") showShellFailure();
+					})
+					.catch((err: unknown) => {
+						console.warn("[skein] start_shell failed:", err);
+						showShellFailure();
+					});
 				return false;
 			}
 			// Swallow other keys while at the prompt — forwarding
