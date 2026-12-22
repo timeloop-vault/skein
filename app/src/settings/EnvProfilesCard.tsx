@@ -70,6 +70,8 @@ export const EnvProfilesCard = ({
 }) => {
 	const [open, setOpen] = useState<OpenEntry>(null);
 	const addButton = useRef<HTMLButtonElement>(null);
+	// The open profile's "Add variable" button.
+	const addVarButton = useRef<HTMLButtonElement>(null);
 	const profiles = draft.envProfiles ?? [];
 	const problem = validateProfiles(profiles);
 
@@ -130,12 +132,16 @@ export const EnvProfilesCard = ({
 							onChange={(next) =>
 								patch(i, { ...p, vars: p.vars.map((x, k) => (k === j ? next : x)) })
 							}
-							onRemove={() => patch(i, { ...p, vars: p.vars.filter((_, k) => k !== j) })}
+							onRemove={() => {
+								patch(i, { ...p, vars: p.vars.filter((_, k) => k !== j) });
+								addVarButton.current?.focus();
+							}}
 						/>
 					))}
 					<EnvNameHelp />
 					<div className="set-env-item-actions">
 						<button
+							ref={open?.index === i ? addVarButton : undefined}
 							type="button"
 							className="sk-btn"
 							onClick={() =>

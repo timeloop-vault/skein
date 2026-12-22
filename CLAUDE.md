@@ -833,7 +833,8 @@ will tell you:
     │   │   │                        #   Since #1040 the Environment page is cards (useEnvDraft.ts = the one
     │   │   │                        #   draft with Save / Discard; Env*Card.tsx); its profile and variable
     │   │   │                        #   lists expand one entry in place (EnvListRow.tsx, #1049; pure
-    │   │   │                        #   logic in envLists.ts, PATH is one textarea); the Tools page
+    │   │   │                        #   logic in envLists.ts, PATH is one textarea; envSave.ts
+    │   │   │                        #   keeps other sections' values fresh on Save); the Tools page
     │   │   │                        #   (SettingsTools.tsx) and the "What Skein injects" card
     │   │   │                        #   (SettingsInjection.tsx) save on toggle through
     │   │   │                        #   spawnEnv/useInstantSetting.ts (load, patch one field, whole-settings

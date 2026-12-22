@@ -3,10 +3,6 @@
 // unchanged so the cards can each be their own file.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getContextLimits } from "../contextLimitsStore.ts";
-import { DEFAULT_CONTEXT_NUDGE } from "../contextNudge.ts";
-import { getContextNudge } from "../contextNudgeStore.ts";
-import { getContextThreshold } from "../contextThresholdStore.ts";
 import {
 	envProfileState,
 	queueSettingsWrite,
@@ -27,6 +23,7 @@ import {
 import { useSettingsDaemon, useSettingsInvoke } from "../hosts/settingsDaemon.ts";
 import { copyInstant, draftDiffers, instantFingerprint } from "../spawnEnv/instantSettings.ts";
 import type { EnvPreview, SpawnSettings, SpawnSettingsPayload } from "../types.ts";
+import { withFreshSections } from "./envSave.ts";
 
 // Settings saved by other sections (the threshold, #368; the context nudge,
 // #689; the instant switches, #1040): when only those moved, the draft keeps
@@ -181,8 +178,9 @@ export const useEnvDraft = ({
 			// Inside the shared write chain, so a chip switch that landed
 			// first is read here and one queued after sees the new names.
 			await queueSettingsWrite(async () => {
-				// The instant switches come from the file as it is now, never the
-				// draft's copy, so this save cannot revert one made elsewhere.
+				// The instant switches and the Context values are not this panel's:
+				// they come from the file as it is now, so this save cannot revert
+				// one saved before it in the queue.
 				const fresh = await call<SpawnSettingsPayload>("spawn_settings_load");
 				const wanted =
 					activeOnSave(
@@ -191,20 +189,14 @@ export const useEnvDraft = ({
 						remote ? baseActive.current : envProfileState().active,
 						renames.current,
 					)?.trim() ?? null;
+				const write = withFreshSections(fresh, normalized);
+				if (!write.ok) throw new Error(write.error);
 				await onSave({
-					...copyInstant(fresh.settings, normalized),
+					...write.next,
 					activeEnvProfile: wanted !== null && names.includes(wanted) ? wanted : null,
 					shell: draft.shell?.trim() ? draft.shell.trim() : null,
 					pathPrepend: draft.pathPrepend.map((p) => p.trim()).filter(Boolean),
 					extraEnv: draft.extraEnv.filter((v) => v.key.trim()),
-					// Not this panel's setting: take the latest saved value,
-					// never the draft's possibly older copy.
-					// (A remote daemon's come from its own loaded settings.)
-					contextThreshold: remote ? (settings?.contextThreshold ?? null) : getContextThreshold(),
-					contextNudge: remote
-						? (settings?.contextNudge ?? DEFAULT_CONTEXT_NUDGE)
-						: getContextNudge(),
-					contextLimits: remote ? (settings?.contextLimits ?? null) : getContextLimits(),
 				});
 				// Renames map the LOCAL harness overrides: not for a remote save.
 				if (!remote) recordSavedRenames(applied);
