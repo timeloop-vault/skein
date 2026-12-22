@@ -68,7 +68,6 @@ export default function App() {
 		setShowReopen,
 		renaming,
 		setRenaming,
-		defaultShell,
 		defaultCwd,
 		popoverRoomsRef,
 		lastUsedByGroupRef,
@@ -375,7 +374,6 @@ export default function App() {
 								actions={actions}
 								creation={creation}
 								settings={settings}
-								defaultShell={defaultShell}
 								showPicker={showPicker}
 								setShowPicker={setShowPicker}
 								drag={dragWiring}

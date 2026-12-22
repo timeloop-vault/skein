@@ -354,9 +354,6 @@ instead of retrying.
 - A profile with remote rooms but no local room can show a blank window
   after a reload, because no active room is chosen when rooms arrive from a
   host after boot (#1026).
-- "Press Enter for shell" on an exited or failed remote harness asks the
-  host to run the client's shell (a Windows client made a Linux host try
-  `powershell.exe`) (#1027).
 - A host daemon restart or stop is announced, and the app then does not
   reconnect by itself; use Retry now (#1028).
 

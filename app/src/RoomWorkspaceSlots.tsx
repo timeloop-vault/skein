@@ -9,6 +9,7 @@ import { useHostUi } from "./hosts/HostUiContext.tsx";
 import { hostCardOf, roomSlots } from "./hosts/hostDimming.ts";
 import { MissingFolderCard } from "./MissingFolderCard.tsx";
 import { PaneErrorBoundary } from "./PaneErrorBoundary.tsx";
+import type { ShellStartResult } from "./postExitShell.ts";
 import type { DefaultAgents, VersionNoticeModes } from "./prefs.ts";
 import { RepoMismatchCard } from "./RepoMismatchCard.tsx";
 import { RightPane, type RightPaneTab } from "./RightPane.tsx";
@@ -31,7 +32,7 @@ export interface RoomHandlers {
 	switchHarness: (room: RoomKey, harness: HarnessKey) => void;
 	closeHarness: (room: RoomKey, harness: HarnessKey) => void;
 	renameHarness: (room: RoomKey, harness: HarnessKey, name: string) => void;
-	shellRequest: (room: RoomKey, harness: HarnessKey, argv: string[]) => void;
+	shellRequest: (room: RoomKey, harness: HarnessKey) => Promise<ShellStartResult>;
 	designEntry: (room: RoomKey, harness: HarnessKey, entry: string) => void;
 	designDevice: (room: RoomKey, harness: HarnessKey, device: DesignDevice | undefined) => void;
 	designDock: (room: RoomKey, harness: HarnessKey, docked: boolean) => void;
@@ -75,7 +76,6 @@ export interface LeftSlotProps {
 	showPicker: boolean;
 	fontSize: number;
 	copyOnSelect: boolean;
-	defaultShell: string[];
 	defaultAgents: DefaultAgents;
 	dockedDesign: DockedDesign;
 	versionNoticeModes: VersionNoticeModes;
@@ -179,7 +179,6 @@ export const LeftSlot = memo((p: LeftSlotProps) => {
 				room={room}
 				fontSize={p.fontSize}
 				copyOnSelect={p.copyOnSelect}
-				defaultShell={p.defaultShell}
 				showPicker={p.showPicker}
 				roomActive={p.active}
 				harnessDrag={harnessDrag}

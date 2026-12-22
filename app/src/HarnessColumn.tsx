@@ -12,6 +12,7 @@ import { agentLabel, opencodeVersionLabel, useObservedAgent } from "./harnessAge
 import type { GateResult } from "./harnessInputGate.ts";
 import { LiveHarnessTab } from "./LiveHarnessTab.tsx";
 import type { ShellClaimSink } from "./opencodeShellClaim.ts";
+import type { ShellStartResult } from "./postExitShell.ts";
 import { type DefaultAgents, type VersionNoticeModes, versionNoticeModeFor } from "./prefs.ts";
 import type { RemoteInput } from "./remoteCmd.ts";
 import { appendReported } from "./reportedStatus/model.ts";
@@ -115,7 +116,6 @@ export interface HarnessColumnProps {
 	room: Room;
 	fontSize: number;
 	copyOnSelect: boolean;
-	defaultShell: string[];
 	showPicker: boolean;
 	// True iff this column's room is the active room. Combined with
 	// `showPicker` and per-harness activeness, it tells each
@@ -134,7 +134,7 @@ export interface HarnessColumnProps {
 	onSwitchHarness: (room: RoomKey, harness: HarnessKey) => void;
 	onCloseHarness: (room: RoomKey, harness: HarnessKey) => void;
 	onRenameHarness: (room: RoomKey, harness: HarnessKey, name: string) => void;
-	onHarnessShellRequest: (room: RoomKey, harness: HarnessKey, argv: string[]) => void;
+	onHarnessShellRequest: (room: RoomKey, harness: HarnessKey) => Promise<ShellStartResult>;
 	onDesignEntryChange: EntryChangeHandler;
 	onDesignDeviceChange: DeviceChangeHandler;
 	dockedDesign: DockedDesign;
@@ -165,7 +165,6 @@ const HarnessColumnImpl = ({
 	room,
 	fontSize,
 	copyOnSelect,
-	defaultShell,
 	showPicker,
 	roomActive,
 	harnessDrag,
@@ -331,9 +330,8 @@ const HarnessColumnImpl = ({
 							visible={visible}
 							fontSize={fontSize}
 							copyOnSelect={copyOnSelect}
-							defaultShell={defaultShell}
 							docked={dockedDesign[h.key] === true}
-							onShellRequest={(argv) => onHarnessShellRequest(room.key, h.key, argv)}
+							onShellRequest={() => onHarnessShellRequest(room.key, h.key)}
 							onSessionCaptured={(sid) => onOpencodeSessionCaptured(h.key, sid)}
 							onSessionFollowed={(sid) => onOpencodeSessionFollowed(h.key, sid)}
 							opencodeClaim={opencodeShellClaim(h.key)}

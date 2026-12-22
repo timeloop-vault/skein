@@ -25,7 +25,6 @@ export interface RoomWorkspaceProps {
 	actions: Actions;
 	creation: Creation;
 	settings: Settings;
-	defaultShell: string[];
 	showPicker: RoomKey | null;
 	setShowPicker: (key: RoomKey | null) => void;
 	drag: TabDrag;
@@ -53,7 +52,7 @@ const useRoomHandlers = (p: RoomWorkspaceProps): RoomHandlers => {
 			closeHarness: (room, harness) => latest.current.actions.closeHarness(room, harness),
 			renameHarness: (room, harness, name) =>
 				latest.current.actions.renameHarness(room, harness, name),
-			shellRequest: (room, harness, argv) => latest.current.actions.startShell(room, harness, argv),
+			shellRequest: (room, harness) => latest.current.actions.startShell(room, harness),
 			designEntry: (room, harness, entry) =>
 				latest.current.actions.setHarnessDesignEntry(room, harness, entry),
 			designDevice: (room, harness, device) =>
@@ -148,7 +147,6 @@ export const RoomWorkspace = (p: RoomWorkspaceProps) => {
 							showPicker={p.showPicker === r.key}
 							fontSize={s.fontSize}
 							copyOnSelect={s.copyOnSelect}
-							defaultShell={p.defaultShell}
 							defaultAgents={s.defaultAgents}
 							dockedDesign={s.dockedDesign}
 							versionNoticeModes={s.versionNoticeModes}

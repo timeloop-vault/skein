@@ -569,6 +569,8 @@ will tell you:
     │   │   │                        #   harnessMounts.ts), terminalInteractions.ts
     │   │   │                        #   (keys/clipboard/post-exit shell gate), terminalSetup.ts
     │   │   │                        #   (xterm.js Terminal + addon construction),
+    │   │   │                        #   postExitShell.ts (Enter on an exited pane: the shell of
+    │   │   │                        #   the room's own daemon, asked on every press, #1027),
     │   │   │                        #   useTerminalDrop.ts + terminalDrop.ts (the file-drop
     │   │   │                        #   overlay, asking the daemon's `insert` gate; a room on
     │   │   │                        #   another host refuses the drop, #991, `remoteDropRefusal`).

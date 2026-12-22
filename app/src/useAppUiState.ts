@@ -21,9 +21,8 @@ export function useAppUiState() {
 	// commit touches `Room.name` alone.
 	const [renaming, setRenaming] = useState<RenameTarget | null>(null);
 
-	// Phase 1: platform defaults pulled once at boot (useAppWindowEffects).
+	// Phase 1: the default cwd, pulled once at boot (useAppWindowEffects).
 	// New harnesses spawn into these.
-	const [defaultShell, setDefaultShell] = useState<string[]>([]);
 	const [defaultCwd, setDefaultCwd] = useState<string>("");
 	// #331: `rooms` for the status-popover breakdown — created before
 	// useRoomsStore because useAppWindowEffects (which attaches the
@@ -34,17 +33,16 @@ export function useAppUiState() {
 	// writing to it.
 	const lastUsedByGroupRef = useRef<LastUsedByGroup>(new Map());
 	// Esc-closes-picker, quit confirmation, open-settings listener, #132
-	// status popover, #120 stray-file-drop swallow, the default shell/cwd
+	// status popover, #120 stray-file-drop swallow, the default cwd
 	// probe — see useAppWindowEffects.ts.
 	useAppWindowEffects(
 		showPicker,
 		setShowPicker,
 		setShowSettings,
-		setDefaultShell,
 		setDefaultCwd,
 		() => popoverRoomsRef.current,
 	);
-	const { spawnEnv, saveSpawnSettings } = useSpawnEnv(setDefaultShell);
+	const { spawnEnv, saveSpawnSettings } = useSpawnEnv();
 
 	return {
 		showPicker,
@@ -57,7 +55,6 @@ export function useAppUiState() {
 		setShowReopen,
 		renaming,
 		setRenaming,
-		defaultShell,
 		defaultCwd,
 		popoverRoomsRef,
 		lastUsedByGroupRef,
