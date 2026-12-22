@@ -26,29 +26,57 @@ describe("repairedActiveRoomId", () => {
 	const none = new Map<GroupKey, RoomKey>();
 
 	it("leaves an open active room alone", () => {
-		expect(repairedActiveRoomId([room("a"), room("b")], R("a"), none)).toBeNull();
+		expect(repairedActiveRoomId([room("a"), room("b")], R("a"), none, null)).toBeNull();
 	});
 
-	it("leaves an empty selection alone", () => {
-		expect(repairedActiveRoomId([room("a")], "", none)).toBeNull();
+	describe("with nothing selected (#1026)", () => {
+		const open = [room("a"), room("b")];
+
+		it("picks the remembered open room", () => {
+			expect(repairedActiveRoomId(open, "", none, R("b"))).toBe(R("b"));
+		});
+
+		it("falls back to the first open room", () => {
+			const rooms = [
+				room("z", [], { archived: 1 }),
+				room("a"),
+				room("old", [], { archived: 2 }),
+				room("gated", [], { gate: "missingFolder" }),
+			];
+			for (const remembered of [null, R("old"), R("gated"), R("unknown")]) {
+				expect(repairedActiveRoomId(rooms, "", none, remembered)).toBe(R("a"));
+			}
+		});
+
+		it("picks nothing without an open room", () => {
+			expect(repairedActiveRoomId([], "", none, R("a"))).toBeNull();
+			const archived = [room("a", [], { archived: 1 })];
+			expect(repairedActiveRoomId(archived, "", none, R("a"))).toBeNull();
+		});
+	});
+
+	it("keeps a selection when another daemon's rooms arrive, remembered one included", () => {
+		const b = asDaemonId("d-b");
+		const onB = { ...room("r"), ...roomKeys("r", b) } as Room;
+		expect(repairedActiveRoomId([room("a"), onB], R("a"), none, onB.key)).toBeNull();
 	});
 
 	it("moves off a room that was archived remotely", () => {
 		const rooms = [room("a", [], { archived: 5 }), room("b")];
-		expect(repairedActiveRoomId(rooms, R("a"), none)).toBe(R("b"));
+		expect(repairedActiveRoomId(rooms, R("a"), none, null)).toBe(R("b"));
 	});
 
 	it("moves off a room that was removed", () => {
-		expect(repairedActiveRoomId([room("b")], R("a"), none)).toBe(R("b"));
+		expect(repairedActiveRoomId([room("b")], R("a"), none, null)).toBe(R("b"));
 	});
 
 	it("picks the neighbour the user's own close would pick", () => {
 		const rooms = [room("a"), room("b", [], { archived: 5 }), room("c")];
-		expect(repairedActiveRoomId(rooms, R("b"), none)).toBe(R("a"));
+		expect(repairedActiveRoomId(rooms, R("b"), none, null)).toBe(R("a"));
 	});
 
 	it("returns empty when no open room is left", () => {
-		expect(repairedActiveRoomId([room("a", [], { archived: 1 })], R("a"), none)).toBe("");
+		expect(repairedActiveRoomId([room("a", [], { archived: 1 })], R("a"), none, null)).toBe("");
 	});
 });
 

@@ -236,7 +236,7 @@ Behaviour that is as built but worth knowing.
 
 - **F1. Blank window.** With a profile that has remote rooms but no local
   room, a reload renders nothing: no active room is chosen when rooms
-  arrive from a host after boot (#1026).
+  arrive from a host after boot (#1026). Fixed in #1026.
 - **F2. Enter for shell on a remote harness.** "Press Enter for shell" on
   an exited or failed remote harness asks the host to run the client's
   shell. A Windows client made a Linux host try `powershell.exe`

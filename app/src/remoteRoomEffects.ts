@@ -6,6 +6,7 @@
 // change. Both parts are no-ops when this client already did them itself.
 
 import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
+import { pickRoom } from "./lastActiveRoom.ts";
 import { type GroupKey, nextActiveAfterClose } from "./roomGroups.ts";
 import type { ActiveRoomKey } from "./roomKeys.ts";
 import type { Room } from "./types.ts";
@@ -29,16 +30,19 @@ export function goneHarnessIds(prev: readonly Room[], next: readonly Room[]): Ha
 }
 
 /**
- * The room key to switch to when `activeRoomId` names a room that is now
- * archived or gone, or null when the active room is fine (including "" with
- * nothing selected yet). "" means no open room is left.
+ * The room key to switch to, or null to leave the selection as it is.
+ * With nothing selected ("") it is the boot pick over `rooms` (#1026: rooms
+ * can arrive from a host after the local load), or null when no room is open.
+ * An open selected room is never changed. An archived or gone one is replaced,
+ * with "" when no open room is left.
  */
 export function repairedActiveRoomId(
 	rooms: readonly Room[],
 	activeRoomId: ActiveRoomKey,
 	lastUsedByGroup: ReadonlyMap<GroupKey, RoomKey>,
+	remembered: RoomKey | null,
 ): ActiveRoomKey | null {
-	if (activeRoomId === "") return null;
+	if (activeRoomId === "") return pickRoom(rooms, remembered) ?? null;
 	const active = rooms.find((r) => r.key === activeRoomId);
 	if (active !== undefined && !active.archived) return null;
 	// Keep the closed room in the list so its neighbours resolve as they do

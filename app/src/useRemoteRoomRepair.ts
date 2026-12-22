@@ -2,6 +2,8 @@
 // (agent verbs close_room / close_harness arrive only as `rooms-changed`).
 // Runs on every `rooms` change; both parts are no-ops after this client's own
 // close paths, which already moved the selection and forgot the harnesses.
+// #1026: it also selects a room when nothing is selected once the local load
+// is done, e.g. when the first rooms arrive later from a remote host.
 
 import {
 	type Dispatch,
@@ -11,6 +13,7 @@ import {
 	useRef,
 } from "react";
 import { claudeVersionStore } from "./claudeVersionStore.ts";
+import { loadLastActiveRoom } from "./prefs.ts";
 import type { RenameTarget } from "./RoomStrip.tsx";
 import { goneHarnessIds, repairedActiveRoomId } from "./remoteRoomEffects.ts";
 import { forgetReported } from "./reportedSessions.ts";
@@ -38,9 +41,15 @@ export function useRemoteRoomRepair(
 				forgetReported(id);
 			}
 		}
-		const next = repairedActiveRoomId(rooms, activeRoomId, lastUsedByGroupRef.current);
+		const next = repairedActiveRoomId(
+			rooms,
+			activeRoomId,
+			lastUsedByGroupRef.current,
+			activeRoomId === "" ? loadLastActiveRoom() : null,
+		);
 		if (next === null) return;
-		setActiveRoomId(next);
+		// A selection made between render and effect wins.
+		setActiveRoomId((cur) => (cur === activeRoomId ? next : cur));
 		setRenaming((cur) => (cur?.key === activeRoomId ? null : cur));
 	}, [rooms, loaded, activeRoomId, lastUsedByGroupRef, setActiveRoomId, setRenaming]);
 }

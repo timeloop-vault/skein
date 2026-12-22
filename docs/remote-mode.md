@@ -356,9 +356,6 @@ the app does not reconnect.
   device that keeps retrying sees 401 and then 429.
 - The cached room list lives in the app's webview storage. It is per app
   profile, and a host removed while the app was closed leaves its entry.
-- A profile with remote rooms but no local room can show a blank window
-  after a reload, because no active room is chosen when rooms arrive from a
-  host after boot (#1026).
 
 ## 12. See also
 

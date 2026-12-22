@@ -13,10 +13,9 @@ import {
 } from "react";
 import type { DaemonId } from "./daemonKeys.ts";
 import { hydrateFailure } from "./hydrateFailure.ts";
-import { pickBootRoom } from "./lastActiveRoom.ts";
+import { pickRoom } from "./lastActiveRoom.ts";
 import { loadLastActiveRoom } from "./prefs.ts";
 import { resolveLocalDaemonId } from "./resolveLocalDaemonId.ts";
-import { gatedRooms } from "./roomGate.ts";
 import type { ActiveRoomKey } from "./roomKeys.ts";
 import type { DbLoadOutcome } from "./roomsStoreProbe.ts";
 import type { Room } from "./types.ts";
@@ -104,12 +103,7 @@ export function useRoomsHydrate(d: RoomsHydrateDeps) {
 					setRooms(update);
 					// #767: the room last used, else the first *active* one;
 					// archived and gated rooms aren't the boot-time selection.
-					const { missing, mismatched } = gatedRooms(installed);
-					const boot = pickBootRoom(
-						installed,
-						loadLastActiveRoom(),
-						new Set([...missing, ...mismatched]),
-					);
+					const boot = pickRoom(installed, loadLastActiveRoom());
 					if (boot) setActiveRoomId(boot);
 				}
 				loadedRef.current = true;
