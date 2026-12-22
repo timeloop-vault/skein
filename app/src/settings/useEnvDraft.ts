@@ -67,6 +67,9 @@ export const useEnvDraft = ({
 	const [preview, setPreview] = useState<EnvPreview | null>(null);
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	// Bumped whenever the draft is replaced: the list cards key on it, so their
+	// open entry (an index) does not carry over to other rows.
+	const [generation, setGeneration] = useState(0);
 
 	// Adopt whatever the backend last confirmed. Keyed on the object
 	// identity, which only changes on a successful load or save — so
@@ -115,6 +118,7 @@ export const useEnvDraft = ({
 		baseActive.current = storeActive;
 		renames.current = {};
 		setDraft(withStoreActive(settings));
+		setGeneration((n) => n + 1);
 	}, [settings]);
 	useEffect(() => {
 		if (!loaded) return;
@@ -233,7 +237,11 @@ export const useEnvDraft = ({
 		invalid: draft !== null && validateProfiles(draft.envProfiles ?? []) !== null,
 		save,
 		reprobe,
-		discard: () => setDraft(withStoreActive(settings)),
+		generation,
+		discard: () => {
+			setDraft(withStoreActive(settings));
+			setGeneration((n) => n + 1);
+		},
 		onRename: (from: string, to: string) => {
 			renames.current = recordRename(renames.current, from, to);
 		},

@@ -3,8 +3,8 @@
 
 import { CAPTURE_OPTIONS } from "../spawnEnv/constants.ts";
 import { EnvToggles } from "../spawnEnv/EnvToggles.tsx";
-import { StringList } from "../spawnEnv/lists.tsx";
 import type { CaptureMode, EnvPreview, SpawnSettings } from "../types.ts";
+import { pathDirsToText, pathRows, textToPathDirs } from "./envLists.ts";
 import { SettingsCard, SettingsRow } from "./SettingsRows.tsx";
 
 export const EnvShellCard = ({
@@ -59,21 +59,24 @@ export const EnvShellCard = ({
 			}
 		/>
 		<SettingsRow
-			wide
 			label="Additional PATH directories"
+			htmlFor="set-env-path"
 			help={
 				<>
-					Prepended to your shell's PATH; <code>~</code>, <code>$VAR</code> and <code>%VAR%</code>{" "}
-					expand and missing folders are skipped.
+					Prepended to your shell's PATH, one directory per line; <code>~</code>, <code>$VAR</code>{" "}
+					and <code>%VAR%</code> expand and missing folders are skipped.
 				</>
 			}
 			control={
-				<StringList
-					items={draft.pathPrepend}
+				<textarea
+					id="set-env-path"
+					className="sk-input set-env-path"
+					value={pathDirsToText(draft.pathPrepend)}
+					rows={pathRows(draft.pathPrepend)}
 					placeholder="~/tools/bin"
-					addLabel="Add"
-					addName="Add directory"
-					onChange={(pathPrepend) => setDraft({ ...draft, pathPrepend })}
+					spellCheck={false}
+					wrap="off"
+					onChange={(e) => setDraft({ ...draft, pathPrepend: textToPathDirs(e.target.value) })}
 				/>
 			}
 		/>
