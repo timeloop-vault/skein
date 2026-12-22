@@ -54,7 +54,7 @@ export function confirmDialog(opts: ConfirmDialogOptions): Promise<boolean> {
 	// then unmounts (its listener leaves `listeners`, but any request
 	// already sitting in `pending` would simply never settle). That is
 	// safe only because `ConfirmDialogHost` is mounted unconditionally
-	// in AppOverlays.tsx for the app's lifetime — a real unmount never
+	// by AppShell.tsx for the app's lifetime — a real unmount never
 	// happens. Deliberately not rejecting on the last unsubscribe
 	// either: dev StrictMode unsubscribes and resubscribes a host on
 	// every mount, and that transient gap must not fail a request that

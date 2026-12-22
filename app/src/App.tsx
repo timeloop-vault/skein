@@ -332,10 +332,15 @@ export default function App() {
 		);
 	}
 
-	// A harness-less room renders nothing, except the stub of a host that is
-	// not connected (#989): it has no harnesses by design.
+	// A harness-less room shows only the shell (daemon banner, confirm dialog
+	// host, #1051), except the stub of a host that is not connected (#989): it
+	// has no harnesses by design.
 	if (!room || activeRoomView(room, activeHarness, store.hostPresenceOf) === "blank") {
-		return null;
+		return (
+			<AppShell theme={theme} density={density} chromeFontPt={chromeFontPt}>
+				{null}
+			</AppShell>
+		);
 	}
 
 	return (

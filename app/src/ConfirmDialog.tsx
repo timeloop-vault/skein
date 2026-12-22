@@ -1,8 +1,8 @@
 // The in-app confirm dialog (#242), replacing the three native
 // `confirm()` calls from `@tauri-apps/plugin-dialog` (close room,
 // close a Files harness with unsaved buffers, quit with unsaved
-// buffers). `ConfirmDialogHost` is mounted once, at the end of
-// AppOverlays.tsx's fragment so it paints above every other overlay
+// buffers). `ConfirmDialogHost` is mounted once, as the last child of
+// AppShell.tsx so it paints above every other overlay
 // sharing the same `.sk-modal-bg` z-index (later DOM siblings win the
 // paint order at equal z-index).
 //

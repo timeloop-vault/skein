@@ -4,7 +4,6 @@
 // and the normal layout), so this one component covers both.
 
 import { CommandPalette, type PaletteItem } from "./CommandPalette.tsx";
-import { ConfirmDialogHost } from "./ConfirmDialog.tsx";
 import type { CreationOutcome } from "./creationOutcome.ts";
 import type { DaemonId, RoomKey } from "./daemonKeys.ts";
 import { NewRoomDialog } from "./NewRoomDialog.tsx";
@@ -184,10 +183,6 @@ export const AppOverlays = ({
 					</span>
 				</div>
 			)}
-			{/* #242: mounted last so it paints above every other overlay
-			    above — same z-index (.sk-modal-bg), later DOM sibling wins
-			    the paint order. Renders nothing when its queue is empty. */}
-			<ConfirmDialogHost />
 		</>
 	);
 };
