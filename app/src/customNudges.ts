@@ -108,7 +108,7 @@ export function customNudgeDefs(list: readonly CustomNudge[]): NudgeDef[] {
 		defs.push({
 			id: `${CUSTOM_NUDGE_ID_PREFIX}${n.id}`,
 			label,
-			description: "Your own nudge, from Settings → Nudges.",
+			description: "Your own prompt, from Settings → Prompt library.",
 			defaultBody: n.body,
 			scope: "actions",
 		});
