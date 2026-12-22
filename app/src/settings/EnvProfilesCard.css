@@ -1,0 +1,9 @@
+.sk-envp-unset {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	white-space: nowrap;
+}
+.sk-envp-unset input {
+	accent-color: var(--accent);
+}

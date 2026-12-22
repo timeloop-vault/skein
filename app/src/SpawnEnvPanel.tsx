@@ -61,12 +61,13 @@ export const SpawnEnvPanel = ({
 
 			<EnvShellCard draft={draft} setDraft={setDraft} preview={preview} canProbe={canProbe} />
 			<EnvProfilesCard
+				key={`profiles-${env.generation}`}
 				draft={draft}
 				setDraft={setDraft}
 				onRename={env.onRename}
 				onDelete={env.onDelete}
 			/>
-			<EnvVarsCard draft={draft} setDraft={setDraft} />
+			<EnvVarsCard key={`vars-${env.generation}`} draft={draft} setDraft={setDraft} />
 			<EnvPreviewSection preview={preview} busy={env.busy} onReprobe={() => void env.reprobe()} />
 			{children}
 			<div className="sk-help sk-env-file">{settingsPath}</div>

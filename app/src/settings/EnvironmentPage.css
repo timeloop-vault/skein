@@ -45,10 +45,25 @@
 .sk-env .set-card > .sk-env-banner {
 	margin: 8px 14px 0;
 }
-/* A wide row's list fills the row; the buttons stay at the right. */
-.set-row-wide .set-row-control > .sk-list {
-	flex: 1;
-	min-width: 0;
+/* The extra PATH directories box. */
+.set-env-path {
+	box-sizing: border-box;
+	width: 280px;
+	max-width: 100%;
+	resize: vertical;
+}
+/* Looks like the dialog's text inputs, whose rules only match <input>. */
+.sk-settings-dialog textarea.set-env-path {
+	padding: 4px 10px;
+	border-radius: 6px;
+	border-color: var(--line-strong);
+	font-family: var(--sk-mono);
+	font-size: var(--set-fs-label);
+	line-height: 1.5;
+	color: var(--fg-1);
+}
+.sk-settings-dialog textarea.set-env-path:focus {
+	border-color: var(--accent);
 }
 /* Disabled controls must read as disabled (no global :disabled rule exists). */
 .sk-env .sk-btn:disabled,

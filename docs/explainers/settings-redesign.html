@@ -330,17 +330,20 @@
             <div class="card"><div class="ch">Shell and PATH</div>
               <div class="row"><div class="l"><b>How to capture the environment</b><small>Sources your whole startup chain, like a new terminal window.</small></div><div class="c"><span class="sel">Login + interactive shell <span>&#9662;</span></span></div></div>
               <div class="row"><div class="l"><b>Shell path</b><small>Used by new Shell harnesses; a path that isn't runnable is saved but ignored.</small></div><div class="c"><span class="inp mono">/bin/zsh</span></div></div>
-              <div class="row"><div class="l"><b>Additional PATH directories</b><small>Prepended to your shell's PATH; <code>~</code>, <code>$VAR</code> and <code>%VAR%</code> expand and missing folders are skipped.</small></div><div class="c"><span class="inp mono" style="flex-direction:column;align-items:flex-start;height:auto;padding:3px 10px"><span>~/.local/bin</span><span>~/.cargo/bin</span></span><span class="btn">Add</span></div></div>
+              <div class="row"><div class="l"><b>Additional PATH directories</b><small>Prepended to your shell's PATH, one directory per line; <code>~</code>, <code>$VAR</code> and <code>%VAR%</code> expand and missing folders are skipped.</small></div><div class="c"><span class="inp mono" style="flex-direction:column;align-items:flex-start;height:auto;padding:3px 10px"><span>~/.local/bin</span><span>~/.cargo/bin</span></span></div></div>
               <div class="row"><div class="l"><b>Hide the host terminal from harnesses</b><small>Stops markers like TERM_PROGRAM and TMUX leaking into agent CLIs.</small></div><div class="c"><i class="tog on"></i></div></div>
               <div class="row"><div class="l"><b>Turn off Claude Code's scroll acceleration</b><small>Passes <code>--settings</code> to each Claude harness, inside Skein only.</small></div><div class="c"><i class="tog"></i></div></div>
               <div class="row"><div class="l"><b>Run harnesses at lower CPU priority</b><small>Below-normal priority or nice 10, for harnesses started after the change.</small></div><div class="c"><i class="tog on"></i></div></div></div>
             <div class="card"><div class="ch">Environment profiles</div>
-              <div class="row"><div class="l"><b>work</b></div><div class="c"><span class="btn">Edit</span></div></div>
-              <div class="row"><div class="l"><b>offline</b></div><div class="c"><span class="btn">Edit</span></div></div>
+              <div class="row"><div class="l"><b>Active profile</b><small>Applies to harnesses started after the change; restart a running one to pick it up.</small></div><div class="c"><span class="sel">work <span>&#9662;</span></span></div></div>
+              <div class="row"><div class="l"><b>work</b><small>Active &middot; 3 variables</small></div><div class="c"><span class="btn">Edit</span></div></div>
+              <div class="row"><div class="l"><b>offline</b><small>1 variable</small></div><div class="c"><span class="btn">Edit</span></div></div>
               <div class="row"><span class="btn">Add</span></div></div>
             <div class="card"><div class="ch">Environment variables</div>
               <div class="row"><div class="l"><small>Forced into every harness, for things a GUI launch loses like <code>JAVA_HOME</code> or <code>NVM_DIR</code>.</small></div></div>
-              <table class="t"><tr><th>Name</th><th>Value</th></tr><tr><td class="mono">EDITOR</td><td class="mono">vim</td></tr><tr><td class="mono">RUST_LOG</td><td class="mono">info</td></tr></table>
+              <div class="row"><div class="l"><b class="mono">EDITOR</b><small class="mono">vim</small></div><div class="c"><span class="btn">Done</span></div></div>
+              <div class="row"><div class="l"><small>Name &nbsp;<span class="inp mono">EDITOR</span></small><small>Value &nbsp;<span class="inp mono">vim</span></small><small>On macOS and Linux variable names are case-sensitive. Loopback is always kept in <code>NO_PROXY</code>.</small></div><div class="c"><span class="btn">Remove</span></div></div>
+              <div class="row"><div class="l"><b class="mono">RUST_LOG</b><small class="mono">info</small></div><div class="c"><span class="btn">Edit</span></div></div>
               <div class="row"><span class="btn">Add</span></div></div>
             <div class="card"><div class="ch">Preview</div>
               <div class="row"><div class="l"><b class="mono">PATH = &hellip; (14 entries)</b><small>The environment a new harness will get.</small></div><div class="c"><span class="btn">Re-probe</span></div></div>
@@ -402,6 +405,8 @@
         <li>Each harness kind on the Agents page has a small coloured chip before its name.</li>
         <li>The Environment preview also lists the PATH entries, the programs found and the login shell's variable names.</li>
         <li>The dialog has a drop shadow and is sized relative to the window.</li>
+        <li>The PATH box has no Add button; a new line adds a directory.</li>
+        <li>Environment variables are expanding rows, not a table.</li>
       </ul></li>
   </ol>
   <p>Build order: #1036 the dialog shell first. #1037 rows and type scale after it. Then #1038 (Prompt library, Command line, Hosts), #1039 (Agents, Context), #1040 (Environment, Tools) and #1042 (Status) each after #1037; #1038, #1039 and #1040 can run side by side. #1041 palette items needs only #1036.</p>

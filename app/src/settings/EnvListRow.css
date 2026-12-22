@@ -1,0 +1,46 @@
+/* The Environment page's expanding list entries (#1049). The entry wraps a
+   .set-row, so it carries the row's top border itself. */
+.set-env-item,
+.set-env-item-add {
+	border-top: 1px solid var(--line);
+}
+.set-env-item > .set-row > .set-row-text {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.set-env-item .set-row-label.set-mono {
+	font-size: var(--set-fs-mono);
+}
+.set-env-item-unnamed {
+	color: var(--fg-3);
+}
+.set-env-item-summary {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.set-env-item-actions {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+}
+.set-env-item-fields {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 0 14px 10px;
+}
+.set-env-item-field {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: var(--set-fs-label);
+}
+.set-env-item-field > span {
+	flex: 0 0 4em;
+}
+.set-env-item-field .sk-input {
+	flex: 1;
+	min-width: 0;
+}
