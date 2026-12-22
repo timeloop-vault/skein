@@ -4,11 +4,12 @@
 // only ever held here, tagged with the daemon it came from.
 
 import { invoke } from "@tauri-apps/api/core";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { DaemonId } from "../daemonKeys.ts";
 import type { DefaultAgents } from "../prefs.ts";
 import type { HarnessKind, SpawnSettings, SpawnSettingsPayload } from "../types.ts";
 import {
+	applySaved,
 	defaultAgentsOf,
 	type RemoteSettingsState,
 	type RemoteSettingsView,
@@ -47,7 +48,9 @@ export function useRemoteSettings(daemon: DaemonId | null): RemoteSettings {
 	}, [daemon]);
 
 	// A result is tagged with the daemon it was asked of, so one that lands
-	// after the selection moved is simply never shown.
+	// after the selection moved is never shown, nor may it replace what is.
+	const target = useRef(daemon);
+	target.current = daemon;
 	const save = useCallback(
 		async (next: SpawnSettings): Promise<void> => {
 			if (daemon === null) throw new Error("no host selected");
@@ -55,7 +58,7 @@ export function useRemoteSettings(daemon: DaemonId | null): RemoteSettings {
 				"spawn_settings_save",
 				withDaemon(daemon, { settings: next }),
 			);
-			setState({ daemon, payload, error: null });
+			setState((cur) => applySaved(cur, { daemon, payload, error: null }, target.current));
 		},
 		[daemon],
 	);

@@ -38,6 +38,16 @@ export function remoteSettingsView(
 	return { status: "error", message: state.error ?? "Could not load the host's settings." };
 }
 
+/** A save's reply: applied unless the selection moved on AND the held state is
+ *  already another daemon's, which it would replace and leave on "Loading". */
+export function applySaved(
+	cur: RemoteSettingsState | null,
+	saved: RemoteSettingsState,
+	target: DaemonId | null,
+): RemoteSettingsState | null {
+	return target === saved.daemon || cur?.daemon === saved.daemon ? saved : cur;
+}
+
 /** The default agents a daemon's settings carry (absent = none). */
 export function defaultAgentsOf(payload: SpawnSettingsPayload | null): DefaultAgents {
 	return (payload?.settings.defaultAgents ?? {}) as DefaultAgents;

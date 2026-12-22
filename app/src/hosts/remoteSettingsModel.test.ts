@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DaemonId } from "../daemonKeys.ts";
 import type { SpawnSettings, SpawnSettingsPayload } from "../types.ts";
 import {
+	applySaved,
 	defaultAgentsOf,
 	type RemoteSettingsState,
 	remoteSettingsView,
@@ -47,6 +48,22 @@ describe("remoteSettingsView", () => {
 			status: "error",
 			message: "refused",
 		});
+	});
+});
+
+describe("applySaved", () => {
+	const saved: RemoteSettingsState = { daemon: A, payload: payload(), error: null };
+	const other: RemoteSettingsState = { daemon: B, payload: payload(), error: null };
+	it("applies for the current target, whatever is held", () => {
+		expect(applySaved(null, saved, A)).toBe(saved);
+		expect(applySaved(other, saved, A)).toBe(saved);
+	});
+	it("updates the same daemon's state after the selection moved", () => {
+		expect(applySaved({ ...saved, payload: null }, saved, B)).toBe(saved);
+	});
+	it("never replaces another daemon's state", () => {
+		expect(applySaved(other, saved, B)).toBe(other);
+		expect(applySaved(null, saved, null)).toBeNull();
 	});
 });
 

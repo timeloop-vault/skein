@@ -1,12 +1,12 @@
 // Settings → the context-size threshold (#368). Stored in settings.json
 // (`SpawnSettings.contextThreshold`); null = off.
 
-import { useEffect, useState } from "react";
-import { parseTokenCount, thresholdDisplay, thresholdTextChanged } from "./contextSize.ts";
-import { queueSettingsWrite } from "./envProfileStore.ts";
-import { useSettingsDaemon, useSettingsInvoke } from "./hosts/settingsDaemon.ts";
+import { useEffect, useRef, useState } from "react";
+import { parseTokenCount, thresholdDisplay } from "./contextSize.ts";
+import { createPendingValue } from "./pendingValue.ts";
 import { SettingsRow } from "./settings/SettingsRows.tsx";
-import type { SpawnSettings, SpawnSettingsPayload } from "./types.ts";
+import { useContextWrite } from "./settings/useContextWrite.ts";
+import type { SpawnSettings } from "./types.ts";
 
 const show = thresholdDisplay;
 
@@ -20,45 +20,55 @@ export const ContextThresholdField = ({
 	loaded: boolean;
 	onSpawnSettings: (next: SpawnSettings) => Promise<void>;
 }) => {
-	const call = useSettingsInvoke();
-	const settingsDaemon = useSettingsDaemon();
+	const { write, error } = useContextWrite(onSpawnSettings);
 	const [text, setText] = useState(show(value));
 	const [invalid, setInvalid] = useState(false);
-	const [error, setError] = useState<string | null>(null);
+	const [pending] = useState(() => createPendingValue<number | null>());
+	const textRef = useRef(text);
+	const valueRef = useRef(value ?? null);
+	valueRef.current = value ?? null;
+	/** Typed since the last commit. */
+	const dirtyRef = useRef(false);
 
+	const display = (next: string) => {
+		textRef.current = next;
+		setText(next);
+	};
+
+	// Follow the saved value, but never over newer typing or a newer request.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: runs when the saved value changes
 	useEffect(() => {
-		setText(show(value));
+		if (dirtyRef.current) return;
+		display(show(pending.latest(value ?? null)));
 		setInvalid(false);
 	}, [value]);
 
-	const commit = async () => {
-		if (!thresholdTextChanged(text, value)) {
+	const commit = () => {
+		if (!dirtyRef.current && textRef.current === show(valueRef.current)) {
 			setInvalid(false);
 			return;
 		}
-		const parsed = parseTokenCount(text);
+		const parsed = parseTokenCount(textRef.current);
 		if (parsed === "invalid") {
 			setInvalid(true);
 			return;
 		}
 		setInvalid(false);
-		if (parsed === (value ?? null)) {
-			setText(show(value));
+		dirtyRef.current = false;
+		if (parsed === pending.latest(valueRef.current)) {
+			display(show(parsed));
 			return;
 		}
-		setError(null);
-		try {
-			// Re-read inside the shared write chain, so a Shell & environment
-			// save (or a profile switch) that landed first is not overwritten
-			// by whatever settings object this component last rendered with.
-			await queueSettingsWrite(async () => {
-				const current = await call<SpawnSettingsPayload>("spawn_settings_load");
-				await onSpawnSettings({ ...current.settings, contextThreshold: parsed });
-			}, settingsDaemon?.daemon ?? null);
-		} catch (err) {
-			setError(err instanceof Error ? err.message : String(err));
-		}
+		void pending.track(parsed, () => write(() => ({ contextThreshold: parsed })));
 	};
+
+	// Escape closes Settings without a blur; flush a typed value on unmount.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: mount-once flush reading refs
+	useEffect(() => {
+		return () => {
+			if (dirtyRef.current) commit();
+		};
+	}, []);
 
 	return (
 		<SettingsRow
@@ -72,7 +82,11 @@ export const ContextThresholdField = ({
 							Enter a count above 0, like 150000, 150k or 1.2M (empty turns it off).
 						</span>
 					)}
-					{error && <span className="sk-default-agent-note err">{error}</span>}
+					{error && (
+						<span className="sk-default-agent-note err" role="alert">
+							{error}
+						</span>
+					)}
 				</>
 			}
 			control={
@@ -83,12 +97,13 @@ export const ContextThresholdField = ({
 					disabled={!loaded}
 					value={text}
 					onChange={(e) => {
-						setText(e.target.value);
+						dirtyRef.current = true;
+						display(e.target.value);
 						setInvalid(false);
 					}}
-					onBlur={() => void commit()}
+					onBlur={commit}
 					onKeyDown={(e) => {
-						if (e.key === "Enter") void commit();
+						if (e.key === "Enter") commit();
 					}}
 				/>
 			}

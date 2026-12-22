@@ -51,18 +51,27 @@ export function resolveContextLimit(
 	return fallback;
 }
 
-/** Why a row cannot be saved, or null. `limit` is what the limit text parsed
- *  to: a count, null (empty) or "invalid". */
+/** Why the pattern cannot be saved, or null. */
+export function patternError(pattern: string): string | null {
+	return pattern.trim() === "" ? "Enter an agent pattern." : null;
+}
+
+/** Why the limit cannot be saved, or null. `limit` is what the limit text
+ *  parsed to: a count, null (empty) or "invalid". */
+export function limitError(limit: number | null | "invalid"): string | null {
+	if (limit === null) return "Enter a limit.";
+	if (limit === "invalid" || !Number.isSafeInteger(limit) || limit <= 0) {
+		return "Limit must be a whole count above 0, like 150000 or 150k.";
+	}
+	return null;
+}
+
+/** Why a row cannot be saved, or null: the pattern's problem first. */
 export function ruleError(rule: {
 	pattern: string;
 	limit: number | null | "invalid";
 }): string | null {
-	if (rule.pattern.trim() === "") return "Enter an agent pattern.";
-	if (rule.limit === null) return "Enter a limit.";
-	if (rule.limit === "invalid" || !Number.isSafeInteger(rule.limit) || rule.limit <= 0) {
-		return "Limit must be a whole count above 0, like 150000 or 150k.";
-	}
-	return null;
+	return patternError(rule.pattern) ?? limitError(rule.limit);
 }
 
 /** The rule as saved: trimmed pattern, `body` omitted when blank. */

@@ -294,11 +294,20 @@
             <div class="card"><div class="ch">Context limit</div>
               <div class="row"><div class="l"><b>Default threshold</b><small>Tokens, used when no per-agent limit matches.</small></div><div class="c"><span class="inp mono">200000</span></div></div>
               <div class="row"><div class="l"><b>Limit per agent</b><small>First matching pattern wins; <code>*</code> and <code>?</code> are wildcards, and case matters.</small></div></div>
-              <table class="t"><tr><th>Agent</th><th class="r">Limit</th></tr><tr><td>claude-*</td><td class="r mono">200000</td></tr><tr><td>opencode-*</td><td class="r mono">128000</td></tr></table>
+              <table class="t">
+                <tr><th>Agent</th><th class="r">Limit</th><th></th></tr>
+                <tr><td>claude-*</td><td class="r mono">200k</td><td class="r" style="width:1%"><span class="btn">Done</span></td></tr>
+                <tr><td colspan="3">
+                  <div class="c" style="align-items:flex-end;flex-wrap:wrap">
+                    <div class="l"><small class="hp">Agent pattern</small><span class="inp mono">claude-*</span></div>
+                    <div class="l"><small class="hp">Limit in tokens</small><span class="inp mono">200k</span></div></div>
+                  <div class="l" style="margin:8px 0"><small class="hp">Nudge text</small><span class="inp" style="display:flex;height:48px">Empty = the default text</span><small class="hp">Placeholders: <code>{tokens}</code> <code>{limit}</code> <code>{agent}</code></small></div>
+                  <div class="c"><span class="btn">Move up</span><span class="btn">Move down</span><span class="btn">Remove</span></div></td></tr>
+                <tr><td>opencode-*</td><td class="r mono">128k</td><td class="r" style="width:1%"><span class="btn">Edit</span></td></tr></table>
               <div class="row"><span class="btn">Add</span></div></div>
             <div class="card"><div class="ch">Context limit nudge</div>
               <div class="row"><div class="l"><b>Nudge harnesses</b><small>Tell a harness when it passes its limit.</small></div><div class="c"><i class="tog on"></i></div></div>
-              <div class="row"><div class="l"><b>Message</b><small>{tokens} and {limit} are replaced with the numbers.</small></div><div class="c"><span class="btn">Reset to default</span></div></div></div>
+              <div class="row"><div class="l"><b>Message</b><small>{tokens} and {limit} are replaced with the numbers.</small></div><div class="c"><span class="btn">Reset to default</span><span class="btn">Edit</span></div></div></div>
           </section>
 
           <section class="pg" id="g-to">
@@ -393,7 +402,8 @@
     <li><b>One host selector,</b> at the head of the daemon group ("Settings for"). Every page in that group follows it and shows the chosen host as a chip beside its title. With no host enabled the selector is hidden. A host that is not connected is listed but cannot be chosen.</li>
     <li><b>One type scale:</b> page title, section heading, row label, help text, small mono label. Nothing else.</li>
     <li><b>One row pattern:</b> label and help text on the left, the control on the right, cards with a hairline between rows.</li>
-    <li><b>Saving.</b> Every control saves when changed. The one exception is the spawn environment on the Environment page (extra PATH directories, capture mode, shell path, environment profiles, strip-host-variables, the variables table): one draft with one Save / Discard bar at the bottom of that page, so the preview shows the combined result before it applies. The Environment entry shows a dot while the draft has unsaved changes. Escape warns first while it does.</li>
+    <li><b>Saving.</b> Every control saves when changed. The one exception is the spawn environment on the Environment page (extra PATH directories, capture mode, shell path, environment profiles, strip-host-variables, the variables table): one draft with one Save / Discard bar at the bottom of that page, so the preview shows the combined result before it applies. The Environment entry shows a dot while the draft has unsaved changes. Escape warns first while it does. A typed field saves when you leave it or press Enter.</li>
+    <li><b>Context limits (#1063).</b> The per-agent table shows Agent and Limit. Edit opens one row in place (pattern, limit, nudge text, Move up, Move down, Remove) and reads Done; Add opens a new one. An invalid row stores nothing and says why, the last saved limit stays in effect, and Done or closing Settings drops the invalid text. The nudge's Message is edited behind the Edit button beside "Reset to default".</li>
     <li><b>Closing.</b> The X button and Escape close the dialog. A click outside it does not.</li>
     <li><b>Command palette.</b> Each page is a palette item ("Settings: Appearance", ...) that opens the dialog on that page. No new keyboard shortcut.</li>
     <li><b>Names.</b> Today's local "Nudges" becomes "Prompt library"; the per-daemon "Automatic nudges" becomes "Context limit nudge" on the Context page. "Stop the daemon when I quit" moves to the Hosts page under "This computer's daemon".</li>

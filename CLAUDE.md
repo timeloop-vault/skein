@@ -844,6 +844,11 @@ will tell you:
     │   │   │                        #   a collapsed row per prompt that opens in place (PromptList,
     │   │   │                        #   PromptRow, *Fields.tsx, useDraft = save on blur and unmount,
     │   │   │                        #   promptList.ts = the pure row model)
+    │   │   │                        #   Since #1063 the Context page saves as edited: ContextLimitDetail.tsx =
+    │   │   │                        #   the expanded row of the per-agent limits table, contextLimitsDraft.ts =
+    │   │   │                        #   the pure draft rules (last valid rule per row), useContextLimitsDraft.ts
+    │   │   │                        #   = the draft and when it writes, useContextWrite.ts = the read, patch,
+    │   │   │                        #   save write; ../pendingValue.ts = what a field last asked to have saved
     │   │   ├── ReopenRoomModal.tsx  # Archived-rooms browser (close = archive, never delete)
     │   │   ├── FilesBody.tsx        # Files pillar B (#185): CodeMirror 6 buffers, save +
     │   │   │   FileTree.tsx         #   write; editor.ts = CM setup; FileTree = dir listing;

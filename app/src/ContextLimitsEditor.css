@@ -1,34 +1,116 @@
-.sk-cl-control {
-	display: flex;
-	flex-direction: column;
-	min-width: 0;
+/* The per-agent context limits table (#1063): the mockup's table. */
+.sk-cl-table {
 	width: 100%;
+	border-collapse: collapse;
+	font-size: var(--set-fs-label);
+	color: var(--fg-0);
+}
+.sk-cl-table th,
+.sk-cl-table td {
+	padding: 6px 14px;
+	border-top: 1px solid var(--line);
+	text-align: left;
+}
+.sk-cl-table th {
+	font-family: var(--sk-mono);
+	font-size: var(--set-fs-mono);
+	font-weight: 400;
+	text-transform: uppercase;
+	letter-spacing: 0.08em;
+	color: var(--fg-2);
+}
+/* Limit and button shrink to their content; the pattern takes the rest. */
+.sk-cl-table th:not(:first-child),
+.sk-cl-table td:not(:first-child) {
+	width: 1%;
+	white-space: nowrap;
+}
+.sk-cl-table .sk-cl-num {
+	text-align: right;
+}
+.sk-cl-name {
+	overflow-wrap: anywhere;
+}
+.sk-cl-value {
+	font-family: var(--sk-mono);
+}
+.sk-cl-muted {
+	color: var(--fg-3);
+}
+.sk-cl-mark {
+	margin-left: 8px;
+	font-size: var(--set-fs-help);
+	color: var(--fg-2);
+}
+.sk-cl-hidden {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
 }
 
-.sk-cl-item {
+.sk-cl-detail {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 4px 0;
+}
+.sk-cl-fields {
+	display: grid;
+	grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+	align-items: start;
+	gap: 8px;
+}
+.sk-cl-field {
 	display: flex;
 	flex-direction: column;
 	gap: 4px;
-	margin-bottom: 8px;
-}
-
-.sk-cl-pattern {
 	min-width: 0;
-	flex: 2;
 }
-
-.sk-cl-limit {
-	flex: 1;
-	min-width: 80px;
+.sk-cl-field label,
+.sk-cl-help {
+	font-size: var(--set-fs-help);
+	color: var(--fg-2);
 }
-
+.sk-cl-field input.set-text-input {
+	min-width: 0;
+}
+.sk-settings-dialog .sk-cl-field input.set-text-input[aria-invalid="true"] {
+	border-color: var(--err);
+}
+.sk-cl-help code {
+	font-family: var(--sk-mono);
+	font-size: var(--set-fs-mono);
+}
 .sk-cl-body {
 	resize: vertical;
 	font-family: inherit;
 }
-
-.sk-cl-actions {
+.sk-cl-detail .sk-default-agent-note {
+	font-size: var(--set-fs-help);
+}
+.sk-cl-detail-actions {
 	display: flex;
+	flex-wrap: wrap;
 	gap: 8px;
-	margin-top: 8px;
+}
+
+.sk-cl-error {
+	padding: 6px 14px;
+	font-size: var(--set-fs-help);
+}
+.sk-cl-add-row {
+	justify-content: flex-start;
+	border-top: 1px solid var(--line);
+}
+.sk-cl-table .sk-btn:disabled,
+.sk-cl-add-row .sk-btn:disabled {
+	opacity: 0.35;
+	cursor: default;
+}
+/* Edit and Done are equally wide, so opening a row moves no column. */
+.sk-cl-table td:last-child:not([colspan]) .sk-btn {
+	min-width: 56px;
 }
