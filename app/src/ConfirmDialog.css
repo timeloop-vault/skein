@@ -1,4 +1,7 @@
-/* Confirm messages may carry "\n"-separated lines (a harness list). */
+/* Confirm messages may carry "\n"-separated lines (a harness list).
+   The message is the question being asked, so it is brighter than the
+   .sk-help text it otherwise looks like (#1069). */
 .sk-confirm-modal .sk-confirm-message {
 	white-space: pre-line;
+	color: var(--fg-1);
 }
