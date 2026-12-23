@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 use skein_proto::harness_update::ConfigOption;
 
 use crate::acp::{
-    AcpError, Connection, ExistingSession, NewSession, PermissionOutcome, initialize, new_session,
-    resume_session, set_mode,
+    AcpError, Connection, ExistingSession, NewSession, PermissionOutcome, initialize, load_session,
+    new_session, set_mode,
 };
 use crate::spawn_settings::ChildPriority;
 
@@ -35,7 +35,7 @@ const STOP_WAIT: Duration = Duration::from_secs(2);
 /// The same, when cleaning up after a failed start.
 const ABORT_WAIT: Duration = Duration::from_millis(500);
 
-/// The MCP servers handed to `session/new` and `session/resume`: none.
+/// The MCP servers handed to `session/new` and `session/load`: none.
 /// Skein's own MCP server reaches Claude Code through the plugin's
 /// `.mcp.json`, exactly as in PTY mode (the plugin dir goes in the session
 /// options, see [`claude_options`]). This is the one place to change if the
@@ -151,7 +151,7 @@ fn claude_options(plugin_dir: Option<&Path>, agent: Option<&str>) -> Option<Valu
 }
 
 /// The agent the adapter reports as active, from a `session/new` or
-/// `session/resume` reply's `configOptions` entry for `agent`. `None` when the
+/// `session/load` reply's `configOptions` entry for `agent`. `None` when the
 /// entry or its value is missing. Reads `id`/`configId` and
 /// `currentValue`/`current_value`, nothing more.
 fn reported_agent(raw: &Value) -> Option<&str> {
@@ -292,7 +292,7 @@ impl StructuredSession {
     {
         let writer = CloseableWriter::new(writer);
         let conn = Connection::start(reader, writer.clone(), Box::new(Handler(Arc::clone(core))));
-        match handshake(&conn, open) {
+        match handshake(&conn, core, open) {
             Ok((session_id, config_options)) => {
                 let pid = process.as_ref().map(AdapterProcess::pid);
                 let session = Self {
@@ -421,10 +421,11 @@ impl StructuredSession {
     }
 }
 
-/// initialize, then `session/new` or `session/resume`, then the forced mode.
+/// initialize, then `session/new` or `session/load`, then the forced mode.
 /// Returns the session id and the config options the start reply listed.
 fn handshake(
     conn: &Connection,
+    core: &Arc<Core>,
     open: &Open<'_>,
 ) -> Result<(String, Vec<ConfigOption>), SessionError> {
     let step = |name: &'static str| move |e| SessionError::Acp(name, e);
@@ -435,16 +436,20 @@ fn handshake(
     let cwd = open.cwd.to_string_lossy();
     let options = claude_options(open.plugin_dir, open.agent);
     let started = match open.resume {
-        Some(id) => resume_session(
-            conn,
-            ExistingSession {
-                session_id: id,
-                cwd: &cwd,
-                mcp_servers: mcp_servers(),
-                claude_options: options,
-            },
-        )
-        .map_err(step("resume the conversation"))?,
+        Some(id) => {
+            let history = Arc::clone(core);
+            load_session(
+                conn,
+                ExistingSession {
+                    session_id: id,
+                    cwd: &cwd,
+                    mcp_servers: mcp_servers(),
+                    claude_options: options,
+                },
+                move || history.history_replayed(),
+            )
+            .map_err(step("resume the conversation"))?
+        }
         None => new_session(
             conn,
             NewSession {
@@ -485,7 +490,7 @@ fn handshake(
         initialize_ms,
         open_ms,
         open_kind = if open.resume.is_some() {
-            "session/resume"
+            "session/load"
         } else {
             "session/new"
         },

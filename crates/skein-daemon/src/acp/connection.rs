@@ -79,8 +79,13 @@ pub trait AcpHandler: Send {
     fn closed(&mut self, reason: CloseReason);
 }
 
+/// Runs on the reader thread when a request's successful reply arrives, before
+/// the waiting caller gets it: every notification routed before it has been
+/// handled, none that came after the reply has.
+type OnReply = Box<dyn FnOnce() + Send>;
+
 enum Pending {
-    Blocking(Sender<Result<Value, AcpError>>),
+    Blocking(Sender<Result<Value, AcpError>>, Option<OnReply>),
     Prompt,
 }
 
@@ -178,8 +183,31 @@ impl Connection {
         params: Value,
         timeout: Duration,
     ) -> Result<Value, AcpError> {
+        self.blocking(method, params, timeout, None)
+    }
+
+    /// [`request`](Self::request), with `on_reply` run on the reader thread at
+    /// the point the successful reply arrives, so it sits in arrival order
+    /// between the notifications. It must not block. Not run on an error.
+    pub(super) fn request_marking_reply(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        on_reply: impl FnOnce() + Send + 'static,
+    ) -> Result<Value, AcpError> {
+        self.blocking(method, params, timeout, Some(Box::new(on_reply)))
+    }
+
+    fn blocking(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        on_reply: Option<OnReply>,
+    ) -> Result<Value, AcpError> {
         let (tx, rx) = mpsc::channel();
-        let id = self.shared.register(Pending::Blocking(tx))?;
+        let id = self.shared.register(Pending::Blocking(tx, on_reply))?;
         if let Err(e) = self.shared.write(&request_msg(id, method, params)) {
             self.shared.unregister(id);
             return Err(e);
@@ -264,7 +292,7 @@ fn run_reader<R: Read>(
         st.permissions.clear();
         for (id, pending) in st.pending.drain() {
             match pending {
-                Pending::Blocking(tx) => {
+                Pending::Blocking(tx, _) => {
                     let _ = tx.send(Err(AcpError::Closed));
                 }
                 Pending::Prompt => unfinished.push(id),
@@ -341,7 +369,12 @@ fn route_response(
         .and_then(|id| lock(&shared.state).pending.remove(&id));
     let result = outcome.map_err(|(code, message)| AcpError::Rpc { code, message });
     match (pending, id.as_u64()) {
-        (Some(Pending::Blocking(tx)), _) => {
+        (Some(Pending::Blocking(tx, on_reply)), _) => {
+            if result.is_ok()
+                && let Some(on_reply) = on_reply
+            {
+                on_reply();
+            }
             let _ = tx.send(result);
         }
         (Some(Pending::Prompt), Some(id)) => {

@@ -2003,8 +2003,10 @@ will tell you:
   update stream (#938/#939): `structured` `attach` opens it, the first item
   is `attached`, then the daemon's per-harness log of the current session
   (4 MiB cap, `seq` strictly increasing), then `live`; a client resets on
-  `attached` and `started`. The log holds nothing from before the session
-  started in this skeind (resume replays nothing); the view is
+  `attached` and `started`. A resume is `session/load`: the adapter replays the
+  conversation, logged between the `unknown` tags `skein_history_begin` /
+  `_end` (#946, no wire change; history starts no turn in the view), and a
+  failed start appends `skein_start_failed` (#964); the view is
   app/src/structured/ (see docs/structured-mode.md). A view's Claude-events
   detach keeps the adapters of a running structured session, and the send
   gate treats a structured record as running its tool whatever `launch`

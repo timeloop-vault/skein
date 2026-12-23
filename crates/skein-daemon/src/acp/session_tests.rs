@@ -120,7 +120,7 @@ fn resume_load_and_set_mode_send_their_methods() {
             claude_options: Some(json!({"a": 1})),
         };
         let r = resume_session(&conn, mk())?;
-        let l = load_session(&conn, mk())?;
+        let l = load_session(&conn, mk(), || {})?;
         set_mode(&conn, "sess-1", "acceptEdits")?;
         Ok::<_, AcpError>((r, l))
     });

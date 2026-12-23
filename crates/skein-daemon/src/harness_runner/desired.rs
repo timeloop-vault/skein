@@ -317,9 +317,18 @@ impl HarnessRunner {
 
     /// One start pass of the worker (`start_wanted`), unless the worker is not
     /// yet armed: nothing starts before a successful rooms load has called
-    /// `request_reconcile`.
+    /// `request_reconcile`. The first skipped pass is logged, later ones are
+    /// not.
     fn start_pass(&self) {
         if !self.starts_armed.load(std::sync::atomic::Ordering::SeqCst) {
+            if !self
+                .unarmed_skip_logged
+                .swap(true, std::sync::atomic::Ordering::SeqCst)
+            {
+                tracing::info!(
+                    "harness runner: start pass skipped, no rooms load has armed the worker yet"
+                );
+            }
             return;
         }
         self.start_wanted();

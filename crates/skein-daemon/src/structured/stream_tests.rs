@@ -9,7 +9,7 @@ use parking_lot::Mutex;
 use skein_proto::harness_update::{ContentBlock, HarnessUpdate, MessageChunk};
 use skein_proto::structured::StructuredStreamItem;
 
-use super::stream::StructuredStream;
+use super::stream::{HISTORY_BEGIN_TAG, HISTORY_END_TAG, START_FAILED_TAG, StructuredStream};
 use crate::stream_sink::StreamSink;
 
 const H: &str = "h1";
@@ -79,6 +79,24 @@ fn label(item: &StructuredStreamItem) -> String {
             ContentBlock::Text { text } => format!("u {text}"),
             _ => "u ?".to_owned(),
         },
+        StructuredStreamItem::Update {
+            update: HarnessUpdate::Unknown { tag, raw },
+            ..
+        } if tag == HISTORY_BEGIN_TAG => format!("begin {}", raw["truncated"]),
+        StructuredStreamItem::Update {
+            update: HarnessUpdate::Unknown { tag, .. },
+            ..
+        } if tag == HISTORY_END_TAG => "end".to_owned(),
+        StructuredStreamItem::Update {
+            update: HarnessUpdate::Unknown { tag, raw },
+            ..
+        } if tag == START_FAILED_TAG => {
+            format!("failed {}", raw["message"].as_str().unwrap_or("?"))
+        }
+        StructuredStreamItem::Update {
+            update: HarnessUpdate::ConfigOptionUpdate { .. },
+            ..
+        } => "config".to_owned(),
         StructuredStreamItem::Update { .. } => "u ?".to_owned(),
         StructuredStreamItem::Ended { reason, .. } => format!("ended {reason}"),
         StructuredStreamItem::Live => "live".to_owned(),
@@ -141,10 +159,6 @@ fn the_config_snapshot_comes_after_started_and_before_the_held_updates() {
         .items()
         .iter()
         .filter_map(|i| match i {
-            StructuredStreamItem::Update {
-                update: HarnessUpdate::ConfigOptionUpdate { .. },
-                ..
-            } => Some("config".to_owned()),
             StructuredStreamItem::Attached { .. } | StructuredStreamItem::Live => None,
             other => Some(label(other)),
         })
@@ -314,6 +328,90 @@ fn a_failed_start_leaves_the_previous_log_for_everyone() {
 }
 
 #[test]
+fn a_start_failure_with_an_empty_log_reaches_attached_and_later_subscribers() {
+    let s = stream();
+    let (early, _) = attach(&s);
+    s.start_failed(H, "no adapter");
+    assert_eq!(
+        early.labels(),
+        ["attached - false false", "live", "failed no adapter"]
+    );
+    let (late, _) = attach(&s);
+    assert_eq!(
+        late.labels(),
+        ["attached - false false", "failed no adapter", "live"]
+    );
+    assert_eq!(late.seqs(), [1]);
+
+    // With no entry at all, one is made.
+    let fresh = stream();
+    fresh.start_failed(H, "no adapter");
+    assert_eq!(fresh.ids(), [H]);
+}
+
+#[test]
+fn a_start_failure_after_an_ended_session_keeps_the_log_and_appends() {
+    let s = stream();
+    start(&s, "s1");
+    s.publish(H, text("one"));
+    s.session_ended(H, "exited");
+    s.start_failed(H, "boom");
+
+    let (late, _) = attach(&s);
+    assert_eq!(
+        late.labels(),
+        [
+            "attached s1 false false",
+            "started s1",
+            "u one",
+            "ended exited",
+            "failed boom",
+            "live"
+        ]
+    );
+    assert_eq!(late.seqs(), [1, 2, 3, 4]);
+}
+
+#[test]
+fn a_failure_while_starting_discards_what_was_held_and_publishes_one_item() {
+    let s = stream();
+    let (a, _) = attach(&s);
+    s.session_starting(H);
+    s.publish(H, text("lost"));
+    s.history_replayed(H);
+    s.publish(H, text("also lost"));
+    s.start_failed(H, "boom");
+    assert_eq!(a.labels()[2..], ["failed boom"]);
+
+    // No longer starting: an update is logged, not held.
+    s.publish(H, text("after"));
+    assert_eq!(a.labels()[2..], ["failed boom", "u after"]);
+}
+
+#[test]
+fn the_start_failure_has_this_wire_form() {
+    let s = stream();
+    let (a, _) = attach(&s);
+    s.start_failed(H, "no adapter");
+    assert_eq!(
+        serde_json::to_string(&a.items()[2]).unwrap(),
+        r#"{"kind":"update","seq":1,"update":{"sessionUpdate":"unknown","tag":"skein_start_failed","raw":{"message":"no adapter"}}}"#
+    );
+}
+
+#[test]
+fn a_later_start_clears_the_failure() {
+    let s = stream();
+    s.start_failed(H, "boom");
+    start(&s, "s1");
+    let (late, _) = attach(&s);
+    assert_eq!(
+        late.labels(),
+        ["attached s1 true false", "started s1", "live"]
+    );
+}
+
+#[test]
 fn a_small_cap_drops_the_oldest_items_and_flags_the_replay_but_keeps_the_newest() {
     let s = Arc::new(StructuredStream::with_cap_bytes(400));
     start(&s, "s1");
@@ -326,11 +424,13 @@ fn a_small_cap_drops_the_oldest_items_and_flags_the_replay_but_keeps_the_newest(
     assert_eq!(labels.last().unwrap(), "live");
     assert_eq!(labels[labels.len() - 2], "u item-19", "newest kept");
     assert!(labels.len() < 22, "oldest dropped: {labels:?}");
-    assert!(!labels.contains(&"started s1".to_owned()));
-    // What is left is contiguous and ends at the newest seq (started = 1).
+    assert_eq!(labels[1], "started s1", "the head is pinned");
+    // After `started` (seq 1), what is left is contiguous and ends at the
+    // newest seq.
     let seqs = late.seqs();
+    assert_eq!(seqs[0], 1);
     assert_eq!(*seqs.last().unwrap(), 21);
-    assert!(seqs.windows(2).all(|w| w[1] == w[0] + 1));
+    assert!(seqs[1..].windows(2).all(|w| w[1] == w[0] + 1));
 }
 
 #[test]
@@ -340,7 +440,172 @@ fn the_newest_item_stays_whatever_the_cap() {
     s.publish(H, text("a"));
     s.publish(H, text("b"));
     let (late, _) = attach(&s);
-    assert_eq!(late.labels(), ["attached s1 true true", "u b", "live"]);
+    assert_eq!(
+        late.labels(),
+        ["attached s1 true true", "started s1", "u b", "live"]
+    );
+}
+
+/// A resumed start: `history` updates, the load reply, then `live` ones.
+fn resume(s: &StructuredStream, history: &[&str], live: &[&str]) {
+    s.session_starting(H);
+    for t in history {
+        s.publish(H, text(t));
+    }
+    s.history_replayed(H);
+    for t in live {
+        s.publish(H, text(t));
+    }
+    s.session_started_with(H, "s1", vec![option("model")]);
+}
+
+#[test]
+fn replayed_history_is_logged_between_its_markers_before_the_live_updates() {
+    let s = stream();
+    let (a, _) = attach(&s);
+    resume(&s, &["asked", "answered"], &["banner"]);
+    let logged = [
+        "started s1",
+        "config",
+        "begin false",
+        "u asked",
+        "u answered",
+        "end",
+        "u banner",
+    ];
+    assert_eq!(a.labels()[2..], logged);
+    assert_eq!(a.seqs(), [1, 2, 3, 4, 5, 6, 7]);
+    let (late, _) = attach(&s);
+    assert_eq!(late.labels()[1..8], logged);
+}
+
+#[test]
+fn the_history_markers_have_this_wire_form() {
+    let s = stream();
+    let (a, _) = attach(&s);
+    resume(&s, &["asked"], &[]);
+    let items = a.items();
+    let wire = |i: usize| serde_json::to_string(&items[i]).unwrap();
+    assert_eq!(
+        wire(4),
+        r#"{"kind":"update","seq":3,"update":{"sessionUpdate":"unknown","tag":"skein_history_begin","raw":{"truncated":false}}}"#
+    );
+    assert_eq!(
+        wire(6),
+        r#"{"kind":"update","seq":5,"update":{"sessionUpdate":"unknown","tag":"skein_history_end","raw":{}}}"#
+    );
+}
+
+#[test]
+fn a_start_without_history_logs_no_markers() {
+    let s = stream();
+    let (a, _) = attach(&s);
+    resume(&s, &[], &["banner"]);
+    assert_eq!(a.labels()[2..], ["started s1", "config", "u banner"]);
+}
+
+#[test]
+fn history_held_over_the_cap_keeps_the_head_and_says_it_is_truncated() {
+    let s = Arc::new(StructuredStream::with_cap_bytes(600));
+    let names: Vec<String> = (0..20).map(|n| format!("item-{n:02}")).collect();
+    let history: Vec<&str> = names.iter().map(String::as_str).collect();
+    let (a, _) = attach(&s);
+    resume(&s, &history, &[]);
+    assert_eq!(a.labels()[2..5], ["started s1", "config", "begin true"]);
+    let (late, _) = attach(&s);
+    let labels = late.labels();
+    assert_eq!(
+        labels[..4],
+        [
+            "attached s1 true true",
+            "started s1",
+            "config",
+            "begin true"
+        ]
+    );
+    assert_eq!(labels[labels.len() - 2..], ["end", "live"]);
+    assert!(!labels.contains(&"u item-00".to_owned()), "{labels:?}");
+}
+
+/// Publish live items until a fresh attach no longer replays `gone`; that
+/// attach's labels.
+fn publish_until_gone(s: &Arc<StructuredStream>, gone: &str) -> Vec<String> {
+    for n in 0..30 {
+        s.publish(H, text(&format!("item-{n:02}")));
+        let (late, _) = attach(s);
+        let labels = late.labels();
+        if !labels.iter().any(|l| l == gone) {
+            return labels;
+        }
+    }
+    panic!("{gone} was never evicted");
+}
+
+#[test]
+fn later_updates_evict_the_history_before_its_markers() {
+    let s = Arc::new(StructuredStream::with_cap_bytes(1200));
+    resume(&s, &["h0", "h1", "h2"], &[]);
+    let labels = publish_until_gone(&s, "u h0");
+    assert_eq!(
+        labels[..4],
+        [
+            "attached s1 true true",
+            "started s1",
+            "config",
+            "begin false"
+        ]
+    );
+    assert!(labels.contains(&"end".to_owned()), "{labels:?}");
+}
+
+#[test]
+fn evicting_the_end_marker_removes_the_begin_marker_too() {
+    let s = Arc::new(StructuredStream::with_cap_bytes(1200));
+    resume(&s, &["h0", "h1", "h2"], &[]);
+    let labels = publish_until_gone(&s, "end");
+    assert_eq!(
+        labels[..3],
+        ["attached s1 true true", "started s1", "config"]
+    );
+    assert!(
+        labels[3..labels.len() - 1]
+            .iter()
+            .all(|l| l.starts_with("u item-")),
+        "no marker and no history, only live items: {labels:?}"
+    );
+    assert_eq!(labels.last().unwrap(), "live");
+}
+
+#[test]
+fn eviction_without_history_keeps_the_head() {
+    let s = Arc::new(StructuredStream::with_cap_bytes(900));
+    resume(&s, &[], &[]);
+    for n in 0..30 {
+        s.publish(H, text(&format!("item-{n:02}")));
+    }
+    let (late, _) = attach(&s);
+    let labels = late.labels();
+    assert_eq!(
+        labels[..3],
+        ["attached s1 true true", "started s1", "config"]
+    );
+    assert!(labels[3].starts_with("u item-"), "{labels:?}");
+    assert_eq!(labels[labels.len() - 2], "u item-29");
+}
+
+#[test]
+fn a_failed_load_discards_its_history() {
+    let s = stream();
+    let (a, _) = attach(&s);
+    s.session_starting(H);
+    s.publish(H, text("lost"));
+    s.history_replayed(H);
+    s.start_failed(H, "boom");
+    start(&s, "s1");
+    // One failure item, and nothing of the history in the next start's log.
+    assert_eq!(a.labels()[2..], ["failed boom", "started s1"]);
+    let (late, _) = attach(&s);
+    assert_eq!(late.labels()[1..], ["started s1", "live"]);
 }
 
 #[test]

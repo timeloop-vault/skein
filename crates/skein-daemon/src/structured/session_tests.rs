@@ -17,6 +17,7 @@ enum Ev {
     Cancelled(Value),
     Prompt(u64, Result<String, AcpError>),
     Update(String),
+    HistoryReplayed,
     Ended(SessionEnd),
 }
 
@@ -34,6 +35,9 @@ impl SessionEvents for Rec {
     }
     fn update(&self, tag: &str, _update: &Value) {
         self.send(Ev::Update(tag.into()));
+    }
+    fn history_replayed(&self) {
+        self.send(Ev::HistoryReplayed);
     }
     fn ended(&self, end: SessionEnd) {
         self.send(Ev::Ended(end));
@@ -140,11 +144,11 @@ fn no_plugin_dir_means_no_meta() {
 }
 
 #[test]
-fn resume_uses_session_resume_then_forces_the_mode() {
+fn resume_uses_session_load_then_forces_the_mode() {
     let (mut agent, handle, _rx) = begin(Some("old-id"), Some("/plugins/skein"));
     expect_initialize(&mut agent);
     let req = agent.read();
-    assert_eq!(req["method"], "session/resume");
+    assert_eq!(req["method"], "session/load");
     assert_eq!(
         req["params"],
         json!({
@@ -161,6 +165,58 @@ fn resume_uses_session_resume_then_forces_the_mode() {
     expect_set_mode(&mut agent, "old-id");
     let session = handle.join().unwrap().expect("started");
     assert_eq!(session.session_id(), "old-id");
+}
+
+fn send_update(agent: &mut Agent, tag: &str) {
+    agent.send(&json!({"jsonrpc": "2.0", "method": "session/update",
+        "params": {"sessionId": "old-id", "update": {"sessionUpdate": tag}}}));
+}
+
+/// The events up to now, as short names.
+fn drain(rx: &Receiver<Ev>) -> Vec<String> {
+    std::iter::from_fn(|| rx.recv_timeout(Duration::from_millis(300)).ok())
+        .map(|ev| match ev {
+            Ev::Update(tag) => tag,
+            other => format!("{other:?}"),
+        })
+        .collect()
+}
+
+#[test]
+fn the_load_reply_divides_the_replayed_history_from_live_updates() {
+    let (mut agent, handle, rx) = begin(Some("old-id"), None);
+    expect_initialize(&mut agent);
+    let req = agent.read();
+    send_update(&mut agent, "user_message_chunk");
+    send_update(&mut agent, "agent_message_chunk");
+    reply(&mut agent, &req, &json!({}));
+    send_update(&mut agent, "available_commands_update");
+    expect_set_mode(&mut agent, "old-id");
+    let _session = handle.join().unwrap().expect("started");
+    assert_eq!(
+        drain(&rx),
+        [
+            "user_message_chunk",
+            "agent_message_chunk",
+            "HistoryReplayed",
+            "available_commands_update"
+        ]
+    );
+}
+
+#[test]
+fn a_refused_load_fails_the_start_and_marks_no_history() {
+    let (mut agent, handle, rx) = begin(Some("old-id"), None);
+    expect_initialize(&mut agent);
+    let req = agent.read();
+    agent.send(&json!({"jsonrpc": "2.0", "id": req["id"],
+        "error": {"code": -32002, "message": "Resource not found"}}));
+    let err = handle.join().unwrap().err().expect("fails");
+    assert!(
+        matches!(err, SessionError::Acp("resume the conversation", _)),
+        "{err:?}"
+    );
+    assert_eq!(drain(&rx), Vec::<String>::new());
 }
 
 #[test]
@@ -287,7 +343,7 @@ fn the_start_snapshot_reports_the_mode_the_session_was_set_to() {
     let (mut agent, handle, _rx) = begin(Some("s1"), None);
     expect_initialize(&mut agent);
     let req = agent.read();
-    assert_eq!(req["method"], "session/resume");
+    assert_eq!(req["method"], "session/load");
     reply(
         &mut agent,
         &req,

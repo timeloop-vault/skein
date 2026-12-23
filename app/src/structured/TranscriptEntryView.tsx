@@ -226,6 +226,22 @@ export const TranscriptEntryView = ({
 					}
 				/>
 			);
+		case "historyTurn":
+			return (
+				<div className="sv-turnsep sv-histturn">
+					<span className="sv-ts-line" />
+				</div>
+			);
+		case "historyDivider":
+			return (
+				<Divider
+					text={
+						entry.truncated
+							? "earlier conversation · older messages are not shown"
+							: "earlier conversation"
+					}
+				/>
+			);
 		case "truncated":
 			return (
 				<div className="sv-row sv-truncated">

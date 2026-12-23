@@ -538,6 +538,29 @@ fn switching_the_front_end_replaces_the_process_of_the_old_kind() {
 }
 
 #[test]
+fn switching_an_exited_pty_to_structured_starts_the_session_and_restart_replaces_it() {
+    let (fx, state) = fixture();
+    fx.runner().set_stand_in(exit_3_cmd());
+    fx.runner().reconcile_now();
+    let first = fx.runner().pty_id("h1").expect("a PTY");
+    assert!(wait_until(|| fx.daemon.pty.exit_code(&first).is_some()));
+
+    front_end(&fx, FrontEnd::Structured);
+    fx.runner().reconcile_now();
+    assert_eq!(state.starts(), 1);
+    assert!(fx.runner().pty_id("h1").is_none());
+    assert!(fx.runner().structured_live("h1"));
+    assert_eq!(fx.runner().spawned_argv().len(), 1, "no second PTY");
+
+    restart(&fx);
+    fx.runner().reconcile_now();
+    assert_eq!(state.starts(), 2);
+    assert_eq!(state.stops(0), 1);
+    assert!(fx.runner().structured_live("h1"));
+    assert_eq!(fx.runner().spawned_argv().len(), 1);
+}
+
+#[test]
 fn a_shell_launch_on_a_structured_record_changes_nothing() {
     let (fx, state) = structured_fixture();
     fx.runner().reconcile_now();

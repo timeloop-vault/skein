@@ -72,7 +72,10 @@ To switch back, send the same request with `"frontEnd":"pty"`. Rules:
   writes it, only this command does. It is part of the structural key, so
   it is saved at once.
 - The daemon's two-way reconcile sees the changed record, stops what runs
-  and starts the other front end, resuming the same Claude session.
+  and starts the other front end, resuming the same Claude session. Its
+  worker starts nothing before a rooms load has armed it, and logs that once
+  at info (`harness runner: start pass skipped, no rooms load has armed the
+  worker yet`).
 
 ## The two modes
 
@@ -137,12 +140,19 @@ stored record, under the same spawn gate as a PTY spawn. In order:
    shim, #959) and `CLAUDE_AGENT_ACP_PROTOCOL=v1`, and has the `GIT_*`
    variables removed. "claude was not found" is a start failure like a
    missing adapter.
-5. ACP handshake, then `session/new` or `session/resume`. Skein's plugin
+5. ACP handshake, then `session/new` or `session/load`. Skein's plugin
    folder goes in `_meta.claudeCode.options.plugins` and `mcpServers` is
    empty, so the review and mail tools reach the session through the
    plugin's own `.mcp.json`, as in PTY mode. The record's agent goes in
    `_meta.claudeCode.options.agent` on the same call, and skeind then
-   checks the reply (see "Agent selection").
+   checks the reply (see "Agent selection"). A resume is `session/load`,
+   not `session/resume`: the adapter replays the stored conversation as
+   session updates before it answers (`user_message_chunk`, each with a
+   `messageId`; `tool_call`; `tool_call_update`; `agent_message_chunk`, one
+   whole chunk per message). It does not replay usage, the session title,
+   option updates or permission requests, and replayed items carry no
+   timestamps. The reply has the same fields as a resume reply. The call has
+   a limit of 180 s.
 6. Set the permission mode `default` explicitly (`PERMISSION_MODE`). Left
    alone, a new session would default to a mode that asks nothing and a
    resumed one would keep whatever mode its transcript last had.
@@ -153,11 +163,13 @@ stored record, under the same spawn gate as a PTY spawn. In order:
    signal.
 
 A start that fails (adapter missing, wrong version, handshake refused) is
-logged once with the install hint and the phase reads exited. The
-reconcile does not retry it. A change to the record, Restart harness, or a
-view asking for the harness starts a new attempt, and each failure logs
-once. The message names the pinned version and the install command,
-never a local path.
+logged once (`structured: the session did not start`) and the phase reads
+exited. The same message goes on the harness's update stream as a
+`skein_start_failed` item, so the view shows it (see "Session updates
+stream"). The reconcile does not retry it. A change to the record, Restart
+harness, or a view asking for the harness starts a new attempt, and each
+failure logs once. A message about a missing or wrong adapter names the
+pinned version and the install command, never a local path.
 
 ### Agent selection
 
@@ -166,7 +178,7 @@ argv, so the runner passes `Harness.agent` (blank = none) to the session
 (`structured/session.rs`):
 
 - The agent is sent as `_meta.claudeCode.options.agent`, on both
-  `session/new` and `session/resume`, beside the plugin option.
+  `session/new` and `session/load`, beside the plugin option.
 - After the session opens, skeind reads the `configOptions` entry with id
   `agent` in the reply. If it reports a different agent as current, the
   start fails with: `The session was not started: agent "<name>" was not
@@ -245,10 +257,12 @@ stays the one authority.
 
 ```mermaid
 flowchart LR
-    AD["claude-agent-acp, stdio"] -->|"session/update"| RL["ACP read loop"]
+    AD["claude-agent-acp, stdio"] -->|"session/update, load replay included"| RL["ACP read loop"]
     RL --> TR["translate"]
+    RL -->|"session/load reply: end of history"| SS
     TR -->|"update"| SS["StructuredStream: log and seq"]
     ST["session start reply"] -->|"config_option_update snapshot"| SS
+    SF["failed start"] -->|"skein_start_failed"| SS
     SC["setConfigOption reply"] -->|"config_option_update"| SS
     PD["prompt delivery"] -->|"user_message_chunk"| SS
     PR["session/prompt response"] -->|"turn_ended"| SS
@@ -267,13 +281,17 @@ pull requests); the view is described in "The structured view".
 
 1. The adapter sends `session/update`; the ACP read loop hands each to the
    translator. A tag it does not model becomes `unknown` with the raw JSON.
+   On a resume, the updates the read loop routes before the `session/load`
+   reply are the replayed history and the ones after it are live. The
+   boundary is marked on the read thread, when it routes the reply.
 2. `StructuredStream` gives each item a `seq` and appends it to the
    harness's log, then sends it to every attached subscriber, under one lock.
-3. Five producers write beside the adapter: prompt delivery (the user's
+3. Six producers write beside the adapter: prompt delivery (the user's
    own prompt, see below), the `session/prompt` response (`turn_ended`), the
    permission store (`permission_request`, `permission_resolved`), the session
-   start (one `config_option_update` snapshot right after `started`) and the
-   reply to `setConfigOption` (the new `config_option_update`).
+   start (one `config_option_update` snapshot right after `started`, and the
+   two history markers of a resume), the reply to `setConfigOption` (the new
+   `config_option_update`) and a failed start (`skein_start_failed`).
 4. The app's `structured_attach` opens a socket stream (`StreamKind::
    Structured`) and forwards each item over a Tauri `Channel`;
    `subscribeStructured` in `app/src/structured/api.ts` is the TS side.
@@ -286,7 +304,15 @@ pull requests); the view is described in "The structured view".
    started in this skeind), `running`, and `truncated` (the replay lost its
    oldest items to the log cap).
 2. The daemon's log of the current session, in `seq` order: `started`, then
-   `update` and `ended` items.
+   `update` and `ended` items. For a resumed session with at least one
+   replayed item the order is: `started`; the `config_option_update`
+   snapshot; `unknown` with tag `skein_history_begin`; the replayed items;
+   `unknown` with tag `skein_history_end`; then live items. A new session or
+   an empty history has no markers. The markers use the existing `unknown`
+   shape, so no wire type changed and `PROTO_VERSION` did not move. The view
+   depends on them to tell history from live items (see "The structured
+   view"): without them a replayed prompt would read as a turn that never
+   ends.
 3. `live`: the replay is finished, what follows is live.
 4. Every later item, live.
 
@@ -298,38 +324,51 @@ reset, not even by a restart of the harness. An attach replays and registers
 under the same lock, so it misses and repeats nothing.
 
 - `started` (`seq`, `sessionId`): a session started; the log was cleared.
-  Updates that arrived while the session was still starting are held and
-  come right after it.
+  Updates that arrived while the session was still starting, the replayed
+  history among them, are held and come after it and after the snapshot.
 - `update` (`seq`, `update`): one `HarnessUpdate`.
 - `ended` (`seq`, `reason`): the session ended. The reason is `exited` (the
   adapter process ended by itself), `disconnected` (its connection dropped) or
   `stopped` (the daemon stopped it). The stream stays open and the log stays,
   so a view can still show a finished session; the next successful start
-  clears it. A start that fails emits neither `started` nor `ended` and leaves
-  the previous session's log in place.
+  clears it. A start that fails emits neither `started` nor `ended`. It keeps
+  the previous session's log and appends one `unknown` update with tag
+  `skein_start_failed` and `raw` `{"message": "<the logged sentence>"}`. The
+  next successful start clears it with the rest of the log.
 - The stream stays open across restarts of the harness. It ends on a
   detach, a page reload, a lost connection, or when the harness is removed,
   its room archived or the harness switched back to PTY (its log is then
   forgotten).
 - The log is bounded to `LOG_CAP_BYTES` (4 MiB of serialized items); the
-  oldest go first and `truncated` says so on the next attach. The newest
-  item stays however large. An attach replays the whole log in one burst, so
-  up to 4 MiB of items are queued on the connection at once; the
+  oldest go first and `attached.truncated` says so on the next attach. The
+  newest item stays however large. An attach replays the whole log in one
+  burst, so up to 4 MiB of items are queued on the connection at once; the
   per-connection outgoing backlog limit is `MAX_STREAM_BACKLOG` (64 MiB,
   `transport/outgoing.rs`), past which the connection is closed.
+- A conversation larger than the cap is cut, oldest first, while the start
+  holds it, and `raw.truncated` on `skein_history_begin` says so. The head of
+  the session's log (`started`, the snapshot and the begin marker) is never
+  evicted. Later eviction removes the oldest items after that head, and
+  `attached.truncated` reports it. When the
+  end marker is evicted the begin marker is removed with it, so a later attach
+  sees no history bracket and `attached.truncated` is true. A history within
+  the per-item envelope overhead of the cap can lose some items with
+  `raw.truncated` false, since the held size counts the bare updates and the
+  log adds an envelope to each.
 
-What the log does not hold: anything from before the session was started in
-this skeind. A resumed conversation starts with an empty log, because the
-daemon opens it with `session/resume`, which replays nothing (`session/load`
-would replay the history; it is not used and was not verified, #946). The user's
-own prompt is not echoed by the adapter, so the daemon synthesises it as a
-`user_message_chunk`, published before the prompt is sent.
+What the log holds from before this start: the history `session/load`
+replays, between the two markers (user prompts, tool calls and their updates,
+agent replies). It does not hold earlier usage, option changes, the session
+title or permission dialogs. The two kinds of user prompt come from different
+places: a LIVE prompt is not echoed by the adapter, so the daemon synthesises
+it as a `user_message_chunk`, published before the prompt is sent; a HISTORY
+prompt comes from the adapter.
 
 ### The updates
 
 | `sessionUpdate` | Source | Meaning |
 | :-- | :-- | :-- |
-| `user_message_chunk` | ACP type, Skein produces it | the user's prompt, synthesised by the daemon |
+| `user_message_chunk` | ACP type; live: Skein, history: the adapter | the user's prompt; a live one is synthesised by the daemon, a replayed one comes from `session/load` |
 | `agent_message_chunk` | ACP | a chunk of the agent's reply |
 | `agent_thought_chunk` | ACP | a chunk of its reasoning |
 | `tool_call` | ACP | a tool call as first announced (`parentToolCallId` ties it to a subagent's `Agent` call) |
@@ -350,6 +389,15 @@ Tags passed through raw as `unknown` today: `plan_update`, `plan_removed`,
 `session_message`, `session_message_chunk`, and every other tag. A modelled
 tag whose body does not parse also becomes `unknown`.
 
+Skein makes three `unknown` updates of its own. They are not adapter tags
+passed through:
+
+| `tag` | `raw` | Meaning |
+| :-- | :-- | :-- |
+| `skein_history_begin` | `{"truncated": bool}` | what follows is replayed history; `truncated`: the oldest of it was dropped to the cap |
+| `skein_history_end` | `{}` | the history ends; what follows is live |
+| `skein_start_failed` | `{"message": "..."}` | a session start failed, with the sentence that was logged |
+
 ## The structured view (#938)
 
 A harness whose record says `frontEnd: structured` shows
@@ -366,7 +414,20 @@ A harness whose record says `frontEnd: structured` shows
   (`ToolCallView.tsx`, `ToolBody.tsx`, `toolPayload.ts`), with diffs from
   `diffText.ts`. A subagent's calls nest under its `Agent` call by
   `parentToolCallId`; turns are separated; a permission request leaves a
-  marker where it was asked.
+  marker where it was asked. The replayed history of a resumed session
+  (between the two markers) is shown as history: it never starts or ends a
+  turn, has no time, and never merges with live messages. Each earlier user
+  message starts a new turn line, and a divider "earlier conversation" closes
+  the history ("earlier conversation · older messages are not shown" when the
+  daemon cut it). After a restart seen live, a divider above the new log reads
+  "harness restarted · conversation resumed" when history follows it and
+  "harness restarted · new session" when none does. The "replayed from
+  session · N earlier turns" divider of a late attach counts the history's
+  turns as well as the ended ones. It drives nothing else: phase, deferral and action rows come
+  from the transcript tail, attached after the start as before; permission
+  dialogs come only from live ACP requests; a held message is not sent by a
+  history item. A failed start shows "The session did not start.", the
+  reason, and "Use Restart harness to try again."
 - **Permission dock** (`PermissionDock.tsx`): the open dialogs, with one
   button per option the dialog offers.
 - **Prompt box** (`PromptBox.tsx`): type and hold. Enter during a turn does
@@ -382,7 +443,7 @@ flowchart LR
     SS["daemon stream: structured attach"] --> SUB["subscribeStructured"]
     SUB --> HK["useStructuredTranscript: applyItem once per frame"]
     HK --> RD["transcript.ts reducer state"]
-    RD --> TV["transcript"]
+    RD --> TV["transcript: history, live turns, start failure"]
     RD --> HD["header: context meter"]
     RD -->|"config_option_update"| PK["mode and model pickers"]
     PK -.->|"setConfigOption"| DM
@@ -408,7 +469,10 @@ solid edges are the stream and the prompt path.
    applies the items to the reducer in `transcript.ts`, batched to one
    render per animation frame. The reducer resets on `attached` and on
    `started` (the rule in "What a client sees"), and tells replayed items
-   from live ones by the `live` marker.
+   from live ones by the `live` marker. Between `skein_history_begin` and
+   `skein_history_end` it starts no turn and stamps no time
+   (`transcriptEntries.ts`, `skeinTags.ts`); `skein_start_failed` sets the
+   failure banner, which `started` clears.
 2. The transcript and the header both read that reducer state; the header's
    context meter is the last `usage_update`.
 3. The dock does not read dialogs from the stream. On mount, and on each
@@ -455,7 +519,12 @@ it swaps views by itself: `HarnessPaneBody.tsx` renders `StructuredView` for
 Limits of the view itself:
 
 - Replayed items carry no timestamps, so the time column is blank for them;
-  a turn's duration is shown only for turns seen live.
+  a turn's duration is shown only for turns seen live. After a page reload a
+  turn seen live before it is a replayed item, shown without times.
+- The history display and the failed-start banner were run live in the app
+  (see "What was checked"); a permission dialog during those runs, a history
+  larger than the log cap (unit-tested only) and thinking in history were not
+  exercised.
 - The adapter sends no `terminal` content for Bash. Output arrives as a text
   content block (a `console` fence) on completion, in `rawOutput`, and in
   `_meta.claudeCode.toolResponse` (`stdout`, `stderr`); the view shows it on
@@ -468,7 +537,6 @@ Limits of the view itself:
   feeds the pickers; it has no transcript row.
 - A permission marker cannot say which option was chosen:
   `permission_resolved` carries only the `requestId`.
-- Nothing from before this skeind session is shown (#946).
 - Picks are session-only; see "Limits".
 
 ### Mode and model pickers (#947)
@@ -643,12 +711,47 @@ On Windows, 2026-12-11, adapter 0.117.0 and the installed Claude Code
   `session/new`), which is why skeind resolves the shim to its `claude.exe`
   (#959).
 
+On Windows, 2026-12-23, adapter 0.117.0:
+
+- `session/new`, `session/load` and `session/resume` were run live and gave
+  field-identical replies. A wrong agent name was reported back as
+  `default`, which the agent check catches. An unknown session id was refused
+  with JSON-RPC error -32002.
+- Switching an exited terminal harness to structured, and Restart harness on
+  it, were run live; the session started in about 1.3 s.
+- A structured start in a folder Claude does not trust showed no trust
+  prompt. This was observed, not changed.
+- In an isolated dev build of the app: Restart harness, a page reload, a
+  switch to terminal and back, and a daemon stop and start each brought the
+  conversation back as history with its divider, the prompt box usable and the
+  phase going `spawning` to `waiting` without `running`. A prompt after the
+  history ran as a normal turn. The replay added no activity rows, badge or
+  toast (one `bridge_status` row came from the start itself). Starts that
+  loaded a short conversation took 1.2 to 1.4 s, against about 1.1 s for a new
+  session.
+- A failed start (adapter path missing) showed "The session did not start."
+  with the reason and no local path, logged one warn line per attempt and left
+  the phase `exited`. It was kept across a reload and a daemon restart and
+  cleared by the next good start.
+- Switching an exited terminal harness to structured and restarting it worked
+  on this build.
+- Not exercised live: a permission dialog during these runs, a history larger
+  than the log cap (unit-tested only), and thinking in history.
+
 ## Limits
 
 - The view's own limits are listed under "The structured view".
-- The update log holds only the session started in this skeind, up to 4 MiB
-  (`truncated` says the oldest were lost). A resumed conversation's earlier
-  turns are not in it (`session/resume` replays nothing; #946).
+- The update log holds the current session, with a resumed conversation's
+  replayed history, up to 4 MiB. History beyond that is not shown (#946).
+- A resume of a long conversation waits for the whole replay inside the
+  start: the load can hold the harness's start for up to 180 s (the earlier
+  resume call had 60 s). Closing the harness or stopping the daemon waits for
+  it too. A start made by the reconcile (a switch, a restart) runs on the
+  daemon's one start worker, so it also holds up the other starts queued
+  there.
+- Tool output in history comes from `rawOutput`:
+  `_meta.claudeCode.toolResponse` is not replayed.
+- Thinking in replayed history was not observed.
 - Picks of mode, model and the other options are session-only (#947).
   Nothing is stored on the harness record. Every session start (Restart
   harness, a skeind restart, reopening a room) returns to mode Manual and to
@@ -673,8 +776,8 @@ On Windows, 2026-12-11, adapter 0.117.0 and the installed Claude Code
   and send it when the session comes up: the view keeps the text as a draft
   and the user sends it again.
 - After a failed start the phase reads `exited`. The reason is in the
-  daemon log, and is returned to a view that asks for the harness (how a
-  pane shows it was not checked).
+  daemon log, on the harness's update stream (the view shows it) and in the
+  reply to a view that asks for the harness.
 - On macOS and Linux, leftovers of an adapter that exited are ended at the
   reap, by process group (#959). A descendant that left the group or session
   is not reached. The PTY path is unchanged and still does not chase the
@@ -708,6 +811,8 @@ On Windows, 2026-12-11, adapter 0.117.0 and the installed Claude Code
   `harness_update/` (`HarnessUpdate`, #939) and `StructuredStreamItem`.
 - `crates/skein-daemon/src/acp/` the ACP client: newline-delimited
   JSON-RPC over any `Read`/`Write`, no process, no harness knowledge.
+  `connection.rs` can run a hook on the read thread when a reply is routed
+  (the end of the replayed history).
 - `crates/skein-daemon/src/structured/` the adapter (`adapter.rs`), its
   process, the session and its events, and the dialog store
   (`permissions.rs`); `translate.rs` (ACP update to `HarnessUpdate`) and
@@ -722,8 +827,9 @@ On Windows, 2026-12-11, adapter 0.117.0 and the installed Claude Code
   `socket_link/forward.rs` (the stream arm), `app/src/structured/`
   (`types.ts`, `api.ts`: `subscribeStructured` and the request wrappers;
   `StructuredView.tsx` and the files named in "The structured view";
-  `transcript.ts` the reducer); `app/src/useSetFrontEnd.ts` and
+  `transcript.ts` the reducer, `transcriptEntries.ts` its entry-list
+  operations, `skeinTags.ts` Skein's own tags); `app/src/useSetFrontEnd.ts` and
   `paletteItems.ts` the switch.
-- Issues: #937 (this), #938 (the structured view and its stream), #939 (the normalized harness update type). Recon:
+- Issues: #937 (this), #938 (the structured view and its stream), #939 (the normalized harness update type), #946 (history on resume), #964 (a start that did not show). Recon:
   [structured-harness-recon.md](structured-harness-recon.md). The agent API
   side: [agent-api.md](agent-api.md).
