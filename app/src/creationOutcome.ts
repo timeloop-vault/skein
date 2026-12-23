@@ -17,6 +17,8 @@ export interface CreateRoomOptions {
 	/** #449: the dialog is long gone and focus is the caller's to decide. */
 	background?: boolean;
 	ids?: RoomIds;
+	/** #449: an earlier create with these ids may have made the room. */
+	retry?: boolean;
 }
 
 export type CreationOutcome =

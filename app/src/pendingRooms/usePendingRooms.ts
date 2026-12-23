@@ -5,11 +5,11 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { reportTitledNotice } from "../argvFailure.ts";
 import type { CreateRoomOptions, CreationOutcome } from "../creationOutcome.ts";
-import type { RoomKey } from "../daemonKeys.ts";
+import type { DaemonId, RoomKey } from "../daemonKeys.ts";
 import { newId } from "../harnessCreation.ts";
 import type { CreateRoomArgs } from "../NewRoomDialogTypes.ts";
 import type { ActiveRoomKey } from "../roomKeys.ts";
-import { pendingNoticeBody, shownPending } from "./pendingCardText.ts";
+import { pendingNoticeBody } from "./pendingCardText.ts";
 import {
 	createPendingRooms,
 	type PendingJob,
@@ -40,13 +40,14 @@ export interface UsePendingRooms {
 
 export function usePendingRooms({
 	createRoom,
-	store: { setActiveRoomId, roomSelectSeq, activeRoomId, activeRooms },
+	store: { setActiveRoomId, roomSelectSeq, activeRoomId, activeRooms, roomsRef },
 }: {
 	createRoom: (args: CreateRoomArgs, opts: CreateRoomOptions) => Promise<CreationOutcome>;
 	store: {
 		setActiveRoomId: (key: RoomKey) => void;
 		activeRoomId: ActiveRoomKey;
 		activeRooms: readonly unknown[];
+		roomsRef: { readonly current: readonly { daemon: DaemonId; cwd?: string }[] };
 		/** Bumps on every user room selection, also of the active room (#560). */
 		roomSelectSeq: number;
 	};
@@ -85,6 +86,7 @@ export function usePendingRooms({
 		createPendingRooms({
 			newId: () => newId("p"),
 			onSettled: (e) => onSettledRef.current(e),
+			rooms: () => roomsRef.current,
 		}),
 	);
 	const pending = useSyncExternalStore(store.subscribe, store.list);
@@ -94,7 +96,7 @@ export function usePendingRooms({
 			const id = store.start({
 				...job,
 				ids: { roomId: newId("s"), harnessId: newId("h") },
-				commit: (args, ids) => createRoomRef.current(args, { background: true, ids }),
+				commit: (args, ids, retry) => createRoomRef.current(args, { background: true, ids, retry }),
 			});
 			setViewed(view.started(id));
 		},
@@ -116,7 +118,13 @@ export function usePendingRooms({
 	// biome-ignore lint/correctness/useExhaustiveDependencies: the bump is the trigger
 	useEffect(() => roomSwitched(), [roomSelectSeq, roomSwitched]);
 
-	const shown = shownPending(pending, viewedPendingId, activeRooms.length > 0);
+	const shown = view.shownPending(pending, viewedPendingId, activeRooms.length > 0);
+	// A card standing in counts as viewed. Settling reads `viewed`, and the
+	// job's own room arrives (ending the stand-in) before the job settles.
+	const shownId = shown?.id ?? null;
+	useEffect(() => {
+		if (shownId !== null) setViewed(shownId);
+	}, [shownId, setViewed]);
 	const screenRoomId = view.onScreenRoom(activeRoomId, shown !== null);
 	const screenRoomIdRef = useRef(screenRoomId);
 	screenRoomIdRef.current = screenRoomId;
@@ -126,7 +134,7 @@ export function usePendingRooms({
 		screenRoomId,
 		screenRoomIdRef,
 		controlCenterOpenRef,
-		tabs: { rooms: pending, shownId: shown?.id ?? null, view: viewPending },
+		tabs: { rooms: pending, shownId, view: viewPending },
 		start,
 		retry: store.retry,
 		dismiss,

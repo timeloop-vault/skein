@@ -6,6 +6,7 @@ import {
 	onScreenRoom,
 	roomSwitched,
 	settled,
+	shownPending,
 	started,
 	type ViewedPending,
 	viewRequested,
@@ -67,5 +68,35 @@ describe("pendingView", () => {
 		[null, null],
 	])("dismissing p1 while viewing %s leaves %s", (viewed, after) => {
 		expect(dismissed(viewed, "p1")).toBe(after);
+	});
+});
+
+describe("shownPending", () => {
+	const first = event("p1", "created").room;
+	const second = event("p2", "created").room;
+
+	it.each<[string, ViewedPending, boolean, string | null]>([
+		["the viewed one", "p2", true, "p2"],
+		["none for an id that is gone", "gone", true, null],
+		["none while the user is on a room", null, true, null],
+		["the first one stands in with no rooms", null, false, "p1"],
+		["the viewed one over the stand-in", "p2", false, "p2"],
+		["the stand-in for an id that is gone", "gone", false, "p1"],
+	])("%s", (_name, viewed, hasRooms, id) => {
+		expect(shownPending([first, second], viewed, hasRooms)?.id ?? null).toBe(id);
+	});
+
+	it("lets a stand-in that was adopted as viewed settle as watched", () => {
+		const adopted = shownPending([first], null, false)?.id ?? null;
+		// Its own room has arrived by the time the job settles.
+		expect(shownPending([first], adopted, true)).toBe(first);
+		expect(settled(adopted, event("p1", "created"), false)).toMatchObject({
+			activate: true,
+			notify: false,
+		});
+	});
+
+	it("has none without pending rooms", () => {
+		expect(shownPending([], null, false)).toBeNull();
 	});
 });

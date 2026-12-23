@@ -1254,14 +1254,15 @@ will tell you:
   then the dialog closes and a client-only pending room (never sent to the
   daemon, not in the rooms projection, gone if the app closes) runs
   `git_add_worktree` then `CreateRoom`; the finished room takes focus only if
-  its placeholder is still the one viewed; an open Control Center covers it, so
-  then a notice says the room is ready (or failed). While a card covers the
+  its placeholder is still on screen (an open Control Center covers it), and
+  any result whose placeholder is not on screen sends a notice. While a card covers the
   workspace no harness counts as viewed (badges and toasts still fire). A
   failure stays as a failed placeholder with git's reason and Retry resumes at
   the failed step. The room and harness ids are fixed per job, so a retry
-  after a lost reply cannot make a second room (refusal `exists` = created),
-  and a retried worktree step first checks whether the worktree is already
-  there. The client removes nothing from disk; `add_worktree` in skein-git
+  after a lost reply cannot make a second room (refusal `exists` = created,
+  only on a retry of the room step), and a retried worktree step adopts an
+  existing worktree only when no room or other pending job uses that folder.
+  The client removes nothing from disk; `add_worktree` in skein-git
   rolls back the branch, admin entry and folder it made when the add fails.
   **Design preview of a remote room (#992):** `design_preview_base` returns the app's own loopback forwarder URL, which pulls
   each file with `design.fetch` over the room's connection; see "Slice 17 as built (#992)".

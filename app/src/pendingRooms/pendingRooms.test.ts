@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { CreationOutcome } from "../creationOutcome.ts";
 import type { DaemonId } from "../daemonKeys.ts";
 import type { CommandDeps } from "../roomCommands.ts";
-import { requestCreateRoomOnce } from "../roomLifecycleCommands.ts";
+import { requestCreateRoom, requestCreateRoomOnce } from "../roomLifecycleCommands.ts";
 import type { WireRoom } from "../types.ts";
 import type { WorktreeRoomPlan } from "../worktreeRoom.ts";
 import { createPendingRooms, type PendingJob, type PendingSettled } from "./pendingRooms.ts";
@@ -121,6 +121,7 @@ describe("createPendingRooms (#449)", () => {
 		expect(f.job.commit).toHaveBeenCalledWith(
 			{ ...plan.args, cwd: "/repo-wt/real", daemon },
 			f.job.ids,
+			false,
 		);
 		expect(f.job.remember).not.toHaveBeenCalled();
 		await f.answer({ ok: true });
@@ -203,6 +204,7 @@ describe("createPendingRooms (#449)", () => {
 		expect(f.job.commit).toHaveBeenLastCalledWith(
 			{ ...plan.args, cwd: "/repo-wt/real", daemon },
 			f.job.ids,
+			true,
 		);
 		// Every attempt goes to the daemon the worktree was made on.
 		expect(f.job.commit.mock.calls.map(([args]) => args.daemon)).toEqual([daemon, daemon]);
@@ -218,8 +220,9 @@ describe("createPendingRooms (#449)", () => {
 			.fn<CommandDeps["execute"]>()
 			.mockRejectedValueOnce(new Error("daemon connection closed"))
 			.mockResolvedValue({ refused: [{ index: 0, reason: "exists" }], revisions: [] });
-		const commit: PendingJob["commit"] = async (_args, { roomId }) => {
-			await requestCreateRoomOnce("d" as DaemonId, { id: roomId } as WireRoom, { execute });
+		const commit: PendingJob["commit"] = async (_args, { roomId }, retry) => {
+			const request = retry ? requestCreateRoomOnce : requestCreateRoom;
+			await request("d" as DaemonId, { id: roomId } as WireRoom, { execute });
 			return { ok: true };
 		};
 		const id = rooms.start({ ...f.job, commit });
@@ -230,6 +233,81 @@ describe("createPendingRooms (#449)", () => {
 		expect(rooms.list()).toEqual([]);
 		expect(onSettled.mock.calls.at(-1)?.[0]).toMatchObject({ outcome: "created" });
 		expect(execute.mock.calls[1]?.[1]).toEqual(execute.mock.calls[0]?.[1]);
+	});
+
+	it("fails a first attempt that is refused as a duplicate", async () => {
+		const { rooms } = setup();
+		const f = fakeJob();
+		const execute = async () => ({ refused: [{ index: 0, reason: "exists" }], revisions: [] });
+		const commit: PendingJob["commit"] = async (_args, { roomId }, retry) => {
+			const request = retry ? requestCreateRoomOnce : requestCreateRoom;
+			await request("d" as DaemonId, { id: roomId } as WireRoom, { execute });
+			return { ok: true };
+		};
+		rooms.start({ ...f.job, commit });
+		await f.add();
+		await flush();
+		expect(rooms.list()[0]).toMatchObject({ state: "failed", step: "room" });
+		expect(rooms.list()[0]?.error).toContain("exists");
+	});
+
+	// The folder spelled another way: separators, case and a trailing slash.
+	const spelled = "\\Repo-wt\\Proposed\\";
+
+	it.each([true, false])(
+		"refuses a retry when a room uses the folder (probe %s)",
+		async (ready) => {
+			const taken = [{ daemon, cwd: spelled }];
+			const rooms = createPendingRooms({ newId: () => "p1", rooms: () => taken });
+			const f = fakeJob();
+			f.job.worktreeReady.mockResolvedValue(ready);
+			rooms.start(f.job);
+			await f.failAdd("nope");
+			rooms.retry("p1");
+			await flush();
+			expect(rooms.list()[0]).toMatchObject({
+				state: "failed",
+				step: "worktree",
+				error: "A room already uses the worktree at /repo-wt/proposed.",
+			});
+			expect(f.job.addWorktree).toHaveBeenCalledTimes(1);
+			expect(f.job.commit).not.toHaveBeenCalled();
+		},
+	);
+
+	it("refuses a retry when another pending job has the folder", async () => {
+		const { rooms } = setup();
+		const a = fakeJob();
+		const b = fakeJob();
+		a.job.worktreeReady.mockResolvedValue(true);
+		const id = rooms.start(a.job);
+		await a.failAdd("nope");
+		rooms.start(b.job);
+		await b.add(spelled);
+		rooms.retry(id);
+		await flush();
+		expect(rooms.list()[0]?.error).toBe(
+			"Another new room is using the worktree at /repo-wt/proposed.",
+		);
+		expect(a.job.addWorktree).toHaveBeenCalledTimes(1);
+		expect(a.job.commit).not.toHaveBeenCalled();
+	});
+
+	it("adopts the folder when only other daemons and folders are taken", async () => {
+		const taken = [
+			{ daemon: "d-other" as DaemonId, cwd: "/repo-wt/proposed" },
+			{ daemon, cwd: "/repo-wt/elsewhere" },
+			{ daemon },
+		];
+		const rooms = createPendingRooms({ newId: () => "p1", rooms: () => taken });
+		const f = fakeJob();
+		f.job.worktreeReady.mockResolvedValue(true);
+		rooms.start(f.job);
+		await f.failAdd("daemon connection closed");
+		rooms.retry("p1");
+		await flush();
+		expect(f.job.addWorktree).toHaveBeenCalledTimes(1);
+		expect(f.job.commit).toHaveBeenCalledTimes(1);
 	});
 
 	it("still fails on any other refusal of a fixed-id create", async () => {
@@ -252,6 +330,8 @@ describe("createPendingRooms (#449)", () => {
 		expect(f.job.commit).toHaveBeenCalledWith(
 			{ ...plan.args, cwd: plan.worktree.worktreePath, daemon },
 			f.job.ids,
+			// The first room create of this job, though the job is retried.
+			false,
 		);
 	});
 

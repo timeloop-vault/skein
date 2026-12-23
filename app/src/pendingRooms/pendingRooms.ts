@@ -9,6 +9,7 @@ import type { DaemonId } from "../daemonKeys.ts";
 import type { CreateRoomArgs } from "../NewRoomDialogTypes.ts";
 import { pathScopeWording } from "../newRoomHosts/hostChoice.ts";
 import { defaultRoomName } from "../roomName.ts";
+import { normalizePath } from "../roomSegments.ts";
 import type { WorktreeRoomPlan } from "../worktreeRoom.ts";
 
 export interface PendingRoom {
@@ -40,7 +41,8 @@ export interface PendingJob {
 	/** Fixed for the job, so a retry after a lost reply cannot make a second
 	 *  room. */
 	ids: RoomIds;
-	commit: (args: CreateRoomArgs, ids: RoomIds) => Promise<CreationOutcome>;
+	/** `retry`: an earlier commit of this job may have made the room. */
+	commit: (args: CreateRoomArgs, ids: RoomIds, retry: boolean) => Promise<CreationOutcome>;
 	/** Called only once the room exists (#227). */
 	remember: () => void;
 }
@@ -68,6 +70,8 @@ interface Entry {
 	room: PendingRoom;
 	/** Set once the worktree exists, so a retry does not add it again. */
 	path?: string;
+	/** A room create was sent, so the next one is a retry of it. */
+	committed?: boolean;
 }
 
 const failureText = (err: unknown): string =>
@@ -77,6 +81,8 @@ const failureText = (err: unknown): string =>
 export const createPendingRooms = (opts: {
 	newId: () => string;
 	onSettled?: (e: PendingSettled) => void;
+	/** Every known room, archived ones too: their folders are taken. */
+	rooms?: () => readonly { daemon: DaemonId; cwd?: string }[];
 }): PendingRooms => {
 	const entries = new Map<string, Entry>();
 	const listeners = new Set<() => void>();
@@ -93,12 +99,33 @@ export const createPendingRooms = (opts: {
 		opts.onSettled?.({ id: entry.room.id, outcome: "failed", room: entry.room });
 	};
 
-	const addWorktree = async ({ job }: Entry, retry: boolean): Promise<string> => {
+	/** Why a retry may not adopt (or add) this job's worktree (#449): another
+	 *  room or job may have made it since the first attempt failed. */
+	const takenBy = ({ room }: Entry): string | null => {
+		const path = normalizePath(room.worktreePath);
+		const same = (daemon: DaemonId, other: string | undefined) =>
+			daemon === room.daemon && other !== undefined && normalizePath(other) === path;
+		if (opts.rooms?.().some((r) => same(r.daemon, r.cwd))) {
+			return `A room already uses the worktree at ${room.worktreePath}.`;
+		}
+		const other = [...entries.values()].some(
+			(e) => e.room.id !== room.id && same(e.room.daemon, e.room.worktreePath),
+		);
+		return other ? `Another new room is using the worktree at ${room.worktreePath}.` : null;
+	};
+
+	const addWorktree = async (entry: Entry, retry: boolean): Promise<string> => {
+		const { job } = entry;
 		// Through `then` so a synchronous throw cannot settle the job before
 		// `start` has returned its id.
 		const next = Promise.resolve();
-		if (retry && (await next.then(() => job.worktreeReady()).catch(() => false))) {
-			return job.plan.worktree.worktreePath;
+		if (retry) {
+			const ready = await next.then(() => job.worktreeReady()).catch(() => false);
+			// Asked after the probe, to see what arrived while it ran. A taken
+			// folder is not added either: that only fails on the branch.
+			const taken = takenBy(entry);
+			if (taken) throw new Error(taken);
+			if (ready) return job.plan.worktree.worktreePath;
 		}
 		return (await next.then(() => job.addWorktree())).path;
 	};
@@ -125,7 +152,9 @@ export const createPendingRooms = (opts: {
 		let created: CreationOutcome;
 		try {
 			const { plan, daemon, ids } = entry.job;
-			created = await entry.job.commit({ ...plan.args, cwd: path, daemon }, ids);
+			const again = entry.committed === true;
+			entry.committed = true;
+			created = await entry.job.commit({ ...plan.args, cwd: path, daemon }, ids, again);
 		} catch (err: unknown) {
 			fail(entry, failureText(err));
 			return;

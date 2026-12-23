@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { asDaemonId } from "../daemonKeys.ts";
-import {
-	pendingCardText,
-	pendingNoticeBody,
-	pendingTabTitle,
-	shownPending,
-} from "./pendingCardText.ts";
+import { pendingCardText, pendingNoticeBody, pendingTabTitle } from "./pendingCardText.ts";
 import type { PendingRoom } from "./pendingRooms.ts";
 
 const base: PendingRoom = {
@@ -34,7 +29,7 @@ describe("pendingCardText", () => {
 			"worktree",
 			"Could not create the worktree",
 			[branch, folder],
-			"Nothing was created.",
+			"Retry is safe: it checks whether the worktree already exists.",
 			true,
 		],
 		[
@@ -74,21 +69,5 @@ describe("pendingTabTitle", () => {
 		["failed", "room", "Room creation failed"],
 	] as const)("%s at the %s step", (state, step, title) => {
 		expect(pendingTabTitle({ ...base, state, step })).toBe(title);
-	});
-});
-
-describe("shownPending", () => {
-	const other = { ...base, id: "p2" };
-
-	it("shows the viewed one, and nothing for an id that is gone", () => {
-		expect(shownPending([base, other], "p2", true)).toBe(other);
-		expect(shownPending([base], "gone", true)).toBeNull();
-		expect(shownPending([base], null, true)).toBeNull();
-	});
-
-	it("stands in the first one when there are no rooms", () => {
-		expect(shownPending([base, other], null, false)).toBe(base);
-		expect(shownPending([base, other], "p2", false)).toBe(other);
-		expect(shownPending([], null, false)).toBeNull();
 	});
 });

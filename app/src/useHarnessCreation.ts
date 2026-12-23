@@ -288,7 +288,7 @@ export function useHarnessCreation(
 			fromLocalFolder,
 			daemon: chosen,
 		}: CreateRoomArgs,
-		{ background = false, ids }: CreateRoomOptions = {},
+		{ background = false, ids, retry = false }: CreateRoomOptions = {},
 	): Promise<CreateRoomResult & { roomKey: RoomKey }> => {
 		const sid = ids?.roomId ?? newId("s");
 		const hid = ids?.harnessId ?? newId("h");
@@ -352,7 +352,7 @@ export function useHarnessCreation(
 		});
 		// #758 batch 2: the daemon creates the room; it reaches state on
 		// rooms-changed. A refusal rejects like a failed prepare above.
-		await (ids ? requestCreateRoomOnce : requestCreateRoom)(daemon, newRoom);
+		await (retry ? requestCreateRoomOnce : requestCreateRoom)(daemon, newRoom);
 		const key = roomKey(daemon, sid);
 		if (background) {
 			// Bounded; so the room is in state when its placeholder goes.

@@ -170,8 +170,9 @@ fn add_worktree_late_failure_keeps_the_parent_it_created() {
 fn add_worktree_existing_name_refusal_creates_no_branch() {
     let (_tmp, path) = init_repo();
     let repo = Repo::open(&path).unwrap();
-    let wt_path = propose_worktree_path(&path, "feat-foo");
-    repo.add_worktree("feat/foo", "main", &wt_path).unwrap();
+    let target = TempDir::new().unwrap();
+    repo.add_worktree("feat/foo", "main", &target.path().join("feat-foo"))
+        .unwrap();
 
     let elsewhere = TempDir::new().unwrap();
     let other = elsewhere.path().join("feat-foo");
@@ -186,10 +187,11 @@ fn add_worktree_existing_name_refusal_creates_no_branch() {
 fn add_worktree_existing_branch_is_refused_and_kept() {
     let (_tmp, path) = init_repo();
     let repo = Repo::open(&path).unwrap();
-    let first = propose_worktree_path(&path, "feat-foo");
-    repo.add_worktree("feat/foo", "main", &first).unwrap();
+    let target = TempDir::new().unwrap();
+    repo.add_worktree("feat/foo", "main", &target.path().join("feat-foo"))
+        .unwrap();
 
-    let second = propose_worktree_path(&path, "feat-foo-2");
+    let second = target.path().join("feat-foo-2");
     assert!(repo.add_worktree("feat/foo", "main", &second).is_err());
     assert!(has_branch(&path, "feat/foo"));
     assert!(!second.exists());

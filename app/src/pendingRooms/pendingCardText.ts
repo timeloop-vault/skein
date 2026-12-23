@@ -1,5 +1,4 @@
-// The words on a pending room's card and tab (#449), and which placeholder is
-// on screen. Pure.
+// The words on a pending room's card and tab (#449). Pure.
 
 import type { PendingRoom } from "./pendingRooms.ts";
 
@@ -29,7 +28,7 @@ export const pendingCardText = (room: PendingRoom, hostName: string | null): Pen
 					heading,
 					status: "Could not create the worktree",
 					lines: facts,
-					note: "Nothing was created.",
+					note: "Retry is safe: it checks whether the worktree already exists.",
 					canRetry: true,
 				}
 			: {
@@ -72,15 +71,3 @@ export const pendingTabTitle = (room: PendingRoom): string => {
 	}
 	return room.step === "worktree" ? "Creating worktree…" : "Creating room…";
 };
-
-/**
- * The placeholder in the main area: the viewed one, if it still exists. With
- * no rooms to show instead, the first pending one stands in, so a running or
- * failed job is never hidden behind the empty state.
- */
-export const shownPending = (
-	pending: readonly PendingRoom[],
-	viewedId: string | null,
-	hasRooms: boolean,
-): PendingRoom | null =>
-	pending.find((r) => r.id === viewedId) ?? (hasRooms ? null : (pending[0] ?? null));

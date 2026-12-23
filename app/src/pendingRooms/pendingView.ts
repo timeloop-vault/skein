@@ -3,7 +3,7 @@
 // pending id, `null` when a real room (or nothing) is shown.
 
 import type { ActiveRoomKey } from "../roomKeys.ts";
-import type { PendingSettled } from "./pendingRooms.ts";
+import type { PendingRoom, PendingSettled } from "./pendingRooms.ts";
 
 export type ViewedPending = string | null;
 
@@ -46,3 +46,15 @@ export const settled = (
 
 export const dismissed = (viewed: ViewedPending, id: string): ViewedPending =>
 	viewed === id ? null : viewed;
+
+/**
+ * The placeholder in the main area: the viewed one, if it still exists. With
+ * no rooms to show instead, the first pending one stands in, so a running or
+ * failed job is never hidden behind the empty state.
+ */
+export const shownPending = (
+	pending: readonly PendingRoom[],
+	viewed: ViewedPending,
+	hasRooms: boolean,
+): PendingRoom | null =>
+	pending.find((r) => r.id === viewed) ?? (hasRooms ? null : (pending[0] ?? null));
