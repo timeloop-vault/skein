@@ -238,6 +238,8 @@ size is re-asserted on reactivation.
 
 ## Approvals while unattended
 
+Detailed design (#587): [skeind-p4-design.md](skeind-p4-design.md).
+
 The permission hook (the #215 plugin bundle's `PermissionRequest` hook)
 goes to a daemon approval record, visible in the event stream, and the
 hook blocks. A notifier pushes it; start with a self-hosted push service
