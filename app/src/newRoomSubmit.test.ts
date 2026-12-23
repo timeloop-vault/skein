@@ -1,21 +1,31 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CreateRoomArgs } from "./NewRoomDialogTypes.ts";
 import { submitNewRoom } from "./newRoomSubmit.ts";
-import type { CreateRoomOutcome } from "./worktreeRoom.ts";
+import type { RoomPlan, WorktreeRoomPlan } from "./worktreeRoom.ts";
 
 const args = { cwd: "/r" } as unknown as CreateRoomArgs;
-const okOutcome: CreateRoomOutcome = {
+const okOutcome: RoomPlan = {
 	ok: true,
+	kind: "ready",
+	args,
+	remember: { baseBranch: "main", branchTemplate: "t/" },
+};
+const worktreePlan: WorktreeRoomPlan = {
+	ok: true,
+	kind: "worktree",
+	worktree: { repoPath: "/r", branch: "t/x", baseBranch: "main", worktreePath: "/r-wt/x" },
 	args,
 	remember: { baseBranch: "main", branchTemplate: "t/" },
 };
 
 const setup = (over: {
-	prepare?: () => Promise<CreateRoomOutcome>;
+	prepare?: () => Promise<RoomPlan>;
 	commit?: () => Promise<{ ok: true } | { ok: false; error: string }>;
 }) => {
 	const deps = {
 		prepare: over.prepare ?? (async () => okOutcome),
+		startPending: vi.fn(),
+		close: vi.fn(),
 		commit: vi.fn(over.commit ?? (async () => ({ ok: true as const }))),
 		remember: vi.fn(),
 		setError: vi.fn(),
@@ -64,6 +74,19 @@ describe("submitNewRoom", () => {
 		expect(d.setBusy).toHaveBeenLastCalledWith(false);
 		expect(d.commit).not.toHaveBeenCalled();
 		expect(d.remember).not.toHaveBeenCalled();
+		expect(d.startPending).not.toHaveBeenCalled();
+		expect(d.close).not.toHaveBeenCalled();
+	});
+
+	it("hands a worktree plan to a pending job and closes without committing (#449)", async () => {
+		const d = setup({ prepare: async () => worktreePlan });
+		await submitNewRoom(d);
+		expect(d.startPending).toHaveBeenCalledWith(worktreePlan);
+		expect(d.close).toHaveBeenCalledTimes(1);
+		expect(d.commit).not.toHaveBeenCalled();
+		expect(d.remember).not.toHaveBeenCalled();
+		expect(d.setBusy).toHaveBeenCalledTimes(1);
+		expect(d.setBusy).toHaveBeenCalledWith(true);
 	});
 
 	it("turns a thrown error into the error text and clears busy", async () => {

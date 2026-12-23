@@ -38,6 +38,8 @@ export function useAppShortcuts(a: {
 	toggleControlCenterRef: MutableRefObject<() => void>;
 	/** #335: add a todo (with confirmation) for a room + harness. */
 	addTodo: AddTodoWithFeedback;
+	/** #449: a pending room's card hides the active room. */
+	viewingPending: boolean;
 }) {
 	const { store, nav, actions, creation, settings } = a;
 	const { activeRoomId } = store;
@@ -85,6 +87,9 @@ export function useAppShortcuts(a: {
 		if (target) a.addTodo(scope, target.room, target.harness);
 	};
 
+	const viewingPendingRef = useRef(a.viewingPending);
+	viewingPendingRef.current = a.viewingPending;
+
 	// #19: the window-level keyboard shortcut listener (cycleRoom,
 	// cycleHarness, and the Mod+… switch) — see useKeyboardShortcuts.ts.
 	useKeyboardShortcuts(
@@ -108,6 +113,7 @@ export function useAppShortcuts(a: {
 		nav.openNewRoom,
 		addTodoForActiveRef,
 		closeHarnessRef,
+		viewingPendingRef,
 	);
 	return { toggleFilesRef, toggleReviewRef };
 }

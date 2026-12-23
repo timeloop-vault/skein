@@ -15,6 +15,7 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useEffect } from "react";
 import type { HarnessKey, RoomKey } from "./daemonKeys.ts";
+import { shortcutBlocked } from "./pendingRooms/pendingShortcuts.ts";
 import { cycleTarget, requestedActive } from "./requestedActiveHarness.ts";
 import { type LastUsedByGroup, type StripSegment, topLevelTarget } from "./roomGroups.ts";
 import { type ActiveRoomKey, activeHarnessKeyOf } from "./roomKeys.ts";
@@ -43,6 +44,7 @@ export function useKeyboardShortcuts(
 	openNewRoom: () => Promise<void>,
 	addTodoForActiveRef: MutableRefObject<(scope: "room" | "global") => void>,
 	closeHarnessRef: MutableRefObject<(room: RoomKey, harness: HarnessKey) => void>,
+	viewingPendingRef: MutableRefObject<boolean>,
 ) {
 	// biome-ignore lint/correctness/useExhaustiveDependencies: activeRoomIdRef/setActiveRoomId come from useRoomsStore (#19) — a ref/a setState setter, stable across renders, but biome can't prove that through a destructured custom-hook return.
 	useEffect(() => {
@@ -84,6 +86,8 @@ export function useKeyboardShortcuts(
 			const match = matchShortcut(e);
 			if (!match) return;
 			e.preventDefault();
+			// #449: claimed, but nothing may act on a room the user cannot see.
+			if (shortcutBlocked(match.action, viewingPendingRef.current)) return;
 
 			const active = activeRoomIdRef.current;
 			switch (match.action) {

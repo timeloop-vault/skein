@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { asDaemonId, roomKey } from "./daemonKeys.ts";
 import type { HostPresence } from "./hosts/hostPresence.ts";
 import type { HostPresenceOf } from "./hosts/offlineRoom.ts";
-import { createTargetDaemon, initialNewRoomTarget } from "./roomCreateTarget.ts";
+import { createTargetDaemon, initialNewRoomTarget, pendingRoomDaemon } from "./roomCreateTarget.ts";
 
 const local = asDaemonId("d-local");
 const remote = asDaemonId("d-remote");
@@ -55,5 +55,17 @@ describe("initialNewRoomTarget (#990)", () => {
 	});
 	it("is null instead of throwing while the local id is unknown", () => {
 		expect(initialNewRoomTarget("", null, false)).toBeNull();
+	});
+});
+
+describe("pendingRoomDaemon (#449)", () => {
+	it("keeps the form's target", () => {
+		expect(pendingRoomDaemon(remote, local)).toBe(remote);
+	});
+	it("resolves no target to the local daemon, where the probes ran", () => {
+		expect(pendingRoomDaemon(null, local)).toBe(local);
+	});
+	it("refuses to start a job with no daemon at all", () => {
+		expect(() => pendingRoomDaemon(null, null)).toThrow("no daemon");
 	});
 });

@@ -19,7 +19,7 @@ export function useTodoWiring(
 		| "roomsRef"
 		| "activeRooms"
 		| "activeRoomId"
-		| "setActiveRoomId"
+		| "switchRoom"
 		| "roomSelectSeq"
 		| "hostPresenceOf"
 	>,
@@ -27,7 +27,7 @@ export function useTodoWiring(
 	segments: StripSegment[],
 	selectHarness: (room: RoomKey, harness: HarnessKey) => void,
 ) {
-	const { activeRooms, activeRoomId, setActiveRoomId, hostPresenceOf } = store;
+	const { activeRooms, activeRoomId, switchRoom, hostPresenceOf } = store;
 	// #989: the room key alone says which daemon a todo write would go to.
 	const isOffline = (key: RoomKey) => isOfflineRoomKey(key, hostPresenceOf);
 	const todos = useTodos(store.rooms, isOffline);
@@ -44,7 +44,7 @@ export function useTodoWiring(
 		activeRooms,
 		segments,
 		activeRoomId,
-		setActiveRoomId,
+		switchRoom,
 		store.roomSelectSeq,
 		selectHarness,
 		todos,

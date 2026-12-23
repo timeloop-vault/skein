@@ -5,12 +5,14 @@ import { applyBranchTemplate, branchFieldProblem, taskSlug } from "./branchName.
 import { useAgentListing } from "./components.tsx";
 import type { CreationOutcome } from "./creationOutcome.ts";
 import type { DaemonId } from "./daemonKeys.ts";
+import { localDaemonId } from "./localDaemon.ts";
 import type { CreateRoomArgs } from "./NewRoomDialogTypes.ts";
 import { folderStatusBlurb } from "./NewRoomStatusBlurb.tsx";
 import { worktreeRootProblem } from "./newRoomHosts/hostChoice.ts";
 import { useNewRoomHost } from "./newRoomHosts/useNewRoomHost.tsx";
 import { useScopedMemory } from "./newRoomHosts/useScopedMemory.ts";
 import { submitNewRoom } from "./newRoomSubmit.ts";
+import type { PendingRequest } from "./pendingRooms/usePendingRooms.ts";
 import {
 	branchTemplateFor,
 	type DefaultAgents,
@@ -20,13 +22,14 @@ import {
 	startingAgent,
 	startingHermesProfile,
 } from "./prefs.ts";
+import { pendingRoomDaemon } from "./roomCreateTarget.ts";
 import type { HarnessKind } from "./types.ts";
 import { useFolderInspect } from "./useFolderInspect.ts";
 import { useNewRoomHermesProfile } from "./useNewRoomHermesProfile.ts";
 import { useNewRoomTarget } from "./useNewRoomTarget.ts";
 import { useRecentMenu } from "./useRecentMenu.ts";
 import { useWorktreeProbe } from "./useWorktreeProbe.ts";
-import { createRoomArgs, worktreeGitFor } from "./worktreeRoom.ts";
+import { planRoom, worktreeGitFor, worktreeReadyProbe } from "./worktreeRoom.ts";
 
 // Split out of `NewRoomDialog.tsx` (#19): the folder-inspection /
 // branch-validation state, its effects, and the handlers that act on it.
@@ -43,6 +46,8 @@ export const useNewRoomForm = ({
 	appBranchTemplate,
 	onRemember,
 	onCommit,
+	onStartPending,
+	onClose,
 }: {
 	defaultCwd: string;
 	/** Folder to open with — the active room's, or the last one used (#226). */
@@ -69,6 +74,10 @@ export const useNewRoomForm = ({
 	) => void;
 	/** Resolves once the room exists, or says why it does not. */
 	onCommit: (args: CreateRoomArgs) => Promise<CreationOutcome>;
+	/** Takes a room that needs a new worktree (#449). */
+	onStartPending: (request: PendingRequest) => void;
+	/** Closes the dialog. */
+	onClose: () => void;
 }) => {
 	const [cwd, setCwd] = useState<string>(initialCwd);
 	// #990: every probe and the worktree write go to this daemon.
@@ -275,13 +284,26 @@ export const useNewRoomForm = ({
 
 	const create = async () => {
 		hermes.setConsent(null);
+		const remember = (base: string, template?: string) =>
+			onRemember(
+				cwd,
+				{
+					baseBranch: base,
+					harness,
+					branchMode,
+					...(agent ? { agent } : {}),
+					...(harness === "hermes" ? { hermesProfile: hermes.hermesProfile } : {}),
+					...(template ? { branchTemplate: template } : {}),
+				},
+				target,
+			);
 		await submitNewRoom({
 			// A non-repo folder is always a plain-folder room (#231),
 			// regardless of the (hidden, for a non-repo) branch-mode radio
-			// — `createRoomArgs` treats "worktree" on a non-repo folder as
+			// — `planRoom` treats "worktree" on a non-repo folder as
 			// an error, so this is the one place that distinction is made.
 			prepare: () =>
-				createRoomArgs(
+				planRoom(
 					{
 						folder: cwd,
 						task,
@@ -295,21 +317,23 @@ export const useNewRoomForm = ({
 					},
 					worktreeGitFor(target),
 				),
+			// #449: the job outlives this dialog, so it holds only what was
+			// true at submit; the pending hook supplies the create itself.
+			startPending: (plan) => {
+				const daemon = pendingRoomDaemon(target, localDaemonId());
+				const git = worktreeGitFor(daemon);
+				onStartPending({
+					daemon,
+					plan,
+					addWorktree: () => git.addWorktree(plan.worktree),
+					worktreeReady: worktreeReadyProbe(git, plan.worktree),
+					remember: () => remember(plan.remember.baseBranch, plan.remember.branchTemplate),
+				});
+			},
+			close: onClose,
 			// The room is created on the daemon the form targeted (#990).
 			commit: (args) => onCommit(target ? { ...args, daemon: target } : args),
-			remember: (base, template) =>
-				onRemember(
-					cwd,
-					{
-						baseBranch: base,
-						harness,
-						branchMode,
-						...(agent ? { agent } : {}),
-						...(harness === "hermes" ? { hermesProfile: hermes.hermesProfile } : {}),
-						...(template ? { branchTemplate: template } : {}),
-					},
-					target,
-				),
+			remember,
 			setError,
 			setBusy,
 		});

@@ -76,21 +76,30 @@ export function reportArgvFailure(
 	sink(argvFailureToast(action, room, harness, Date.now(), Math.random()));
 }
 
+const noticeToast = (message: string, room: RoomKey | null): NewToast => ({
+	id: `t_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+	room,
+	harness: null,
+	kind: "byoh",
+	roomName: "",
+	harnessName: "",
+	state: "info",
+	message,
+});
+
 /** An info toast with `message` as given, for a room known only by key (#991:
  *  a path link in a remote room that cannot be opened). Same sink; no sink =
  *  log only. */
-export function reportRoomNotice(message: string, room: RoomKey): void {
+export function reportRoomNotice(message: string, room: RoomKey | null): void {
 	console.info(`[skein] ${message}`);
-	sink?.({
-		id: `t_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-		room,
-		harness: null,
-		kind: "byoh",
-		roomName: "",
-		harnessName: "",
-		state: "info",
-		message,
-	});
+	sink?.(noticeToast(message, room));
+}
+
+/** #449: a notice about a room with no harness to name, titled by the room's
+ *  name. `room` is the click target, `null` when there is no room to go to. */
+export function reportTitledNotice(title: string, body: string, room: RoomKey | null): void {
+	console.info(`[skein] ${title}: ${body}`);
+	sink?.({ ...noticeToast(body, room), roomName: title, plain: true });
 }
 
 /** The wording for a daemon room command that failed. */

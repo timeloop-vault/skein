@@ -33,12 +33,9 @@ impl Repo {
     ) -> Result<WorktreeInfo> {
         let base_commit = self.resolve_base_branch_commit(base_branch)?;
 
-        // `force = false` — fail if `branch_name` already exists rather
-        // than silently overwriting. The new-session UI should already
-        // be deduping but defense in depth doesn't hurt.
-        let new_branch = self.repo.branch(branch_name, &base_commit, false)?;
-        let new_ref = new_branch.into_reference();
-
+        // Everything that can be refused without the new branch is
+        // checked before creating it, so a refusal leaves no trace.
+        //
         // Worktree name (used internally by git) is the leaf of the
         // path. Keep it filesystem-safe — callers compose the path via
         // `propose_worktree_path` so this is generally well-formed.
@@ -65,8 +62,63 @@ impl Repo {
             return Err(GitError::WorktreeExists(name));
         }
 
+        // libgit2 creates this admin entry before the worktree directory
+        // and does not remove it when a later step fails.
+        let admin = self.repo.commondir().join("worktrees").join(&name);
+        let admin_is_ours = !admin.exists();
+        // Only a definite "not found" counts: a dangling symlink or a path
+        // that can't be examined is somebody else's.
+        let path_is_ours = matches!(
+            path.symlink_metadata(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound
+        );
+
+        // `force = false` — fail if `branch_name` already exists rather
+        // than silently overwriting. The new-session UI should already
+        // be deduping but defense in depth doesn't hurt.
+        let new_branch = self.repo.branch(branch_name, &base_commit, false)?;
+        let new_ref = new_branch.into_reference();
+
+        if let Err(error) = self.check_out_new_worktree(&name, path, &new_ref) {
+            // Left behind, the admin entry, the branch and a half-filled
+            // directory would each make a retry fail. Cleanup failures are
+            // ignored: the original error is the one to report.
+            //
+            // A half-written entry is not listed by `worktrees()` and can't
+            // be opened to `prune` it, so it is removed by hand. It goes
+            // first: libgit2 refuses to delete a branch that an entry has
+            // checked out. An entry naming another directory was made by
+            // someone else since the check above and is left alone.
+            if admin_is_ours && !points_elsewhere(&admin, path) {
+                let _ = std::fs::remove_dir_all(&admin);
+            }
+            // The branch is ours too (`force = false`).
+            let _ = git2::Branch::wrap(new_ref).delete();
+            // Like `git worktree add`, the directory is removed only if this
+            // call created it: one that was there before may hold the user's
+            // files. The parent stays, even if `create_dir_all` made it.
+            // (`remove_dir_all` is skipped for a file or a symlink.)
+            if path_is_ours && path.symlink_metadata().is_ok_and(|m| m.is_dir()) {
+                let _ = std::fs::remove_dir_all(path);
+            }
+            return Err(error);
+        }
+        Ok(WorktreeInfo {
+            name,
+            path: path.to_path_buf(),
+        })
+    }
+
+    /// The part of [`Repo::add_worktree`] that needs the new branch to
+    /// exist, split out so every failure in it is rolled back in one place.
+    fn check_out_new_worktree(
+        &self,
+        name: &str,
+        path: &Path,
+        new_ref: &git2::Reference<'_>,
+    ) -> Result<()> {
         let mut opts = WorktreeAddOptions::new();
-        opts.reference(Some(&new_ref));
+        opts.reference(Some(new_ref));
 
         // libgit2 won't create intermediate directories, so make sure
         // the parent of the worktree path exists before asking it to
@@ -76,11 +128,8 @@ impl Repo {
             std::fs::create_dir_all(parent)?;
         }
 
-        self.repo.worktree(&name, path, Some(&opts))?;
-        Ok(WorktreeInfo {
-            name,
-            path: path.to_path_buf(),
-        })
+        self.repo.worktree(name, path, Some(&opts))?;
+        Ok(())
     }
 
     /// Resolve `base_branch` to the commit a new branch should start
@@ -264,6 +313,26 @@ impl Repo {
     }
 }
 
+/// Whether the admin entry's `gitdir` file names a worktree other than
+/// `path`. No readable `gitdir` (a half-written entry) is not "elsewhere".
+fn points_elsewhere(admin: &Path, path: &Path) -> bool {
+    let Ok(content) = std::fs::read_to_string(admin.join("gitdir")) else {
+        return false;
+    };
+    let normalise = |s: &str| s.trim().replace('\\', "/");
+    let recorded = normalise(&content);
+    if recorded.is_empty() || recorded == normalise(&path.join(".git").to_string_lossy()) {
+        return false;
+    }
+    // libgit2 records the resolved path, so ours can differ in spelling
+    // (a symlinked parent, a Windows short name). Both only canonicalize
+    // when they exist.
+    let resolved = Path::new(&recorded)
+        .parent()
+        .and_then(|dir| dir.canonicalize().ok());
+    !matches!((resolved, path.canonicalize()), (Some(a), Ok(b)) if a == b)
+}
+
 /// Compose a default worktree path for a new task: a sibling directory
 /// of the repo named `<repo>-wt`, with the slugified task as the leaf.
 ///
@@ -280,4 +349,26 @@ pub fn propose_worktree_path(repo_path: &Path, task_slug: &str) -> PathBuf {
         .map_or_else(|| "repo".into(), |s| s.to_string_lossy().into_owned());
     let parent = repo_path.parent().unwrap_or_else(|| Path::new("."));
     parent.join(format!("{repo_name}-wt")).join(task_slug)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::points_elsewhere;
+
+    #[test]
+    fn only_a_gitdir_naming_another_directory_points_elsewhere() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let admin = tmp.path();
+        let ours = admin.join("ours");
+        assert!(!points_elsewhere(admin, &ours), "no gitdir file");
+
+        let write = |dir: &std::path::Path| {
+            let line = format!("{}\n", dir.join(".git").display());
+            std::fs::write(admin.join("gitdir"), line).unwrap();
+        };
+        write(&ours);
+        assert!(!points_elsewhere(admin, &ours));
+        write(&admin.join("theirs"));
+        assert!(points_elsewhere(admin, &ours));
+    }
 }

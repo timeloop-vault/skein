@@ -58,6 +58,9 @@ export interface ToastEntry {
 	 *  reduce to a phase word the way every other variant's `state`
 	 *  does. */
 	message?: string | undefined;
+	/** #449: a notice about a room, not a harness: no chip and no harness name,
+	 *  just `roomName` over `message`. */
+	plain?: boolean | undefined;
 	/** Absolute ms timestamp (Date.now()-comparable) the toast's
 	 *  auto-dismiss timer expires at, fixed the moment it entered the
 	 *  stack (`appendToast`). NEVER moved by a coalesce (#180) — a

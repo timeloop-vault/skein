@@ -61,6 +61,140 @@ fn add_worktree_rejects_unknown_base_branch() {
     }
 }
 
+fn has_branch(repo_path: &Path, name: &str) -> bool {
+    Repository::open(repo_path)
+        .unwrap()
+        .find_branch(name, git2::BranchType::Local)
+        .is_ok()
+}
+
+#[test]
+fn add_worktree_failure_on_occupied_path_leaves_nothing_behind() {
+    let (_tmp, path) = init_repo();
+    let repo = Repo::open(&path).unwrap();
+    let target = TempDir::new().unwrap();
+    let wt_path = target.path().join("feat-foo");
+    fs::create_dir_all(&wt_path).unwrap();
+    fs::write(wt_path.join("keep.txt"), "mine").unwrap();
+
+    assert!(repo.add_worktree("feat/foo", "main", &wt_path).is_err());
+    assert!(!has_branch(&path, "feat/foo"));
+    assert!(!path.join(".git/worktrees/feat-foo").exists());
+    assert_eq!(
+        fs::read_to_string(wt_path.join("keep.txt")).unwrap(),
+        "mine"
+    );
+
+    // Same branch name and same leaf (so same admin entry name) elsewhere.
+    let elsewhere = TempDir::new().unwrap();
+    let other = elsewhere.path().join("feat-foo");
+    repo.add_worktree("feat/foo", "main", &other)
+        .expect("retry after a failed add");
+}
+
+#[test]
+fn add_worktree_failure_on_unusable_parent_leaves_no_branch() {
+    let (_tmp, path) = init_repo();
+    let repo = Repo::open(&path).unwrap();
+    // A file where a parent directory should be: `create_dir_all` fails.
+    let elsewhere = TempDir::new().unwrap();
+    let blocker = elsewhere.path().join("blocker");
+    fs::write(&blocker, "").unwrap();
+
+    match repo.add_worktree("feat/foo", "main", &blocker.join("sub").join("feat-foo")) {
+        Err(skein_git::GitError::Io(_)) => {}
+        other => panic!("expected Io, got {other:?}"),
+    }
+    assert!(!has_branch(&path, "feat/foo"));
+    let free = elsewhere.path().join("feat-foo");
+    repo.add_worktree("feat/foo", "main", &free)
+        .expect("retry after a failed add");
+}
+
+/// Make a branch `broken` whose tree names a blob that does not exist, so
+/// a worktree add fails in checkout, after libgit2 has made the directory.
+/// The tree is written through the odb because `TreeBuilder` refuses it.
+fn branch_with_missing_blob(repo_path: &Path) {
+    let repo = Repository::open(repo_path).unwrap();
+    let mut tree = b"100644 missing.txt\0".to_vec();
+    tree.extend_from_slice(&[0x11; 20]);
+    let tree_id = repo
+        .odb()
+        .unwrap()
+        .write(git2::ObjectType::Tree, &tree)
+        .unwrap();
+    let head = repo.head().unwrap().peel_to_commit().unwrap();
+    let sig = git2::Signature::now("test", "test@example.com").unwrap();
+    let tree = repo.find_tree(tree_id).unwrap();
+    let commit_id = repo
+        .commit(None, &sig, &sig, "broken", &tree, &[&head])
+        .unwrap();
+    let commit = repo.find_commit(commit_id).unwrap();
+    repo.branch("broken", &commit, false).unwrap();
+}
+
+#[test]
+fn add_worktree_late_failure_removes_the_directory_it_created() {
+    let (_tmp, path) = init_repo();
+    branch_with_missing_blob(&path);
+    let repo = Repo::open(&path).unwrap();
+    let target = TempDir::new().unwrap();
+    let wt_path = target.path().join("feat-foo");
+
+    assert!(repo.add_worktree("feat/foo", "broken", &wt_path).is_err());
+    assert!(!wt_path.exists(), "half-filled directory left behind");
+    assert!(!has_branch(&path, "feat/foo"));
+    assert!(!path.join(".git/worktrees/feat-foo").exists());
+
+    repo.add_worktree("feat/foo", "main", &wt_path)
+        .expect("retry after a failed add");
+}
+
+#[test]
+fn add_worktree_late_failure_keeps_the_parent_it_created() {
+    let (_tmp, path) = init_repo();
+    branch_with_missing_blob(&path);
+    let repo = Repo::open(&path).unwrap();
+    let target = TempDir::new().unwrap();
+    let parent = target.path().join("new-parent");
+
+    assert!(
+        repo.add_worktree("feat/foo", "broken", &parent.join("feat-foo"))
+            .is_err()
+    );
+    assert!(parent.is_dir());
+    assert_eq!(fs::read_dir(&parent).unwrap().count(), 0);
+}
+
+#[test]
+fn add_worktree_existing_name_refusal_creates_no_branch() {
+    let (_tmp, path) = init_repo();
+    let repo = Repo::open(&path).unwrap();
+    let wt_path = propose_worktree_path(&path, "feat-foo");
+    repo.add_worktree("feat/foo", "main", &wt_path).unwrap();
+
+    let elsewhere = TempDir::new().unwrap();
+    let other = elsewhere.path().join("feat-foo");
+    match repo.add_worktree("feat/bar", "main", &other) {
+        Err(skein_git::GitError::WorktreeExists(name)) => assert_eq!(name, "feat-foo"),
+        other => panic!("expected WorktreeExists, got {other:?}"),
+    }
+    assert!(!has_branch(&path, "feat/bar"));
+}
+
+#[test]
+fn add_worktree_existing_branch_is_refused_and_kept() {
+    let (_tmp, path) = init_repo();
+    let repo = Repo::open(&path).unwrap();
+    let first = propose_worktree_path(&path, "feat-foo");
+    repo.add_worktree("feat/foo", "main", &first).unwrap();
+
+    let second = propose_worktree_path(&path, "feat-foo-2");
+    assert!(repo.add_worktree("feat/foo", "main", &second).is_err());
+    assert!(has_branch(&path, "feat/foo"));
+    assert!(!second.exists());
+}
+
 #[test]
 fn restore_worktree_after_directory_deleted_metadata_left() {
     let (_tmp, path) = init_repo();

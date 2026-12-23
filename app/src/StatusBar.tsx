@@ -34,6 +34,7 @@ export const StatusBar = ({
 	liveBranches: Record<RoomKey, string | null>;
 	notifyUrgent: boolean;
 	activeRooms: Room[];
+	/** The room on screen; `""` while a pending room's card covers it (#449). */
 	activeRoomId: ActiveRoomKey;
 	permissionHarnessIds: ReadonlySet<HarnessKey>;
 	jumpToHarness: (room: RoomKey, harness: HarnessKey) => void;
@@ -43,23 +44,27 @@ export const StatusBar = ({
 	// An offline room is a cached stub: `liveBranches` can still hold the
 	// branch from when its host was connected, and that is host data.
 	const { presenceOf } = useHostUi();
-	const offline = isOfflineRoom(room, presenceOf);
+	// #449: under a placeholder card `room` is not what the user is looking at,
+	// so its segments go the way an offline room's do.
+	const covered = activeRoomId === "";
+	const harness = covered ? undefined : activeHarness;
+	const offline = covered || isOfflineRoom(room, presenceOf);
 	return (
 		<div className="sk-statusbar">
-			{activeHarness && (
+			{harness && (
 				<>
 					<span className="seg">
-						<HChip kind={activeHarness.kind} />
-						<span>{HARNESS_KINDS[activeHarness.kind].name}</span>
+						<HChip kind={harness.kind} />
+						<span>{HARNESS_KINDS[harness.kind].name}</span>
 					</span>
-					<AgentStatusBarSeg harness={activeHarness} />
+					<AgentStatusBarSeg harness={harness} />
 					{/* #49 phase A: name the keyboard holder. Bodies are
 					    mutually exclusive, so this is purely informative —
 					    but "who has the keyboard" should never need guessing. */}
 					<span className="seg" title="Keyboard input goes to the active body">
-						⌨ {HARNESS_KINDS[activeHarness.kind].capabilities.pty ? "terminal" : "editor"}
+						⌨ {HARNESS_KINDS[harness.kind].capabilities.pty ? "terminal" : "editor"}
 					</span>
-					<LiveStatusBarChip harness={activeHarness} room={room} />
+					<LiveStatusBarChip harness={harness} room={room} />
 				</>
 			)}
 			{(() => {
@@ -86,9 +91,7 @@ export const StatusBar = ({
 			<span className="spacer" />
 			<HostsStatusSeg />
 			<PlanUsageSeg />
-			{activeHarness && (
-				<EnvProfileChip activeHarness={activeHarness} onSwitch={onSwitchEnvProfile} />
-			)}
+			{harness && <EnvProfileChip activeHarness={harness} onSwitch={onSwitchEnvProfile} />}
 			{notifyUrgent &&
 				(() => {
 					// #86: a harness blocked on permission ranks above a

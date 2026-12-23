@@ -123,6 +123,14 @@ describe("showDesignPane", () => {
 		expect(a.switchRoom).toHaveBeenCalledWith(R);
 		expect(a.switchHarness).toHaveBeenCalledWith(R, hk("h"));
 	});
+	it("selects the active room again when its pane is not visible (#449)", async () => {
+		const a = mk(R, false);
+		let checks = 0;
+		const whenVisible = async () => ++checks > 1;
+		const out = await showDesignPane({ roomId: R, whenVisible }, a, hk("h"));
+		expect(out).toEqual({ shown: true, switchedRoom: false, revealed: "switch" });
+		expect(a.switchRoom).toHaveBeenCalledWith(R);
+	});
 	it("does nothing when already visible", async () => {
 		const a = mk(R, false);
 		const out = await showDesignPane({ roomId: R, whenVisible: async () => true }, a, hk("h"));

@@ -5,6 +5,7 @@ import { BranchSection } from "./NewRoomBranchSection.tsx";
 import type { CreateRoomArgs } from "./NewRoomDialogTypes.ts";
 import { HarnessSection } from "./NewRoomHarnessSection.tsx";
 import { NewRoomHostField } from "./newRoomHosts/NewRoomHostField.tsx";
+import type { PendingRequest } from "./pendingRooms/usePendingRooms.ts";
 import type { DefaultAgents, FolderDefaults, NewRoomMemory } from "./prefs.ts";
 import { useFocusRestore } from "./useFocusRestore.ts";
 import { useNewRoomForm } from "./useNewRoomForm.tsx";
@@ -35,6 +36,7 @@ export const NewRoomDialog = ({
 	appBranchTemplate,
 	onRemember,
 	onCommit,
+	onStartPending,
 	onCancel,
 }: {
 	defaultCwd: string;
@@ -62,6 +64,8 @@ export const NewRoomDialog = ({
 		daemon: DaemonId | null,
 	) => void;
 	onCommit: (args: CreateRoomArgs) => Promise<CreationOutcome>;
+	/** Takes a room that needs a new worktree; the dialog then closes (#449). */
+	onStartPending: (request: PendingRequest) => void;
 	onCancel: () => void;
 }) => {
 	useFocusRestore();
@@ -117,6 +121,8 @@ export const NewRoomDialog = ({
 		appBranchTemplate,
 		onRemember,
 		onCommit,
+		onStartPending,
+		onClose: onCancel,
 	});
 
 	return (

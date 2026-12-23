@@ -35,6 +35,8 @@ export interface RoomsArchiveDeps {
 	roomsRef: MutableRefObject<Room[]>;
 	lastUsedByGroupRef: MutableRefObject<LastUsedByGroup>;
 	setActiveRoomId: Dispatch<SetStateAction<ActiveRoomKey>>;
+	/** The user's own pick of a room (reopen, focus). */
+	switchRoom: (key: RoomKey) => void;
 	setRenaming: Dispatch<SetStateAction<RenameTarget | null>>;
 	hostPresenceOf: HostPresenceOf;
 }
@@ -46,6 +48,7 @@ export function useRoomsArchive(d: RoomsArchiveDeps) {
 		roomsRef,
 		lastUsedByGroupRef,
 		setActiveRoomId,
+		switchRoom,
 		setRenaming,
 		hostPresenceOf,
 	} = d;
@@ -124,7 +127,7 @@ export function useRoomsArchive(d: RoomsArchiveDeps) {
 			const room = roomsRef.current.find((r) => r.key === key);
 			// Already active: it's mounted and running. Just focus it.
 			if (!room?.archived) {
-				setActiveRoomId(key);
+				switchRoom(key);
 				return;
 			}
 			// #842: the daemon judges the folder as part of the unarchive; a
@@ -139,9 +142,9 @@ export function useRoomsArchive(d: RoomsArchiveDeps) {
 					return;
 				}
 			}
-			setActiveRoomId(key);
+			switchRoom(key);
 		},
-		[roomsRef, setActiveRoomId],
+		[roomsRef, switchRoom],
 	);
 	// The OS-notification listener is []-keyed (re-registering it on
 	// every render would leak native listeners), so it reaches the
