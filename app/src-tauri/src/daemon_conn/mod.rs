@@ -67,7 +67,7 @@ impl DaemonKind {
 /// Starts the helper executables. Both calls are quick and may block briefly.
 pub(crate) trait Launcher: Send + Sync {
     /// Starts skeind detached. It is not an error for one to be starting
-    /// already: the new process then loses the socket claim and exits.
+    /// already: the new process then finds the data dir locked and exits.
     ///
     /// The returned watch reports how it ended and what it wrote to stderr
     /// (#895), for the "did not start" message.

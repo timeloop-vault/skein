@@ -78,7 +78,8 @@ e2e identifier, so they share nothing with the daily driver:
 
 - `skeind-dev.exe` with `--identifier com.timeloop-vault.skein.e2e` and
   the e2e data dir, so its own `skeind.lock`, socket and `skein.db`. It
-  writes its PID to `<data_dir>\skeind.pid`. On start it also starts
+  writes its PID to `<data_dir>\skeind.pid`. It also gets
+  `--link-scheme skein-e2e`, the scheme of its room links. On start it also starts
   every open room's harnesses that want to run, with no window needed.
 - `skein-tray-dev.exe`, because the e2e config sets the deep-link
   scheme `skein-e2e` (a build without a scheme starts no tray). It

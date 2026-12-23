@@ -31,6 +31,10 @@ pub struct Args {
     /// The optional workspace root (#981): `--workspace-root`, else
     /// `SKEIND_WORKSPACE_ROOT`; none when both are absent or empty.
     pub workspace_root: Option<PathBuf>,
+    /// The deep-link scheme of room and harness links (#1093):
+    /// `--link-scheme`, else `SKEIND_LINK_SCHEME`; none when both are absent
+    /// or empty, and then the agent API hands out no links.
+    pub link_scheme: Option<String>,
     /// The network listener's address (#978): `--listen` only, no
     /// environment variable and no default; none = no listener.
     pub listen: Option<SocketAddr>,
@@ -38,10 +42,13 @@ pub struct Args {
 
 /// The environment variable `--workspace-root` falls back to.
 pub const WORKSPACE_ROOT_ENV: &str = "SKEIND_WORKSPACE_ROOT";
+/// The environment variable `--link-scheme` falls back to.
+pub const LINK_SCHEME_ENV: &str = "SKEIND_LINK_SCHEME";
 
 pub const USAGE: &str =
     "Usage: skeind --identifier <bundle identifier> --data-dir <path> --resource-dir <path>
               --log-dir <path> [--workspace-root <path>] [--listen <addr:port>]
+              [--link-scheme <scheme>]
        skeind pair [--name <device>] [--expires <duration>] [HOST OPTIONS]
        skeind devices [HOST OPTIONS]
        skeind devices revoke <device-id> [HOST OPTIONS]
@@ -61,6 +68,10 @@ All four are required and none has a default.
 
   --workspace-root  optional folder holding the checkouts clients may list and
                     browse; falls back to SKEIND_WORKSPACE_ROOT. It must exist.
+
+  --link-scheme     optional deep-link scheme (e.g. skein) of the room and
+                    harness links agents get; falls back to SKEIND_LINK_SCHEME.
+                    Without it there are no links.
 
   --listen          optional address for other devices to connect to, e.g.
                     100.64.0.5:7443 or [::1]:7443. Off by default, no default
@@ -120,6 +131,7 @@ pub fn parse_with_env<I: IntoIterator<Item = String>>(
     let mut resource_dir = None;
     let mut log_dir = None;
     let mut workspace_root = None;
+    let mut link_scheme = None;
     let mut listen = None;
     let mut it = args;
     while let Some(arg) = it.next() {
@@ -131,6 +143,7 @@ pub fn parse_with_env<I: IntoIterator<Item = String>>(
             "--resource-dir" => &mut resource_dir,
             "--log-dir" => &mut log_dir,
             "--workspace-root" => &mut workspace_root,
+            "--link-scheme" => &mut link_scheme,
             "--listen" => &mut listen,
             other => return Err(format!("unknown argument `{other}`")),
         };
@@ -150,6 +163,23 @@ pub fn parse_with_env<I: IntoIterator<Item = String>>(
             })
         })
         .transpose()?;
+    let link_scheme = link_scheme
+        .map(|v| ("`--link-scheme`", v))
+        .or_else(|| {
+            env(LINK_SCHEME_ENV)
+                .filter(|v| !v.is_empty())
+                .map(|v| (LINK_SCHEME_ENV, v))
+        })
+        .map(|(source, v)| {
+            if is_scheme(&v) {
+                Ok(v)
+            } else {
+                Err(format!(
+                    "{source} needs a URL scheme such as skein, got `{v}`"
+                ))
+            }
+        })
+        .transpose()?;
     Ok(Command::Run(Args {
         identifier: need(identifier, "--identifier")?,
         data_dir: need(data_dir, "--data-dir")?.into(),
@@ -158,8 +188,17 @@ pub fn parse_with_env<I: IntoIterator<Item = String>>(
         workspace_root: workspace_root
             .or_else(|| env(WORKSPACE_ROOT_ENV).filter(|v| !v.is_empty()))
             .map(PathBuf::from),
+        link_scheme,
         listen,
     }))
+}
+
+/// Whether `s` is a URL scheme: an ASCII letter, then letters, digits,
+/// `+`, `-` or `.`. The same rule as `skein-tray`'s `--scheme`.
+fn is_scheme(s: &str) -> bool {
+    let mut chars = s.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
 }
 
 #[cfg(test)]
@@ -188,7 +227,8 @@ mod tests {
             .map(ToString::to_string)
             .collect();
         let env = env.map(str::to_owned);
-        match parse_with_env(a, |_| env.clone()).unwrap() {
+        let env = |name: &str| env.clone().filter(|_| name == WORKSPACE_ROOT_ENV);
+        match parse_with_env(a, env).unwrap() {
             Command::Run(a) => a.workspace_root,
             _ => panic!("not a run"),
         }
@@ -204,6 +244,58 @@ mod tests {
             Some("/flag".into())
         );
         assert!(p(&["--workspace-root"]).is_err());
+    }
+
+    fn scheme_of(extra: &[&str], env: Option<&str>) -> Result<Option<String>, String> {
+        let a: Vec<String> = REQUIRED
+            .iter()
+            .chain(extra)
+            .map(ToString::to_string)
+            .collect();
+        let env = env.map(str::to_owned);
+        let env = |name: &str| env.clone().filter(|_| name == LINK_SCHEME_ENV);
+        match parse_with_env(a, env)? {
+            Command::Run(a) => Ok(a.link_scheme),
+            _ => panic!("not a run"),
+        }
+    }
+
+    #[test]
+    fn link_scheme_flag_beats_env_and_empty_env_is_unset() {
+        assert_eq!(scheme_of(&[], None).unwrap(), None);
+        assert_eq!(scheme_of(&[], Some("")).unwrap(), None);
+        assert_eq!(
+            scheme_of(&["--link-scheme", "skein-dev"], None).unwrap(),
+            Some("skein-dev".into())
+        );
+        assert_eq!(scheme_of(&[], Some("skein")).unwrap(), Some("skein".into()));
+        assert_eq!(
+            scheme_of(&["--link-scheme", "flag"], Some("env")).unwrap(),
+            Some("flag".into())
+        );
+        // The flag wins before the environment's value is looked at.
+        assert_eq!(
+            scheme_of(&["--link-scheme", "flag"], Some("not a scheme")).unwrap(),
+            Some("flag".into())
+        );
+    }
+
+    #[test]
+    fn link_scheme_errors_name_their_source() {
+        for bad in ["1skein", "skein://", "sk ein", "-x", "sk_ein"] {
+            let e = scheme_of(&["--link-scheme", bad], None).unwrap_err();
+            assert!(e.contains("`--link-scheme`"), "{bad}: {e}");
+            let e = scheme_of(&[], Some(bad)).unwrap_err();
+            assert!(e.contains(LINK_SCHEME_ENV), "{bad}: {e}");
+            assert!(!e.contains("--link-scheme"), "{bad}: {e}");
+        }
+        assert!(scheme_of(&["--link-scheme"], None).is_err());
+        assert!(scheme_of(&["--link-scheme", ""], Some("skein")).is_err());
+        assert!(
+            scheme_of(&["--link-scheme", "a", "--link-scheme", "b"], None)
+                .unwrap_err()
+                .contains("given twice")
+        );
     }
 
     #[test]
@@ -227,6 +319,7 @@ mod tests {
                 resource_dir: "r".into(),
                 log_dir: "l".into(),
                 workspace_root: None,
+                link_scheme: None,
                 listen: None,
             })
         );

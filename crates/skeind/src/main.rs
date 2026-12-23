@@ -8,12 +8,14 @@
 //!
 //! SAFETY OF THE DATA: the daemon takes an exclusive lock on
 //! `<data-dir>/skeind.lock` before it opens anything (#798), and refuses to
-//! start when a running Skein app or another skeind holds it: two daemons on
-//! one `skein.db` erase each other's rooms.
+//! start while another skeind that is serving holds it: two daemons on one
+//! `skein.db` erase each other's rooms. A holder that serves nothing (one that
+//! is stopping) is waited for, up to 20 s (#1090).
 
 mod args;
 mod build;
 mod cli;
+mod lock_wait;
 mod logging;
 mod net;
 mod run;
