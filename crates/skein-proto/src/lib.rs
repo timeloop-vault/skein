@@ -24,6 +24,7 @@ pub mod rooms;
 pub mod spawn_env;
 pub mod streams;
 pub mod structured;
+pub mod telemetry;
 pub mod wire;
 pub mod workspaces;
 
@@ -47,5 +48,6 @@ pub use wire::{Endpoint, FrameHeader, FrameKind, RemoteEndpoint, WireError};
 /// and the same two on `DaemonStatus`. 14 since #977: the `devices` request group
 /// (`openPairing`, `list`, `revoke`) and its reply types. 15 since #991: the
 /// `fs` requests resolvePaths and pathInRoom. 16 since #992: the `design`
-/// request `fetch` and its `Reply::Bytes` layout (`design_fetch`).
-pub const PROTO_VERSION: u32 = 16;
+/// request `fetch` and its `Reply::Bytes` layout (`design_fetch`). 17 since #344:
+/// the `telemetry` request group (`rollup`).
+pub const PROTO_VERSION: u32 = 17;

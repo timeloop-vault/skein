@@ -32,6 +32,7 @@ pub mod rooms;
 pub mod runner;
 pub mod spawn_env;
 pub mod structured;
+pub mod telemetry;
 pub mod todos;
 pub mod workspaces;
 
@@ -57,6 +58,7 @@ pub use rooms::RoomsRequest;
 pub use runner::RunnerRequest;
 pub use spawn_env::SpawnEnvRequest;
 pub use structured::StructuredRequest;
+pub use telemetry::TelemetryRequest;
 pub use todos::TodosRequest;
 pub use workspaces::WorkspacesRequest;
 
@@ -88,6 +90,7 @@ pub enum Request {
     Structured(StructuredRequest),
     Workspaces(WorkspacesRequest),
     Devices(DevicesRequest),
+    Telemetry(TelemetryRequest),
 }
 
 /// A request's group and command, displayed as `group.command`. It is `Copy`
@@ -141,6 +144,7 @@ impl Request {
             Self::Structured(r) => RequestName::new("structured", r.name()),
             Self::Workspaces(r) => RequestName::new("workspaces", r.name()),
             Self::Devices(r) => RequestName::new("devices", r.name()),
+            Self::Telemetry(r) => RequestName::new("telemetry", r.name()),
         }
     }
 

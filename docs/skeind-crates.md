@@ -64,7 +64,7 @@ flowchart TD
 
 - `crates/skein-proto` is wire types: plain data that skeind and its
   clients both need to name. serde (and serde_json) only, no logic. It has
-  `PROTO_VERSION: u32 = 16` (the list below stops at 11; 12 to 16 are in the skein-proto entry of CLAUDE.md; 1 until #796, 2 since #796, 3 since #798, 4 since #797, 5 since #800: the read-only `rooms` request `list`, 6 in #898, 7 since #900: the `planUsage` request group, 8 since #937: the `setHarnessFrontEnd` room command and the `structured` request group, 9 since #938: the `structured.attach` stream, 10 since #758: eight more room commands, `startShell` to `setActiveHarness`, 11 since #947: the `structured.setConfigOption` request), the `Room`/`Harness` family (`rooms`),
+  `PROTO_VERSION: u32 = 17` (the list below stops at 11; 12 to 17 are in the skein-proto entry of CLAUDE.md; 1 until #796, 2 since #796, 3 since #798, 4 since #797, 5 since #800: the read-only `rooms` request `list`, 6 in #898, 7 since #900: the `planUsage` request group, 8 since #937: the `setHarnessFrontEnd` room command and the `structured` request group, 9 since #938: the `structured.attach` stream, 10 since #758: eight more room commands, `startShell` to `setActiveHarness`, 11 since #947: the `structured.setConfigOption` request), the `Room`/`Harness` family (`rooms`),
   `HarnessEvent`/`HarnessAction` (`harness_log`), `HarnessKind`
   (`harness_kind`), `PendingDto`/`TranscriptStatDto` (`resume`) and
   `DropReason` (`spawn_env`). Since #795 it also has `wire/`: the frame,
@@ -240,6 +240,15 @@ seams from phases 1a to 1c: `event_sink`, `stream_sink` and `paths`.
   room's token when the room is archived or removed.
 - `agent_api/daemon_handles.rs`: how the agent API reaches the store, the
   runner and the harness config (set once by `Daemon::build`).
+
+### Added by #344
+
+- `skein-proto`: `telemetry.rs` (scope, window, grouping and the
+  `TelemetryRollup` reply) and `request/telemetry.rs`, the `telemetry` group
+  (`rollup`); `PROTO_VERSION` is 17.
+- `skein-daemon`: `db/telemetry/`, the one roll-up query, on the read-only
+  `UsageReader`, and `dispatch/telemetry.rs`.
+- The app: `commands/telemetry.rs` (`telemetry_rollup`), a forwarder.
 
 ## What stayed in the app, and why
 

@@ -2720,7 +2720,7 @@ until someone has decided what it claims.
 | `harnessArgv` | none (string work on the records given; no disk) |
 | `hermesProfile` `entryPreview`, `inject` | id check on `profile` (a directory under the daemon's own home) |
 | `hermesActions` `attach` | id check on `sessionId` and `hermesProfile` |
-| `phase`, `delivery`, `pty`, `harnessLog`, `todos`, `agentApi`, `design`, `planUsage`, `structured` | none (ids, flags, text and option values) |
+| `phase`, `delivery`, `pty`, `harnessLog`, `todos`, `agentApi`, `design`, `planUsage`, `structured`, `telemetry` | none (ids, flags, text and option values) |
 | `runner` `sessionReport` | id check on `report.sessionId` when a string (capture, replace) |
 | `runner`, the rest | none (ids; the spawn uses the stored record's folder, which the room commands above scoped when it was written; `envProfile` names a settings profile, never a path) |
 

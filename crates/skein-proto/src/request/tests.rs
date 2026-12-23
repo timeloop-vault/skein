@@ -1,6 +1,7 @@
 use serde_json::json;
 
 use super::*;
+use crate::telemetry::{TelemetryGroupBy, TelemetryScope, TelemetryWindow};
 
 fn round_trip(r: &Request) -> serde_json::Value {
     let v = serde_json::to_value(r).unwrap();
@@ -704,4 +705,22 @@ fn design_fetch_pins_the_wire_form() {
             "path": "a/b.html", "query": "dpr=2", "offset": 7}})
     );
     assert_eq!(req.name(), "design.fetch");
+}
+
+#[test]
+fn telemetry_requests_round_trip_with_camel_case_fields() {
+    let req = Request::Telemetry(TelemetryRequest::Rollup {
+        scope: TelemetryScope::Room {
+            room_id: "r".into(),
+        },
+        window: TelemetryWindow::Last7Days,
+        group_by: TelemetryGroupBy::Model,
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "telemetry", "request": {"type": "rollup",
+            "scope": {"type": "room", "roomId": "r"},
+            "window": {"type": "last7Days"}, "groupBy": "model"}})
+    );
+    assert_eq!(req.name(), "telemetry.rollup");
 }

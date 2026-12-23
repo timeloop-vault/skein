@@ -40,6 +40,7 @@
 //! - `rooms` — `db_load_rooms` / `rooms_execute` / `rooms_list` / `rooms_flush`.
 //! - `structured` — the structured (ACP) harness stream, permission
 //!   dialogs and turn cancel (#937).
+//! - `telemetry` — the usage roll-up: tokens and USD (#344).
 //! - `todos` — `db_load_global_todos` / `db_save_global_todos` (#335).
 //! - `spawn_env` — `SpawnEnvState`, the Settings environment commands,
 //!   agent discovery, and the default shell / home / cwd lookups.
@@ -62,5 +63,6 @@ pub(crate) mod pty;
 pub(crate) mod rooms;
 pub(crate) mod spawn_env;
 pub(crate) mod structured;
+pub(crate) mod telemetry;
 pub(crate) mod todos;
 pub(crate) mod workspaces;

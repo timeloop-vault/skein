@@ -191,6 +191,7 @@ pub fn run() {
             commands::harness_phase::harness_phase_input,
             commands::harness_phase::harness_phase_snapshot,
             commands::plan_usage::plan_usage_snapshot,
+            commands::telemetry::telemetry_rollup,
             commands::devices::devices_list,
             commands::devices::devices_revoke,
             // Prompt and mail delivery (#733)
