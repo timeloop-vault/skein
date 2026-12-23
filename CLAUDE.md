@@ -435,6 +435,10 @@ will tell you:
     │                                #   remote_scope/claims.rs `Fetch`, `ListEntries` and `WatchStart` claim `Claim::RoomFolder` (the stored room's folder must be in the remote scope; `path` goes through `resolve_under`); `PreviewBase` claims nothing.
     │                                #   No capability turned on: a remote daemon is still served no client calls. Net test: transport/net/tests/client_design.rs.
     │                                #   See "Slice 17 as built (#992)"
+    │                                #   #343 added usage_rebuild/ (`UsageRebuild`: one background pass, 60 s after skeind's rooms load, that
+    │                                #   replays the Claude transcripts into missing `api_usage` rows; pass.rs = the owner of each response,
+    │                                #   transcript.rs = the crate fold, status.rs = the per-harness outcome) and db/usage_rebuild.rs (the marker,
+    │                                #   `usage_rebuild_harness`, and `UsageReader`, a read-only side connection)
     │                                #   See docs/skeind-crates.md
     ├── crates/skein-review/         # The review model (#211 D3/D4, #212 D6). Tauri-free, pure.
     │   └── src/{content,hunks,      #   content+hunks: classify what is on disk
@@ -1736,6 +1740,23 @@ will tell you:
   appends live ones; the Plan and Activity cards both render from that
   one array. It is **room**-scoped, so the Plan card shows every
   harness's todos in one list — a known and accepted consequence.
+- **Claude usage history (#341, #343):** cost data is one `api_usage` row per
+  API response (unique per harness and `message.id`); `turn_cost` is only the
+  end-of-turn marker. `usage_rebuild/` fills in what the live tail did not
+  write, once per database (marker `usage_rebuild_state`, started only by
+  skeind's `run.rs`; `UsageRebuild::run` can be called again). It covers every
+  stored room, archived too, and harnesses closed out of their room. A
+  transcript belongs to the harness whose record names the session or whose
+  stored `turn_cost`/`tool_call` `source` is one of its assistant row uuids
+  (that is how earlier sessions are found; no session id is stored in the
+  rows). Each response goes to the owner that started last before it, where a
+  start is the later of the first action and the first phase event, so turns
+  from before the harness are skipped. The last response of a file written in
+  the last 10 minutes is left to the live tail; a pass that left any runs once
+  more 11 minutes later before the marker is set. `usage_rebuild_harness` holds
+  each harness's outcome; `incomplete` (`usage_history_incomplete_count`), not
+  `status`, is what a report counts, because Claude Code deletes old
+  transcripts. opencode is not rebuilt: its `turn_cost` rows are per step.
 - **Review baselines** (#211, epic #52 D3/D4): a `review_baselines`
   row per (room, file) holds the content the user last reviewed. It is
   captured from the git HEAD blob at the moment a **live** `patch` row

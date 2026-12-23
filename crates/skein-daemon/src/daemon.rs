@@ -45,6 +45,7 @@ use crate::spawn_env::state::SpawnEnvState;
 use crate::structured::permission_seams::{DiskSubagents, WeakRunner};
 use crate::structured::permissions::{PermissionsDeps, StructuredPermissions};
 use crate::transport::InProcessTransport;
+use crate::usage_rebuild::UsageRebuild;
 use crate::watcher::WatcherManager;
 
 /// Whether to start the login-shell probe. It runs a real shell on
@@ -168,6 +169,8 @@ pub struct Daemon {
     pub rooms: Arc<RoomStore>,
     /// The rooms load (#731, #785); load through it.
     pub rooms_loader: Arc<RoomsLoader>,
+    /// The one-off `api_usage` rebuild (#343); only skeind starts it.
+    pub usage_rebuild: Arc<UsageRebuild>,
     /// Starts and stops harnesses from their records (#731).
     pub harness_runner: Arc<HarnessRunner>,
     /// The open permission dialogs of structured harnesses (#937); the same
@@ -620,7 +623,9 @@ impl Daemon {
             })
         }));
         let devices = crate::devices::Devices::new(Arc::clone(&state.db));
+        let usage_rebuild = UsageRebuild::new(Arc::clone(&state.db), Arc::clone(&rooms));
         Ok(Self {
+            usage_rebuild: Arc::new(usage_rebuild),
             phase,
             plan_usage,
             harness_config: state.harness_config,

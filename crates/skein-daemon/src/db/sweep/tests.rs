@@ -104,6 +104,11 @@ fn seed_row(db: &Database, table: &str, room_id: &str) {
             "INSERT INTO context_nudge_marks (harness_id, room_id, last_row_id, armed) \
              VALUES ('mark-' || ?1, ?1, NULL, 1)"
         }
+        "usage_rebuild_harness" => {
+            "INSERT INTO usage_rebuild_harness \
+             (harness_id, room_id, status, missing_turns, incomplete, checked_ms) \
+             VALUES ('usage-' || ?1, ?1, 'rebuilt', 0, 0, 1)"
+        }
         other => panic!("seed_row: unhandled table {other}"),
     };
     conn.execute(sql, params![room_id]).unwrap();

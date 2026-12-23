@@ -166,6 +166,16 @@ fn seed_everything(db: &Database) {
     db.save_global_todos(&[serde_json::json!({"id": "todo1", "text": "x"})])
         .unwrap();
     insert_action(db, "r1");
+    db.save_usage_rebuild_harness(&crate::db::UsageRebuildHarnessRow {
+        harness_id: "h1".into(),
+        room_id: "r1".into(),
+        status: crate::db::UsageRebuildStatus::Rebuilt,
+        missing_turns: 0,
+        incomplete: false,
+        checked_ms: 1,
+    })
+    .unwrap();
+    db.mark_usage_rebuild_done(1, 1).unwrap();
     let conn = db.conn.lock();
     conn.execute(
         "INSERT INTO harness_events \

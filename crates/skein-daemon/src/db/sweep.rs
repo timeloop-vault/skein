@@ -24,6 +24,7 @@ pub(super) const ROOM_KEYED_TABLES: &[&str] = &[
     "review_signoff",
     "harness_messages",
     "context_nudge_marks",
+    "usage_rebuild_harness",
 ];
 
 impl Database {

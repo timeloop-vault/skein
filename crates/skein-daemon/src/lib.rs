@@ -58,6 +58,7 @@ pub mod tls;
 pub mod tls_identity;
 pub mod tool_groups;
 pub mod transport;
+pub mod usage_rebuild;
 pub mod watcher;
 pub mod workspaces;
 pub mod worktree_key;

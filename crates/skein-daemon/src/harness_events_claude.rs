@@ -101,7 +101,7 @@ mod reattach_tests;
 #[cfg(test)]
 mod resume_tests;
 #[cfg(test)]
-mod resync_tests;
+pub(crate) mod resync_tests;
 #[cfg(test)]
 mod subagent_label_tests;
 #[cfg(test)]

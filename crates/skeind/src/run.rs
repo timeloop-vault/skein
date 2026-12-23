@@ -134,10 +134,12 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     }));
 
     let start_rooms = d.rooms_starter();
-    tokio::task::spawn_blocking(move || {
-        if let Err(e) = start_rooms() {
-            tracing::error!(error = %e, "loading the rooms failed");
-        }
+    // #343: only here, never from the daemon itself, so no test reads the
+    // real `~/.claude`.
+    let usage_rebuild = Arc::clone(&d.usage_rebuild);
+    tokio::task::spawn_blocking(move || match start_rooms() {
+        Ok(()) => usage_rebuild.spawn_once(),
+        Err(e) => tracing::error!(error = %e, "loading the rooms failed"),
     });
 
     tracing::info!(%endpoint, "skeind listening");
