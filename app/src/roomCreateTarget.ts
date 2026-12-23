@@ -29,6 +29,15 @@ export function createTargetDaemon(
 	throw new Error("no daemon to create the room on: the local daemon has not reported its id yet");
 }
 
+// The daemon of a pending room's whole job (#449). A form with no target ran
+// its probes on the local daemon, so the worktree and every commit attempt go
+// there too, never to whichever room is active by then.
+export function pendingRoomDaemon(target: DaemonId | null, local: DaemonId | null): DaemonId {
+	const daemon = target ?? local;
+	if (daemon !== null) return daemon;
+	throw new Error("no daemon to create the room on: the local daemon has not reported its id yet");
+}
+
 // The New room form's starting target (#990): the same rule as above, but a
 // local id that is not known yet gives `null` instead of throwing, so the
 // dialog still opens (the submit reports the error, as before).

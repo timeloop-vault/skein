@@ -28,6 +28,8 @@ export interface BuildPaletteItemsParams {
 	room: Room | undefined;
 	activeHarness: Harness | undefined;
 	activeRoomId: ActiveRoomKey;
+	/** #449: the active room is hidden, so no items that act on it. */
+	viewingPending: boolean;
 	theme: Theme;
 	// #560/#561: user-intent selection, so it also dismisses the temp views.
 	switchRoom: (key: RoomKey) => void;
@@ -125,7 +127,7 @@ export function buildPaletteItems(params: BuildPaletteItemsParams): PaletteItem[
 	paletteItems.push(
 		...settingsPaletteItems(SETTINGS_PAGES, noSettingsPageHidden, params.openSettingsPage),
 	);
-	if (room?.cwd) {
+	if (room?.cwd && !params.viewingPending) {
 		paletteItems.push({
 			id: "cmd:browse-files",
 			label: "Files harness",
@@ -148,7 +150,7 @@ export function buildPaletteItems(params: BuildPaletteItemsParams): PaletteItem[
 			invoke: () => setShowReopen(true),
 		});
 	}
-	if (activeRoomId) {
+	if (activeRoomId && !params.viewingPending) {
 		paletteItems.push({
 			id: "cmd:add-harness",
 			label: "Add harness to active room",

@@ -775,6 +775,12 @@ will tell you:
     │   │   │                        #   useRoomsStore) wires the host list, the projection and
     │   │   │                        #   hosts/hostRoomsRunner; roomReorderGuard.ts refuses a
     │   │   │                        #   reorder for an offline host
+    │   │   ├── pendingRooms/        # New room while its worktree is created (#449), client-only:
+    │   │   │                        #   pendingRooms.ts (the job store), pendingView.ts (which
+    │   │   │                        #   placeholder shows and which room is on screen),
+    │   │   │                        #   usePendingRooms.ts, AppLayout.tsx, PendingRoomTab /
+    │   │   │                        #   PendingRoomCard, pendingCardText.ts (wording),
+    │   │   │                        #   pendingShortcuts.ts (what the hidden room ignores)
     │   │   ├── roomLifecycleCommands.ts # Room lifecycle command builders + `request*` helpers
     │   │   │                        #   (rename, reorder, create, archive, unarchive, delete,
     │   │   │                        #   retire, repoint), #758 batch 2. roomPatch.ts =
@@ -1244,6 +1250,20 @@ will tell you:
   per (daemonId, path) (`NewRoomMemory.hosts`). A remote host's proposed
   worktree path must lie under its workspace root, checked lexically in the
   webview. See "Slice 15 as built (#990)".
+  **New room with a worktree (#449):** the form only validates (`planRoom`),
+  then the dialog closes and a client-only pending room (never sent to the
+  daemon, not in the rooms projection, gone if the app closes) runs
+  `git_add_worktree` then `CreateRoom`; the finished room takes focus only if
+  its placeholder is still on screen (an open Control Center covers it), and
+  any result whose placeholder is not on screen sends a notice. While a card covers the
+  workspace no harness counts as viewed (badges and toasts still fire). A
+  failure stays as a failed placeholder with git's reason and Retry resumes at
+  the failed step. The room and harness ids are fixed per job, so a retry
+  after a lost reply cannot make a second room (refusal `exists` = created,
+  only on a retry of the room step), and a retried worktree step adopts an
+  existing worktree only when no room or other pending job uses that folder.
+  The client removes nothing from disk; `add_worktree` in skein-git
+  rolls back the branch, admin entry and folder it made when the add fails.
   **Design preview of a remote room (#992):** `design_preview_base` returns the app's own loopback forwarder URL, which pulls
   each file with `design.fetch` over the room's connection; see "Slice 17 as built (#992)".
   **Coalesced (#594, now by the daemon, #729):** a

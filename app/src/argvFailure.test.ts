@@ -7,6 +7,7 @@ import {
 	reportActionFailure,
 	reportArgvFailure,
 	reportRoomCommandFailure,
+	reportTitledNotice,
 	setArgvFailureSink,
 } from "./argvFailure.ts";
 import { roomKey } from "./daemonKeys.ts";
@@ -82,5 +83,25 @@ describe("argvFailure (#730)", () => {
 			setArgvFailureSink(null);
 		}
 		expect(got).toHaveLength(1);
+	});
+
+	it("titles a room notice by the room, with no harness to name (#449)", () => {
+		const got: NewToast[] = [];
+		setArgvFailureSink((t) => got.push(t));
+		const quiet = console.info;
+		console.info = () => {};
+		try {
+			reportTitledNotice("demo-two", "Room is ready", R);
+		} finally {
+			console.info = quiet;
+			setArgvFailureSink(null);
+		}
+		expect(got[0]).toMatchObject({
+			room: R,
+			harness: null,
+			roomName: "demo-two",
+			message: "Room is ready",
+			plain: true,
+		});
 	});
 });

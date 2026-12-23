@@ -8,6 +8,7 @@ import {
 	defaultCommandDeps,
 	executeForRooms,
 	executeRoomCommands,
+	executeRoomCommandsOutcome,
 	type RoomCommand,
 	restartCommandsFor,
 } from "./roomCommands.ts";
@@ -78,6 +79,18 @@ export const requestCreateRoom = (
 	room: WireRoom,
 	deps: CommandDeps = defaultCommandDeps,
 ) => executeRoomCommands(daemon, [createRoomCommand(room)], deps);
+
+/** A create whose ids the caller fixed (#449): the refusal code "exists" then
+ *  means an earlier attempt, whose reply was lost, already made the room. */
+export const requestCreateRoomOnce = async (
+	daemon: DaemonId,
+	room: WireRoom,
+	deps: CommandDeps = defaultCommandDeps,
+): Promise<void> => {
+	const outcome = await executeRoomCommandsOutcome(daemon, [createRoomCommand(room)], deps);
+	const refused = outcome.refused.find((r) => r.reason !== "exists");
+	if (refused) throw new Error(`the daemon refused createRoom: ${refused.reason}`);
+};
 
 export const requestCreateRooms = (
 	daemon: DaemonId,

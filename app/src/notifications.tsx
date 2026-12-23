@@ -173,14 +173,12 @@ export const Toast = ({
 							: ""
 			}`}
 			onClick={onClick}
-			title="Go to this harness"
+			title={toast.plain ? (toast.room ? "Go to this room" : undefined) : "Go to this harness"}
 		>
-			<HChip kind={toast.kind} />
+			{!toast.plain && <HChip kind={toast.kind} />}
 			<div className="sk-toast-body">
 				<div className="sk-toast-title">{title}</div>
-				<div className="sk-toast-sub">
-					{toast.harnessName} · {sub}
-				</div>
+				<div className="sk-toast-sub">{toast.plain ? sub : `${toast.harnessName} · ${sub}`}</div>
 				{toast.detail && <div className="sk-toast-detail">{toast.detail}</div>}
 			</div>
 			<span

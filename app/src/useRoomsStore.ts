@@ -143,14 +143,16 @@ export function useRoomsStore(
 	// room, so the Control Center can close on a re-select (an id-change effect
 	// can't see that).
 	const [roomSelectSeq, setRoomSelectSeq] = useState(0);
-	const switchRoom = (key: RoomKey) => {
+	// Every user selection goes through here: the bump also dismisses a pending
+	// room's placeholder (#449).
+	const switchRoom = useCallback((key: RoomKey) => {
 		setActiveRoomId(key);
 		setRoomSelectSeq((n) => n + 1);
 		// Pending-notification clearing for the now-displayed harness
 		// is handled by a useEffect elsewhere — it covers every path
 		// that changes the (active room, active harness) tuple, not
 		// just tab clicks (Mod+1..9, Mod+Tab, palette, initial load).
-	};
+	}, []);
 
 	const {
 		closeRoom,
@@ -168,6 +170,7 @@ export function useRoomsStore(
 		roomsRef,
 		lastUsedByGroupRef,
 		setActiveRoomId,
+		switchRoom,
 		setRenaming,
 		hostPresenceOf,
 	});

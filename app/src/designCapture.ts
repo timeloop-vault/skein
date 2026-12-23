@@ -148,7 +148,9 @@ export async function showDesignPane(
 	// A zero timeout is a single synchronous check of the predicate.
 	const already = active === roomId && (await pane.whenVisible(0));
 	const d = showPaneDecision(active, roomId, actions.isDocked(harnessId), already);
-	if (d.switchRoom) actions.switchRoom(roomId);
+	// Also for the active room: a pending room's card may cover it (#449), and
+	// selecting the room is what takes the card down.
+	if (d.how !== "already") actions.switchRoom(roomId);
 	if (d.harness === "show_docked") actions.showDocked(roomId, harnessId);
 	else if (d.harness === "switch") actions.switchHarness(roomId, harnessId);
 	const shown = d.how === "already" ? true : await pane.whenVisible(REVEAL_TIMEOUT_MS);

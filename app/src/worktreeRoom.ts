@@ -14,7 +14,16 @@ import type { HarnessKind } from "./types.ts";
 // `CreateRoomArgs` (#328), creating the worktree when asked. Split out of
 // `useNewRoomForm.tsx`'s `submit()` so the New Room dialog and the future
 // agent-API room-creation handler (#330) share one set of rules instead of
-// two copies that can drift.
+// two copies that can drift. Planning is separate from the worktree write
+// (#449): validation answers at once, `git worktree add` can take long.
+
+/** What `git worktree add` needs. */
+export interface WorktreeRequest {
+	repoPath: string;
+	branch: string;
+	baseBranch: string;
+	worktreePath: string;
+}
 
 /** The git-backed operations this needs, injected so tests don't spawn a
  *  real `invoke`. `worktreeGitFor` below is the real implementation,
@@ -22,12 +31,7 @@ import type { HarnessKind } from "./types.ts";
 export interface WorktreeGit {
 	inspectFolder(path: string): Promise<FolderInfoDto>;
 	proposeWorktreePath(repoPath: string, leaf: string): Promise<string>;
-	addWorktree(args: {
-		repoPath: string;
-		branch: string;
-		baseBranch: string;
-		worktreePath: string;
-	}): Promise<{ name: string; path: string }>;
+	addWorktree(args: WorktreeRequest): Promise<{ name: string; path: string }>;
 }
 
 /** The real implementation for one daemon (#990): every call names it, so a
@@ -48,6 +52,15 @@ export const worktreeGitFor = (daemon?: DaemonId | null): WorktreeGit => {
 			}),
 	};
 };
+
+/** Whether the requested worktree already stands on its branch (#449): a
+ *  retry after a lost reply must not add it again. */
+export const worktreeReadyProbe =
+	(git: Pick<WorktreeGit, "inspectFolder">, { worktreePath, branch }: WorktreeRequest) =>
+	async (): Promise<boolean> => {
+		const info = await git.inspectFolder(worktreePath);
+		return info.exists && info.isRepo && info.pickedHead === branch;
+	};
 
 export interface CreateRoomSpec {
 	folder: string;
@@ -91,25 +104,42 @@ export type CreateRoomOutcome =
 	  }
 	| { ok: false; error: string };
 
+export type RoomPlan =
+	| { ok: false; error: string }
+	/** Nothing slow left to do: `args` can be committed as they are. */
+	| { ok: true; kind: "ready"; args: CreateRoomArgs; remember: CreateRoomRemember }
+	| {
+			ok: true;
+			kind: "worktree";
+			worktree: WorktreeRequest;
+			/** `cwd` is the PROPOSED worktree path; the path `addWorktree`
+			 *  answers replaces it. */
+			args: CreateRoomArgs;
+			remember: CreateRoomRemember;
+			/** As on `CreateRoomOutcome`. */
+			baseBehindUpstream?: number;
+	  };
+
+export type WorktreeRoomPlan = Extract<RoomPlan, { kind: "worktree" }>;
+
 /**
- * Validate `spec` and produce the `CreateRoomArgs` for a new room,
- * creating the worktree when `branchMode` is `"worktree"`.
+ * Validate `spec` and say what creating the room takes, writing nothing
+ * (#449).
  *
  * Validation failures (empty task, missing folder, a repo-only mode on a
  * non-repo folder, a bad/colliding branch name, a worktree folder already
  * sitting at the proposed path, an unknown base branch) come back as
  * `{ ok: false, error }` — no throw. A failure from an underlying git call
- * itself (a network hiccup, `git_add_worktree` failing partway) propagates
- * as a thrown error, same as the inline `submit()` this replaces.
+ * itself (a network hiccup) propagates as a thrown error.
  *
  * `spec.baseBranch` may name either a local branch (`info.branches`) or a
  * remote-tracking ref (`info.remoteBranches`, e.g. "origin/main") — #367.
  * `git_add_worktree` prefers a local branch of the same name if both exist.
  */
-export async function createRoomArgs(
+export async function planRoom(
 	spec: CreateRoomSpec,
 	git: WorktreeGit = worktreeGitFor(),
-): Promise<CreateRoomOutcome> {
+): Promise<RoomPlan> {
 	const task = spec.task.trim();
 	if (!task) return { ok: false, error: "task can't be empty" };
 
@@ -124,6 +154,7 @@ export async function createRoomArgs(
 		// exactly what the dialog has always done for a non-repo folder.
 		return {
 			ok: true,
+			kind: "ready",
 			args: {
 				cwd: spec.folder,
 				task,
@@ -142,6 +173,7 @@ export async function createRoomArgs(
 		const baseBranch = spec.baseBranch ?? defaultBaseBranch;
 		return {
 			ok: true,
+			kind: "ready",
 			args: {
 				cwd: spec.folder,
 				task,
@@ -176,13 +208,6 @@ export async function createRoomArgs(
 	);
 	if (problem) return { ok: false, error: problem };
 
-	const wt = await git.addWorktree({
-		repoPath: repoRoot,
-		branch,
-		baseBranch,
-		worktreePath,
-	});
-
 	// Only a LOCAL base branch has a `behindUpstream` to report — a
 	// remote-tracking base is the upstream (#367).
 	const baseLocalBranch = info.branches.find((b) => b.name === baseBranch);
@@ -193,8 +218,10 @@ export async function createRoomArgs(
 
 	return {
 		ok: true,
+		kind: "worktree",
+		worktree: { repoPath: repoRoot, branch, baseBranch, worktreePath },
 		args: {
-			cwd: wt.path,
+			cwd: worktreePath,
 			task,
 			harness: spec.harness,
 			...(spec.agent ? { agent: spec.agent } : {}),
@@ -204,5 +231,27 @@ export async function createRoomArgs(
 		},
 		remember: { baseBranch, branchTemplate: templateFromBranch(branch) },
 		...(baseBehindUpstream !== undefined ? { baseBehindUpstream } : {}),
+	};
+}
+
+/**
+ * `planRoom`, then the worktree write when the plan needs one. A failure of
+ * `git_add_worktree` partway propagates as a thrown error.
+ */
+export async function createRoomArgs(
+	spec: CreateRoomSpec,
+	git: WorktreeGit = worktreeGitFor(),
+): Promise<CreateRoomOutcome> {
+	const plan = await planRoom(spec, git);
+	if (!plan.ok) return plan;
+	if (plan.kind === "ready") return { ok: true, args: plan.args, remember: plan.remember };
+	const wt = await git.addWorktree(plan.worktree);
+	return {
+		ok: true,
+		args: { ...plan.args, cwd: wt.path },
+		remember: plan.remember,
+		...(plan.baseBehindUpstream !== undefined
+			? { baseBehindUpstream: plan.baseBehindUpstream }
+			: {}),
 	};
 }

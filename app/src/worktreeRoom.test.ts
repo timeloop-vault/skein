@@ -8,8 +8,10 @@ import type { FolderInfoDto } from "./NewRoomDialogTypes.ts";
 import {
 	type CreateRoomSpec,
 	createRoomArgs,
+	planRoom,
 	type WorktreeGit,
 	worktreeGitFor,
+	worktreeReadyProbe,
 } from "./worktreeRoom.ts";
 
 function folder(opts: Partial<FolderInfoDto> = {}): FolderInfoDto {
@@ -324,5 +326,67 @@ describe("worktreeGitFor", () => {
 	it("sends no daemon key without a target", async () => {
 		await worktreeGitFor(null).inspectFolder("/r");
 		expect(invokeMock).toHaveBeenCalledWith("git_inspect_folder", { path: "/r" });
+	});
+});
+
+describe("planRoom (#449)", () => {
+	it("plans a worktree without adding it", async () => {
+		const git = fakeGit({
+			folder: folder({
+				branches: [{ name: "main", isHead: true, behindUpstream: 2 }],
+			}),
+		});
+		const plan = await planRoom(baseSpec, git);
+		expect(git.addWorktreeCalls).toEqual([]);
+		expect(plan).toEqual({
+			ok: true,
+			kind: "worktree",
+			worktree: {
+				repoPath: "/repo",
+				branch: "feat/fix-the-thing",
+				baseBranch: "main",
+				worktreePath: "/repo-wt/leaf",
+			},
+			args: {
+				cwd: "/repo-wt/leaf",
+				task: "fix the thing",
+				harness: "claude",
+				branch: "feat/fix-the-thing",
+				repoRoot: "/repo",
+			},
+			remember: { baseBranch: "main", branchTemplate: "feat/{slug}" },
+			baseBehindUpstream: 2,
+		});
+	});
+
+	it("is ready at once in current mode and for a non-repo folder", async () => {
+		const current = await planRoom({ ...baseSpec, branchMode: "current" }, fakeGit());
+		expect(current.ok && current.kind).toBe("ready");
+		const plain = await planRoom(
+			{ ...baseSpec, branchMode: "current" },
+			fakeGit({ folder: folder({ isRepo: false }) }),
+		);
+		expect(plain.ok && plain.kind).toBe("ready");
+	});
+
+	it("refuses without writing", async () => {
+		const git = fakeGit({ worktreeExists: true });
+		const plan = await planRoom(baseSpec, git);
+		expect(plan.ok).toBe(false);
+		expect(git.addWorktreeCalls).toEqual([]);
+	});
+});
+
+describe("worktreeReadyProbe (#449)", () => {
+	const request = { repoPath: "/r", branch: "feat/x", baseBranch: "main", worktreePath: "/wt/x" };
+	it.each([
+		["on the branch", { exists: true, isRepo: true, pickedHead: "feat/x" }, true],
+		["on another branch", { exists: true, isRepo: true, pickedHead: "main" }, false],
+		["not a repo", { exists: true, isRepo: false, pickedHead: null }, false],
+		["no folder", { exists: false, isRepo: false, pickedHead: null }, false],
+	])("%s", async (_name, info, ready) => {
+		const inspectFolder = vi.fn(async () => info as FolderInfoDto);
+		await expect(worktreeReadyProbe({ inspectFolder }, request)()).resolves.toBe(ready);
+		expect(inspectFolder).toHaveBeenCalledWith("/wt/x");
 	});
 });

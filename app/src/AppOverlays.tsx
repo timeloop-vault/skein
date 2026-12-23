@@ -9,6 +9,7 @@ import type { DaemonId, RoomKey } from "./daemonKeys.ts";
 import { NewRoomDialog } from "./NewRoomDialog.tsx";
 import type { CreateRoomArgs } from "./NewRoomDialogTypes.ts";
 import { Toast, type ToastEntry } from "./notifications.tsx";
+import type { PendingRequest } from "./pendingRooms/usePendingRooms.ts";
 import type { DefaultAgents, FolderDefaults, NewRoomMemory } from "./prefs.ts";
 import { ReopenRoomModal } from "./ReopenRoomModal.tsx";
 import type { SettingsDialogProps } from "./settings/dialogProps.ts";
@@ -27,6 +28,7 @@ export const AppOverlays = ({
 	branchTemplate,
 	rememberRoomFolder,
 	createRoom,
+	startPendingRoom,
 	setShowNewRoom,
 	showPalette,
 	paletteItems,
@@ -63,6 +65,7 @@ export const AppOverlays = ({
 		daemon: DaemonId | null,
 	) => void;
 	createRoom: (args: CreateRoomArgs) => Promise<CreationOutcome>;
+	startPendingRoom: (request: PendingRequest) => void;
 	setShowNewRoom: (show: boolean) => void;
 	showPalette: boolean;
 	paletteItems: PaletteItem[];
@@ -108,6 +111,7 @@ export const AppOverlays = ({
 						// #991: a folder opened from outside is created on the local daemon.
 						createRoom(newRoomSeed.local ? { ...args, fromLocalFolder: true } : args)
 					}
+					onStartPending={startPendingRoom}
 					onCancel={() => setShowNewRoom(false)}
 				/>
 			)}

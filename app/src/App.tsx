@@ -10,7 +10,7 @@
 //     stay put.
 
 import { useRef } from "react";
-import { EmptyState, Titlebar, type TitlebarProps } from "./AppChrome.tsx";
+import { EmptyState, type TitlebarProps } from "./AppChrome.tsx";
 import { AppOverlays } from "./AppOverlays.tsx";
 import { AppShell, BootBody } from "./AppShell.tsx";
 import { activeRoomView } from "./activeRoomView.ts";
@@ -20,15 +20,16 @@ import type { PaletteItem } from "./CommandPalette.tsx";
 import { ControlCenter } from "./controlCenter/ControlCenter.tsx";
 import type { RoomKey } from "./daemonKeys.ts";
 import { usePermissionHarnessIds } from "./harnessActivity.ts";
-import { HostUiContext } from "./hosts/HostUiContext.tsx";
 import { useHostUiProvider } from "./hosts/useHostUiProvider.ts";
 import { buildPaletteItems } from "./paletteItems.ts";
+import { AppLayout } from "./pendingRooms/AppLayout.tsx";
+import { PendingRoomSlot } from "./pendingRooms/PendingRoomCard.tsx";
+import { usePendingRooms } from "./pendingRooms/usePendingRooms.ts";
 import { RoomTabStrip } from "./RoomTabStrip.tsx";
 import { RoomWorkspace } from "./RoomWorkspace.tsx";
 import { activeHarnessKeyOf } from "./roomKeys.ts";
 import { StatusBar } from "./StatusBar.tsx";
 import { useSettingsOpen } from "./settings/useSettingsOpen.ts";
-import { TodoMenuProvider } from "./todos/TodoMenuProvider.tsx";
 import { useTodoWiring } from "./todos/useTodoWiring.ts";
 import { useActiveRoomFolderCheck } from "./useActiveRoomFolderCheck.ts";
 import { useAppBackgroundWiring } from "./useAppBackgroundWiring.ts";
@@ -80,7 +81,6 @@ export default function App() {
 	const {
 		roomsRef,
 		activeRoomId,
-		setActiveRoomId,
 		activeRoomIdRef,
 		loaded,
 		loadFailed,
@@ -167,7 +167,7 @@ export default function App() {
 	// #19: harness/room creation — see useHarnessCreation.ts.
 	const creation = useHarnessCreation(
 		roomsRef,
-		setActiveRoomId,
+		switchRoom,
 		activeRoomIdRef,
 		defaultCwd,
 		showPicker,
@@ -177,18 +177,22 @@ export default function App() {
 		store.hostPresenceOf,
 	);
 	const { createRoomForUser: createRoom, writeBacks: wb, ensureFilesHarness } = creation;
+	// #449: rooms whose worktree is still being created.
+	const pending = usePendingRooms({ createRoom, store });
+	const { shown } = pending;
 	useOpenInFiles(roomsRef, activeRoomIdRef, switchRoom, switchHarnessInRoom, ensureFilesHarness);
 	useOpenInDesign(roomsRef, activeRoomIdRef, switchRoom, creation, settings, actions);
 
 	// #19: the notification engine (badge/toast/OS notifications, permission
 	// and session-start listeners, transition logging) — see
-	// useHarnessNotifications.ts. `displayedHarness` is the (active room,
-	// active harness) tuple its clear-pending-on-view effect watches.
-	const displayedHarness = room ? activeHarnessKeyOf(room) : null;
+	// useHarnessNotifications.ts. It is told what is on screen, which a pending
+	// room's card hides (#449); `displayedHarness` is the (room, active harness)
+	// tuple its clear-pending-on-view effect watches.
+	const displayedHarness = room && pending.screenRoomId ? activeHarnessKeyOf(room) : null;
 	const { toasts, dismissToast, jumpToToast, pushToast } = useHarnessNotifications(
 		roomsRef,
-		activeRoomIdRef,
-		activeRoomId,
+		pending.screenRoomIdRef,
+		pending.screenRoomId,
 		displayedHarness,
 		settings.notifyBadge,
 		settings.notifyToast,
@@ -213,6 +217,8 @@ export default function App() {
 
 	const { addTodo, cc } = useTodoWiring(store, pushToast, stripSegments, selectHarness);
 
+	pending.controlCenterOpenRef.current = cc.open;
+
 	// #19: window-level keyboard shortcuts + the handler refs they (and
 	// the palette) read — see useAppShortcuts.ts.
 	const { toggleFilesRef, toggleReviewRef } = useAppShortcuts({
@@ -227,6 +233,7 @@ export default function App() {
 		setShowSettings,
 		toggleControlCenterRef: cc.toggleRef,
 		addTodo,
+		viewingPending: shown !== null,
 	});
 
 	// Also registers the #559 OS-wide Control Center shortcut; `failed` = it could not.
@@ -260,6 +267,7 @@ export default function App() {
 		room,
 		activeHarness,
 		activeRoomId,
+		viewingPending: shown !== null,
 		theme,
 		switchRoom,
 		selectHarness,
@@ -282,6 +290,7 @@ export default function App() {
 	const overlayProps = buildOverlayProps(nav, store, settings, {
 		defaultCwd,
 		createRoom,
+		startPendingRoom: pending.start,
 		showPalette,
 		paletteItems,
 		setShowPalette,
@@ -315,89 +324,85 @@ export default function App() {
 		);
 	}
 
-	// Empty state — no *active* rooms. Archived rooms still in the list
-	// show via the reopen modal (linked from the empty state too).
-	if (activeRooms.length === 0) {
-		return (
-			<AppShell theme={theme} density={density} chromeFontPt={chromeFontPt}>
-				<Titlebar {...titlebarProps} />
+	const blank = !room || activeRoomView(room, activeHarness, store.hostPresenceOf) === "blank";
+
+	return (
+		<AppLayout
+			shell={{ theme, density, chromeFontPt }}
+			hostUi={hostUi}
+			addTodo={addTodo}
+			titlebarProps={titlebarProps}
+			pending={pending}
+			hasRooms={activeRooms.length > 0}
+			blank={blank}
+			strip={
+				<RoomTabStrip
+					stripSegments={stripSegments}
+					activeSegment={activeSegment}
+					activeRoomId={activeRoomId}
+					onSelectSegment={onSelectSegment}
+					closeRoom={closeRoom}
+					openNewRoom={openNewRoom}
+					openNewRoomAt={openNewRoomAt}
+					openGroupPlaceholder={openGroupPlaceholder}
+					switchRoom={switchRoom}
+					dragWiring={dragWiring}
+					renaming={renaming}
+					onStartRename={startRenameRoom}
+					onRename={commitRenameRoom}
+					onRenameEnd={endRenameRoom}
+					controlCenterOpen={cc.open}
+					onToggleControlCenter={cc.toggle}
+					pending={pending.tabs}
+				/>
+			}
+			emptyState={
 				<EmptyState
 					onNew={() => void openNewRoom()}
 					archivedCount={archivedRooms.filter((r) => r.retired === undefined).length}
 					onReopen={() => setShowReopen(true)}
 				/>
-				<AppOverlays {...overlayProps} />
-			</AppShell>
-		);
-	}
-
-	// A harness-less room shows only the shell (daemon banner, confirm dialog
-	// host, #1051), except the stub of a host that is not connected (#989): it
-	// has no harnesses by design.
-	if (!room || activeRoomView(room, activeHarness, store.hostPresenceOf) === "blank") {
-		return (
-			<AppShell theme={theme} density={density} chromeFontPt={chromeFontPt}>
-				{null}
-			</AppShell>
-		);
-	}
-
-	return (
-		<AppShell theme={theme} density={density} chromeFontPt={chromeFontPt}>
-			<HostUiContext.Provider value={hostUi}>
-				<TodoMenuProvider addTodo={addTodo}>
-					<Titlebar {...titlebarProps} />
-					<RoomTabStrip
-						stripSegments={stripSegments}
-						activeSegment={activeSegment}
-						activeRoomId={activeRoomId}
-						onSelectSegment={onSelectSegment}
-						closeRoom={closeRoom}
-						openNewRoom={openNewRoom}
-						openNewRoomAt={openNewRoomAt}
-						openGroupPlaceholder={openGroupPlaceholder}
-						switchRoom={switchRoom}
-						dragWiring={dragWiring}
-						renaming={renaming}
-						onStartRename={startRenameRoom}
-						onRename={commitRenameRoom}
-						onRenameEnd={endRenameRoom}
-						controlCenterOpen={cc.open}
-						onToggleControlCenter={cc.toggle}
-					/>
-					<div className="cc-host" data-cc={cc.open ? "open" : "closed"}>
-						<div className="cc-workspace-slot">
-							<RoomWorkspace
-								activeRooms={activeRooms}
-								activeRoomId={activeRoomId}
-								store={store}
-								actions={actions}
-								creation={creation}
-								settings={settings}
-								showPicker={showPicker}
-								setShowPicker={setShowPicker}
-								drag={dragWiring}
-								onReattachTelemetry={menu.onReattachTelemetry}
-								onEnvProfileChange={menu.onEnvProfileChange}
-							/>
+			}
+			workspace={
+				room && (
+					<>
+						<div className="cc-host" data-cc={cc.open ? "open" : "closed"}>
+							<div className="cc-workspace-slot">
+								<PendingRoomSlot shown={shown} onRetry={pending.retry} onDismiss={pending.dismiss}>
+									<RoomWorkspace
+										activeRooms={activeRooms}
+										activeRoomId={activeRoomId}
+										store={store}
+										actions={actions}
+										creation={creation}
+										settings={settings}
+										// #449: its window keys must not reach a hidden picker.
+										showPicker={shown ? null : showPicker}
+										setShowPicker={setShowPicker}
+										drag={dragWiring}
+										onReattachTelemetry={menu.onReattachTelemetry}
+										onEnvProfileChange={menu.onEnvProfileChange}
+									/>
+								</PendingRoomSlot>
+							</div>
+							<ControlCenter {...cc.props} />
 						</div>
-						<ControlCenter {...cc.props} />
-					</div>
-					<StatusBar
-						activeHarness={activeHarness}
-						room={room}
-						liveBranches={settings.liveBranches}
-						notifyUrgent={settings.notifyUrgent}
-						activeRooms={activeRooms}
-						activeRoomId={activeRoomId}
-						permissionHarnessIds={permissionHarnessIds}
-						jumpToHarness={jumpToHarness}
-						switchRoom={switchRoom}
-						onSwitchEnvProfile={menu.onSwitchEnvProfile}
-					/>
-					<AppOverlays {...overlayProps} />
-				</TodoMenuProvider>
-			</HostUiContext.Provider>
-		</AppShell>
+						<StatusBar
+							activeHarness={activeHarness}
+							room={room}
+							liveBranches={settings.liveBranches}
+							notifyUrgent={settings.notifyUrgent}
+							activeRooms={activeRooms}
+							activeRoomId={pending.screenRoomId}
+							permissionHarnessIds={permissionHarnessIds}
+							jumpToHarness={jumpToHarness}
+							switchRoom={switchRoom}
+							onSwitchEnvProfile={menu.onSwitchEnvProfile}
+						/>
+					</>
+				)
+			}
+			overlays={<AppOverlays {...overlayProps} />}
+		/>
 	);
 }

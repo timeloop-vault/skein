@@ -1,5 +1,7 @@
 import type { ComponentProps } from "react";
 import type { RoomKey } from "./daemonKeys.ts";
+import { PendingRoomTab } from "./pendingRooms/PendingRoomTab.tsx";
+import type { PendingRoom } from "./pendingRooms/pendingRooms.ts";
 import { GroupRow, type RenameTarget, RoomStrip } from "./RoomStrip.tsx";
 import type { StripSegment } from "./roomGroups.ts";
 import type { ActiveRoomKey } from "./roomKeys.ts";
@@ -28,6 +30,7 @@ export const RoomTabStrip = ({
 	onRenameEnd,
 	controlCenterOpen,
 	onToggleControlCenter,
+	pending,
 }: {
 	stripSegments: StripSegment[];
 	activeSegment: StripSegment | undefined;
@@ -45,9 +48,14 @@ export const RoomTabStrip = ({
 	onRenameEnd: StripProps["onRenameEnd"];
 	controlCenterOpen: boolean;
 	onToggleControlCenter: () => void;
+	/** #449: placeholder tabs, and the one whose card is in the main area. */
+	pending: { rooms: readonly PendingRoom[]; shownId: string | null; view: (id: string) => void };
 }) => {
-	// #560: no room tab reads as active while the Control Center owns the area.
-	const shown = shownActiveId(activeRoomId === "" ? null : activeRoomId, controlCenterOpen);
+	// #560, #449: no room tab reads as active while something else owns the area.
+	const shown = shownActiveId(
+		activeRoomId === "" ? null : activeRoomId,
+		controlCenterOpen || pending.shownId !== null,
+	);
 	return (
 		<>
 			{/* #271: data-drag-strip lets useTabDrag's hitTest resolve a drop
@@ -65,6 +73,18 @@ export const RoomTabStrip = ({
 					onRename={onRename}
 					onRenameEnd={onRenameEnd}
 				/>
+				{pending.rooms.map((r) => (
+					<PendingRoomTab
+						key={r.id}
+						room={r}
+						active={!controlCenterOpen && r.id === pending.shownId}
+						onClick={() => {
+							// The card sits under the Control Center.
+							if (controlCenterOpen) onToggleControlCenter();
+							pending.view(r.id);
+						}}
+					/>
+				))}
 				<div className="sk-tab-newbtn" onClick={() => void openNewRoom()} title="New room">
 					+
 				</div>
@@ -81,8 +101,9 @@ export const RoomTabStrip = ({
 			{/* #76: the second row — the active group's own rooms, main
 		    pinned first — only when the active room is IN a group. A
 		    repository with a single open room stays a plain top-level
-		    tab and never grows this row. */}
-			{activeSegment?.kind === "group" && (
+		    tab and never grows this row. #449: nor under a placeholder, where
+			    it would describe the hidden room. */}
+			{activeSegment?.kind === "group" && pending.shownId === null && (
 				<GroupRow
 					seg={activeSegment}
 					activeRoomId={shown}

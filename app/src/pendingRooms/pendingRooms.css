@@ -1,0 +1,65 @@
+/* Pending rooms (#449): the placeholder tab and its card. */
+.sk-tab-pending .name,
+.sk-tab-pending .row-2 {
+	color: var(--fg-2);
+}
+.sk-tab-pending.active .name {
+	color: var(--fg-0);
+}
+.sk-tab-pending.failed .name,
+.sk-pending-mark {
+	color: var(--err);
+}
+.sk-pending-mark {
+	font-weight: 700;
+}
+
+.sk-pending {
+	min-width: 0;
+}
+.sk-pending-card {
+	max-height: 100%;
+	box-sizing: border-box;
+	overflow: auto;
+}
+.sk-pending-card .sk-boot-error-title {
+	color: var(--fg-0);
+}
+.sk-pending-status {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--fg-1);
+}
+.sk-pending-card.failed .sk-pending-status {
+	color: var(--err);
+}
+.sk-pending-card .sk-boot-error-msg {
+	-webkit-user-select: text;
+	user-select: text;
+}
+/* git's reason, verbatim: keep its line breaks. */
+.sk-pending-error {
+	white-space: pre-wrap;
+}
+
+.sk-pending-spinner {
+	flex-shrink: 0;
+	width: 9px;
+	height: 9px;
+	box-sizing: border-box;
+	border: 2px solid var(--line-strong);
+	border-top-color: var(--accent);
+	border-radius: 50%;
+	animation: sk-pending-spin 0.9s linear infinite;
+}
+@keyframes sk-pending-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.sk-pending-spinner {
+		animation: none;
+	}
+}

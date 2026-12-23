@@ -20,7 +20,7 @@ import type { Dispatch, MutableRefObject, SetStateAction } from "react";
 import { useRef } from "react";
 import { prepareOrThrow, reportActionFailure } from "./argvFailure.ts";
 import { reportUserCreationFailure } from "./creationFailure.ts";
-import { type CreationOutcome, runUserCreation } from "./creationOutcome.ts";
+import { type CreateRoomOptions, runRoomCreation } from "./creationOutcome.ts";
 import {
 	daemonOfRoom,
 	type HarnessKey,
@@ -52,7 +52,7 @@ import { pendingSessionIds } from "./reportedSessions.ts";
 import { requestedActive } from "./requestedActiveHarness.ts";
 import { createTargetDaemon } from "./roomCreateTarget.ts";
 import type { ActiveRoomKey } from "./roomKeys.ts";
-import { requestCreateRoom } from "./roomLifecycleCommands.ts";
+import { requestCreateRoom, requestCreateRoomOnce } from "./roomLifecycleCommands.ts";
 import { defaultRoomName } from "./roomName.ts";
 import type { HarnessKind, Room, WireRoom } from "./types.ts";
 import { useHarnessWriteBacks } from "./useHarnessWriteBacks.ts";
@@ -62,7 +62,7 @@ export type { CreateHarnessResult, CreateRoomResult };
 
 export function useHarnessCreation(
 	roomsRef: MutableRefObject<Room[]>,
-	setActiveRoomId: Dispatch<SetStateAction<ActiveRoomKey>>,
+	switchRoom: (key: RoomKey) => void,
 	activeRoomIdRef: MutableRefObject<ActiveRoomKey>,
 	defaultCwd: string,
 	showPicker: RoomKey | null,
@@ -82,7 +82,7 @@ export function useHarnessCreation(
 
 	// A rejected daemon argv call on a user-driven creation: a toast, and
 	// nothing was created. See creationFailure.ts.
-	const reportCreationFailure = (action: string, err: unknown, room?: RoomKey) =>
+	const reportCreationFailure = (action: string, err: unknown, room?: RoomKey | "") =>
 		reportUserCreationFailure(roomsRef.current, room ?? activeRoomIdRef.current, action, err);
 
 	// All session ids any harness has already captured. captureOpencode
@@ -274,19 +274,24 @@ export function useHarnessCreation(
 	// Returns the new room's identifying fields, not just the id
 	// (`sessionId` for an opencode room isn't settled until the async
 	// capture below lands).
-	const createRoom = async ({
-		cwd,
-		task,
-		harness,
-		agent,
-		hermesProfile: profileArg,
-		branch,
-		repoRoot,
-		fromLocalFolder,
-		daemon: chosen,
-	}: CreateRoomArgs): Promise<CreateRoomResult> => {
-		const sid = newId("s");
-		const hid = newId("h");
+	// `background` (#449): a pending room, whose dialog is long closed (and may
+	// be open again for another) and whose focus pendingView decides.
+	const createRoom = async (
+		{
+			cwd,
+			task,
+			harness,
+			agent,
+			hermesProfile: profileArg,
+			branch,
+			repoRoot,
+			fromLocalFolder,
+			daemon: chosen,
+		}: CreateRoomArgs,
+		{ background = false, ids, retry = false }: CreateRoomOptions = {},
+	): Promise<CreateRoomResult & { roomKey: RoomKey }> => {
+		const sid = ids?.roomId ?? newId("s");
+		const hid = ids?.harnessId ?? newId("h");
 		// The form's own target (#990) when it names one; otherwise #986: the
 		// active room's daemon, else the local one; #991: a folder opened
 		// from outside is always the local daemon's.
@@ -347,9 +352,15 @@ export function useHarnessCreation(
 		});
 		// #758 batch 2: the daemon creates the room; it reaches state on
 		// rooms-changed. A refusal rejects like a failed prepare above.
-		await requestCreateRoom(daemon, newRoom);
-		setActiveRoomId(roomKey(daemon, sid));
-		setShowNewRoom(false);
+		await (retry ? requestCreateRoomOnce : requestCreateRoom)(daemon, newRoom);
+		const key = roomKey(daemon, sid);
+		if (background) {
+			// Bounded; so the room is in state when its placeholder goes.
+			await waitForHarness(() => roomsRef.current, key, harnessKey(daemon, hid));
+		} else {
+			switchRoom(key);
+			setShowNewRoom(false);
+		}
 		// Phase 2b sqlite-poll fallback (see pickHarness comment for
 		// the relationship with L2c-2's SSE capture).
 		if (harness === "opencode") {
@@ -360,23 +371,16 @@ export function useHarnessCreation(
 		// Claude's session id is pre-allocated above and settled by
 		// construction; opencode's isn't captured until the async poll/SSE
 		// race above resolves, well after this function returns.
-		return roomCreated({
-			roomId: sid,
-			folderName,
-			cwd,
-			branch,
-			harnessId: hid,
-			kind: harness,
-			agentName,
-			sessionId,
-		});
+		const made = { roomId: sid, folderName, cwd, branch, harnessId: hid };
+		return { ...roomCreated({ ...made, kind: harness, agentName, sessionId }), roomKey: key };
 	};
 
 	// The New Room dialog awaits the outcome to clear its busy flag.
-	const createRoomForUser = (args: CreateRoomArgs): Promise<CreationOutcome> =>
-		runUserCreation(
-			() => createRoom(args),
-			(err) => reportCreationFailure("create the room", err),
+	const createRoomForUser = (args: CreateRoomArgs, opts?: CreateRoomOptions) =>
+		runRoomCreation(
+			() => createRoom(args, opts),
+			// A pending room reports its own failure (#449): no room, log only.
+			(err) => reportCreationFailure("create the room", err, opts?.background ? "" : undefined),
 		);
 
 	return {
