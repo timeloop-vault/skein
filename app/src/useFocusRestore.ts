@@ -26,6 +26,11 @@ import { useEffect } from "react";
 
 export const OVERLAY_CLOSED_EVENT = "skein:overlay-closed";
 
+/** True when focus is on no element: nothing, or the document body. */
+export function nothingHasFocus(active: unknown, body: unknown): boolean {
+	return active === null || active === body;
+}
+
 export function useFocusRestore(): void {
 	useEffect(() => {
 		return () => {

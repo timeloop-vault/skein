@@ -13,6 +13,7 @@ import { defaultEnsureDeps, detachHarness, ensureRunning, type PtyEvent } from "
 import { showSessionNotice } from "./opencodeSessionNotice.ts";
 import { followOpencodeShell, type OpencodeAdapter } from "./opencodeShellFollow.ts";
 import { sendPhaseInput } from "./phaseInput.ts";
+import { createPtyInputQueue } from "./ptyInputQueue.ts";
 import { forget as forgetLatency, recordEcho } from "./ptyLatency.ts";
 import { shellClaim } from "./shellClaim.ts";
 import { startFailedBanner } from "./terminalBanners.ts";
@@ -27,9 +28,10 @@ import { attachAdapters } from "./terminalSpawnAdapters.ts";
 import { agentResolves } from "./terminalSpawnAgent.ts";
 import {
 	attachCompositionNote,
-	attachPtyInput,
+	createPtyInputSink,
 	observeResize,
 	registerInputTarget,
+	subscribePtyInput,
 } from "./terminalSpawnInput.ts";
 import type { UseTerminalSpawnParams } from "./terminalSpawnParams.ts";
 import { useAttachGate } from "./useAttachGate.ts";
@@ -96,6 +98,10 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 		const { term, fit } = createXterm(host, fontSize, caps, linkPolicy, cwd, roomKey);
 		termRef.current = term;
 		fitRef.current = fit;
+		// #950: keys typed during the attach wait here; closed wherever no
+		// live PTY will take them.
+		const input = createPtyInputQueue();
+		subscribePtyInput(term, input);
 		// #592: every xterm write goes through this gate (hidden = buffered).
 		// Created before any other host observer so the reveal flush runs
 		// before the refit.
@@ -128,8 +134,7 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 			getPhase: () => phase,
 			isCancelled: () => cancelled,
 			onShellRequestRef,
-			ptyIdRef,
-			attachIdRef,
+			sendNewline: () => input.newline(),
 			setHint,
 			hintTimerRef,
 			copyOnSelectRef,
@@ -154,7 +159,6 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 		};
 
 		let cancelled = false;
-		let dataDisposable: { dispose(): void } | null = null;
 		let resizeObserver: ResizeObserver | null = null;
 		// L2c adapters: see attachAdapters (Claude's lives in `claudeAdapterRef`
 		// so the #116 re-point effect can swap it).
@@ -176,8 +180,7 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 			detachInputTarget?.();
 			detachInputTarget = null;
 			// The writer is gone: stop forwarding keys so Enter reaches our handler.
-			dataDisposable?.dispose();
-			dataDisposable = null;
+			input.close();
 			// Keep ptyIdRef on the dead entry; the next ensure replaces it. The
 			// exit banner and the opencode sidecar line arrive as daemon frames.
 		};
@@ -195,6 +198,7 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 				isCancelled: () => cancelled,
 				onRefused: () => {
 					phase = "exited";
+					input.close();
 				},
 			});
 			if (!resolved || cancelled) return;
@@ -236,6 +240,7 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 				if (result.exited) {
 					// The `exit` event comes through the channel (exit line + shell
 					// prompt); nothing live to feed, so register no input/adapter.
+					input.close();
 					return;
 				}
 				const applied = applyEnsureResult({ result, harnessKey, spawnStartedAt });
@@ -284,12 +289,17 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 					setHint,
 					hintTimerRef,
 				});
-				dataDisposable = attachPtyInput(term, harnessKey, id, attachIdRef);
+				// After the frames already received: they carry the paste mode.
+				const sink = createPtyInputSink(term, harnessKey, id, attachIdRef);
+				gate.inOrder(() => input.goLive(sink));
+				// Hidden, steady output restarts the idle timer: input would wait for reveal.
+				gate.flush();
 				if (!resizeObserver) resizeObserver = observeResize(host, frameView);
 			} catch (err: unknown) {
 				if (cancelled) return;
 				gate.write(startFailedBanner(err));
 				phase = "exited";
+				input.close();
 				// The daemon produced no child: tell it, so the status bar / tab
 				// dot don't sit on spawning.
 				sendPhaseInput(harnessKey, { kind: "startFailed" });
@@ -301,7 +311,7 @@ export function useTerminalSpawn(params: UseTerminalSpawnParams): void {
 		return () => {
 			cancelled = true;
 			detachComposition();
-			dataDisposable?.dispose();
+			input.close();
 			resizeObserver?.disconnect();
 			// L2c-1: detach the adapter first so it stops reading the JSONL;
 			// the process itself keeps running (#731) and a later mount re-attaches.

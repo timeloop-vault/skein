@@ -574,7 +574,9 @@ will tell you:
     │   │   │                        #   into useTerminalSpawn.ts (the mount effect — PTY
     │   │   │                        #   attach + L2c adapter attach; harnessEnsure.ts,
     │   │   │                        #   harnessMounts.ts), terminalInteractions.ts
-    │   │   │                        #   (keys/clipboard/post-exit shell gate), terminalSetup.ts
+    │   │   │                        #   (keys/clipboard/post-exit shell gate), ptyInputQueue.ts
+    │   │   │                        #   (input typed while the pane attaches, replayed once
+    │   │   │                        #   and in order, #950), terminalSetup.ts
     │   │   │                        #   (xterm.js Terminal + addon construction),
     │   │   │                        #   postExitShell.ts (Enter on an exited pane: the shell of
     │   │   │                        #   the room's own daemon, asked on every press, #1027),
