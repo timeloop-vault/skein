@@ -372,6 +372,13 @@ where
             return None;
         }
     };
+    // A peer daemon (#1107) is closed with no reply, on every origin: what a
+    // hello with these values got before they existed. #1108 opens this for an
+    // authenticated peer origin. `daemon_id` alone is ignored.
+    if hello.client_kind == ClientKind::Daemon || hello.capabilities.contains(&Capability::Peer) {
+        tracing::warn!("peer daemon hello, closing");
+        return None;
+    }
     let reply = HelloReply::Ok {
         proto_version: PROTO_VERSION,
         build: shared.info.build.clone(),

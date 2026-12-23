@@ -49,6 +49,7 @@ pub(super) fn agent_opened_room(id: &str, repo_root: Option<&str>) -> Room {
         harness_id: "h".to_owned(),
         prompt_first_line: None,
         base_sha: None,
+        daemon_id: None,
     });
     r
 }

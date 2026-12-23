@@ -1,8 +1,8 @@
 # skeind P3b: daemon-to-daemon link (#586)
 
 Status: design, decided by Stefan on 2026-12-23 (D1 to D9 below). Details
-not asked are in "Proposed decisions not put to the user". Nothing is
-built.
+not asked are in "Proposed decisions not put to the user". Built so far:
+slice 1 (wire types), nothing else. See "Slice 1 as built (#1107)".
 
 Epic: #575. Issue: #586. Design: [skeind-design.md](skeind-design.md)
 ("Cross-daemon routing"). P3: [skeind-p3-design.md](skeind-p3-design.md).
@@ -182,8 +182,9 @@ elsewhere is `<daemonId>/<id>`, the webview's form
 (`app/src/daemonKeys.ts:11`, `:22-34`). Stored records are not rewritten.
 `CreatedBy`, `HarnessCreatedBy` (`crates/skein-proto/src/rooms.rs:195-201`)
 and `ClosedBy` (`rooms.rs:339-345`) gain an optional `daemonId`; absent
-means this daemon. This follows the field policy: every new Room or Harness
-field is `#[serde(default)]` or `Option`.
+means this daemon. So does `ClosedByRef`, the archive command's attribution
+(`crates/skein-proto/src/room_commands.rs`). This follows the field policy:
+every new Room or Harness field is `#[serde(default)]` or `Option`.
 
 **Reason.** Existing data stays valid and agents keep the ids they know.
 
@@ -402,7 +403,10 @@ the caller's daemon id always comes from an authenticated credential.
 **Hello.** A new `ClientKind::Daemon` (today `App`, `Tray`, `Cli`,
 `wire/hello.rs:8-12`). `Hello` gains an optional `daemonId`. B refuses a
 peer connection whose hello `daemonId` differs from the credential's
-`peer_daemon_id`. Today the daemon registers the hello's `clientKind` and
+`peer_daemon_id`, with the code `wrong_daemon`. A refused hello says why in
+`HelloReply::Refused`'s optional `code`: absent means version mismatch, else
+`self_link`, `wrong_daemon` or `peer_scope` (a false kind or capability).
+The dialer can then stop retrying. Today the daemon registers the hello's `clientKind` and
 capabilities as sent (`transport/connection.rs:135-141`, `:385-388`,
 `client_router/peers.rs:206-226`). For a `Peer` origin it instead registers
 kind `Daemon` and capabilities exactly `{Peer}`, and refuses a hello that
@@ -456,7 +460,11 @@ A daemon counts a peer as linked if it dials it (a peer file) or has a
 peer credential for it that is not revoked.
 
 **Notice of changes.** Every link, unlink and rooms switch change emits an
-event that the app shows as a notice.
+event that the app shows as a notice. It is one typed event,
+`skein://peers-changed`, with `PeersChanged {daemonId, label, change, state?,
+reason?}`. `change` is one of `linked`, `unlinked`, `paused`, `resumed`,
+`roomsOn`, `roomsOff`, `minted`, `revoked` or `state`. The payload has no
+top-level `daemon` or `seq`: the app and the event sink write those.
 
 **On the host.** `skeind peers` lists accepted peers, their link state and
 rooms switch. `skeind peers rooms <daemonId> on|off` sets the switch.
@@ -470,6 +478,8 @@ app's numbers (`app/src-tauri/src/daemon_conn/mod.rs:133`,
 `app/src-tauri/src/daemon_conn/remote.rs:159-166`). Revoked, expired,
 unauthorized, key mismatch and wrong daemon are terminal until the user
 links again. It runs with no app attached. The desktop daemon needs no `--listen`.
+Today `skein-client` maps every `HelloReply::Refused` to a version mismatch,
+so slice 3 must read its `code`.
 
 **Unlink.** A deletes its peer file, closes the link and fails its queued
 mail for that peer with a notice. The app then revokes the credential on B
@@ -539,7 +549,9 @@ permission answer, no settings, no files and no terminal. `listRooms`,
 receiving daemon's own rooms.
 
 **Peer-facing replies.** Every `PeerRequest` answers with its own set of
-reply types, not the local ones. No reply carries `signoff`, `session_id`
+reply types, not the local ones. They carry the local reply's fields minus
+links (`url`; the receiver builds links from ids) and minus the next three.
+No reply carries `signoff`, `session_id`
 or `last_status`, in `getRoom`, `listRooms`, `listHarnesses` and
 `createRoom` alike. Today's replies carry them
 (`verbs/room_listing.rs:160`, `:194`, `verbs/list_rooms.rs:91`,
@@ -555,8 +567,10 @@ What still leaks: one bit of sign-off, that unsaved buffers exist, and
 
 ## Caller identity
 
-Every `PeerRequest` that acts for a room carries `{roomId, harnessId}` of
-the calling room as bare ids. The receiving daemon always takes the daemon
+Every `PeerRequest` that acts for a room carries `{roomId, harnessId?,
+roomName?, harnessName?}` of the calling room, with bare ids. The names are
+display text, cleaned before they are stored (see "Peer text"), and never
+used in a check. The receiving daemon always takes the daemon
 part from the authenticated link, never from the payload. So a peer can
 speak for any of its own rooms (which one cannot be verified), but never for
 a room of the receiving daemon or of a third daemon.
@@ -814,7 +828,9 @@ Past the switch, a peer's `createRoom` gets the same path checks as a local
 agent's and no other (D9).
 
 The `skein://agent-room-created` toast on the owner names the creating
-daemon by its peer label.
+daemon by its peer label. Slice 8 adds it to that event as an optional
+display field, `requesterDaemonLabel`; an app that does not know the field
+ignores it, so this needs no `PROTO_VERSION` step.
 
 ## Listings
 
@@ -871,30 +887,51 @@ One disclosure is unavoidable: a forwarded `close_room` refusal
 
 ## Protocol and PROTO_VERSION
 
-`PROTO_VERSION` is 16 (`crates/skein-proto/src/lib.rs:51`). Wire additions:
+`PROTO_VERSION` is 17 since #344 (`crates/skein-proto/src/lib.rs`), and no
+release carries 17 yet. Slice 1 joins it with no bump of its own. An earlier
+plan to share the step with approvals slice 1 (#1097) was dropped by Stefan
+on 2026-12-23: the link first, approvals last. Later slices need no wire
+change. Wire additions:
 
 - `Hello.daemonId`, `ClientKind::Daemon`, `Capability::Peer`,
   `ClientCall::Peer`.
+- `HelloReply::Refused.code`, optional.
 - Request groups `peers` and `peer`, with their replies, and the
   `PeerRequest` variants.
-- `daemonId` on `CreatedBy`, `HarnessCreatedBy` and `ClosedBy`.
+- The `skein://peers-changed` event payload, `PeersChanged`.
+- `daemonId` on `CreatedBy`, `HarnessCreatedBy`, `ClosedBy` and
+  `ClosedByRef`.
 
 Refusal codes are strings and are listed in the agent API doc:
-`peer_scope`, `peer_only`, `self_link`, `unknown_daemon`, `daemon_offline`,
+`peer_scope`, `peer_only`, `self_link`, `wrong_daemon`, `unknown_daemon`,
+`daemon_offline`,
 `daemon_incompatible`, `outcome_unknown`, `not_implemented`,
 `peer_rooms_disabled`, `peer_cap`, `peer_room_ceiling`, `not_found`,
 `archived`, `cannot_read_mail`, `mail_disabled`, `duplicate_id`, `invalid_id`, `inbox_full`, `rate_limited`,
 `not_signed_off`, `unsaved_files`.
 
-Golden tests pin every wire addition. A change to the wire form bumps
+Golden tests pin every wire addition. A change to a released wire form bumps
 `PROTO_VERSION` and strands paired hosts until they run `skeind update`, so
 the release notes must say so (remote-mode.md, "Release-notes rule";
 CLAUDE.md, Conventions).
 
-Recommendation: slice 1 defines every wire addition above, including the
-whole `PeerRequest` enum. Later slices implement handlers without another
-bump; unimplemented variants answer `not_implemented`. Batch any further
-bump per release.
+Slice 1 defines every wire addition above, including the whole
+`PeerRequest` enum. Later slices implement handlers only; unimplemented
+variants answer `not_implemented`.
+
+### Wire form decisions (2026-12-24)
+
+Decided by Stefan, 2026-12-24.
+
+- `HelloReply::Refused` gets an optional `code` (see "Link and credential").
+- Link, unlink, switch and state changes are one typed event,
+  `skein://peers-changed` (see "Notice of changes").
+- The caller in a `PeerRequest` also carries optional room and harness names
+  (see "Caller identity").
+- Peer replies carry the local reply fields minus sign-off, session id, last
+  status and links (see "Peer-facing replies").
+- The creating daemon's label in `skein://agent-room-created` comes with
+  slice 8, not slice 1 (see "Verbs that act at once").
 
 ## Threat model
 
@@ -949,7 +986,8 @@ that survive switch-off, unlink and revoke.
 - The refresh interval of the peer room cache.
 - `get_room` is live only.
 - `signoff`, `session_id` and `last_status` are omitted over the link, and
-  refusals to a peer are coarsened.
+  refusals to a peer are coarsened. (Reply fields, links included, were
+  decided on 2026-12-24.)
 - The full wire set is defined in slice 1.
 - `create_room` gets a `daemon` argument.
 - Minting for a `peerDaemonId` revokes its earlier peer credentials.
@@ -972,8 +1010,8 @@ room link or from the user.
 
 1. **Wire types.**
    Files: `crates/skein-proto` (`peer.rs`, `wire/hello.rs`,
-   `wire/client_call.rs`, `request/`, `rooms.rs`, `lib.rs`
-   `PROTO_VERSION`, golden tests), plus the stub arms the compiler demands
+   `wire/client_call.rs`, `request/`, `rooms.rs`, `room_commands.rs`,
+   golden tests; no `PROTO_VERSION` bump), plus the stub arms the compiler demands
    in the daemon's exhaustive matches.
    Acceptance: golden tests pin every addition; old room blobs without
    `daemonId` still parse; new groups answer `not_implemented`.
@@ -1049,7 +1087,11 @@ room link or from the user.
 8. **Forwarded room verbs.**
    Files: `verbs/room_create/`, `room_create.rs`, `room_close.rs`,
    `harness_control.rs`, `agent_api/verbs/close_apply.rs` (the
-   `unsaved_files` coarsening), settings for the rooms switch.
+   `unsaved_files` coarsening), settings for the rooms switch,
+   `agent_api/verbs/room_create/record.rs` and `app/src/agentRoomCreated.ts`
+   (`requesterDaemonLabel`), `app/src/reopenLabels.ts`, `roomTypes.ts` and
+   `harnessTypes.ts` (attribution with a `daemonId` must not resolve to a
+   local room).
    Acceptance: refused with the switch off; `close_room` refused unless
    `createdBy` names the peer's room and the owner's sign-off covers HEAD;
    an offline peer gives `daemon_offline` and queues nothing; per-peer caps
@@ -1065,6 +1107,29 @@ room link or from the user.
    points are stated in the user doc.
    Depends on: 1 to 8.
 
+## Slice 1 as built (#1107)
+
+Wire types only. No link exists yet.
+
+- `crates/skein-proto`: `peer.rs` holds `PeerRequest` and its replies,
+  `peers.rs` the link management replies and `PeersChanged`, and
+  `request/peers.rs` `PeersRequest`.
+- `PeerRequest` and its caller refuse unknown fields, so a forged `notice`
+  or `fromDaemonId` does not parse.
+- `listRooms` takes no arguments: the asking daemon filters and pages. The
+  listing replies and `findRoomsForPath` carry `hasMore`.
+- Secrets, mail bodies and prompts are redacted in `Debug`.
+
+It fails closed until later slices:
+
+- Both request groups answer `not_implemented` for every origin. Slice 2 adds
+  `peer_only` and `peer_scope`.
+- The remote-scope claims refuse both groups.
+- A hello that claims kind `daemon` or capability `peer` is closed without a
+  reply, exactly as an unknown value was before.
+- The in-process client never counts as having `Peer`.
+- The app refuses a `ClientCall::Peer`.
+
 ## Risks
 
 - The reverse direction puts peer requests on a channel built for client
@@ -1072,7 +1137,8 @@ room link or from the user.
   client.
 - Every place that compares a bare room id is a place to confuse a peer room
   with a local one. The tests in slices 5, 7 and 8 must cover each.
-- A wire change strands hosts. Slice 1 is meant to take it once.
+- A wire change strands hosts. Slice 1 takes it once, inside the unreleased
+  `PROTO_VERSION` 17.
 - Rooms switched on is remote code execution.
 
 ## Acceptance mapping

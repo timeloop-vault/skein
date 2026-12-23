@@ -58,6 +58,8 @@ mod harness_events;
 mod harness_log;
 mod hermes_actions;
 mod hermes_profile;
+mod peer;
+mod peers;
 mod phase;
 mod plan_usage;
 mod pty;
@@ -89,6 +91,8 @@ mod group_tests;
 mod harness_events_tests;
 #[cfg(test)]
 mod now_tests;
+#[cfg(test)]
+mod peer_tests;
 #[cfg(test)]
 mod phase_delivery_tests;
 #[cfg(test)]
@@ -248,6 +252,8 @@ impl Dispatcher {
             Request::Workspaces(r) => workspaces::yields(r),
             Request::Devices(r) => devices::yields(r),
             Request::Telemetry(r) => telemetry::yields(r),
+            Request::Peers(r) => peers::yields(r),
+            Request::Peer(r) => peer::yields(r),
         }
     }
 
@@ -380,6 +386,14 @@ impl Dispatcher {
                 Request::Telemetry(r) => {
                     reject_stream(name, stream.as_ref())?;
                     telemetry::dispatch(&this, r).await
+                }
+                Request::Peers(r) => {
+                    reject_stream(name, stream.as_ref())?;
+                    peers::dispatch(&r)
+                }
+                Request::Peer(r) => {
+                    reject_stream(name, stream.as_ref())?;
+                    peer::dispatch(&r)
                 }
             }
         }

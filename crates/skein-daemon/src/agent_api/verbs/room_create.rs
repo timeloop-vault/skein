@@ -347,6 +347,7 @@ pub async fn create_room(
         harness_id: caller.harness_id.clone().unwrap_or_default(),
         prompt_first_line: derive_prompt_first_line(None, args.prompt.as_deref()),
         base_sha: checkout.base_sha.clone(),
+        daemon_id: None,
     };
     let new_room = store_room(state, NewRoom { task, created_by }, &checkout, harness)
         .await

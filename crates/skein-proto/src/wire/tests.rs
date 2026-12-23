@@ -190,6 +190,7 @@ fn hello_reply_refused_json_is_pinned() {
         proto_version: 6,
         client_proto_version: 7,
         message: "nope".into(),
+        code: None,
     };
     let literal =
         r#"{"status":"refused","protoVersion":6,"clientProtoVersion":7,"message":"nope"}"#;
@@ -241,6 +242,7 @@ fn refused_reply_carries_the_daemons_version() {
         proto_version,
         client_proto_version,
         message,
+        code,
     } = refused_reply(77)
     else {
         panic!("not refused");
@@ -249,6 +251,7 @@ fn refused_reply_carries_the_daemons_version() {
     assert_eq!(client_proto_version, 77);
     assert_eq!(message, refused_message(PROTO_VERSION, 77));
     assert!(message.contains("77"));
+    assert_eq!(code, None);
 }
 
 // ---- requests and responses ----

@@ -44,6 +44,7 @@ pub(super) fn created_by(room_id: &str, harness_id: &str) -> CreatedBy {
         harness_id: harness_id.to_owned(),
         prompt_first_line: None,
         base_sha: None,
+        daemon_id: None,
     }
 }
 

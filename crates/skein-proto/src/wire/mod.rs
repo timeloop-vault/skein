@@ -39,4 +39,6 @@ mod tests;
 #[cfg(test)]
 mod tests_client_call;
 #[cfg(test)]
+mod tests_peer;
+#[cfg(test)]
 mod tests_stream;

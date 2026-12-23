@@ -198,6 +198,9 @@ pub struct HarnessCreatedBy {
     pub room_id: String,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub harness_id: Option<String>,
+    /// The daemon of that room (#1107); absent = this daemon.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub daemon_id: Option<String>,
 }
 
 /// Mirrors the TS Room interface.
@@ -329,6 +332,9 @@ pub struct CreatedBy {
     /// could not resolve a base commit for.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub base_sha: Option<String>,
+    /// The daemon of that room (#1107); absent = this daemon.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub daemon_id: Option<String>,
 }
 
 /// Who closed a room through the agent API's `close_room` verb (#411).
@@ -342,6 +348,9 @@ pub struct ClosedBy {
     pub harness_id: Option<String>,
     /// Epoch milliseconds, mirroring `Room.archived`.
     pub at: i64,
+    /// The daemon of that room (#1107); absent = this daemon.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub daemon_id: Option<String>,
 }
 
 /// A `sessions` row whose JSON blob failed to parse at load time.

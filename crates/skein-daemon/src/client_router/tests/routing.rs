@@ -36,7 +36,7 @@ async fn only_peers_with_the_capability_are_asked() {
             assert_eq!(kind, "design.state");
             assert_eq!(args, json!({}));
         }
-        other @ ClientCall::Capture { .. } => panic!("{other:?}"),
+        other @ (ClientCall::Capture { .. } | ClientCall::Peer { .. }) => panic!("{other:?}"),
     }
     assert_eq!(
         r.peer_legs(Capability::FilesDirty, "files.dirty", &json!({}), T)
@@ -54,6 +54,14 @@ async fn with_no_capable_client_both_asks_say_no_webview() {
     assert!(legs.is_empty());
     assert_eq!(first_success(legs).await.unwrap_err(), NO_WEBVIEW);
     assert_eq!(all_answers(Vec::new()).await.unwrap_err(), NO_WEBVIEW);
+}
+
+/// #1107: the local client is no peer daemon.
+#[test]
+fn the_attached_local_client_never_counts_for_peer() {
+    let r = router(&FakeLocal::new(true));
+    assert!(r.has_client_for(Capability::Design));
+    assert!(!r.has_client_for(Capability::Peer));
 }
 
 #[test]
