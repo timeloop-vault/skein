@@ -49,6 +49,11 @@
 		<string>com.timeloop-vault.skein.host</string>
 		<key>SKEIND_DATA_DIR</key>
 		<string>@HOME@/.local/state/skeind</string>
+		<!-- The scheme of the room links agents get. A variable, not a flag:
+		     an older skeind ignores it, but refuses an unknown argument, so a
+		     downgrade starts. -->
+		<key>SKEIND_LINK_SCHEME</key>
+		<string>skein</string>
 	</dict>
 	<key>RunAtLoad</key>
 	<true/>

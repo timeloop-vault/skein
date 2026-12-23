@@ -32,9 +32,23 @@ impl Daemon {
 
     /// [`Self::start`] with extra arguments, such as `--listen`.
     pub fn start_with(identifier: &str, data_dir: &Path, extra: &[&str]) -> Self {
+        Self::start_without_env(identifier, data_dir, extra, &[])
+    }
+
+    /// [`Self::start_with`] with `unset` removed from the child's environment.
+    pub fn start_without_env(
+        identifier: &str,
+        data_dir: &Path,
+        extra: &[&str],
+        unset: &[&str],
+    ) -> Self {
         // app/src-tauri holds harness-config/, what the manual smoke run used.
         let resource_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../app/src-tauri");
-        let child = Command::new(env!("CARGO_BIN_EXE_skeind"))
+        let mut command = Command::new(env!("CARGO_BIN_EXE_skeind"));
+        for name in unset {
+            command.env_remove(name);
+        }
+        let child = command
             .arg("--identifier")
             .arg(identifier)
             .arg("--data-dir")

@@ -161,7 +161,8 @@ pub(crate) struct ProfileInfo {
     pub resource_dir: PathBuf,
     pub log_dir: PathBuf,
     /// The build's first deep-link scheme. `None` when the build has none:
-    /// the tray cannot be started then (it requires `--scheme`).
+    /// skeind then hands out no room links, and the tray cannot be started
+    /// (it requires `--scheme`).
     pub scheme: Option<String>,
     pub label: String,
 }
@@ -193,9 +194,11 @@ impl ProfileInfo {
         })
     }
 
-    /// `skeind --identifier <id> --data-dir <p> --resource-dir <p> --log-dir <p>`.
+    /// `skeind --identifier <id> --data-dir <p> --resource-dir <p> --log-dir <p>`,
+    /// and `--link-scheme <s>` when the build has a scheme (#1093). A flag is
+    /// safe: the app starts the skeind shipped beside it.
     pub fn daemon_args(&self) -> Vec<OsString> {
-        vec![
+        let mut args: Vec<OsString> = vec![
             "--identifier".into(),
             self.identifier.clone().into(),
             "--data-dir".into(),
@@ -204,7 +207,11 @@ impl ProfileInfo {
             self.resource_dir.clone().into(),
             "--log-dir".into(),
             self.log_dir.clone().into(),
-        ]
+        ];
+        if let Some(scheme) = &self.scheme {
+            args.extend(["--link-scheme".into(), scheme.clone().into()]);
+        }
+        args
     }
 
     /// `skein-tray --identifier <id> --data-dir <p> --log-dir <p> --scheme <s>

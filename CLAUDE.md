@@ -517,9 +517,11 @@ will tell you:
     │                                #   network I/O, `Tls` = handshake only). Still MUST NOT depend on
     │                                #   skein-daemon. See docs/skeind-p3-design.md, "Slice 5 as built (#980)"
     ├── crates/skeind/               # The daemon binary (#795): a thin main. args.rs (--identifier,
-    │                                #   --data-dir, --resource-dir, --log-dir (#798), all required, no defaults; optional --workspace-root, #981),
+    │                                #   --data-dir, --resource-dir, --log-dir (#798), all required, no defaults; optional --workspace-root, #981, and --link-scheme, #1093, for room links),
     │                                #   run.rs (takes the lock, then claims the socket first, attaches once built, and calls
     │                                #   `start_rooms` at its own start, #800),
+    │                                #   lock_wait.rs (#1090: a held lock with nobody serving the socket is a
+    │                                #   daemon still stopping; waited for up to 20 s, else refused at once),
     │                                #   seams.rs (DroppedEvents, only the in-process sink under
     │                                #   the SeqEventSink since #796: socket clients get events
     │                                #   through its subscribers; NoClient and NoCapture mean
@@ -529,8 +531,8 @@ will tell you:
     │                                #   console events), shutdown.rs (the stop sequence, exit 0),
     │                                #   logging.rs (skeind.log.* in --log-dir + stderr; a dead
     │                                #   stderr is ignored, #908). It holds
-    │                                #   `<data-dir>/skeind.lock` and refuses to start when
-    │                                #   another skeind has it. Since #977 cli/ (parse, render) runs `skeind pair [--name] [--expires]`,
+    │                                #   `<data-dir>/skeind.lock`; when another skeind has it,
+    │                                #   it refuses at once if that one serves, else waits up to 20 s (lock_wait.rs). Since #977 cli/ (parse, render) runs `skeind pair [--name] [--expires]`,
     │                                #   `skeind devices` and `skeind devices revoke <id>` as a client of the local socket, finding the daemon by
     │                                #   `--identifier`/`--data-dir` or `SKEIND_IDENTIFIER`/`SKEIND_DATA_DIR`; skein-client is a normal dependency
     │                                #   Since #978 optional `--listen <addr:port>` (flag only; net.rs binds it and the TLS key before the
@@ -1842,7 +1844,8 @@ will tell you:
   nothing. `list_rooms`, `get_room`, `list_harnesses` and `create_room`
   return a clickable `url` per room and harness (`agent_api/links.rs`, #812), in the build's own
   deep-link scheme (with `?daemon=<daemonId>` since #986, then `&harness=`);
-  absent when the build has none. Full contract:
+  absent when skeind was given none (`--link-scheme` / `SKEIND_LINK_SCHEME`,
+  #1093). Full contract:
   `docs/agent-api.md`.
 - **Harness config injection** (#215, epic #52 E): the variables above
   are useless until the CLI knows there is a server at that address, so

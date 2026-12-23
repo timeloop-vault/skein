@@ -208,6 +208,7 @@ loginctl enable-linger "$USER"
   address (`0.0.0.0`) listens on every interface and is logged as a warning.
 - The workspace root path must contain no spaces and no `%`: systemd splits
   `ExecStart` on spaces and reads `%` as a specifier.
+- The unit also sets `SKEIND_LINK_SCHEME=skein` (see "Room links" below).
 - `enable-linger` starts the service at boot without a login session. A host
   whose polkit policy refuses it needs `sudo loginctl enable-linger "$USER"`.
 - A `--listen` address that is not up yet at boot (Tailscale, say) fails the
@@ -244,6 +245,42 @@ prompt, so the traffic is denied silently. Point such a service at an
 address that is not on the local network, for example the Tailscale address.
 Loopback is not affected. See the note in section 9 and
 [#1048](https://github.com/timeloop-vault/skein/issues/1048).
+
+### Room links
+
+Both units set `SKEIND_LINK_SCHEME=skein`. It is the scheme of the room and
+harness links that agents on the host print. Such a link opens the released
+Skein app on the desktop that is paired with the host. Without the variable,
+agents get no links. It is a variable and not a flag because an older skeind
+ignores an unknown variable but refuses an unknown argument, so a downgrade
+still starts.
+
+A unit without this line gets no links until you add it to the installed
+unit, because `skeind update` does not touch it.
+
+With systemd, add this line under `[Service]` in
+`~/.config/systemd/user/skeind.service`:
+
+```ini
+Environment=SKEIND_LINK_SCHEME=skein
+```
+
+Then run `systemctl --user daemon-reload && systemctl --user restart skeind`.
+
+With launchd, add these two lines inside the `EnvironmentVariables` dict in
+`~/Library/LaunchAgents/com.timeloop-vault.skeind.plist`:
+
+```xml
+<key>SKEIND_LINK_SCHEME</key>
+<string>skein</string>
+```
+
+Then reload the agent with the `bootout` and `bootstrap` commands above.
+`kickstart` alone does not reread the plist.
+
+A restart stops the running harnesses; conversations resume. A skeind that
+does not know the variable ignores it, so update the installed one too
+(section 10).
 
 ## 9. Check that it works
 

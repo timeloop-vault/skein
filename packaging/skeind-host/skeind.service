@@ -26,6 +26,9 @@ Description=Skein daemon (skeind)
 Type=simple
 Environment=SKEIND_IDENTIFIER=com.timeloop-vault.skein.host
 Environment=SKEIND_DATA_DIR=%h/.local/state/skeind
+# The scheme of the room links agents get. A variable, not a flag: an older
+# skeind ignores it, but refuses an unknown argument, so a downgrade starts.
+Environment=SKEIND_LINK_SCHEME=skein
 ExecStart=%h/.local/share/skeind/skeind \
 	--identifier com.timeloop-vault.skein.host \
 	--data-dir %h/.local/state/skeind \

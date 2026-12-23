@@ -1353,9 +1353,23 @@ since #800).
 
 `skeind` takes an exclusive OS file lock on `<data_dir>/skeind.lock`
 (`instance_lock.rs`). It does this first: before the log opens, before the
-socket claim and before sqlite opens. It never blocks. The OS releases the
-lock when the process dies, so the lock of a crashed daemon needs no
-cleanup, and the file is never deleted.
+socket claim and before sqlite opens. Taking the lock never blocks. The OS
+releases the lock when the process dies, so the lock of a crashed daemon
+needs no cleanup, and the file is never deleted.
+
+A stopping daemon closes its socket while it still ends its harness trees,
+and keeps the lock until it exits. A client that sees the socket gone starts
+the next daemon inside that gap, so `skeind` waits for a held lock
+(`crates/skeind/src/lock_wait.rs`, #1090):
+
+- It asks whether a daemon serves the profile's endpoint. If one does, it is
+  refused at once.
+- If nothing is listening (on Windows also: every pipe instance is busy, which
+  is what a closing daemon looks like), it tries the lock again every 100 ms.
+- After 20 s it gives up and says so. That is below the app's 30 s start
+  timeout.
+
+A daemon that had to wait logs how long, once its log is open.
 
 `skeind.pid` beside it holds the pid of the owner. It is best effort and
 only feeds the refusal message, because on Windows a locked file cannot be
@@ -1365,6 +1379,8 @@ pid out of the message. The refusal reads:
 ```text
 another Skein daemon is already running on <data_dir> (pid N); two daemons on one skein.db would overwrite each other's rooms
 ```
+
+After a wait that ran out, `; it did not let go within 20 s` follows.
 
 A refused daemon has not opened the log yet, so the message goes to stderr
 only and the exit code is non-zero.
@@ -1487,19 +1503,25 @@ sequenceDiagram
     A->>A: 3 claim the socket
     A->>A: 4 build the daemon
     A->>A: 5 serve, then start the rooms
-    B->>B: 6 try skeind.lock
-    B-->>B: 7 refused, message on stderr, exit
-    C->>A: 8 request stop
-    A-->>C: 9 status snapshot, queued first
-    A->>A: 10 refuse new starts, flush rooms
-    A->>A: 11 stop every harness tree and sidecar
-    A->>A: 12 flush rooms again
-    A->>C: 13 flush and close connections within 2 s
-    A->>O: 14 exit 0, lock released
+    B->>B: 6 try skeind.lock, held
+    B->>A: 7 connect to the socket
+    alt A is serving
+        B-->>B: 8 refused, message on stderr, exit
+    else nobody serving
+        B->>B: 9 wait 100 ms, back to 6, up to 20 s
+    end
+    C->>A: 10 request stop
+    A-->>C: 11 status snapshot, queued first
+    A->>A: 12 refuse new starts, flush rooms
+    A->>A: 13 stop every harness tree and sidecar
+    A->>A: 14 flush rooms again
+    A->>C: 15 flush and close connections within 2 s
+    A->>O: 16 exit 0, lock released
 ```
 
-Figure 8: start, a second daemon refused, and a stop request. Renders
-section "Slice 9 as built (#798)"; the text is authoritative
+Figure 8: start, a second daemon refused or waiting, and a stop request.
+Renders section "Slice 9 as built (#798)" and
+`crates/skeind/src/lock_wait.rs` (#1090); the text is authoritative
 (non-normative).
 
 1. The lock comes first, before anything else touches the data dir.
@@ -1507,17 +1529,21 @@ section "Slice 9 as built (#798)"; the text is authoritative
 3. The socket is claimed before the database is opened.
 4. The daemon is built.
 5. The server serves and the rooms start.
-6. A second daemon tries the same lock.
-7. It is refused and exits; it never reaches the log or the socket.
-8. A client sends `stop`. An OS signal takes the same path from step 10.
-9. The reply with the snapshot is queued first.
-10. New starts are refused and the rooms are flushed.
-11. Every harness tree and sidecar is stopped, with no record changed.
-12. The rooms are flushed again.
-13. The server stops accepting and gives each connection 2 s to flush,
-    which sends the reply, then closes it. Steps 10 to 12 and 13 run at
+6. A second daemon tries the same lock and finds it held.
+7. It connects to the profile's socket to see whether the holder serves it.
+8. A serving holder gets the second refused at once, and it exits; it never
+   opens the log or claims the socket.
+9. With nobody serving, the holder is still stopping (or starting): the second
+   waits 100 ms and tries again from step 6. After 20 s it is refused.
+10. A client sends `stop`. An OS signal takes the same path from step 12.
+11. The reply with the snapshot is queued first.
+12. New starts are refused and the rooms are flushed.
+13. Every harness tree and sidecar is stopped, with no record changed.
+14. The rooms are flushed again.
+15. The server stops accepting and gives each connection 2 s to flush,
+    which sends the reply, then closes it. Steps 12 to 14 and 15 run at
     the same time.
-14. The process exits 0 and the OS releases the lock.
+16. The process exits 0 and the OS releases the lock.
 
 ### Left for later
 
@@ -1685,9 +1711,11 @@ not be empty or given twice. `--scheme` must look like a URL scheme.
 `--app-exe` is the absolute path of the app executable that starts the
 helper (see "Open Skein").
 
-The scheme and the label are arguments because `skeind` is not told the
-build's deep-link scheme or display name. Whoever starts the helper passes
-them. That is the cutover (#800), where the app passes them.
+The scheme and the label are arguments because the helper does not get them
+from `skeind`: `skeind` is not told the build's display name, and although
+it takes the deep-link scheme since #1093 (`--link-scheme`, for room links),
+the protocol does not pass it on. Whoever starts the helper passes them.
+That is the cutover (#800), where the app passes them.
 
 ### The menu
 
@@ -1934,7 +1962,8 @@ profile's `beforeDevCommand` runs the script first.
   detached with `std::process::Command` (not Tauri's sidecar API): on
   Windows with no-breakaway flags, on Unix in their own process group, so
   neither dies with the app. `skeind` gets `--identifier`, `--data-dir`,
-  `--resource-dir` and `--log-dir`. The tray gets its six (see "Slice 10 as
+  `--resource-dir` and `--log-dir`, and since #1093 `--link-scheme` when the
+  build has a deep-link scheme. The tray gets its six (see "Slice 10 as
   built (#799)", "Arguments"), `--app-exe` being the app's own executable.
 - `daemon_conn/` holds the connection logic behind injected `Seams`:
   `supervisor.rs` (`connect_or_start`: connect, else start `skeind` and poll

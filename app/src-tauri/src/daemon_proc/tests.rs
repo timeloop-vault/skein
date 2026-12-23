@@ -156,6 +156,25 @@ fn daemon_args_exact() {
 }
 
 #[test]
+fn daemon_args_exact_with_a_scheme() {
+    assert_eq!(
+        info(Some("skein-dev")).daemon_args(),
+        os(&[
+            "--identifier",
+            "com.x.skein",
+            "--data-dir",
+            "data",
+            "--resource-dir",
+            "res",
+            "--log-dir",
+            "log",
+            "--link-scheme",
+            "skein-dev"
+        ])
+    );
+}
+
+#[test]
 fn tray_args_exact_and_need_a_scheme() {
     assert_eq!(
         info(Some("skein-dev"))

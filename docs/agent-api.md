@@ -543,7 +543,7 @@ see "Caps" just below.
 
 Returns `roomId`, `url` (a clickable link to the room), `name`, `cwd`,
 `repo`, `branch`, `harnessId`, `harnessUrl` (a link to the new harness;
-both links are absent when the build has no deep-link scheme, see "Room
+both links are absent when skeind was given no link scheme, see "Room
 and harness links"), `kind`,
 `agent`, `sessionId` (nullable — a non-git folder has no repo or
 branch, and an opencode harness's session id is only captured
@@ -1097,12 +1097,16 @@ check is switching to this verb (#357).
 a clickable link for every room and harness, in the field `url`
 (`create_room` also returns `harnessUrl`). The scheme is the running
 build's own deep-link scheme (`skein`, `skein-dev` or `skein-local`),
-so a link from a dev build opens the dev build:
+so a link from a dev build opens the dev build. skeind is told it at
+start (#1093), with `--link-scheme` or `SKEIND_LINK_SCHEME`: the app
+passes its own build's scheme, and the host package's units set the
+variable to `skein` (skeind-host.md). Told neither, skeind returns no
+`url`.
 
 - room: `<scheme>://room/<roomId>?daemon=<daemonId>`
 - harness: `<scheme>://room/<roomId>?daemon=<daemonId>&harness=<harnessId>`
 
-Ids are percent-encoded. A build with no configured scheme omits the
+Ids are percent-encoded. A daemon with no configured scheme omits the
 field rather than guessing one.
 
 **Print the `url` verbatim; never build one.** The shape is Skein's to
@@ -1194,7 +1198,7 @@ unpaged. Callers that relied on seeing archived rooms must now pass
 and page with `since` when `has_more` is true.
 
 Each room reports `room_id`, `url` (a clickable link to the room, see
-"Room and harness links"; absent when the build has no deep-link
+"Room and harness links"; absent when skeind was given no link
 scheme), `name`, `cwd`, `repo_root`, `branch`,
 `archived`, `retired`, `harness_count`, `created_by`
 (`{ room_id, harness_id }`, present only for a room `create_room` opened), `base_sha` and

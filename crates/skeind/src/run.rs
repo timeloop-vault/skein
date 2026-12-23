@@ -34,8 +34,10 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     skein_daemon::tls::install_rustls_provider();
 
     // Own the data dir first (#798): nothing may open `skein.db` before this
-    // succeeds. Held until `run` returns, after the exit flush.
-    let _instance_lock = skein_daemon::instance_lock::acquire(&args.data_dir)?;
+    // succeeds. Held until `run` returns, after the exit flush. A daemon that
+    // is still stopping is waited for (#1090).
+    let (_instance_lock, lock_waited) =
+        crate::lock_wait::acquire(&args.identifier, &args.data_dir).await?;
 
     // A configured workspace root that is not a folder is a refusal to start
     // (#981), checked before anything is opened or claimed.
@@ -55,9 +57,16 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         data_dir = %args.data_dir.display(),
         log_dir = %args.log_dir.display(),
         workspace_root = ?workspaces.root(),
+        link_scheme = ?args.link_scheme,
         endpoint = %Endpoint::for_profile(&args.identifier, &args.data_dir),
         "skeind starting"
     );
+    if let Some(waited) = lock_waited {
+        tracing::info!(
+            waited_ms = u64::try_from(waited.as_millis()).unwrap_or(u64::MAX),
+            "waited for the previous daemon to release the data dir lock"
+        );
+    }
 
     // Before anything slow: a signal during startup is queued, seen at the
     // final wait and handled by the normal clean shutdown.
@@ -91,7 +100,7 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         &paths,
         spawn_env,
         args.identifier.clone(),
-        None,
+        args.link_scheme.clone(),
         transport,
         tokio::runtime::Handle::current(),
     )?
