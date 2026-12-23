@@ -80,3 +80,11 @@
 	color: var(--ok);
 	font-size: var(--set-fs-help);
 }
+/* The version row's update command and its Copy button (#1079). */
+.sk-host-command {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-top: 6px;
+}
