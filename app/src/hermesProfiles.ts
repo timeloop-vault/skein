@@ -42,10 +42,10 @@ export const rootNoteText = (listing: HermesProfileListing): string | null => {
 	switch (note.kind) {
 		case "looksLikeProfilesDir":
 			return note.suggestedRoot
-				? `HERMES_HOME points at a profiles folder. Skein adds profiles/ itself — set HERMES_HOME to ${note.suggestedRoot} in Settings → Shell & environment.`
-				: "HERMES_HOME points at a profiles folder. Skein adds profiles/ itself — set HERMES_HOME to the folder above it in Settings → Shell & environment.";
+				? `HERMES_HOME points at a profiles folder. Skein adds profiles/ itself — set HERMES_HOME to ${note.suggestedRoot} in Settings → Environment.`
+				: "HERMES_HOME points at a profiles folder. Skein adds profiles/ itself — set HERMES_HOME to the folder above it in Settings → Environment.";
 		case "missing":
-			return "No Hermes folder at this path. If Hermes lives elsewhere, set HERMES_HOME in Settings → Shell & environment.";
+			return "No Hermes folder at this path. If Hermes lives elsewhere, set HERMES_HOME in Settings → Environment.";
 		case "noProfilesDir":
 			return "No profiles/ folder here, so only Skein's profile and the default are listed.";
 	}

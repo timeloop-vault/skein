@@ -67,8 +67,8 @@ the wheel setting (`settings_json` in
 `crates/skein-daemon/src/harness_config/statusline.rs`,
 `claude_settings_args` in `crates/skein-daemon/src/harness_config.rs`).
 It is session-scoped: nothing is written to disk or to the worktree. It is
-added only when the Claude config injection is on (Settings, Shell &
-environment), for a Claude harness with the room's identity
+added only when the Claude config injection is on (Settings,
+Environment), for a Claude harness with the room's identity
 (`statusline_plan`). The wrapper script ships in the Claude plugin bundle
 at `app/src-tauri/harness-config/claude-plugin/statusline/skein-statusline.sh`
 and the command is `sh "<path>"`.

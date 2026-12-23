@@ -1,13 +1,17 @@
 // One host in Settings > Hosts (#987): a Settings card, heading = name, state at the right.
 
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
+import { daemonStateStore } from "../daemonStateMirror.ts";
 import { SettingsCard, SettingsRow } from "../settings/SettingsRows.tsx";
 import { SettingsSwitch } from "../settings/SettingsSwitch.tsx";
 import { showDevices } from "./devicesModel.ts";
 import { HostDevices } from "./HostDevices.tsx";
 import { hostErrorText } from "./hostErrorText.ts";
 import { hostStatus } from "./hostsModel.ts";
+import { buildOf, hostVersionRow } from "./hostVersion.ts";
 import type { HostView } from "./types.ts";
+import { useCopy } from "./useCopy.ts";
+import "./HostPairForm.css";
 
 export const HostRow = ({
 	host,
@@ -27,6 +31,9 @@ export const HostRow = ({
 	const [error, setError] = useState<string | null>(null);
 	const [devicesOpen, setDevicesOpen] = useState(false);
 	const status = hostStatus(host);
+	const local = useSyncExternalStore(daemonStateStore.subscribe, daemonStateStore.getSnapshot);
+	const version = hostVersionRow(host, buildOf(local.state));
+	const { copied, copy } = useCopy();
 	const devices = showDevices(host);
 	// Collapse when devices stop being shown, so the list does not reopen by itself.
 	if (!devices && devicesOpen) setDevicesOpen(false);
@@ -132,6 +139,32 @@ export const HostRow = ({
 					/>
 				}
 			/>
+			{version && (
+				<SettingsRow
+					label="skeind version"
+					help={
+						version.notice && (
+							<>
+								{version.notice}
+								{version.command && (
+									<span className="sk-host-command">
+										<code className="sk-pair-command">{version.command}</code>
+										<button
+											type="button"
+											className="sk-btn"
+											onClick={() => copy(version.command ?? "")}
+											aria-label="Copy the command"
+										>
+											{copied ? "Copied" : "Copy"}
+										</button>
+									</span>
+								)}
+							</>
+						)
+					}
+					control={<span className="set-mono">{version.version}</span>}
+				/>
+			)}
 			<SettingsRow
 				label="Connection"
 				help={status.detail}

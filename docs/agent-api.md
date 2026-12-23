@@ -117,7 +117,7 @@ revoked check runs before the archived one (see "Errors").
 ## Tool groups (#534)
 
 Skein's MCP tools come in five groups. Each has one global on/off
-switch in Settings → Shell & environment, stored in `settings.json` as
+switch on the Settings → Tools page, stored in `settings.json` as
 `toolGroups: {review, mail, rooms, directory, design}`. Every group
 defaults on.
 
@@ -1589,8 +1589,8 @@ nothing left pointing at a dead port once the room is archived.
 plugins and connectors you installed (it shadows only a plugin of the
 same name); `OPENCODE_CONFIG` is *merged* between your global config
 and the project's, so your providers and credentials survive and a
-repo's own `opencode.json` still wins. **Settings → Shell &
-environment** shows exactly what is injected and can switch either off
+repo's own `opencode.json` still wins. **Settings →
+Environment** shows exactly what is injected and can switch either off
 — turning the opencode one off is how you reclaim `OPENCODE_CONFIG`
 for a config file of your own. The shell Skein leaves behind after
 opencode exits gets `OPENCODE_CONFIG` as well, so an `opencode` typed
@@ -1642,7 +1642,7 @@ The entry interpolates the same variables as the other harnesses, so a
 stale file points at nothing once Skein is closed. Your root
 `config.yaml` and `.env` are **never written**. A profile does not read
 the root `.env`, so the provider key has to reach the `skein` profile
-through the spawn environment (Settings → Shell & environment).
+through the spawn environment (Settings → Environment).
 Switching Hermes injection off in Settings removes Skein's entry from
 the `skein` profile again, and deletes that `config.yaml` when Skein's
 entry was all it held (Hermes runs fine without one; switching back on

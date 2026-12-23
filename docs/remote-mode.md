@@ -285,6 +285,20 @@ mismatch": its rooms are dimmed, and local rooms and other hosts are
 unaffected. The card says whether the host is older (run `skeind update`
 there) or newer (update the app).
 
+A host on the same protocol but another build stays connected and usable.
+Settings shows the daemon's version as "skeind version": on each connected
+host's card under Hosts, and on the Status page for the selected daemon,
+local included. A host that is not connected shows no version on its card.
+When a host's build differs from the app's, its card adds one of three
+notices, with no warning colour:
+
+- Older: run `skeind update` on the host (the card has a Copy button).
+- Newer: update Skein in Settings, About, to match it.
+- Order unknown (dev, local or prerelease builds): it only says the build
+  differs.
+
+`skeind update` installs the newest release.
+
 The app updates itself, so an app update can make every paired host "needs
 update" until each is updated. On the host, run
 `skeind update [--version X]` as the daemon's user. It downloads the signed

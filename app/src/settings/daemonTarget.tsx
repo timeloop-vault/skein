@@ -2,8 +2,17 @@
 // `useDaemonTarget` once and provides the value; each page reads it through
 // `DaemonPage`.
 
-import { createContext, useCallback, useContext, useEffect, useState } from "react";
+import {
+	createContext,
+	useCallback,
+	useContext,
+	useEffect,
+	useState,
+	useSyncExternalStore,
+} from "react";
 import type { DaemonId } from "../daemonKeys.ts";
+import { daemonStateStore } from "../daemonStateMirror.ts";
+import { buildOf } from "../hosts/hostVersion.ts";
 import { SettingsDaemonContext } from "../hosts/settingsDaemon.ts";
 import { effectiveTarget, showHostSelect, targetName } from "../hosts/settingsTarget.ts";
 import type { HostView } from "../hosts/types.ts";
@@ -47,6 +56,8 @@ export interface DaemonTargetValue {
 	/** `target ?? "local"`: changes when the target does. */
 	targetKey: string;
 	targetName: string;
+	/** The target daemon's skeind build; null when it is not connected. */
+	targetBuild: string | null;
 	view: DaemonView;
 	reportEnvDirty: (dirty: boolean) => void;
 }
@@ -57,7 +68,7 @@ export interface DaemonTarget {
 	/** The remote daemon id, or null for the local one. */
 	target: string | null;
 	setSelected: (id: string | null) => void;
-	/** Unsaved Shell & environment edits (lock the selector meanwhile). */
+	/** Unsaved Environment edits (lock the selector meanwhile). */
 	envDirty: boolean;
 	value: DaemonTargetValue;
 }
@@ -82,6 +93,12 @@ export function useDaemonTarget(
 	const daemon = target === null ? null : (target as DaemonId);
 	const remote = useRemoteSettings(daemon);
 	const hostRoot = useHostWorkspaceRoot(daemon);
+	const localState = useSyncExternalStore(
+		daemonStateStore.subscribe,
+		daemonStateStore.getSnapshot,
+	).state;
+	const targetState =
+		target === null ? localState : (hosts.find((h) => h.daemonId === target)?.state ?? null);
 
 	let view: DaemonView;
 	if (daemon === null) {
@@ -126,6 +143,7 @@ export function useDaemonTarget(
 		value: {
 			targetKey: target ?? "local",
 			targetName: targetName(hosts, target),
+			targetBuild: buildOf(targetState),
 			view,
 			reportEnvDirty,
 		},

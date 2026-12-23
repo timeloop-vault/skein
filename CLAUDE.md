@@ -715,7 +715,8 @@ will tell you:
     │   │   │                        #   useHostWorkspaceRoot (#990: the `workspaces_*` wrappers; Settings'
     │   │   │                        #   Default agents ask a remote host about its root)), hostsModel (form checks, status
     │   │   │                        #   text per state, which button), SettingsHosts/HostRow/
-    │   │   │                        #   HostPairForm. The daemon pages (settings/pages/AgentsPage,
+    │   │   │                        #   HostPairForm. hostVersion.ts = the pure app/skeind version
+    │   │   │                        #   comparison for Hosts and Status (#1079). The daemon pages (settings/pages/AgentsPage,
     │   │   │                        #   ContextPage, EnvironmentPage) follow the host selector
     │   │   │                        #   (SettingsHostSelect) at the head of the daemon group in the
     │   │   │                        #   Settings section list, shown only while a
@@ -1823,8 +1824,8 @@ will tell you:
   spawn path passes the harness *kind*, not a guess from `cmd`: the two
   disagree the moment "press Enter for shell" switches to a shell (a
   `launch` mode since #752, formerly a rewritten argv), and
-  `--plugin-dir` on a shell would break the spawn. Settings → Shell &
-  environment shows what is injected and switches either off; turning
+  `--plugin-dir` on a shell would break the spawn. Settings → Environment
+  shows what is injected and switches either off; turning
   the opencode one off is how `OPENCODE_CONFIG` becomes the user's
   again, which is why that key is reserved only *while* being injected.
   **Opencode restarted from the post-exit shell (#517)**: that shell now

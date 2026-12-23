@@ -1,8 +1,7 @@
 // The "Add host" / "Pair again" form (#987, #1038): one card of shared Settings
 // rows, with the numbered pairing steps between the fields.
 
-import { writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { SettingsCard, SettingsRow } from "../settings/SettingsRows.tsx";
 import "../settings/SettingsControls.css";
 import { hostErrorText } from "./hostErrorText.ts";
@@ -10,6 +9,7 @@ import { canSubmitPair, keepsPairingString, validatePort } from "./hostsModel.ts
 import { pairCommand } from "./pairCommand.ts";
 import type { HostView, PairArgs } from "./types.ts";
 import { isHostError } from "./types.ts";
+import { useCopy } from "./useCopy.ts";
 import "./HostPairForm.css";
 
 export interface PairPrefill {
@@ -33,26 +33,13 @@ export const HostPairForm = ({
 	const [deviceName, setDeviceName] = useState(prefill?.deviceName ?? "");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
-	const [copied, setCopied] = useState(false);
-	const copiedTimer = useRef<number | undefined>(undefined);
+	const { copied, copy } = useCopy();
 	const ids = { name: useId(), address: useId(), port: useId(), code: useId() };
-
-	useEffect(() => () => window.clearTimeout(copiedTimer.current), []);
 
 	const form = { address, port, pairingString, deviceName };
 	const parsed = validatePort(port);
 	const command = pairCommand(deviceName);
 	const named = deviceName.trim() !== "";
-
-	const copy = (): void => {
-		void writeText(command)
-			.then(() => {
-				setCopied(true);
-				window.clearTimeout(copiedTimer.current);
-				copiedTimer.current = window.setTimeout(() => setCopied(false), 1500);
-			})
-			.catch(() => {});
-	};
 
 	const submit = async (): Promise<void> => {
 		if (busy || !canSubmitPair(form) || !("port" in parsed)) return;
@@ -131,7 +118,7 @@ export const HostPairForm = ({
 							type="button"
 							className="sk-btn"
 							disabled={!named}
-							onClick={copy}
+							onClick={() => copy(command)}
 							aria-label="Copy the command"
 						>
 							{copied ? "Copied" : "Copy"}

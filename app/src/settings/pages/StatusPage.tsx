@@ -23,7 +23,7 @@ const help = (r: RowText | undefined): React.ReactNode =>
 export const StatusPage = () => {
 	const ctx = useContext(DaemonTargetContext);
 	if (ctx === null) throw new Error("StatusPage outside DaemonTargetContext");
-	const { targetKey, targetName } = ctx;
+	const { targetKey, targetName, targetBuild } = ctx;
 	const [loaded, setLoaded] = useState<{ key: string; data: StatusData } | undefined>(undefined);
 
 	useEffect(() => {
@@ -59,6 +59,10 @@ export const StatusPage = () => {
 					label="Host name"
 					help={help(host)}
 					control={host ? <span className="set-mono">{host.value}</span> : loading}
+				/>
+				<SettingsRow
+					label="skeind version"
+					control={<span className="set-mono">{targetBuild ?? "—"}</span>}
 				/>
 				<SettingsRow
 					label="Agent API"
