@@ -362,6 +362,12 @@ impl RoomStore {
         out
     }
 
+    /// Whether a room is stored right now, without cloning any (#343).
+    #[must_use]
+    pub fn has_room(&self, room_id: &str) -> bool {
+        self.shared.lock().rooms.iter().any(|r| r.id == room_id)
+    }
+
     /// A harness's room id and record by harness id alone, cloned (#733).
     #[must_use]
     pub fn find_harness(&self, harness_id: &str) -> Option<(String, Harness)> {

@@ -46,6 +46,10 @@ pub(super) const SNAPSHOT_EXCLUDED: &[&str] = &[
     "devices",
     // Re-derived from the newest turn_cost row on the next check (#689).
     "context_nudge_marks",
+    // harness_actions is left out, so a restored .bak must rebuild again (#343).
+    "usage_rebuild_harness",
+    // The "rebuild ran" marker, left out for the same reason (#343).
+    "usage_rebuild_state",
 ];
 
 /// `rename` that also replaces an existing `to` on Windows, where

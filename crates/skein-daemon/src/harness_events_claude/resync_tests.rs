@@ -232,6 +232,22 @@ pub(super) fn t425_persistence(db_path: &Path) -> (Arc<crate::db::Database>, Act
     (db, ap)
 }
 
+/// The real live tail of harness `h1` (room `r1`) over `session` and its
+/// subagent files, read from the start as live rows: one tick to read and a
+/// quiet one. For tests outside this module (the usage rebuild's, #343).
+pub(crate) fn live_tail_for_test(session: &Path, db_path: &Path) {
+    let (_db, actions) = t425_persistence(db_path);
+    let state = t425_state(session, Some(actions));
+    {
+        let mut s = state.lock();
+        s.attached = true;
+        s.ever_attached = true;
+        s.subagents_dir = skein_harness::claude::subagents_dir(session);
+    }
+    t425_tick(&state);
+    t425_tick(&state);
+}
+
 /// Attach live on the base transcript, then make it vanish
 /// (`SessionEnd`), leaving the state ready for a reappearance.
 pub(super) fn t425_vanished(
