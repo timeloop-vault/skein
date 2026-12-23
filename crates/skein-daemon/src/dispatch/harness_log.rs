@@ -1,6 +1,8 @@
 //! The harness-log group (#794): the recent-rows queries, each an sqlite
 //! read on the blocking pool (#171). Newest first.
 
+use std::collections::HashMap;
+
 use skein_proto::Response;
 use skein_proto::request::HarnessLogRequest;
 
@@ -52,9 +54,22 @@ pub(super) async fn dispatch(d: &Dispatcher, request: HarnessLogRequest) -> Resp
             .await?,
         ),
         HarnessLogRequest::ContextSizes { harness_ids } => {
-            json(&blocking(move || context_sizes(&db, &harness_ids)).await?)
+            let session_ids = session_ids(d, &harness_ids);
+            json(&blocking(move || context_sizes(&db, &harness_ids, &session_ids)).await?)
         }
     }
+}
+
+/// The current session id of each of `harness_ids` that has one, from the
+/// room store: the authority on it, not the client.
+fn session_ids(d: &Dispatcher, harness_ids: &[String]) -> HashMap<String, String> {
+    harness_ids
+        .iter()
+        .filter_map(|id| {
+            let (_, harness) = d.rooms.find_harness(id)?;
+            Some((id.clone(), harness.session_id?))
+        })
+        .collect()
 }
 
 /// Whether `request` can await anything that yields (#920). `true` is refused

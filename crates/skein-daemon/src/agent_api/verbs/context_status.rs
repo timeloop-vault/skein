@@ -66,11 +66,11 @@ pub fn context_status(
         LimitSource::Default => ("default".to_owned(), None),
         LimitSource::Pattern(p) => ("pattern".to_owned(), Some(p)),
     };
-    let context_tokens = crate::harness_log::context_sizes(db, &[harness_id.to_owned()])
+    let context_tokens = crate::harness_log::context_tokens(db, &[harness_id.to_owned()])
         .map_err(internal)?
         .into_iter()
-        .find(|s| s.harness_id == harness_id)
-        .map(|s| s.tokens);
+        .find(|(row, _)| row.harness_id == harness_id)
+        .map(|(_, tokens)| tokens);
     let over_limit = matches!((context_tokens, limit), (Some(t), Some(l)) if t >= l);
     Ok(ContextStatusOut {
         harness_id: harness_id.to_owned(),

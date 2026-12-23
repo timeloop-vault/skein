@@ -4,6 +4,8 @@ use rusqlite::params;
 
 use super::Database;
 
+mod model;
+
 pub use skein_proto::harness_log::{HarnessAction, HarnessEvent};
 
 /// The newest `turn_cost` row of one harness (see `latest_turn_costs`).

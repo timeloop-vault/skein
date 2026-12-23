@@ -44,7 +44,7 @@ fn newest_context_tokens_agrees_with_context_sizes() {
     );
     put(&db, "hm", "hermes", r#"{"usage":{"input_tokens":5}}"#);
     let (id, tokens) = db.newest_context_tokens("c").unwrap().unwrap();
-    let sizes = context_sizes(&db, &["c".to_owned()]).unwrap();
+    let sizes = context_sizes(&db, &["c".to_owned()], &std::collections::HashMap::new()).unwrap();
     assert_eq!(sizes.len(), 1);
     assert_eq!(sizes[0].tokens, tokens);
     assert_eq!(tokens, 32);

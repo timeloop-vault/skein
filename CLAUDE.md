@@ -99,6 +99,10 @@ will tell you:
     │                                #   Claude enumerate its own list; opencode has `agent list`.
     │                                #   Disk parsing is enrichment ONLY (description + the tools
     │                                #   allowlist), because globbing the config dirs drifts silently
+    │   └── src/pricing.rs           #   #258: model prices from the embedded pricing/pricing.toml
+    │                                #   (normalize, resolve, short_name, usd_*; unknown model =
+    │                                #   None). Shared with harness-cost in the agents repo, so
+    │                                #   changes stay additive
     ├── crates/skein-git/            # Pure-Rust libgit2 wrapper. Tauri-free, sync, local-only
     │   └── src/lib.rs               # Re-exports only (#19 split): repo (open, branches,
     │       {repo,worktree,status,   #   head_branch), worktree (add/list/remove_worktree,
@@ -666,6 +670,8 @@ will tell you:
     │   │   ├── harnessAgent.ts      # What agent a harness is on, honestly worded (#248):
     │   │   │                        #   "agent X" (Claude), "started as X" / "last message
     │   │   │                        #   to Y" (opencode, from SSE user messages)
+    │   │   ├── harnessModel.ts      # Which model the last turn used (#342): "opus 4.7 · last
+    │   │   │                        #   turn". Pure; the store is useHarnessContextSizes.ts
     │   │   ├── harnessInput.ts      # The #238 seam's webview remnant (#41 reuses it): a
     │   │   │                        #   per-harness registry LiveTerminal fills in once its PTY
     │   │   │                        #   is live, for `insertText` (file drop) and the composer
@@ -1923,6 +1929,16 @@ will tell you:
   back to `Harness.agent`, which is what resume re-passes. A structured
   Claude harness passes it through the adapter option instead of
   `--agent` and verifies it (see Structured mode).
+  **The model label (#342)** beside it reads "<short name> · last turn",
+  an observation that is never written back to the record;
+  `Harness.model` is a placeholder, not its source. The daemon reads it
+  from `turn_cost` rows: for Claude the newest one naming a model, skipping
+  `<synthetic>` (main transcript only); for opencode the newest one of the
+  harness's current session, with no label if that row names no model.
+  opencode rows carry `model`/`provider`/`session_id`
+  since #342; older rows name no model. It travels as optional
+  `model`/`modelShort` on the `db_harness_context_sizes` reply (no
+  PROTO_VERSION change), so a harness with no context size has no label.
 - **Files** (#185): `FileTree` lists via `list_dir`, `FilesBody` reads
   via `read_file_text` and saves via `write_file_text`, which
   round-trips an mtime token to detect a stale write. Buffer text

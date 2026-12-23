@@ -4,10 +4,11 @@
 
 import { type HarnessKey, parseHarnessKey } from "./daemonKeys.ts";
 import { activityToStatus, harnessActivity } from "./harnessActivity.ts";
+import { modelLabel, modelText } from "./harnessModel.ts";
 import type { VisibleReport } from "./reportedStatus/model.ts";
 import { resolveTasks, type TaskState } from "./statusPopoverTasks.ts";
 import { subagents } from "./subagents.ts";
-import { getHarnessContextSize } from "./useHarnessContextSizes.ts";
+import { getHarnessContextSize, getHarnessModel } from "./useHarnessContextSizes.ts";
 
 // Rows where a lone status dot describes the same harness as the row's
 // chip, so the dot can borrow that chip for its kind (harness tab, feed
@@ -24,6 +25,8 @@ export interface Resolved {
 	kind: string | null;
 	status: string | null;
 	agent: { key: string; value: string } | null;
+	/** #342: "opus 4.7 · last turn", when the harness's last turn named one. */
+	model: string | null;
 	/** #675: "opencode 1.19.5", off the chip. */
 	version: string | null;
 	/** #86: the tool a `permission` status is blocked on, when the
@@ -77,6 +80,7 @@ export const resolve = (el: HTMLElement): Resolved | null => {
 	let workingCount = 0;
 	let tasks: TaskState = { workingCount: 0, text: null };
 	let contextTokens: number | null = null;
+	let model: string | null = null;
 	// #248: the chip carries its harness's agent label, already worded
 	// by `agentLabel` — the popover repeats it rather than deciding
 	// for itself what an opencode agent can be said to be.
@@ -115,6 +119,8 @@ export const resolve = (el: HTMLElement): Resolved | null => {
 		workingCount = key ? subagents.workingCount(key) : 0;
 		tasks = key ? resolveTasks(key) : { workingCount: 0, text: null };
 		contextTokens = key ? (getHarnessContextSize(key) ?? null) : null;
+		const seen = modelLabel(key ? getHarnessModel(key) : undefined);
+		model = seen ? modelText(seen) : null;
 	}
 	// A lone status dot (or the mail marker) borrows its row's chip for
 	// the kind (harness tab etc.); skipped for the room dot, which is
@@ -152,6 +158,7 @@ export const resolve = (el: HTMLElement): Resolved | null => {
 				kind,
 				status,
 				agent,
+				model,
 				version,
 				tool,
 				agentType,
