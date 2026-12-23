@@ -7,7 +7,8 @@
 //! (first success wins), the `files.dirty` question to every client that has
 //! buffers (all must answer), a screenshot to the first that can capture.
 //!
-//! The local client counts as having every capability, and only while its
+//! The local client counts as having every capability except
+//! [`Capability::Peer`] (#1107: it is no peer daemon), and only while its
 //! seam says it is attached. A peer is added with [`ClientRouter::add_peer`]
 //! and removed by dropping its [`PeerHandle`]; the socket server hooks it up
 //! in the next step.
@@ -71,10 +72,12 @@ impl ClientRouter {
     }
 
     /// Whether some client can answer a request needing `capability`: the
-    /// attached local client, or a peer that announced it.
+    /// attached local client (never for [`Capability::Peer`]), or a peer that
+    /// announced it.
     #[must_use]
     pub fn has_client_for(&self, capability: Capability) -> bool {
-        self.local_attached() || self.peers.lock().iter().any(|p| p.has(capability))
+        (capability != Capability::Peer && self.local_attached())
+            || self.peers.lock().iter().any(|p| p.has(capability))
     }
 
     /// Whether some client mounts harness views: the attached local client or

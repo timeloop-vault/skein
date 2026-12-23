@@ -48,6 +48,7 @@ async fn a_version_mismatch_is_refused_over_wss_with_both_versions_and_the_conne
         proto_version,
         client_proto_version,
         message,
+        ..
     } = parse_hello_reply(&payload).unwrap()
     else {
         panic!("expected a refusal: {}", String::from_utf8_lossy(&payload));

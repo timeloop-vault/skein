@@ -16,6 +16,7 @@ mod limits;
 mod logs;
 mod origin;
 mod pair;
+mod peer_hello;
 mod protocol;
 mod rate_limit;
 mod revocation;

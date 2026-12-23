@@ -125,6 +125,10 @@ pub(crate) fn completion(ok: Option<Value>, error: Option<String>) -> Response {
     }
 }
 
+/// The refusal of a `ClientCall::Peer` (#1107): the app is no peer daemon and
+/// never answers one, with a window or without.
+const PEER_REFUSED: &str = "peer_scope";
+
 /// What to do with a call, decided without Tauri.
 #[derive(Debug)]
 enum Plan {
@@ -148,6 +152,7 @@ fn plan(call: &ClientCall, attached: bool) -> Plan {
             }
         }
         ClientCall::Capture { rect, scale } => Plan::Capture(rect_of(*rect), *scale),
+        ClientCall::Peer { .. } => Plan::Refuse(PEER_REFUSED),
     }
 }
 
@@ -303,6 +308,20 @@ mod tests {
             plan(&agent("x1"), false),
             Plan::Refuse(CLIENT_NO_WINDOW)
         ));
+    }
+
+    /// #1107: the app is no peer daemon, window or not.
+    #[test]
+    fn peer_call_is_refused_with_and_without_a_window() {
+        let call = ClientCall::Peer {
+            request: skein_proto::request::PeerRequest::ListRooms {},
+        };
+        for attached in [true, false] {
+            assert!(
+                matches!(plan(&call, attached), Plan::Refuse("peer_scope")),
+                "attached: {attached}"
+            );
+        }
     }
 
     #[test]

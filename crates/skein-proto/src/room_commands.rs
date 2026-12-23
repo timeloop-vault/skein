@@ -13,6 +13,9 @@ pub struct ClosedByRef {
     pub room_id: String,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub harness_id: Option<String>,
+    /// The daemon of that room (#1107); absent = this daemon.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub daemon_id: Option<String>,
 }
 
 /// One intent a client asks the daemon to carry out.

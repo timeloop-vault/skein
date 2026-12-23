@@ -58,6 +58,7 @@ fn every_variant_uses_a_camel_case_tag_and_camel_case_fields() {
                 closed_by: Some(ClosedByRef {
                     room_id: "c".into(),
                     harness_id: None,
+                    daemon_id: None,
                 }),
             },
             "archiveRoom",
@@ -190,14 +191,20 @@ fn closed_by_ref_omits_a_missing_harness_id() {
     let v = serde_json::to_value(ClosedByRef {
         room_id: "c".into(),
         harness_id: None,
+        daemon_id: None,
     })
     .unwrap();
     assert_eq!(v, json!({"roomId":"c"}));
     let back: ClosedByRef = serde_json::from_value(json!({"roomId":"c"})).unwrap();
     assert_eq!(back.harness_id, None);
+    assert_eq!(back.daemon_id, None);
+    let v = json!({"roomId":"c","daemonId":"d"});
+    let back: ClosedByRef = serde_json::from_value(v.clone()).unwrap();
+    assert_eq!(serde_json::to_value(back).unwrap(), v);
     let v = serde_json::to_value(ClosedByRef {
         room_id: "c".into(),
         harness_id: Some("h".into()),
+        daemon_id: None,
     })
     .unwrap();
     assert_eq!(v, json!({"roomId":"c","harnessId":"h"}));

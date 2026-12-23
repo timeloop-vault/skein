@@ -261,6 +261,7 @@ pub async fn open_harness(
             created_by: Some(HarnessCreatedBy {
                 room_id: caller.room_id.clone(),
                 harness_id: caller.harness_id.clone(),
+                daemon_id: None,
             }),
         },
     )

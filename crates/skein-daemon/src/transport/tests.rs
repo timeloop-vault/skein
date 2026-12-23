@@ -16,6 +16,7 @@ mod in_flight;
 mod lifecycle;
 mod ordered;
 mod origin;
+mod peer_hello;
 mod perms;
 mod protocol;
 mod shutdown;
@@ -117,6 +118,7 @@ async fn a_future_hello_with_unknown_fields_gets_a_refused_reply_then_eof() {
         proto_version,
         client_proto_version,
         message,
+        ..
     } = parse_hello_reply(&payload).unwrap()
     else {
         panic!("expected a refusal: {}", String::from_utf8_lossy(&payload));

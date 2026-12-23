@@ -2,6 +2,8 @@ use super::*;
 use crate::db::test_support::{fresh_db, harness, room};
 use tempfile::TempDir;
 
+mod peer;
+
 /// #433: a design harness's chosen entry survives a restart, and a blob without the key still loads.
 #[test]
 fn a_harness_design_entry_survives_the_round_trip() {
@@ -153,11 +155,13 @@ fn closed_by_and_harness_created_by_round_trip_through_save_and_load() {
         room_id: "director".into(),
         harness_id: Some("d1".into()),
         at: 1_234,
+        daemon_id: None,
     });
     let mut h = harness("h1");
     h.created_by = Some(HarnessCreatedBy {
         room_id: "director".into(),
         harness_id: Some("d1".into()),
+        daemon_id: None,
     });
     r.harnesses = vec![h];
     r.active_harness_id = "h1".into();
@@ -170,6 +174,7 @@ fn closed_by_and_harness_created_by_round_trip_through_save_and_load() {
             room_id: "director".into(),
             harness_id: Some("d1".into()),
             at: 1_234,
+            daemon_id: None
         })
     );
     assert_eq!(
@@ -177,6 +182,7 @@ fn closed_by_and_harness_created_by_round_trip_through_save_and_load() {
         Some(HarnessCreatedBy {
             room_id: "director".into(),
             harness_id: Some("d1".into()),
+            daemon_id: None
         })
     );
 }
@@ -459,6 +465,7 @@ fn created_by_prompt_and_base_sha_round_trip_through_save_and_load() {
         harness_id: "h0".into(),
         prompt_first_line: Some("fix the flaky test".into()),
         base_sha: Some("deadbeef".into()),
+        daemon_id: None,
     });
     db.save_all(&[r]).unwrap();
     let outcome = db.load_all().unwrap();

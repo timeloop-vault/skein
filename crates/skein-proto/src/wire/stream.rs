@@ -98,6 +98,8 @@ impl Request {
             | Self::Workspaces(_)
             | Self::Devices(_)
             | Self::Telemetry(_)
+            | Self::Peers(_)
+            | Self::Peer(_)
             | Self::AgentApi(_) => None,
         }
     }

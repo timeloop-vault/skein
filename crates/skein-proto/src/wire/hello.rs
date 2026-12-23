@@ -9,6 +9,8 @@ pub enum ClientKind {
     App,
     Tray,
     Cli,
+    /// A peer daemon on a link (#1107).
+    Daemon,
 }
 
 /// Which daemon-to-client requests a client can answer (#797).
@@ -18,6 +20,8 @@ pub enum Capability {
     Design,
     Capture,
     FilesDirty,
+    /// Answers `ClientCall::Peer` (#1107); only a `Daemon` client has it.
+    Peer,
 }
 
 /// The first frame a client sends.
@@ -28,6 +32,9 @@ pub struct Hello {
     pub client_kind: ClientKind,
     #[serde(default)]
     pub capabilities: Vec<Capability>,
+    /// The dialing daemon's persistent id (#1107); only a peer sends it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daemon_id: Option<String>,
 }
 
 impl Hello {
@@ -38,6 +45,7 @@ impl Hello {
             proto_version: PROTO_VERSION,
             client_kind,
             capabilities,
+            daemon_id: None,
         }
     }
 }
@@ -63,6 +71,10 @@ pub enum HelloReply {
         proto_version: u32,
         client_proto_version: u32,
         message: String,
+        /// Absent = version mismatch; otherwise a refusal code such as
+        /// `self_link`, `wrong_daemon` or `peer_scope` (#1107).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
     },
 }
 
@@ -115,5 +127,6 @@ pub fn refused_reply(client_proto_version: u32) -> HelloReply {
         proto_version: PROTO_VERSION,
         client_proto_version,
         message: refused_message(PROTO_VERSION, client_proto_version),
+        code: None,
     }
 }

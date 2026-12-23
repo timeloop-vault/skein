@@ -268,6 +268,7 @@ fn unarchive_drops_closed_by() {
         room_id: "x".to_owned(),
         harness_id: None,
         at: 5,
+        daemon_id: None,
     });
     let out = unarchive_room_transform(r, no_mint);
     assert!(out.closed_by.is_none());

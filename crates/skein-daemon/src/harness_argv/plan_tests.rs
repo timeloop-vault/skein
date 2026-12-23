@@ -227,6 +227,7 @@ fn resume_rooms_unarchive_clears_stamps() {
         room_id: "x".to_owned(),
         harness_id: None,
         at: 3,
+        daemon_id: None,
     });
     let out = resume_rooms_with(
         ResumeRoomsInput {

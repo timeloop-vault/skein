@@ -156,6 +156,9 @@ will tell you:
     │                                #   16 since #992: the `design` request `fetch` (`{roomId, path, query, offset}`); design_fetch.rs holds its reply codec (meta + 1 MiB chunk),
     │                                #   17 since #344: the `telemetry` group (`rollup`); telemetry.rs holds its scope, window,
     │                                #   grouping and the `TelemetryRollup` reply,
+    │                                #   #1107 joined 17 (daemon-to-daemon link, wire types only): peer.rs, peers.rs,
+    │                                #   request/peers.rs, `ClientKind::Daemon`, `Capability::Peer`, `Hello.daemonId`,
+    │                                #   `HelloReply::Refused.code`, `ClientCall::Peer`, `daemonId` on createdBy/closedBy records
     │                                #   #900 added plan_usage.rs (PlanUsage, PlanUsageWindow)
     │                                #   #937 added `FrontEnd` on the Harness record (rooms.rs),
     │                                #   the `SetHarnessFrontEnd` room command, structured.rs
@@ -456,6 +459,8 @@ will tell you:
     │                                #   families and identity, aggregate.rs = dedupe, window and sums, price.rs, window.rs,
     │                                #   upstream.rs = the `cost_state` check and incomplete harnesses) and
     │                                #   dispatch/telemetry.rs (`telemetry.rollup`, scope resolved against the room store)
+    │                                #   #1107: dispatch/peer.rs + dispatch/peers.rs answer `not_implemented`, and a
+    │                                #   daemon/peer hello is refused (docs/skeind-p3b-design.md, "Slice 1 as built (#1107)")
     │                                #   See docs/skeind-crates.md
     ├── crates/skein-review/         # The review model (#211 D3/D4, #212 D6). Tauri-free, pure.
     │   └── src/{content,hunks,      #   content+hunks: classify what is on disk

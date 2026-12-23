@@ -217,6 +217,7 @@ async fn archive(
             closed_by: Some(ClosedByRef {
                 room_id: closed_by.room_id.clone(),
                 harness_id: closed_by.harness_id.clone(),
+                daemon_id: None,
             }),
         }],
         &format!("room \"{room_id}\""),

@@ -135,6 +135,7 @@ fn spec(kind: HarnessKind, agent: Option<&str>) -> NewHarness {
         created_by: Some(HarnessCreatedBy {
             room_id: "r".to_owned(),
             harness_id: Some("h".to_owned()),
+            daemon_id: None,
         }),
     }
 }

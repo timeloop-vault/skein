@@ -142,6 +142,8 @@ trait, and never a reverse tunnel to a client.
 
 ## Cross-daemon routing
 
+Detailed design (#586): [skeind-p3b-design.md](skeind-p3b-design.md).
+
 **Problem.** The agent API's cross-room verbs assume one install and one
 sqlite:
 

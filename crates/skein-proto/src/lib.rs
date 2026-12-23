@@ -15,6 +15,8 @@ pub mod harness_log;
 pub mod harness_started;
 pub mod harness_update;
 pub mod lifecycle;
+pub mod peer;
+pub mod peers;
 pub mod plan_usage;
 pub mod request;
 pub mod resume;
@@ -49,5 +51,9 @@ pub use wire::{Endpoint, FrameHeader, FrameKind, RemoteEndpoint, WireError};
 /// (`openPairing`, `list`, `revoke`) and its reply types. 15 since #991: the
 /// `fs` requests resolvePaths and pathInRoom. 16 since #992: the `design`
 /// request `fetch` and its `Reply::Bytes` layout (`design_fetch`). 17 since #344:
-/// the `telemetry` request group (`rollup`).
+/// the `telemetry` request group (`rollup`); #1107 joins it before any release
+/// carried 17: daemon-to-daemon links (`Hello.daemon_id`, `ClientKind::Daemon`,
+/// `Capability::Peer`, `HelloReply::Refused.code`, `ClientCall::Peer`, the
+/// `peers` and `peer` request groups with their replies and event, and
+/// `daemon_id` on the attribution records).
 pub const PROTO_VERSION: u32 = 17;

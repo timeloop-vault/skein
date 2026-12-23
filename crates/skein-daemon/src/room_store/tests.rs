@@ -20,6 +20,7 @@ use crate::event_seq::SeqEventSink;
 use crate::event_sink::EventSink;
 
 mod commands;
+mod commands_peer;
 mod failure;
 mod intents;
 mod launch_owned;

@@ -238,6 +238,7 @@ fn edit_room(room: &mut Room, cmd: RoomCommand, ctx: &Ctx) -> Result<(), &'stati
                 room_id: c.room_id,
                 harness_id: c.harness_id,
                 at: ctx.now_ms,
+                daemon_id: c.daemon_id,
             });
         }
         RoomCommand::UnarchiveRoom { .. } => {

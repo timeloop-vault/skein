@@ -9,6 +9,7 @@ use super::error::WireError;
 use super::frame::FrameKind;
 use super::hello::Capability;
 use super::response::{decode_response, encode_response};
+use crate::peer::PeerRequest;
 use crate::request::Response;
 
 /// What a client says when it has no window to answer a call. Unavailability,
@@ -34,6 +35,8 @@ pub struct CaptureRect {
 /// The payload of a `ClientCall` frame. The frame's channel is the call id.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "call", rename_all = "camelCase")]
+// A call is built once and serialized; boxing would only complicate matching.
+#[allow(clippy::large_enum_variant)]
 pub enum ClientCall {
     /// A request the webview answers: a `design.*` verb or `files.dirty`.
     /// `id` is the daemon's agent-request id. Answered with a
@@ -47,6 +50,9 @@ pub enum ClientCall {
     /// the PNG (the daemon reads its size from the PNG header), or a
     /// `ClientReplyJson` err.
     Capture { rect: CaptureRect, scale: f64 },
+    /// A request to a peer daemon over its link (#1107). Answered with a
+    /// `ClientReplyJson`.
+    Peer { request: PeerRequest },
 }
 
 impl ClientCall {
@@ -57,12 +63,14 @@ impl ClientCall {
         match self {
             Self::Agent { kind, .. } => agent_capability(kind),
             Self::Capture { .. } => Some(Capability::Capture),
+            Self::Peer { .. } => Some(Capability::Peer),
         }
     }
 }
 
 /// The capability behind an agent request kind: `design.*` is `Design`,
-/// `files.dirty` is `FilesDirty`, anything else has none.
+/// `files.dirty` is `FilesDirty`, anything else has none. Never `Peer`:
+/// only `ClientCall::Peer` reaches a peer.
 #[must_use]
 pub fn agent_capability(kind: &str) -> Option<Capability> {
     if kind.starts_with("design.") {

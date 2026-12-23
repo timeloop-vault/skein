@@ -22,6 +22,7 @@ pub mod harness_events;
 pub mod harness_log;
 pub mod hermes_actions;
 pub mod hermes_profile;
+pub mod peers;
 pub mod phase;
 pub mod plan_usage;
 pub mod pty;
@@ -36,6 +37,7 @@ pub mod telemetry;
 pub mod todos;
 pub mod workspaces;
 
+pub use crate::peer::PeerRequest;
 pub use agent_api::AgentApiRequest;
 pub use daemon::DaemonRequest;
 pub use delivery::DeliveryRequest;
@@ -48,6 +50,7 @@ pub use harness_events::HarnessEventsRequest;
 pub use harness_log::HarnessLogRequest;
 pub use hermes_actions::HermesActionsRequest;
 pub use hermes_profile::HermesProfileRequest;
+pub use peers::{PeerLink, PeersRequest};
 pub use phase::PhaseRequest;
 pub use plan_usage::PlanUsageRequest;
 pub use pty::PtyRequest;
@@ -91,6 +94,8 @@ pub enum Request {
     Workspaces(WorkspacesRequest),
     Devices(DevicesRequest),
     Telemetry(TelemetryRequest),
+    Peers(PeersRequest),
+    Peer(PeerRequest),
 }
 
 /// A request's group and command, displayed as `group.command`. It is `Copy`
@@ -145,6 +150,8 @@ impl Request {
             Self::Workspaces(r) => RequestName::new("workspaces", r.name()),
             Self::Devices(r) => RequestName::new("devices", r.name()),
             Self::Telemetry(r) => RequestName::new("telemetry", r.name()),
+            Self::Peers(r) => RequestName::new("peers", r.name()),
+            Self::Peer(r) => RequestName::new("peer", r.name()),
         }
     }
 
@@ -176,6 +183,8 @@ pub enum Reply {
 /// `{"err":".."}` envelope of `skein_proto::wire`.
 pub type Response = Result<Reply, String>;
 
+#[cfg(test)]
+mod peers_tests;
 #[cfg(test)]
 mod structured_tests;
 #[cfg(test)]

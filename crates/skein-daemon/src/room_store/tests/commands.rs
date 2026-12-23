@@ -94,6 +94,7 @@ fn archive_room_sets_archived_and_closed_by_with_the_same_time() {
             closed_by: Some(ClosedByRef {
                 room_id: "boss".into(),
                 harness_id: Some("bh".into()),
+                daemon_id: None,
             }),
         }],
     );
@@ -114,6 +115,7 @@ fn archive_room_with_no_closed_by_clears_it() {
         room_id: "old".into(),
         harness_id: None,
         at: 5,
+        daemon_id: None,
     });
     let f = Fixture::with_rooms(&[r1]);
     f.execute(
@@ -155,6 +157,7 @@ fn unarchive_room_clears_archived_retired_and_closed_by() {
         room_id: "boss".into(),
         harness_id: None,
         at: 10,
+        daemon_id: None,
     });
     let f = Fixture::with_rooms(&[r1]);
     let out = f.execute(

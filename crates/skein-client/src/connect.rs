@@ -141,10 +141,12 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
             daemon_id,
             host_name,
         }),
+        // #1109 reads `code`, to tell other refusals from a version mismatch.
         Ok(HelloReply::Refused {
             proto_version,
             client_proto_version,
             message,
+            ..
         }) => Err(ConnectError::VersionMismatch {
             client: client_proto_version,
             daemon: proto_version,
