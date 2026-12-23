@@ -309,7 +309,7 @@ machine stores the tool name, subagent type and subagent id
   outstanding it changes no phase (`deferral.rs:139-150`);
 - the harness exiting (`harness_phase/lifecycle.rs:266-294`), and a stop
   or restart, where the runner drops the phase record or a new spawn
-  replaces it (`harness_runner/mod.rs:625-643`,
+  replaces it (`harness_runner/mod.rs:629-647`,
   `lifecycle.rs:27-33`). A session switch (`/clear`, `/resume`) does not
   clear it (`lifecycle.rs:216-232`);
 - a decisive keystroke
@@ -347,7 +347,7 @@ phase entry points are in
 `crates/skein-daemon/src/harness_phase/structured_permission.rs:30-66`.
 
 **opencode.** Only ids are parsed from the permission events: v1 in
-`crates/skein-daemon/src/harness_events_opencode/frames.rs:247-274`, v2
+`crates/skein-daemon/src/harness_events_opencode/frames.rs:249-276`, v2
 in `crates/skein-harness/src/opencode/v2.rs:186-193`, mapped in
 `harness_events_opencode/v2/translate.rs:124-137` and applied in
 `crates/skein-daemon/src/harness_phase/translate/opencode.rs:141-157`.
@@ -655,14 +655,14 @@ The summary `{text, truncated}` is not a field of the event. Only
 `approvals.list` and `approvals.get` return it. Option names can carry tool input too (an
 adapter option can read "Always allow `<command pattern>`"; the names come
 from the ACP request,
-`crates/skein-daemon/src/structured/events.rs:169-173`). So in the event
+`crates/skein-daemon/src/structured/events.rs:177-181`). So in the event
 form of the record, `options` carry only `optionId` and `kind`, and an
 option's `name` is returned only by `approvals.list` and `approvals.get`.
 The tray, which also subscribes to events, and the daemon's replay log
 therefore never hold tool input.
 
 An ACP tool call title is tool input, since it can be the command itself
-(`crates/skein-daemon/src/structured/events.rs:162-175`). So the record
+(`crates/skein-daemon/src/structured/events.rs:170-183`). So the record
 has no `title` field; an `acp` record's summary is the dialog title,
 capped like every summary. No raw input is carried today
 (`events.rs:14-25`, `crates/skein-daemon/src/acp/wire.rs:27-38`); slice 2
@@ -1117,10 +1117,10 @@ Each is described above; the reason is given here.
 
 ## Slices
 
-Each slice is one room and one child issue of #587. All start after the
-structured session rework tracked as #964 and #946 lands, because those
-change the structured session start and resume code that slice 2 edits.
-They are numbered in build order.
+Each slice is one room and one child issue of #587. The structured
+session rework tracked as #964 and #946 has landed (PR #1095). It changed
+the structured session start and resume code, and slice 2 builds on that
+code as it is now. The slices are numbered in build order.
 
 1. **Wire types and the store.**
    Scope: `Approval`, the `approvals` request group, golden tests, the
