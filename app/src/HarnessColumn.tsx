@@ -10,6 +10,7 @@ import { HarnessPaneBody } from "./HarnessPaneBody.tsx";
 import { harnessDisplayStatus, useHarnessActivity } from "./harnessActivity.ts";
 import { agentLabel, opencodeVersionLabel, useObservedAgent } from "./harnessAgent.ts";
 import type { GateResult } from "./harnessInputGate.ts";
+import { modelLabel, modelText } from "./harnessModel.ts";
 import { LiveHarnessTab } from "./LiveHarnessTab.tsx";
 import type { ShellClaimSink } from "./opencodeShellClaim.ts";
 import type { ShellStartResult } from "./postExitShell.ts";
@@ -20,6 +21,7 @@ import { useReportedFor } from "./reportedStatus/useReportedStatus.ts";
 import { useWorkingSubagentCount } from "./subagents.ts";
 import { shownActiveId } from "./tempView.ts";
 import type { Harness, HarnessKind, Room } from "./types.ts";
+import { useHarnessModel } from "./useHarnessContextSizes.ts";
 import "./StatusBar.css";
 import "./HarnessColumn.css";
 
@@ -77,14 +79,21 @@ export const LiveStatusBarChip = ({ harness, room }: { harness: Harness; room: R
 export const AgentStatusBarSeg = ({ harness }: { harness: Harness }) => {
 	const label = agentLabel(harness, useObservedAgent(harness.key));
 	const version = opencodeVersionLabel(harness); // #675
-	if (!label && !version) return null;
+	const model = modelLabel(useHarnessModel(harness.key)); // #342
+	if (!label && !version && !model) return null;
 	return (
 		<span className="seg sk-statusbar-agent" title={label?.title}>
 			{label && <span className="pk">{label.key}</span>}
 			{label?.value}
-			{version && (
+			{model && (
 				<>
 					{label && " · "}
+					<span title={model.title}>{modelText(model)}</span>
+				</>
+			)}
+			{version && (
+				<>
+					{(label || model) && " · "}
 					{version}
 				</>
 			)}

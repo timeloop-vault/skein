@@ -34,6 +34,7 @@ pub(super) fn process_buffer(
     cwd: &str,
     root_cache: &Mutex<HashMap<String, bool>>,
     prompts: &Mutex<harness_actions_opencode::UserPromptTracker>,
+    models: &Mutex<harness_actions_opencode::ModelTracker>,
 ) -> Vec<String> {
     let mut unresolved = Vec::new();
     loop {
@@ -94,7 +95,8 @@ pub(super) fn process_buffer(
         // Action extraction (issue #80). Live rows broadcast to the
         // frontend; backfill (in attach()) is silent.
         if let Ok(value) = serde_json::from_str::<serde_json::Value>(&payload) {
-            let mut actions = harness_actions_opencode::extract_from_sse(&value);
+            let mut actions =
+                harness_actions_opencode::extract_from_sse(&value, &mut models.lock());
             // The human's prompt text (#525). A known child session's
             // "user" message is the parent's task text, so drop it. An
             // unknown session is emitted: a missing prompt makes the

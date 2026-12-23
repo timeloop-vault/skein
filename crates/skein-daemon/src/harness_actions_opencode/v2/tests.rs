@@ -53,7 +53,12 @@ fn stored(raw: &str) -> Vec<StoredMessage> {
 }
 
 fn stored_rows(raw: &str) -> Vec<ExtractedAction> {
-    rows_from_stored(&stored(raw))
+    rows_from_stored(&stored(raw), &stored_session(raw))
+}
+
+fn stored_session(raw: &str) -> String {
+    let first: Value = serde_json::from_str(raw.lines().next().unwrap()).unwrap();
+    first["session_id"].as_str().unwrap().to_owned()
 }
 
 fn payload(r: &ExtractedAction) -> Value {
@@ -235,6 +240,59 @@ fn turn_costs_carry_reason_and_token_keys() {
 }
 
 #[test]
+fn turn_costs_name_model_provider_and_session_live_and_stored() {
+    let session = stored_session(MSG_B);
+    for rows in [live_rows(SSE_B), stored_rows(MSG_B)] {
+        let costs: Vec<Value> = rows
+            .iter()
+            .filter(|r| r.kind == action_kind::TURN_COST)
+            .map(payload)
+            .collect();
+        assert_eq!(costs.len(), 2);
+        for c in &costs {
+            assert!(c["model"].as_str().is_some_and(|m| !m.is_empty()), "{c}");
+            assert!(c["provider"].as_str().is_some_and(|p| !p.is_empty()), "{c}");
+            assert_eq!(c["session_id"], session.as_str());
+        }
+    }
+}
+
+#[test]
+fn a_step_never_seen_start_has_a_null_model() {
+    let mut t = V2ActionTracker::default();
+    let rows = t.observe(&ended());
+    let p = payload(&rows[0]);
+    assert!(p["model"].is_null() && p["provider"].is_null());
+    assert_eq!(p["session_id"], "s");
+}
+
+#[test]
+fn step_model_is_forgotten_when_the_step_ends() {
+    let mut t = V2ActionTracker::default();
+    t.observe(&action(
+        1,
+        V2ActionKind::StepStarted {
+            model_id: Some("big".into()),
+            provider_id: Some("p".into()),
+        },
+    ));
+    assert_eq!(payload(&t.observe(&ended())[0])["model"], "big");
+    assert!(t.models.get("m").is_none());
+}
+
+fn ended() -> V2Action {
+    action(
+        2,
+        V2ActionKind::StepEnded {
+            finish: Some("stop".into()),
+            raw_finish: None,
+            tokens: Tokens::default(),
+            cost: 0.0,
+        },
+    )
+}
+
+#[test]
 fn user_prompt_row() {
     let live = live_rows(SSE_B);
     let u = live
@@ -264,7 +322,7 @@ fn f_subagent_row_and_synthetic_gives_nothing() {
         .into_iter()
         .filter(|m| matches!(m.kind, MessageKind::Synthetic(_) | MessageKind::Idle { .. }))
         .collect();
-    assert!(rows_from_stored(&synthetic_only).is_empty());
+    assert!(rows_from_stored(&synthetic_only, "s").is_empty());
     assert_eq!(
         stored_rows(MSG_F)
             .iter()
@@ -364,7 +422,7 @@ fn in_flight_step_gives_its_tool_but_no_turn_cost() {
         time_created: 10,
         kind: parse_message("assistant", &data),
     }];
-    let rows = rows_from_stored(&msgs);
+    let rows = rows_from_stored(&msgs, "s");
     assert_eq!(rows.len(), 1, "only the finished tool");
     assert_eq!(rows[0].source.as_deref(), Some("call_h"));
 }

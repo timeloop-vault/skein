@@ -100,6 +100,7 @@ pub(super) async fn run_adapter(
     // Survives reconnects like `root_cache`: a user message and its text
     // part can straddle one.
     let prompts = Mutex::new(harness_actions_opencode::UserPromptTracker::default());
+    let models = Mutex::new(harness_actions_opencode::ModelTracker::default());
     let mut attempt: usize = 0;
     let started = tokio::time::Instant::now();
     let mut warned_cold = false;
@@ -124,6 +125,7 @@ pub(super) async fn run_adapter(
             &cwd,
             &root_cache,
             &prompts,
+            &models,
         );
         tokio::select! {
             biased;
@@ -267,6 +269,7 @@ pub(super) async fn stream_events(
     cwd: &str,
     root_cache: &Mutex<HashMap<String, bool>>,
     prompts: &Mutex<harness_actions_opencode::UserPromptTracker>,
+    models: &Mutex<harness_actions_opencode::ModelTracker>,
 ) -> Result<(), StreamError> {
     use futures_util::StreamExt;
 
@@ -301,7 +304,7 @@ pub(super) async fn stream_events(
                 let chunk = chunk?;
                 buf.extend_from_slice(&chunk);
                 let unresolved =
-                    process_buffer(&mut buf, on_event, db, events, harness_id, room_id, cwd, root_cache, prompts);
+                    process_buffer(&mut buf, on_event, db, events, harness_id, room_id, cwd, root_cache, prompts, models);
                 // Resolve outside process_buffer: this is the only
                 // point in the adapter allowed to do network I/O, and
                 // process_buffer stays synchronous and unit-testable.

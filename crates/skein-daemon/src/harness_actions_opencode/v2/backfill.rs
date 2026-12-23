@@ -70,7 +70,7 @@ pub(super) fn backfill_from_conn(
             return 0;
         }
     };
-    let rows: Vec<NewHarnessAction> = rows_from_stored(&messages)
+    let rows: Vec<NewHarnessAction> = rows_from_stored(&messages, session_id)
         .into_iter()
         .filter(|r| r.source.as_ref().is_none_or(|s| !known.contains(s)))
         .map(|r| NewHarnessAction {

@@ -26,14 +26,23 @@ fn count(a: &[V2Action], f: impl Fn(&V2ActionKind) -> bool) -> usize {
 #[test]
 fn scenario_a_is_one_prompt_and_one_step() {
     let a = actions(SSE_A);
-    assert_eq!(a.len(), 2);
+    assert_eq!(a.len(), 3);
     let V2ActionKind::InboxEnqueued { inbox_id, text } = &a[0].kind else {
         panic!("inbox first, got {:?}", a[0]);
     };
     assert!(inbox_id.starts_with("msg_"));
     assert_ne!(text, "");
     assert_eq!(a[0].assistant_message_id, None);
-    let V2ActionKind::StepEnded { finish, .. } = &a[1].kind else {
+    let V2ActionKind::StepStarted {
+        model_id,
+        provider_id,
+    } = &a[1].kind
+    else {
+        panic!("step start, got {:?}", a[1]);
+    };
+    assert!(model_id.is_some() && provider_id.is_some());
+    assert_eq!(a[1].assistant_message_id, a[2].assistant_message_id);
+    let V2ActionKind::StepEnded { finish, .. } = &a[2].kind else {
         panic!("step");
     };
     assert_eq!(finish.as_deref(), Some("stop"));

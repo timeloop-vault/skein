@@ -28,7 +28,8 @@ use skein_harness::opencode::v2::store::{
 };
 use skein_harness::opencode::v2::{V2Action, V2ActionKind};
 
-use super::{ExtractedAction, classify_tool};
+use super::model_tracker::{CostOrigin, ModelRef};
+use super::{ExtractedAction, ModelTracker, classify_tool};
 use crate::db::action_kind;
 
 /// Bound on remembered in-flight calls; a call lives from its first frame to
@@ -60,6 +61,8 @@ pub struct V2ActionTracker {
     pending: HashMap<String, Pending>,
     /// Call ids in insertion order, for eviction.
     order: VecDeque<String>,
+    /// Model of each step in flight (only on `step.started`).
+    models: ModelTracker,
 }
 
 impl V2ActionTracker {
@@ -68,6 +71,19 @@ impl V2ActionTracker {
     /// next attach's backfill supplies the complete one.
     pub fn observe(&mut self, action: &V2Action) -> Vec<ExtractedAction> {
         match &action.kind {
+            V2ActionKind::StepStarted {
+                model_id,
+                provider_id,
+            } => {
+                if let Some(msg) = &action.assistant_message_id {
+                    let model = ModelRef {
+                        model: model_id.clone(),
+                        provider: provider_id.clone(),
+                    };
+                    self.models.insert(msg, model);
+                }
+                Vec::new()
+            }
             V2ActionKind::ToolInputStarted { call_id, name } => {
                 self.entry(call_id).name = Some(name.clone());
                 Vec::new()
@@ -117,8 +133,13 @@ impl V2ActionTracker {
                 let Some(msg) = &action.assistant_message_id else {
                     return Vec::new();
                 };
+                let origin = CostOrigin {
+                    session_id: Some(action.session_id.clone()),
+                    model: self.models.remove(msg).unwrap_or_default(),
+                };
                 vec![turn_cost_row(
                     msg,
+                    &origin,
                     finish.as_deref(),
                     tokens,
                     *cost,
@@ -170,19 +191,24 @@ impl V2ActionTracker {
 /// calls (`completed`/`error`; others are skipped) and one `turn_cost`.
 /// `idle`, `synthetic` and unknown rows give nothing.
 #[must_use]
-pub fn rows_from_stored(messages: &[StoredMessage]) -> Vec<ExtractedAction> {
+pub fn rows_from_stored(messages: &[StoredMessage], session_id: &str) -> Vec<ExtractedAction> {
     let mut out = Vec::new();
     for m in messages {
         match &m.kind {
             MessageKind::User { text } => out.push(user_prompt_row(&m.id, text, m.time_created)),
-            MessageKind::Assistant(step) => step_rows(m, step, &mut out),
+            MessageKind::Assistant(step) => step_rows(m, step, session_id, &mut out),
             _ => {}
         }
     }
     out
 }
 
-fn step_rows(m: &StoredMessage, step: &AssistantStep, out: &mut Vec<ExtractedAction>) {
+fn step_rows(
+    m: &StoredMessage,
+    step: &AssistantStep,
+    session_id: &str,
+    out: &mut Vec<ExtractedAction>,
+) {
     let step_ts = step.completed.or(step.created).unwrap_or(m.time_created);
     // Text and reasoning parts share one counter (the live `ordinal`).
     let mut ordinal = 0_u64;
@@ -212,8 +238,16 @@ fn step_rows(m: &StoredMessage, step: &AssistantStep, out: &mut Vec<ExtractedAct
     // A step still in flight has no finish/completed yet; its live
     // `session.step.ended` will supply the row.
     if step.finish.is_some() && step.completed.is_some() {
+        let origin = CostOrigin {
+            session_id: Some(session_id.to_owned()),
+            model: ModelRef {
+                model: step.model_id.clone(),
+                provider: step.provider_id.clone(),
+            },
+        };
         out.push(turn_cost_row(
             &m.id,
+            &origin,
             step.finish.as_deref(),
             &step.tokens,
             step.cost,
@@ -341,12 +375,13 @@ fn patch_info(metadata: &Value) -> Option<Value> {
 
 fn turn_cost_row(
     message_id: &str,
+    origin: &CostOrigin,
     finish: Option<&str>,
     t: &Tokens,
     cost: f64,
     timestamp_ms: i64,
 ) -> ExtractedAction {
-    let payload = json!({
+    let mut payload = json!({
         "reason": finish.unwrap_or(""),
         "tokens": {
             "input": t.input,
@@ -356,6 +391,7 @@ fn turn_cost_row(
         },
         "cost": cost,
     });
+    origin.insert_into(&mut payload);
     ExtractedAction {
         kind: action_kind::TURN_COST,
         timestamp_ms,

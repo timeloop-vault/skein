@@ -65,6 +65,10 @@ export interface ContextSizeRow {
 	harnessId: string;
 	tokens: number;
 	timestampMs: number;
+	/** The full model id the turn used (#342); an older daemon omits both. */
+	model?: string | null;
+	/** The daemon's display name for `model`. */
+	modelShort?: string | null;
 }
 
 /** Fold one `db_harness_context_sizes` response (one daemon's: its rows name

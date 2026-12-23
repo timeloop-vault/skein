@@ -20,6 +20,7 @@ pub mod agents;
 pub mod claude;
 pub mod hermes;
 pub mod opencode;
+pub mod pricing;
 pub mod time;
 
 use std::path::PathBuf;

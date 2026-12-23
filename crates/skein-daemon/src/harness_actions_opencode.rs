@@ -17,7 +17,8 @@
 //! - `plan_change` — `todowrite` tool parts.
 //! - `patch` — `edit` / `write` / `multiedit` tool parts, plus
 //!   dedicated `patch` part-type rows (file-list snapshots).
-//! - `turn_cost` — `step-finish` parts (carry tokens + cost).
+//! - `turn_cost` — `step-finish` parts (carry tokens + cost), plus the
+//!   `model`, `provider` and `session_id` they came from (`ModelTracker`).
 //! - `user_prompt` — the human's prompt: live, from a user-role
 //!   `message.updated` plus its non-synthetic text part (see
 //!   `UserPromptTracker`); backfill, from the same text parts in the DB.
@@ -47,7 +48,11 @@ pub struct ExtractedAction {
 /// (`completed` / `error`) so the same `callID` doesn't produce
 /// duplicates as it transitions through `pending → running →
 /// completed`.
-pub fn extract_from_sse(payload: &Value) -> Vec<ExtractedAction> {
+///
+/// `models` remembers each assistant message's model for the `step-finish`
+/// parts that follow it; keep one per adapter.
+pub fn extract_from_sse(payload: &Value, models: &mut ModelTracker) -> Vec<ExtractedAction> {
+    models.observe(payload);
     let mut out = Vec::new();
     let Some(ty) = payload.get("type").and_then(Value::as_str) else {
         return out;
@@ -56,7 +61,7 @@ pub fn extract_from_sse(payload: &Value) -> Vec<ExtractedAction> {
     match ty {
         "message.part.updated" => {
             if let Some(part) = props.and_then(|p| p.get("part")) {
-                extract_from_part(part, &mut out);
+                extract_from_part(part, &models.origin_of(part), &mut out);
             }
         }
         "session.updated" => {
@@ -82,13 +87,13 @@ pub fn extract_from_sse(payload: &Value) -> Vec<ExtractedAction> {
 /// Extract actions from a single opencode `part.data` JSON (the
 /// shape stored in the `part` `SQLite` table). Used for both SSE
 /// live-path and `SQLite` backfill.
-fn extract_from_part(part: &Value, out: &mut Vec<ExtractedAction>) {
+fn extract_from_part(part: &Value, origin: &CostOrigin, out: &mut Vec<ExtractedAction>) {
     let Some(part_type) = part.get("type").and_then(Value::as_str) else {
         return;
     };
     match part_type {
         "tool" => extract_tool_part(part, out),
-        "step-finish" => extract_step_finish(part, out),
+        "step-finish" => extract_step_finish(part, origin, out),
         "patch" => extract_patch_part(part, out),
         "compaction" => extract_compaction(part, out),
         "reasoning" => extract_reasoning(part, out),
@@ -219,17 +224,18 @@ fn extract_plan_item(state: &Value) -> Option<Value> {
     }))
 }
 
-fn extract_step_finish(part: &Value, out: &mut Vec<ExtractedAction>) {
+fn extract_step_finish(part: &Value, origin: &CostOrigin, out: &mut Vec<ExtractedAction>) {
     let tokens = part.get("tokens").cloned().unwrap_or(Value::Null);
     let cost = part.get("cost").cloned().unwrap_or(Value::Null);
     let reason = part.get("reason").and_then(Value::as_str).unwrap_or("");
     let snapshot = part.get("snapshot").cloned().unwrap_or(Value::Null);
-    let payload = json!({
+    let mut payload = json!({
         "reason": reason,
         "tokens": tokens,
         "cost": cost,
         "snapshot": snapshot,
     });
+    origin.insert_into(&mut payload);
     out.push(ExtractedAction {
         kind: action_kind::TURN_COST,
         timestamp_ms: 0,
@@ -425,142 +431,11 @@ fn join_prompt_text(parts: &[Value]) -> Option<String> {
     (!texts.is_empty()).then(|| texts.join("\n"))
 }
 
-/// Read the opencode `SQLite` DB and extract all actions for a session,
-/// persisting any with `timestamp_ms > max_ts` into Skein's DB in one
-/// batch insert (#171e — this used to be one `INSERT` per action).
-/// Returns the number of actions inserted. Opens the opencode DB
-/// read-only so we never contend with opencode's writer lock.
-pub fn backfill_from_db(
-    session_id: &str,
-    harness_id: &str,
-    room_id: &str,
-    max_ts: i64,
-    skein_db: &crate::db::Database,
-) -> usize {
-    let Some(db_path) = crate::resume::opencode_db_path() else {
-        return 0;
-    };
-    if !db_path.exists() {
-        return 0;
-    }
-    let Ok(conn) = skein_harness::opencode::open_read_only(&db_path) else {
-        return 0;
-    };
-
-    let mut rows_to_insert: Vec<crate::db::NewHarnessAction> = Vec::new();
-    // Text parts per message id, in part order, for the user prompts below.
-    let mut texts_by_message: HashMap<String, Vec<Value>> = HashMap::new();
-
-    // Parts — the main source of tool calls, patches, step-finish.
-    let Ok(mut stmt) = conn.prepare(
-        "SELECT data, time_created, message_id FROM part \
-         WHERE session_id = ?1 \
-         ORDER BY time_created, id",
-    ) else {
-        return 0;
-    };
-    let Ok(rows) = stmt.query_map(rusqlite::params![session_id], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, i64>(1)?,
-            row.get::<_, String>(2)?,
-        ))
-    }) else {
-        return 0;
-    };
-    for row in rows {
-        let Ok((data, ts_created, message_id)) = row else {
-            continue;
-        };
-        let Ok(value) = serde_json::from_str::<Value>(&data) else {
-            continue;
-        };
-        if value.get("type").and_then(Value::as_str) == Some("text") {
-            texts_by_message
-                .entry(message_id)
-                .or_default()
-                .push(value.clone());
-        }
-        let mut actions = Vec::new();
-        extract_from_part(&value, &mut actions);
-        for mut action in actions {
-            if action.timestamp_ms == 0 {
-                action.timestamp_ms = ts_created;
-            }
-            if action.timestamp_ms <= max_ts {
-                continue;
-            }
-            rows_to_insert.push(crate::db::NewHarnessAction {
-                timestamp_ms: action.timestamp_ms,
-                kind: action.kind,
-                payload: action.payload,
-                source: action.source,
-            });
-        }
-    }
-
-    // User-role messages as user_prompt.
-    if let Ok(mut msg_stmt) = conn.prepare(
-        "SELECT data, time_created, id FROM message \
-         WHERE session_id = ?1 \
-         ORDER BY time_created, id",
-    ) && let Ok(msg_rows) = msg_stmt.query_map(rusqlite::params![session_id], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, i64>(1)?,
-            row.get::<_, String>(2)?,
-        ))
-    }) {
-        for row in msg_rows {
-            let Ok((data, ts_created, message_id)) = row else {
-                continue;
-            };
-            let Ok(value) = serde_json::from_str::<Value>(&data) else {
-                continue;
-            };
-            let role = value.get("role").and_then(Value::as_str).unwrap_or("");
-            if role != "user" {
-                continue;
-            }
-            if ts_created <= max_ts {
-                continue;
-            }
-            let summary_text = value
-                .get("summary")
-                .and_then(|s| s.get("diffs"))
-                .cloned()
-                .unwrap_or(Value::Null);
-            let prompt = texts_by_message
-                .get(&message_id)
-                .and_then(|parts| join_prompt_text(parts));
-            let payload = json!({
-                "prompt": prompt,
-                "summary_diffs": summary_text,
-            });
-            rows_to_insert.push(crate::db::NewHarnessAction {
-                timestamp_ms: ts_created,
-                kind: action_kind::USER_PROMPT,
-                payload: payload.to_string(),
-                source: None,
-            });
-        }
-    }
-
-    match skein_db.record_harness_actions(
-        harness_id,
-        room_id,
-        Some(crate::harness_kind::HarnessKind::Opencode.as_str()),
-        &rows_to_insert,
-    ) {
-        Ok(inserted) => inserted,
-        Err(e) => {
-            // max_ts didn't advance, so the next attach retries this same batch.
-            tracing::warn!(harness_id = %harness_id, rows = rows_to_insert.len(), error = %e,
-                "opencode backfill: batch record failed");
-            0
-        }
-    }
-}
+mod backfill;
+mod model_tracker;
+pub use backfill::backfill_from_db;
+use model_tracker::CostOrigin;
+pub use model_tracker::ModelTracker;
 
 pub(crate) mod v2;
 

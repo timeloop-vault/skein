@@ -85,6 +85,48 @@ async fn harness_log_queries_on_an_empty_db_answer_empty_lists() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn context_sizes_read_the_session_id_from_the_room_store() {
+    let (_data, d) = dispatcher();
+    let room = serde_json::from_value(json!({
+        "id": "r", "name": "r", "task": "", "status": "idle", "badge": 0,
+        "activeHarnessId": "h",
+        "harnesses": [{
+            "id": "h", "kind": "opencode", "name": "h", "status": "idle",
+            "model": "", "tokens": "", "sessionId": "ses_now",
+        }],
+    }))
+    .unwrap();
+    d.rooms.fill(vec![room]).unwrap();
+    for (session, model) in [("ses_now", "gpt-5"), ("ses_child", "child-model")] {
+        let payload = json!({
+            "tokens": {"input": 3}, "model": model,
+            "provider": "openai", "session_id": session,
+        });
+        d.db.record_harness_action(
+            "h",
+            "r",
+            0,
+            "turn_cost",
+            &payload.to_string(),
+            None,
+            Some("opencode"),
+        )
+        .unwrap();
+    }
+    let sizes = json_of(
+        d.dispatch(
+            Request::HarnessLog(HarnessLogRequest::ContextSizes {
+                harness_ids: vec!["h".into()],
+            }),
+            None,
+        )
+        .await,
+    );
+    assert_eq!(sizes[0]["model"], json!("openai/gpt-5"), "{sizes}");
+    assert_eq!(sizes[0]["modelShort"], json!("openai/gpt-5"), "{sizes}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn mail_summaries_on_an_empty_db() {
     let (_data, d) = dispatcher();
     let unread = json_of(

@@ -14,6 +14,11 @@ use crate::opencode::Tokens;
 /// What one action frame says.
 #[derive(Debug, Clone, PartialEq)]
 pub enum V2ActionKind {
+    /// A model call began; the only live frame naming its model.
+    StepStarted {
+        model_id: Option<String>,
+        provider_id: Option<String>,
+    },
     StepEnded {
         finish: Option<String>,
         raw_finish: Option<String>,
@@ -76,6 +81,10 @@ pub fn parse_action_event(payload: &str) -> Option<V2Action> {
     let created = frame.get("created")?.as_i64()?;
     let call_id = || string(data, "id");
     let kind = match ty {
+        "session.step.started" => V2ActionKind::StepStarted {
+            model_id: data.get("model").and_then(|m| string(m, "id")),
+            provider_id: data.get("model").and_then(|m| string(m, "providerID")),
+        },
         "session.step.ended" => V2ActionKind::StepEnded {
             finish: string(data, "finish"),
             raw_finish: string(data, "rawFinish"),

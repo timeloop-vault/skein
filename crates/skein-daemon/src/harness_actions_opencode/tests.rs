@@ -20,7 +20,7 @@ fn completed_bash_tool_emits_tool_call() {
             }
         }}
     });
-    let actions = extract_from_sse(&payload);
+    let actions = extract_from_sse(&payload, &mut ModelTracker::default());
     assert_eq!(actions.len(), 1);
     let a = &actions[0];
     assert_eq!(a.kind, action_kind::TOOL_CALL);
@@ -52,7 +52,7 @@ fn edit_tool_classified_as_patch() {
             }
         }}
     });
-    let actions = extract_from_sse(&payload);
+    let actions = extract_from_sse(&payload, &mut ModelTracker::default());
     assert_eq!(actions.len(), 1);
     let a = &actions[0];
     assert_eq!(a.kind, action_kind::PATCH);
@@ -85,7 +85,7 @@ fn todowrite_classified_as_plan_change() {
             }
         }}
     });
-    let actions = extract_from_sse(&payload);
+    let actions = extract_from_sse(&payload, &mut ModelTracker::default());
     assert_eq!(actions.len(), 1);
     let a = &actions[0];
     assert_eq!(a.kind, action_kind::PLAN_CHANGE);
@@ -109,7 +109,7 @@ fn error_tool_emits_with_error_flag() {
             }
         }}
     });
-    let actions = extract_from_sse(&payload);
+    let actions = extract_from_sse(&payload, &mut ModelTracker::default());
     assert_eq!(actions.len(), 1);
     let p: Value = serde_json::from_str(&actions[0].payload).unwrap();
     assert_eq!(p["is_error"], true);
@@ -131,7 +131,7 @@ fn pending_or_running_tool_does_not_emit() {
                 }
             }}
         });
-        let actions = extract_from_sse(&payload);
+        let actions = extract_from_sse(&payload, &mut ModelTracker::default());
         assert!(actions.is_empty(), "{status} should not emit");
     }
 }
@@ -149,7 +149,7 @@ fn step_finish_emits_turn_cost() {
             "cost": 0.005,
         }}
     });
-    let actions = extract_from_sse(&payload);
+    let actions = extract_from_sse(&payload, &mut ModelTracker::default());
     assert_eq!(actions.len(), 1);
     let a = &actions[0];
     assert_eq!(a.kind, action_kind::TURN_COST);
@@ -168,7 +168,7 @@ fn patch_part_emits_patch_action() {
             "files": ["/foo.rs", "/bar.rs"],
         }}
     });
-    let actions = extract_from_sse(&payload);
+    let actions = extract_from_sse(&payload, &mut ModelTracker::default());
     assert_eq!(actions.len(), 1);
     let a = &actions[0];
     assert_eq!(a.kind, action_kind::PATCH);
@@ -185,7 +185,7 @@ fn session_updated_with_title_emits_ai_title() {
             "time": {"created": 1000, "updated": 2000},
         }
     });
-    let actions = extract_from_sse(&payload);
+    let actions = extract_from_sse(&payload, &mut ModelTracker::default());
     assert_eq!(actions.len(), 1);
     assert_eq!(actions[0].kind, action_kind::AI_TITLE);
     let p: Value = serde_json::from_str(&actions[0].payload).unwrap();
@@ -206,7 +206,7 @@ fn irrelevant_sse_events_emit_nothing() {
     ] {
         let payload = json!({"type": ty, "properties": {}});
         assert!(
-            extract_from_sse(&payload).is_empty(),
+            extract_from_sse(&payload, &mut ModelTracker::default()).is_empty(),
             "{ty} should not emit"
         );
     }
@@ -220,7 +220,7 @@ fn narration_and_step_start_parts_do_not_emit() {
             "properties": {"part": {"type": part_type, "text": "hello"}}
         });
         assert!(
-            extract_from_sse(&payload).is_empty(),
+            extract_from_sse(&payload, &mut ModelTracker::default()).is_empty(),
             "{part_type} part should not emit"
         );
     }
@@ -232,7 +232,7 @@ fn compaction_part_emits_compaction_action() {
         "type": "message.part.updated",
         "properties": {"part": {"type": "compaction", "auto": true}}
     });
-    let actions = extract_from_sse(&payload);
+    let actions = extract_from_sse(&payload, &mut ModelTracker::default());
     assert_eq!(actions.len(), 1);
     let a = &actions[0];
     assert_eq!(a.kind, action_kind::COMPACTION);
@@ -251,7 +251,7 @@ fn reasoning_part_emits_reasoning_action() {
             "metadata": {"copilot": {"reasoningOpaque": "OPAQUE_BLOB"}},
         }}
     });
-    let actions = extract_from_sse(&payload);
+    let actions = extract_from_sse(&payload, &mut ModelTracker::default());
     assert_eq!(actions.len(), 1);
     let a = &actions[0];
     assert_eq!(a.kind, action_kind::REASONING);
@@ -274,7 +274,7 @@ fn reasoning_part_without_opaque_blob_still_emits() {
             "time": {"start": 2_000, "end": 2_200},
         }}
     });
-    let actions = extract_from_sse(&payload);
+    let actions = extract_from_sse(&payload, &mut ModelTracker::default());
     assert_eq!(actions.len(), 1);
     let p: Value = serde_json::from_str(&actions[0].payload).unwrap();
     assert_eq!(p["text"], "Thinking through the problem.");
@@ -298,7 +298,7 @@ fn question_tool_classified_as_tool_call() {
             }
         }}
     });
-    let actions = extract_from_sse(&payload);
+    let actions = extract_from_sse(&payload, &mut ModelTracker::default());
     assert_eq!(actions.len(), 1);
     assert_eq!(actions[0].kind, action_kind::TOOL_CALL);
     let p: Value = serde_json::from_str(&actions[0].payload).unwrap();
@@ -449,8 +449,13 @@ fn in_progress_reasoning_does_not_emit_completed_does() {
             "properties": {"part": {"type": "reasoning", "text": "", "time": time}}
         })
     };
-    assert!(extract_from_sse(&mk(json!({"start": 1_000}))).is_empty());
-    let done = extract_from_sse(&mk(json!({"start": 1_000, "end": 1_400})));
+    assert!(
+        extract_from_sse(&mk(json!({"start": 1_000})), &mut ModelTracker::default()).is_empty()
+    );
+    let done = extract_from_sse(
+        &mk(json!({"start": 1_000, "end": 1_400})),
+        &mut ModelTracker::default(),
+    );
     assert_eq!(done.len(), 1);
     let p: Value = serde_json::from_str(&done[0].payload).unwrap();
     assert_eq!(p["duration_ms"], 400);

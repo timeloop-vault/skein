@@ -33,6 +33,7 @@ where
             "",
             &cache,
             &Mutex::default(),
+            &Mutex::default(),
         );
     }
     let mut out = Vec::new();
@@ -296,6 +297,7 @@ fn user_message_in_unknown_session_is_returned_for_lookup_not_guessed() {
         "",
         &cache,
         &Mutex::default(),
+        &Mutex::default(),
     );
     assert_eq!(unresolved, vec!["ses_unknown".to_owned()]);
     assert!(
@@ -521,6 +523,7 @@ fn partial_chunk_split_across_writes() {
         "",
         &cache,
         &Mutex::default(),
+        &Mutex::default(),
     );
     assert!(rx.try_recv().is_err(), "partial frame must not emit");
     buf.extend_from_slice(br#""idle"}}}"#);
@@ -534,6 +537,7 @@ fn partial_chunk_split_across_writes() {
         "r-test",
         "",
         &cache,
+        &Mutex::default(),
         &Mutex::default(),
     );
     let mut out: Vec<OpencodeEvent> = Vec::new();
@@ -572,6 +576,7 @@ fn multiple_frames_in_one_chunk_all_emit() {
         "",
         &cache,
         &Mutex::default(),
+        &Mutex::default(),
     );
     let mut out = Vec::new();
     while let Ok(e) = rx.try_recv() {
@@ -605,6 +610,7 @@ fn data_field_with_no_space_after_colon_still_parsed() {
         "r-test",
         "",
         &cache,
+        &Mutex::default(),
         &Mutex::default(),
     );
     let mut out: Vec<OpencodeEvent> = Vec::new();
@@ -652,6 +658,7 @@ async fn unanswered_event_request_times_out() {
             "/tmp",
             &root_cache,
             &prompts,
+            &Mutex::default(),
         ),
     )
     .await

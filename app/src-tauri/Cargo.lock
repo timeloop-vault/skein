@@ -4797,6 +4797,7 @@ dependencies = [
  "serde_json",
  "skein-proto",
  "thiserror 2.0.21",
+ "toml",
 ]
 
 [[package]]
