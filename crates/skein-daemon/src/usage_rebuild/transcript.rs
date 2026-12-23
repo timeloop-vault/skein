@@ -10,10 +10,10 @@ use skein_harness::claude::{AssistantRow, ResponseFold, Row, parse_row};
 /// How long a file must have been quiet before its last response is taken as
 /// finished. A younger one may still be streaming, and a partial row would
 /// block the live tail's final one.
-pub(super) const SETTLED_MS: i64 = 10 * 60 * 1000;
+pub(crate) const SETTLED_MS: i64 = 10 * 60 * 1000;
 
 #[derive(Default)]
-pub(super) struct Transcript {
+pub(crate) struct Transcript {
     /// `uuid` of every assistant row read.
     pub uuids: Vec<String>,
     /// The closed responses.
@@ -26,7 +26,7 @@ pub(super) struct Transcript {
 /// read error is returned, so a file cut short by one never counts as whole.
 /// `main` skips sidechain rows, as the live tail does for
 /// a session's own file; a subagent file is made of them.
-pub(super) fn read(path: &Path, main: bool, now_ms: i64) -> io::Result<Transcript> {
+pub(crate) fn read(path: &Path, main: bool, now_ms: i64) -> io::Result<Transcript> {
     // Before reading: a write during the read must not make the file look old.
     let settled = is_settled(path, now_ms);
     parse(BufReader::new(File::open(path)?), main, settled)
@@ -65,7 +65,8 @@ pub(super) fn parse(reader: impl BufRead, main: bool, settled: bool) -> io::Resu
     Ok(out)
 }
 
-fn is_settled(path: &Path, now_ms: i64) -> bool {
+/// Whether the file has been quiet for [`SETTLED_MS`]. False when unreadable.
+pub(crate) fn is_settled(path: &Path, now_ms: i64) -> bool {
     std::fs::metadata(path)
         .and_then(|m| m.modified())
         .ok()

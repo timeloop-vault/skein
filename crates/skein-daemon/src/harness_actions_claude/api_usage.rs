@@ -6,8 +6,18 @@
 use serde_json::{Value, json};
 use skein_harness::claude::AssistantRow;
 
-use super::ExtractedAction;
+use super::{ActionExtractor, ExtractedAction};
 use crate::db::action_kind;
+
+impl ActionExtractor {
+    /// Close the response still pending, if any: for a transcript that can no
+    /// longer be streaming it (#1116). Later chunks of it are then dropped.
+    pub(crate) fn close_response(&mut self) -> Option<ExtractedAction> {
+        self.responses
+            .finish()
+            .map(|resp| api_usage_action(&resp, None))
+    }
+}
 
 /// The `api_usage` action for one folded response. `agent` is
 /// `(agent_id, agent_type)` for a subagent's response; it adds `agent_id` and

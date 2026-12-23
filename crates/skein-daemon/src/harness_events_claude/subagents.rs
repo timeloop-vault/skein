@@ -4,7 +4,7 @@ use super::ClaudeEvent;
 use super::adapter::{SubagentTail, TailState};
 use super::background_tasks::{BackgroundOut, BackgroundState, now_ms, reconcile_background};
 use super::merge::Stream;
-use super::persist::persist_extracted;
+use super::persist::{parse_joined, persist_extracted, persist_extracted_batch, torn_tail};
 use crate::harness_actions_claude::ExtractedAction;
 use crate::harness_actions_claude::api_usage::api_usage_action;
 use std::collections::HashSet;
@@ -27,7 +27,8 @@ use std::io::{Read, Seek, SeekFrom};
 /// `harness_actions` row per `SubagentEnd` — mirroring how `tick`'s
 /// main-file loop feeds `s.actions` — so the Live Context feed gets a
 /// "subagent finished" row (epic #298). This only ever runs from a
-/// live tick, never from attach-time disk seeding: a subagent already
+/// live tick, never from attach-time disk seeding (which writes only
+/// `api_usage` rows): a subagent already
 /// finished on disk when `attach_at` seeds `initial_subagents` never
 /// enters this function's terminal-row branch at all, because its
 /// `finished` flag is already `true` and its rows are never re-read.
@@ -82,6 +83,8 @@ pub(super) fn tick_subagents(
     let mut seen: HashSet<String> = HashSet::new();
     let mut new_count: usize = 0;
     let mut reseeded = false;
+    // History from a re-seed: stored, never broadcast.
+    let mut reseeded_usage: Vec<ExtractedAction> = Vec::new();
     let mut subagent_end_actions: Vec<crate::harness_actions_claude::ExtractedAction> = Vec::new();
     for entry in entries.flatten() {
         let sub_path = entry.path();
@@ -175,6 +178,7 @@ pub(super) fn tick_subagents(
             // every chunk of that response is already in the fold. The
             // fold stays usable if a new prompt re-opens the subagent.
             if tail.lifecycle.is_finished()
+                && tail.partial.is_empty()
                 && let Some(resp) = tail.responses.finish()
             {
                 subagent_end_actions.push(api_usage_action(
@@ -221,14 +225,16 @@ pub(super) fn tick_subagents(
                 continue;
             };
             tail.last_pos = u64::try_from(content.len()).unwrap_or(u64::MAX);
-            tail.partial.clear();
+            torn_tail(&content).clone_into(&mut tail.partial);
             // The tracker takes the content again with no events: ids it
             // already knows are ignored, and nothing here is replayed.
             // What that changed is reconciled against what was announced
             // once the loop is done (`reseeded`).
             reseeded = true;
-            tail.lifecycle =
-                subagent_lifecycle_from_content(&content, &mut s.background, &agent_id);
+            let history = seed_subagent(&content, &mut s.background, &agent_id);
+            reseeded_usage.extend(history.usage_actions(&agent_id, tail.agent_type.as_deref()));
+            tail.lifecycle = history.lifecycle;
+            tail.responses = history.responses;
             tracing::info!(
                 harness_id = %s.harness_id,
                 path = %tail.path.display(),
@@ -263,6 +269,7 @@ pub(super) fn tick_subagents(
         let advance: u64 = u64::try_from(bytes).unwrap_or(u64::MAX);
         tail.last_pos = tail.last_pos.saturating_add(advance);
 
+        let mut carried = tail.partial.len();
         tail.partial.push_str(&buf);
         let drained = std::mem::take(&mut tail.partial);
         let mut lines = drained.split('\n').peekable();
@@ -271,11 +278,12 @@ pub(super) fn tick_subagents(
                 tail.partial.push_str(line);
                 break;
             }
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
+            // Only the first completed line holds carried bytes.
+            let carried = std::mem::take(&mut carried);
+            if line.trim().is_empty() {
                 continue;
             }
-            let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+            let Some(value) = parse_joined(line, carried) else {
                 continue;
             };
             let row_ts = skein_harness::claude::timestamp_ms(&value);
@@ -407,26 +415,54 @@ pub(super) fn tick_subagents(
     // for the phase-only test constructor, in which case this is a
     // silent no-op (nothing to persist to).
     if let Some(ap) = s.actions.as_ref() {
+        persist_extracted_batch(ap, reseeded_usage);
         persist_extracted(ap, subagent_end_actions, true);
     }
 }
 
-/// Runs a fresh `SubagentLifecycle` over every complete line in
-/// `content`. Used to seed a subagent's lifecycle from what's already
-/// on disk at attach time, mirroring the per-row logic `tick_subagents`
-/// applies while tailing live. The lifecycle is kept (not just its
-/// verdict) so a `SubagentHandback` id seen before attach still matches
-/// a result that arrives afterwards.
+/// What one walk over a subagent's history yields.
+pub(super) struct SubagentSeed {
+    pub(super) lifecycle: skein_harness::claude::SubagentLifecycle,
+    /// Holds the last response, still pending unless the subagent finished.
+    pub(super) responses: skein_harness::claude::ResponseFold,
+    /// The responses a later row closed, and a finished subagent's last one.
+    closed: Vec<skein_harness::claude::AssistantRow>,
+}
+
+impl SubagentSeed {
+    /// The `api_usage` actions of the closed responses. One without a source
+    /// is left out: the unique index could not dedupe a later seeding.
+    pub(super) fn usage_actions(
+        &self,
+        agent_id: &str,
+        agent_type: Option<&str>,
+    ) -> impl Iterator<Item = ExtractedAction> {
+        self.closed
+            .iter()
+            .map(move |resp| api_usage_action(resp, Some((agent_id, agent_type))))
+            .filter(|a| a.source.is_some())
+    }
+}
+
+/// Runs a fresh `SubagentLifecycle` and `ResponseFold` over every complete
+/// line in `content`, to seed a subagent from what is already on disk,
+/// mirroring the per-row logic `tick_subagents` applies while tailing live.
+/// The lifecycle is kept (not just its verdict) so a `SubagentHandback` id
+/// seen before attach still matches a result that arrives afterwards.
 ///
 /// The same walk feeds `background` with the subagent's rows (#445), no
 /// events: history is not replayed, but the tracker has to know which
 /// tasks this subagent started and owns.
-pub(super) fn subagent_lifecycle_from_content(
+pub(super) fn seed_subagent(
     content: &str,
     background: &mut BackgroundState,
     agent_id: &str,
-) -> skein_harness::claude::SubagentLifecycle {
-    let mut lifecycle = skein_harness::claude::SubagentLifecycle::default();
+) -> SubagentSeed {
+    let mut seed = SubagentSeed {
+        lifecycle: skein_harness::claude::SubagentLifecycle::default(),
+        responses: skein_harness::claude::ResponseFold::default(),
+        closed: Vec::new(),
+    };
     for line in content.lines() {
         let trimmed = line.trim();
         if trimmed.is_empty() {
@@ -435,10 +471,17 @@ pub(super) fn subagent_lifecycle_from_content(
         let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) else {
             continue;
         };
-        lifecycle.observe(&value);
+        seed.lifecycle.observe(&value);
         background.feed(&value, Some(agent_id), None);
+        if let Some(row) = skein_harness::claude::row_from_value(&value) {
+            seed.closed.extend(seed.responses.push(&row));
+        }
     }
-    lifecycle
+    // History: taken now, so the live finished-branch has nothing to emit.
+    if seed.lifecycle.is_finished() {
+        seed.closed.extend(seed.responses.finish());
+    }
+    seed
 }
 
 /// A `user` row whose `message.content` carries a `tool_result` block

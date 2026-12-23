@@ -281,9 +281,25 @@ impl Database {
         rows.next().transpose().map_err(|e| e.to_string())
     }
 
+    /// Payloads of a harness's `turn_cost` rows without a `source`: the
+    /// opencode v1 rows from before #1117, which backfill matches by content.
+    pub fn unsourced_turn_cost_payloads(&self, harness_id: &str) -> Result<Vec<String>, String> {
+        let conn = self.conn.lock();
+        let mut stmt = conn
+            .prepare(
+                "SELECT payload FROM harness_actions \
+                 WHERE harness_id = ?1 AND kind = 'turn_cost' AND source IS NULL",
+            )
+            .map_err(|e| e.to_string())?;
+        stmt.query_map(params![harness_id], |r| r.get::<_, String>(0))
+            .map_err(|e| e.to_string())?
+            .collect::<Result<_, _>>()
+            .map_err(|e| e.to_string())
+    }
+
     /// Newest `turn_cost` row of each given harness, as
     /// `(harness_id, payload, harness_kind, timestamp_ms)`. Newest by `id`,
-    /// never by timestamp: opencode rows carry `timestamp_ms` 0. Harnesses
+    /// never by timestamp: old opencode rows may carry `timestamp_ms` 0. Harnesses
     /// with no such row are absent. One indexed lookup per id, via
     /// `idx_harness_actions_harness_kind(harness_id, kind, id)`.
     pub fn latest_turn_costs(&self, harness_ids: &[String]) -> Result<Vec<LatestTurnCost>, String> {
@@ -366,7 +382,7 @@ impl Database {
     }
 
     /// Every non-null `source` already recorded for a harness. The opencode
-    /// v2 backfill (#678) dedupes by identity with it: the live and stored
+    /// backfills (v2 #678, v1 cost rows #1117) dedupe by identity with it: the live and stored
     /// timestamps of one row differ, and the table has no uniqueness on
     /// `source`.
     pub fn harness_action_sources(

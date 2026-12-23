@@ -1,24 +1,74 @@
 //! v1 history → `harness_actions` rows at attach.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use super::model_tracker::{CostOrigin, stored_models};
+use super::step_key::{step_key, step_session};
 use super::{extract_from_part, join_prompt_text};
 use crate::db::action_kind;
 
+/// The cost rows a harness already has, by identity and (older rows, no
+/// `source`) by content.
+struct RecordedSteps {
+    sources: HashSet<String>,
+    /// Content key and, if the row names one, session.
+    unsourced: Vec<([Value; 4], Option<String>)>,
+}
+
+impl RecordedSteps {
+    fn read(db: &crate::db::Database, harness_id: &str) -> Result<Self, String> {
+        let unsourced = db
+            .unsourced_turn_cost_payloads(harness_id)?
+            .iter()
+            .filter_map(|p| serde_json::from_str::<Value>(p).ok())
+            .map(|p| (step_key(&p), step_session(&p).map(str::to_owned)))
+            .collect();
+        Ok(Self {
+            sources: db.harness_action_sources(harness_id)?,
+            unsourced,
+        })
+    }
+
+    /// Whether this step is stored already. A content match is used up, so
+    /// one row stands for one step only. A row naming another session never
+    /// matches.
+    fn claim(&mut self, part_id: &str, payload: &str) -> bool {
+        if self.sources.contains(part_id) {
+            return true;
+        }
+        let Ok(payload) = serde_json::from_str::<Value>(payload) else {
+            return false;
+        };
+        let key = step_key(&payload);
+        let session = step_session(&payload);
+        // A row naming this session goes before one naming none.
+        let position = |wanted: Option<&str>| {
+            self.unsourced
+                .iter()
+                .position(|(k, s)| *k == key && s.as_deref() == wanted)
+        };
+        let found = position(session).or_else(|| position(None));
+        if let Some(i) = found {
+            self.unsourced.swap_remove(i);
+        }
+        found.is_some()
+    }
+}
+
 /// Read the opencode `SQLite` DB and extract all actions for a session,
-/// persisting any with `timestamp_ms > max_ts` into Skein's DB in one
-/// batch insert (#171e — this used to be one `INSERT` per action).
+/// persisting the unrecorded ones into Skein's DB in one batch insert
+/// (#171e — this used to be one `INSERT` per action). Cost rows are matched
+/// one by one (`RecordedSteps`, #1117); every other kind must be newer than
+/// the newest non-cost row.
 /// Returns the number of actions inserted. Opens the opencode DB
 /// read-only so we never contend with opencode's writer lock.
 pub fn backfill_from_db(
     session_id: &str,
     harness_id: &str,
     room_id: &str,
-    max_ts: i64,
     skein_db: &crate::db::Database,
 ) -> usize {
     let Some(db_path) = crate::resume::opencode_db_path() else {
@@ -30,25 +80,38 @@ pub fn backfill_from_db(
     let Ok(conn) = skein_harness::opencode::open_read_only(&db_path) else {
         return 0;
     };
-    backfill_from_conn(&conn, session_id, harness_id, room_id, max_ts, skein_db)
+    backfill_from_conn(&conn, session_id, harness_id, room_id, skein_db)
 }
 
-pub(super) fn backfill_from_conn(
+pub(crate) fn backfill_from_conn(
     conn: &Connection,
     session_id: &str,
     harness_id: &str,
     room_id: &str,
-    max_ts: i64,
     skein_db: &crate::db::Database,
 ) -> usize {
-    let models = stored_models(conn, session_id);
+    // Cost rows stay out: a live one carries a real time and would hide
+    // unrecorded rows of other kinds.
+    let max_ts = skein_db
+        .max_action_ts_excluding_kind(harness_id, action_kind::TURN_COST)
+        .unwrap_or(0);
+    let mut recorded = match RecordedSteps::read(skein_db, harness_id) {
+        Ok(r) => Some(r),
+        Err(e) => {
+            tracing::warn!(harness_id = %harness_id, error = %e,
+                "opencode backfill: recorded rows unreadable, no cost rows stored");
+            None
+        }
+    };
+    // Unreadable messages leave the models unknown.
+    let models = stored_models(conn, session_id).unwrap_or_default();
     let mut rows_to_insert: Vec<crate::db::NewHarnessAction> = Vec::new();
     // Text parts per message id, in part order, for the user prompts below.
     let mut texts_by_message: HashMap<String, Vec<Value>> = HashMap::new();
 
     // Parts — the main source of tool calls, patches, step-finish.
     let Ok(mut stmt) = conn.prepare(
-        "SELECT data, time_created, message_id FROM part \
+        "SELECT data, time_created, message_id, id FROM part \
          WHERE session_id = ?1 \
          ORDER BY time_created, id",
     ) else {
@@ -59,12 +122,13 @@ pub(super) fn backfill_from_conn(
             row.get::<_, String>(0)?,
             row.get::<_, i64>(1)?,
             row.get::<_, String>(2)?,
+            row.get::<_, String>(3)?,
         ))
     }) else {
         return 0;
     };
     for row in rows {
-        let Ok((data, ts_created, message_id)) = row else {
+        let Ok((data, ts_created, message_id, part_id)) = row else {
             continue;
         };
         let Ok(value) = serde_json::from_str::<Value>(&data) else {
@@ -86,7 +150,15 @@ pub(super) fn backfill_from_conn(
             if action.timestamp_ms == 0 {
                 action.timestamp_ms = ts_created;
             }
-            if action.timestamp_ms <= max_ts {
+            if action.kind == action_kind::TURN_COST {
+                let Some(recorded) = recorded.as_mut() else {
+                    continue;
+                };
+                if recorded.claim(&part_id, &action.payload) {
+                    continue;
+                }
+                action.source = Some(part_id.clone());
+            } else if action.timestamp_ms <= max_ts {
                 continue;
             }
             rows_to_insert.push(crate::db::NewHarnessAction {
@@ -153,7 +225,7 @@ pub(super) fn backfill_from_conn(
     ) {
         Ok(inserted) => inserted,
         Err(e) => {
-            // max_ts didn't advance, so the next attach retries this same batch.
+            // Nothing was recorded, so the next attach retries this same batch.
             tracing::warn!(harness_id = %harness_id, rows = rows_to_insert.len(), error = %e,
                 "opencode backfill: batch record failed");
             0

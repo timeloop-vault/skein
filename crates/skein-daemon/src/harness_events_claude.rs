@@ -34,6 +34,7 @@
 //! | `tick.rs` | The main-transcript tail tick: read new bytes, parse rows, dispatch events, heartbeat. |
 //! | `subagents.rs` | The subagent sidecar tail tick and the per-row subagent lifecycle helpers. |
 //! | `background_tasks.rs` | Background-task state fed from every transcript row, and its reconciliation into events. |
+//! | `usage_close.rs` | Writing the `api_usage` row of a last response once its transcript is quiet, attached or detached. |
 //! | `persist.rs` | History scans and the batched writes of extracted actions into `harness_actions`. |
 //! | `parse.rs` | One transcript row to events: initial-state derivation and the per-row parser. |
 
@@ -54,6 +55,7 @@ mod resync;
 mod subagents;
 mod supervise;
 mod tick;
+mod usage_close;
 
 pub use attach::ProcessFreshness;
 pub use command::claude_events_attach_impl;
@@ -116,3 +118,7 @@ mod tail_tests;
 mod tests;
 #[cfg(test)]
 mod transcript_probe_tests;
+#[cfg(test)]
+mod usage_close_tests;
+#[cfg(test)]
+mod usage_seed_tests;

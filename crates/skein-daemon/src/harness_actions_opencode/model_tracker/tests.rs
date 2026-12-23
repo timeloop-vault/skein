@@ -125,7 +125,7 @@ fn backfill_takes_the_model_from_the_message_table() {
         .unwrap();
     }
     let (_dir, db) = fresh_db();
-    assert_eq!(backfill_from_conn(&conn, "ses_A", "h1", "r1", 0, &db), 2);
+    assert_eq!(backfill_from_conn(&conn, "ses_A", "h1", "r1", &db), 2);
     let mut rows = db.recent_harness_actions_by_harness("h1", -1, 10).unwrap();
     rows.sort_by_key(|r| r.timestamp_ms);
     let payloads: Vec<Value> = rows

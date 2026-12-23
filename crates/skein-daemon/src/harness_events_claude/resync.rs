@@ -3,8 +3,8 @@
 use super::ClaudeEvent;
 use super::adapter::TailState;
 use super::background_tasks::{BackgroundState, now_ms, reconcile_background};
-use super::persist::{persist_extracted_batch, scan_history};
-use super::subagents::subagent_lifecycle_from_content;
+use super::persist::{persist_extracted_batch, scan_history, torn_tail};
+use super::subagents::seed_subagent;
 use super::tick::dispatch_events;
 use crate::harness_actions_claude::ActionExtractor;
 use parking_lot::Mutex;
@@ -130,7 +130,7 @@ pub(super) fn resync_as_backfill(s: &mut TailState) -> Resync {
     );
     for (agent_id, tail) in &s.subagents {
         if let Ok(sub) = fs::read_to_string(&tail.path) {
-            subagent_lifecycle_from_content(&sub, &mut background, agent_id);
+            seed_subagent(&sub, &mut background, agent_id);
         }
     }
     let background_events = reconcile_background(&mut background, &s.subagents, now_ms());
@@ -139,7 +139,7 @@ pub(super) fn resync_as_backfill(s: &mut TailState) -> Resync {
         persist_extracted_batch(ap, fresh);
     }
     s.last_pos = u64::try_from(content.len()).unwrap_or(u64::MAX);
-    s.partial.clear();
+    torn_tail(&content).clone_into(&mut s.partial);
     // `attach_at` starts a state with `false` after the same scan.
     s.in_assistant_turn = false;
     s.local_command = local_command;

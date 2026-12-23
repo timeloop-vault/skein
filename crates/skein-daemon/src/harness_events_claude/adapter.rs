@@ -340,7 +340,9 @@ pub(super) struct SubagentTail {
     /// Folds this transcript's assistant chunks into whole responses, one
     /// `api_usage` row each (#341), attributed to the delegating harness.
     /// A subagent file has no row after its last response, so the tick
-    /// calls `finish()` once the lifecycle reports it finished.
+    /// calls `finish()` once the lifecycle reports it finished, and the usage
+    /// close pass (`usage_close.rs`) once the file is quiet. Seeded from the
+    /// whole file at attach.
     pub(super) responses: skein_harness::claude::ResponseFold,
 }
 

@@ -30,7 +30,8 @@
 //! - `turn_cost` — terminal assistant row (`end_turn` / `stop_sequence`
 //!   / `max_tokens`); payload carries the row's `message.usage` + model.
 //! - `api_usage` — one per API response (streamed chunks folded), see
-//!   `api_usage.rs`; emitted when the row after the response arrives.
+//!   `api_usage.rs`; emitted when the row after the response arrives, or
+//!   for a last response once its transcript is quiet (#1116).
 //! - `cost_state` — `cost-state` row: the session's cumulative cost /
 //!   token / line totals. A snapshot, not an event — newest wins.
 //! - `permission_mode` — `permission-mode` row.
@@ -130,8 +131,9 @@ impl ActionExtractor {
         }
         // Every row feeds the fold, even the types skipped below: any
         // non-chunk row is what closes a response. A pending response
-        // is never flushed at end of a backfill scan (it may still be
-        // streaming); this same extractor carries on into the live tail.
+        // is not flushed at end of a backfill scan (it may still be
+        // streaming); this same extractor carries on into the live tail,
+        // and `close_response` takes it once the file is quiet.
         if let Some(row) = skein_harness::claude::row_from_value(value)
             && let Some(resp) = self.responses.push(&row)
         {

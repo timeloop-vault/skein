@@ -444,6 +444,10 @@ will tell you:
     │                                #   replays the Claude transcripts into missing `api_usage` rows; pass.rs = the owner of each response,
     │                                #   transcript.rs = the crate fold, status.rs = the per-harness outcome) and db/usage_rebuild.rs (the marker,
     │                                #   `usage_rebuild_harness`, and `UsageReader`, a read-only side connection)
+    │                                #   #1116 added harness_events_claude/usage_close.rs (`skein-usage-close`, every 60 s: writes the last response of a
+    │                                #   quiet transcript, attached or from a stored to-do) and db/usage_close.rs (`usage_close_pending`); #1117 added
+    │                                #   usage_rebuild/opencode_costs.rs (once: dates old v1 cost rows, fills source, model, session; own marker) and
+    │                                #   harness_actions_opencode/step_key.rs
     │                                #   See docs/skeind-crates.md
     ├── crates/skein-review/         # The review model (#211 D3/D4, #212 D6). Tauri-free, pure.
     │   └── src/{content,hunks,      #   content+hunks: classify what is on disk
@@ -1765,6 +1769,20 @@ will tell you:
   each harness's outcome; `incomplete` (`usage_history_incomplete_count`), not
   `status`, is what a report counts, because Claude Code deletes old
   transcripts. opencode is not rebuilt: its `turn_cost` rows are per step.
+  **The last response (#1116):** a response is closed by the row after it, so
+  the last one of a session or subagent is written only once its file has been
+  quiet for 10 minutes (`transcript::SETTLED_MS`), because a partial row would
+  block the final one through the unique index. While attached the tail's own
+  fold is closed; a detach stores a `usage_close_pending` to-do instead, which
+  survives a daemon stop and credits nothing written after the detach. An
+  attach also records the closed responses already in each subagent file.
+  **opencode v1 cost rows (#1117):** a live `step-finish` row carries the
+  event's time and the part id as `source`; backfill skips a step by that id
+  (or, for older rows without one, by content), never by the timestamp
+  watermark. `usage_rebuild/opencode_costs.rs` dates the old rows once from
+  opencode's own store and fills in their missing `source`, `model`, `provider`
+  and `session_id`. A row it cannot match keeps `timestamp_ms` 0, and two rows
+  of one step share a `source`, so a report counts each `source` once.
 - **Review baselines** (#211, epic #52 D3/D4): a `review_baselines`
   row per (room, file) holds the content the user last reviewed. It is
   captured from the git HEAD blob at the moment a **live** `patch` row

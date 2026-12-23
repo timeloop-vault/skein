@@ -50,6 +50,10 @@ pub(super) const SNAPSHOT_EXCLUDED: &[&str] = &[
     "usage_rebuild_harness",
     // The "rebuild ran" marker, left out for the same reason (#343).
     "usage_rebuild_state",
+    // Marks a repair of harness_actions, which is left out (#1117).
+    "opencode_cost_repair_state",
+    // To-dos against harness_actions, which is left out (#1116).
+    "usage_close_pending",
 ];
 
 /// `rename` that also replaces an existing `to` on Windows, where

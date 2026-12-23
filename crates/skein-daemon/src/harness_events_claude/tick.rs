@@ -6,7 +6,7 @@ use super::background_tasks::{BackgroundOut, now_ms};
 use super::cli_version::live_cli_version_event;
 use super::merge::{Stream, describe, merge_streams};
 use super::parse::parse_value;
-use super::persist::persist_extracted;
+use super::persist::{parse_joined, persist_extracted};
 use super::resync::{Reappear, classify_reappear, extend_fingerprint, finish_resync};
 use super::subagents::tick_subagents;
 use super::supervise::panic_message;
@@ -279,6 +279,7 @@ pub(super) fn tick(state: &Arc<Mutex<TailState>>, on_event: &(dyn Fn(ClaudeEvent
     // Prepend any leftover partial line from last tick, then split on
     // newlines. The trailing chunk (anything after the last '\n') is
     // partial — carry it forward.
+    let mut carried = s.partial.len();
     s.partial.push_str(&buf);
     // Drain the partial buffer locally so we don't borrow `s.partial`
     // while we walk lines (and also so the next tick starts clean).
@@ -299,8 +300,9 @@ pub(super) fn tick(state: &Arc<Mutex<TailState>>, on_event: &(dyn Fn(ClaudeEvent
             s.partial.push_str(line);
             break;
         }
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
+        // Only the first completed line holds carried bytes.
+        let carried = std::mem::take(&mut carried);
+        if line.trim().is_empty() {
             continue;
         }
         lines_parsed += 1;
@@ -308,7 +310,7 @@ pub(super) fn tick(state: &Arc<Mutex<TailState>>, on_event: &(dyn Fn(ClaudeEvent
         // pre-existing path) and actions (issue #80). Action
         // persistence is best-effort — a single failed insert
         // shouldn't kill the tail loop.
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) else {
+        let Some(value) = parse_joined(line, carried) else {
             continue;
         };
         if let Some(event) = parse_value(&value, &mut in_assistant_turn, &mut local_command) {

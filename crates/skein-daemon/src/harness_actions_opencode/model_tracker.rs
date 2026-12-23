@@ -12,14 +12,14 @@ pub(super) const MODEL_CAP: usize = 512;
 
 /// The model and provider of one assistant message.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(super) struct ModelRef {
+pub(crate) struct ModelRef {
     pub model: Option<String>,
     pub provider: Option<String>,
 }
 
 /// Where a step came from: the three extra `turn_cost` keys.
 #[derive(Debug, Default)]
-pub(super) struct CostOrigin {
+pub(crate) struct CostOrigin {
     pub session_id: Option<String>,
     pub model: ModelRef,
 }
@@ -110,23 +110,27 @@ fn model_of(message: &Value) -> ModelRef {
     }
 }
 
-/// Models of a stored v1 session's messages, by message id. A read error
-/// leaves them unknown.
-pub(super) fn stored_models(conn: &Connection, session_id: &str) -> HashMap<String, ModelRef> {
-    let read = || -> rusqlite::Result<HashMap<String, ModelRef>> {
-        let mut stmt = conn.prepare("SELECT id, data FROM message WHERE session_id = ?1")?;
-        let rows = stmt.query_map(rusqlite::params![session_id], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?;
-        Ok(rows
-            .filter_map(Result::ok)
-            .filter_map(|(id, data)| {
-                let value: Value = serde_json::from_str(&data).ok()?;
-                Some((id, model_of(&value)))
-            })
-            .collect())
-    };
-    read().unwrap_or_default()
+/// Models of a stored v1 session's messages, by message id. A message that is
+/// not JSON is left out.
+///
+/// # Errors
+/// The store could not be read.
+pub(crate) fn stored_models(
+    conn: &Connection,
+    session_id: &str,
+) -> rusqlite::Result<HashMap<String, ModelRef>> {
+    let mut stmt = conn.prepare("SELECT id, data FROM message WHERE session_id = ?1")?;
+    let rows = stmt.query_map(rusqlite::params![session_id], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
+    let mut models = HashMap::new();
+    for row in rows {
+        let (id, data) = row?;
+        if let Ok(value) = serde_json::from_str::<Value>(&data) {
+            models.insert(id, model_of(&value));
+        }
+    }
+    Ok(models)
 }
 
 #[cfg(test)]

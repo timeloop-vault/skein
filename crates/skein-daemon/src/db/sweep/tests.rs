@@ -109,6 +109,10 @@ fn seed_row(db: &Database, table: &str, room_id: &str) {
              (harness_id, room_id, status, missing_turns, incomplete, checked_ms) \
              VALUES ('usage-' || ?1, ?1, 'rebuilt', 0, 0, 1)"
         }
+        "usage_close_pending" => {
+            "INSERT INTO usage_close_pending (harness_id, room_id, path, detached_ms) \
+             VALUES ('close-' || ?1, ?1, 's.jsonl', 1)"
+        }
         other => panic!("seed_row: unhandled table {other}"),
     };
     conn.execute(sql, params![room_id]).unwrap();
