@@ -10,6 +10,7 @@ import { harnessActivity } from "./harnessActivity.ts";
 import { harnessInput } from "./harnessInput.ts";
 import { recordSpan } from "./perfTelemetry.ts";
 import type { ScreenCell } from "./promptScreen.ts";
+import { type PtyInputQueue, type PtyInputSink, replayedPaste } from "./ptyInputQueue.ts";
 import { classifyInput, echoPhase, isTerminalReply, noteInput } from "./ptyLatency.ts";
 import type { FrameView } from "./terminalFrames.ts";
 import { withAttachId } from "./terminalFramesWiring.ts";
@@ -92,61 +93,10 @@ export function registerInputTarget(
 	});
 }
 
-/** Forward terminal input to the child, and feed the activity model.
- *  Returns the `onData` disposable (the caller stops forwarding on
- *  exit); the `onKey` hook lives for the terminal's lifetime. */
-export function attachPtyInput(
-	term: Terminal,
-	harnessKey: HarnessKey,
-	id: string,
-	attachIdRef: { current: number | null },
-): { dispose(): void } {
-	const daemon = daemonOfHarness(harnessKey);
-	const dataDisposable = term.onData((data) => {
-		// Focus-in / focus-out escapes are sent by xterm
-		// when the child enabled DECSET 1004 (Claude Code,
-		// opencode both do). The child typically reacts
-		// with a full screen redraw — those bytes come
-		// back through channel.onmessage and would
-		// otherwise count as "activity" and reset the
-		// idle timer. Mute the activity window for this
-		// harness so the induced redraw doesn't lie about
-		// what the child is doing. Covers every focus
-		// path: harness switch, alt+tab back to Skein,
-		// modal-close focus return, click into pane. Epic
-		// #50.
-		if (data === "\x1b[I" || data === "\x1b[O") {
-			harnessActivity.muteInducedOutput(harnessKey);
-		}
-		// #383: a bracketed paste (middle-click, a right-click/
-		// menu paste) never reaches `onKey` below, so it's the
-		// only paste path this store would otherwise miss
-		// entirely. The daemon's delivery paste is written to the
-		// PTY directly and never lands here; the webview hears it
-		// via `skein://delivery-seam` (`deliverySeam.ts`).
-		if (data.startsWith("\x1b[200~")) {
-			harnessInput.noteDraftEvent(harnessKey, { type: "userPaste" });
-		}
-		// #639: time the write IPC and arm the echo timer, except for
-		// focus escapes and pastes (not keystrokes).
-		if (
-			data === "\x1b[I" ||
-			data === "\x1b[O" ||
-			data.startsWith("\x1b[200~") ||
-			isTerminalReply(data)
-		) {
-			void invoke("pty_write", withAttachId({ daemon, id, data }, attachIdRef.current));
-			return;
-		}
-		const t0 = performance.now();
-		noteInput(id, t0, classifyInput(data), echoPhase(harnessActivity.get(harnessKey)?.phase));
-		// No rejection handler: the command returns null and daemon errors are
-		// logged at debug in Rust. Since #907 the pty.writeIpc span measures only
-		// the webview-to-Rust IPC plus queueing, not the daemon round trip.
-		void invoke("pty_write", withAttachId({ daemon, id, data }, attachIdRef.current)).then(() =>
-			recordSpan("pty.writeIpc", performance.now() - t0, "wall"),
-		);
-	});
+/** Feed the terminal's input to the queue, from creation on (#950); the
+ *  listeners live until `term.dispose()`, `queue.close()` stops them. */
+export function subscribePtyInput(term: Terminal, queue: PtyInputQueue): void {
+	term.onData((data) => queue.data(data));
 	// Separate hook for "did the user actually press a
 	// key in this terminal?" — used by L5a notification
 	// gating to tell real work cycles apart from startup
@@ -168,28 +118,102 @@ export function attachPtyInput(
 	// permission dialog won't clear it either. Corner-case
 	// false negative we'll address with a paste listener if
 	// it matters in practice.
+	term.onKey(({ key }) => queue.key(key));
+}
+
+/** Where queued and live input goes once the PTY id is known: forward it to the
+ *  child, and feed the activity model. A buffered key is reported here, at
+ *  replay, next to its write: `harnessInput.register` folds a `respawn` that
+ *  would wipe an earlier draft, and the daemon's silent-adapter watchdog
+ *  (#1080) should count from when the Enter reaches the child. */
+export function createPtyInputSink(
+	term: Terminal,
+	harnessKey: HarnessKey,
+	id: string,
+	attachIdRef: { current: number | null },
+): PtyInputSink {
+	const daemon = daemonOfHarness(harnessKey);
 	let keyedSinceSubmit = false;
-	term.onKey(({ key }) => {
-		// #644: `recordInput` runs before `noteDraftEvent`, so this is the
-		// draft as it stood before this key; Enter on a clean composer
-		// submits nothing and must not arm the silent-adapter watchdog.
-		// Tab / autocomplete can insert text the draft tracker can't see
-		// (it leaves `clean` alone for non-printable keys), so any key
-		// since the last submit marks the composer as possibly non-empty.
-		// An uncertain read must arm: a false-clean loses #259 detection.
-		const emptyComposer =
-			key === "\r" && !keyedSinceSubmit && harnessInput.draft(harnessKey).kind === "clean";
-		harnessActivity.recordInput(harnessKey, key, { emptyComposer });
-		keyedSinceSubmit = key !== "\r";
-		// #380: a human is typing — `sendPrompt`'s gap/retry
-		// checks need to tell that apart from its own
-		// machine-written "\r".
-		harnessInput.noteUserInput(harnessKey);
-		// #383: fold the same keystroke into the composer-draft
-		// inference.
-		harnessInput.noteDraftEvent(harnessKey, { type: "key", key });
-	});
-	return dataDisposable;
+	return {
+		data(input, flags) {
+			// #950: a paste made during attach may need framing now.
+			const paste = replayedPaste(input, flags, term.modes.bracketedPasteMode);
+			const data = paste.data;
+			// Focus-in / focus-out escapes are sent by xterm
+			// when the child enabled DECSET 1004 (Claude Code,
+			// opencode both do). The child typically reacts
+			// with a full screen redraw — those bytes come
+			// back through channel.onmessage and would
+			// otherwise count as "activity" and reset the
+			// idle timer. Mute the activity window for this
+			// harness so the induced redraw doesn't lie about
+			// what the child is doing. Covers every focus
+			// path: harness switch, alt+tab back to Skein,
+			// modal-close focus return, click into pane. Epic
+			// #50.
+			if (data === "\x1b[I" || data === "\x1b[O") {
+				harnessActivity.muteInducedOutput(harnessKey);
+			}
+			// #383: a bracketed paste (middle-click, a right-click/
+			// menu paste) never reaches `onKey` below, so it's the
+			// only paste path this store would otherwise miss
+			// entirely. The daemon's delivery paste is written to the
+			// PTY directly and never lands here; the webview hears it
+			// via `skein://delivery-seam` (`deliverySeam.ts`).
+			if (paste.pasted || data.startsWith("\x1b[200~")) {
+				harnessInput.noteDraftEvent(harnessKey, { type: "userPaste" });
+			}
+			// #639: time the write IPC and arm the echo timer, except for
+			// focus escapes and pastes (not keystrokes).
+			if (
+				data === "\x1b[I" ||
+				data === "\x1b[O" ||
+				data.startsWith("\x1b[200~") ||
+				isTerminalReply(data)
+			) {
+				return invoke("pty_write", withAttachId({ daemon, id, data }, attachIdRef.current));
+			}
+			const t0 = performance.now();
+			noteInput(id, t0, classifyInput(data), echoPhase(harnessActivity.get(harnessKey)?.phase));
+			// No rejection handler: the command returns null and daemon errors are
+			// logged at debug in Rust. Since #907 the pty.writeIpc span measures only
+			// the webview-to-Rust IPC plus queueing, not the daemon round trip.
+			return invoke("pty_write", withAttachId({ daemon, id, data }, attachIdRef.current)).then(() =>
+				recordSpan("pty.writeIpc", performance.now() - t0, "wall"),
+			);
+		},
+		key(key) {
+			// #644: `recordInput` runs before `noteDraftEvent`, so this is the
+			// draft as it stood before this key; Enter on a clean composer
+			// submits nothing and must not arm the silent-adapter watchdog.
+			// Tab / autocomplete can insert text the draft tracker can't see
+			// (it leaves `clean` alone for non-printable keys), so any key
+			// since the last submit marks the composer as possibly non-empty.
+			// An uncertain read must arm: a false-clean loses #259 detection.
+			const emptyComposer =
+				key === "\r" && !keyedSinceSubmit && harnessInput.draft(harnessKey).kind === "clean";
+			harnessActivity.recordInput(harnessKey, key, { emptyComposer });
+			keyedSinceSubmit = key !== "\r";
+			// #380: a human is typing — `sendPrompt`'s gap/retry
+			// checks need to tell that apart from its own
+			// machine-written "\r".
+			harnessInput.noteUserInput(harnessKey);
+			// #383: fold the same keystroke into the composer-draft
+			// inference.
+			harnessInput.noteDraftEvent(harnessKey, { type: "key", key });
+		},
+		newline() {
+			const written = invoke(
+				"pty_write",
+				withAttachId({ daemon, id, data: "\x1b\r" }, attachIdRef.current),
+			);
+			// #383: this write goes straight to the PTY, never through
+			// `onKey`, so it's the only place this inserted newline is
+			// visible to the composer-draft inference.
+			harnessInput.noteDraftEvent(harnessKey, { type: "key", key: "\x1b\r" });
+			return written;
+		},
+	};
 }
 
 /** Observe the host and propose its size to the daemon, which owns the grid

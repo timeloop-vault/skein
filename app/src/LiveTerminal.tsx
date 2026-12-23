@@ -2,7 +2,7 @@
 //
 // Mounting asks the daemon to run the harness (`harness_ensure_running`: spawn, or attach to the running one) and wires three flows:
 //   - PTY → terminal (Channel<PtyEvent> from Rust → term.write / exit handler)
-//   - terminal → PTY (term.onData → invoke "pty_write")
+//   - terminal → PTY (term.onData → ptyInputQueue → invoke "pty_write")
 //   - resize → PTY (ResizeObserver → proposed size → "pty_resize"; the daemon answers with a `grid` event)
 //
 // Unmount detaches (`harness_detach`); the daemon owns the child. Hidden panes (display:none) keep their PTY
@@ -30,7 +30,7 @@ import type { ShellClaimSink } from "./opencodeShellClaim.ts";
 import type { ShellStartResult } from "./postExitShell.ts";
 import type { FrameView } from "./terminalFrames.ts";
 import type { HarnessKind, LaunchMode } from "./types.ts";
-import { OVERLAY_CLOSED_EVENT } from "./useFocusRestore.ts";
+import { nothingHasFocus, OVERLAY_CLOSED_EVENT } from "./useFocusRestore.ts";
 import { useTerminalDrop } from "./useTerminalDrop.ts";
 import { useTerminalSpawn } from "./useTerminalSpawn.ts";
 import "./LiveTerminal.css";
@@ -269,6 +269,15 @@ export const LiveTerminal = ({
 	useEffect(() => {
 		if (visible) termRef.current?.focus();
 	}, [visible]);
+
+	// #950: a pane replaced in place (post-exit shell, restart) drops focus to
+	// the body; take it back, but never from another element.
+	// biome-ignore lint/correctness/useExhaustiveDependencies: runs per new terminal (mountKey), after useTerminalSpawn.
+	useEffect(() => {
+		if (visible && nothingHasFocus(document.activeElement, document.body)) {
+			termRef.current?.focus();
+		}
+	}, [mountKey]);
 
 	// Live font-size changes: retune the existing terminal without
 	// re-spawning the PTY. We propose the size that now fits; the daemon

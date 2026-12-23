@@ -8,10 +8,9 @@
 // they're plain closure locals that can't cross a module boundary any
 // other way.
 
-import { invoke } from "@tauri-apps/api/core";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import type { Terminal } from "@xterm/xterm";
-import { daemonOfHarness, type HarnessKey } from "./daemonKeys.ts";
+import type { HarnessKey } from "./daemonKeys.ts";
 import { harnessInput } from "./harnessInput.ts";
 import type { ShellStartResult } from "./postExitShell.ts";
 import { isAppShortcut, isMac, isWindows } from "./shortcuts.ts";
@@ -22,7 +21,6 @@ import {
 	isNoTextClipboardError,
 	pasteFailureHint,
 } from "./terminalClipboard.ts";
-import { withAttachId } from "./terminalFramesWiring.ts";
 
 /// This platform, as far as the copy/paste key matrix cares — see
 /// `terminalClipboard.ts`. Computed once; `navigator.platform` doesn't
@@ -52,9 +50,8 @@ export interface TerminalInteractionsDeps {
 	/// promises that resolve after teardown.
 	isCancelled: () => boolean;
 	onShellRequestRef: { current: () => Promise<ShellStartResult> };
-	ptyIdRef: { current: string | null };
-	/// #808: the attach id for `pty_write` (omitted while unknown).
-	attachIdRef: { current: number | null };
+	/// Shift/Alt+Enter: queued with the other input (#950).
+	sendNewline: () => void;
 	setHint: (hint: string | null) => void;
 	hintTimerRef: { current: ReturnType<typeof setTimeout> | null };
 	copyOnSelectRef: { current: boolean };
@@ -75,8 +72,7 @@ export function attachTerminalInteractions(
 		getPhase,
 		isCancelled,
 		onShellRequestRef,
-		ptyIdRef,
-		attachIdRef,
+		sendNewline,
 		setHint,
 		hintTimerRef,
 		copyOnSelectRef,
@@ -281,15 +277,7 @@ export function attachTerminalInteractions(
 		// default explicitly so only our ESC+CR reaches the PTY.
 		if (e.key === "Enter" && (e.shiftKey || e.altKey) && !e.ctrlKey && !e.metaKey) {
 			e.preventDefault();
-			const id = ptyIdRef.current;
-			if (id) {
-				const daemon = daemonOfHarness(harnessKey);
-				void invoke("pty_write", withAttachId({ daemon, id, data: "\x1b\r" }, attachIdRef.current));
-			}
-			// #383: this write goes straight to the PTY, never through
-			// `onKey`, so it's the only place this inserted newline is
-			// visible to the composer-draft inference.
-			harnessInput.noteDraftEvent(harnessKey, { type: "key", key: "\x1b\r" });
+			sendNewline();
 			return false;
 		}
 		return true;
