@@ -419,6 +419,8 @@ will tell you:
     │                                #   resolves through its deepest existing ancestor. workspaces/scope.rs = the canonicalize step it
     │                                #   shares with `browse`. A remote `daemon.stop` is refused `local_only`. See docs/skeind-p3-design.md,
     │                                #   "Slice 7 as built (#982)"
+    │                                #   #1022: `defaultCwd` answers a `Remote` origin with the workspace root (else
+    │                                #   `no_workspace_root`); `Local` still gets the home directory
     │                                #   #991 added fs/terminal_paths.rs (`resolve_paths_impl`: terminal path candidates resolved on the
     │                                #   host: a lexical check against the room folders first (no disk, so no stat of a UNC or device path), then canonicalize and the canonical check; `null` outside every room folder, for a filesystem-root room (skipped) and past 64; `path_in_room_impl`, the old app-side
     │                                #   `files_path_in_room`) behind `fs.resolvePaths` / `fs.pathInRoom`; in remote_scope/claims.rs
@@ -507,7 +509,8 @@ will tell you:
     │                                #   SPKI, no name/date/chain check, handshake signatures still verified, ring), the WebSocket upgrade with the bearer
     │                                #   token (remote.rs) and the hello over a byte-stream pump (ws_stream.rs); `Client::close_reason` (`revoked`/`expired`,
     │                                #   readable once `closed()` resolves); `pair` (pair.rs: one pinned `POST /pair`, typed `PairError`, no retry); new
-    │                                #   `ConnectError` variants (KeyMismatch, Unauthorized, RateLimited, DeviceLimit, ...). Still MUST NOT depend on
+    │                                #   `ConnectError` variants (KeyMismatch, Unauthorized, RateLimited, DeviceLimit, ...; #1018: `TlsSetup` before any
+    │                                #   network I/O, `Tls` = handshake only). Still MUST NOT depend on
     │                                #   skein-daemon. See docs/skeind-p3-design.md, "Slice 5 as built (#980)"
     ├── crates/skeind/               # The daemon binary (#795): a thin main. args.rs (--identifier,
     │                                #   --data-dir, --resource-dir, --log-dir (#798), all required, no defaults; optional --workspace-root, #981),
@@ -940,9 +943,9 @@ will tell you:
     │       │                        #   `Retry-After` as floor, `connect_remote`, `shut_down`.
     │       │                        #   state.rs `DaemonState::Refused { reason: RefusedReason, .. }`
     │       │                        #   (revoked, expired, unauthorized, keyMismatch, deviceLimit,
-    │       │                        #   wrongDaemon, noToken, badEndpoint (#989: an `InvalidEndpoint`)):
+    │       │                        #   wrongDaemon, noToken, badEndpoint (#989: an `InvalidEndpoint`), tlsSetup (#1018)):
     │       │                        #   terminal, never retried by the app; only `failed` retries by
-    │       │                        #   itself (`Tls` too, known limit). launcher.rs `remote_seams`
+    │       │                        #   itself (`Tls` too: handshake only since #1018). launcher.rs `remote_seams`
     │       │                        #   (no launcher, no tray). tagging.rs `DaemonTagged`: every
     │       │                        #   forwarded event gets a top-level `daemon` (the id)
     │       ├── src/hosts/           # Remote hosts (#987), Tauri-free except app.rs: model (`HostEntry`,

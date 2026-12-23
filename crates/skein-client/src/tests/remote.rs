@@ -13,6 +13,7 @@ use tokio_tungstenite::{accept_async, client_async};
 
 use super::plain_request;
 use crate::connect::DaemonInfo;
+use crate::tls::KeyPin;
 use crate::ws_stream::{CloseReason, ReasonSlot, Timings, pump};
 use crate::{Client, ConnectError};
 
@@ -141,4 +142,33 @@ async fn a_bad_endpoint_is_invalid_and_never_names_the_token() {
         assert!(matches!(err, ConnectError::InvalidEndpoint(_)), "{err:?}");
         assert!(!format!("{err} {err:?}").contains("sekrit"));
     }
+}
+
+#[test]
+fn a_tls_config_that_cannot_be_built_is_a_setup_error() {
+    let mut provider = (*crate::tls::ring_provider()).clone();
+    provider.cipher_suites = Vec::new();
+    let pin = KeyPin::parse(&"ab".repeat(32)).unwrap();
+    let Err(err) = crate::remote::setup_tls(&Arc::new(provider), pin) else {
+        panic!("built a config without cipher suites");
+    };
+    assert!(matches!(err, ConnectError::TlsSetup(_)), "{err:?}");
+}
+
+#[tokio::test]
+async fn a_handshake_that_fails_for_another_reason_than_the_pin_is_tls() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let server = tokio::spawn(async move {
+        let (mut tcp, _) = listener.accept().await.unwrap();
+        tcp.write_all(b"this is not TLS\r\n\r\n").await.unwrap();
+        // Read to the end, so the close is not a reset that hides the bytes.
+        let _ = tcp.read_to_end(&mut Vec::new()).await;
+    });
+    let Err(err) = Client::connect(&remote(&addr, &"ab".repeat(32)), hello()).await else {
+        panic!("connected");
+    };
+    assert!(matches!(err, ConnectError::Tls(_)), "{err:?}");
+    server.await.unwrap();
 }

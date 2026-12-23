@@ -68,14 +68,21 @@ pub(crate) fn ring_provider() -> Arc<CryptoProvider> {
 }
 
 pub(crate) fn pinned(pin: KeyPin) -> Result<PinnedTls, rustls::Error> {
-    let provider = ring_provider();
+    pinned_with(&ring_provider(), pin)
+}
+
+/// [`pinned`] with the provider named, so a test can make the setup fail.
+pub(crate) fn pinned_with(
+    provider: &Arc<CryptoProvider>,
+    pin: KeyPin,
+) -> Result<PinnedTls, rustls::Error> {
     let mismatch = Arc::new(AtomicBool::new(false));
     let verifier = PinnedKeyVerifier {
         pin,
         algorithms: provider.signature_verification_algorithms,
         mismatch: Arc::clone(&mismatch),
     };
-    let mut config = ClientConfig::builder_with_provider(Arc::clone(&provider))
+    let mut config = ClientConfig::builder_with_provider(Arc::clone(provider))
         .with_protocol_versions(&[&rustls::version::TLS13, &rustls::version::TLS12])?
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(verifier))

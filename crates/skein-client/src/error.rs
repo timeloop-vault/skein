@@ -39,6 +39,9 @@ pub enum ConnectError {
     KeyMismatch,
     /// The TLS handshake with the remote host failed for another reason.
     Tls(String),
+    /// The TLS client could not be set up, before any network I/O. Retrying
+    /// cannot help.
+    TlsSetup(String),
     /// The remote host refused the token (unknown, revoked or expired): stop,
     /// do not reconnect.
     Unauthorized,
@@ -94,6 +97,9 @@ impl fmt::Display for ConnectError {
                 "the remote host presents a different key than the paired one; refusing to connect",
             ),
             Self::Tls(m) => write!(f, "TLS handshake with the remote skeind failed: {m}"),
+            Self::TlsSetup(m) => {
+                write!(f, "TLS for the remote skeind could not be set up: {m}")
+            }
             Self::Unauthorized => f.write_str(
                 "the remote skeind does not accept this device token (unknown, revoked or expired)",
             ),

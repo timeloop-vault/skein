@@ -2,11 +2,12 @@
 //! environment" commands did. The six commands that are plain functions in
 //! the app (load, preview, config status, reprobe, default shell and cwd) have
 //! arms that never await, so they complete under `DaemonLink::request_now`.
+//! `defaultCwd` is the one answer that depends on the request's origin (#1022).
 
 use skein_proto::Response;
 use skein_proto::request::SpawnEnvRequest;
 
-use super::{Dispatcher, blocking, json, spawn_guarded};
+use super::{ConnectionOrigin, Dispatcher, blocking, json, spawn_guarded};
 use crate::spawn_env::default_agents::{default_agent_set_impl, default_agents_import_impl};
 use crate::spawn_env::lookups::{
     claude_cli_version_impl, default_cwd_impl, default_shell_impl, opencode_cli_version_impl,
@@ -14,8 +15,13 @@ use crate::spawn_env::lookups::{
 };
 use crate::spawn_env::state::spawn_settings_payload;
 use crate::spawn_settings::SpawnSettings;
+use crate::workspaces::path_string;
 
-pub(super) async fn dispatch(d: &Dispatcher, request: SpawnEnvRequest) -> Response {
+pub(super) async fn dispatch(
+    d: &Dispatcher,
+    origin: &ConnectionOrigin,
+    request: SpawnEnvRequest,
+) -> Response {
     let spawn_env = std::sync::Arc::clone(&d.spawn_env);
     match request {
         SpawnEnvRequest::SettingsLoad => json(&spawn_settings_payload(&spawn_env)),
@@ -69,7 +75,21 @@ pub(super) async fn dispatch(d: &Dispatcher, request: SpawnEnvRequest) -> Respon
             json(&())
         }
         SpawnEnvRequest::DefaultShell => json(&default_shell_impl(&spawn_env)),
-        SpawnEnvRequest::DefaultCwd => json(&default_cwd_impl()),
+        SpawnEnvRequest::DefaultCwd => json(&default_cwd(d, origin)?),
+    }
+}
+
+/// The local socket gets the home directory. A remote connection gets the
+/// workspace root: without one the home directory is outside its scope, so
+/// the request is refused.
+fn default_cwd(d: &Dispatcher, origin: &ConnectionOrigin) -> Result<String, String> {
+    match origin {
+        ConnectionOrigin::Local => Ok(default_cwd_impl()),
+        ConnectionOrigin::Remote { .. } => d
+            .workspaces
+            .root()
+            .map(path_string)
+            .ok_or_else(|| "no_workspace_root".to_owned()),
     }
 }
 

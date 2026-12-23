@@ -3,13 +3,14 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use skein_proto::request::SpawnEnvRequest;
+use skein_proto::request::{SpawnEnvRequest, WorkspacesRequest};
 use skein_proto::{Reply, Request, Response};
 use tempfile::TempDir;
 
-use super::Dispatcher;
-use super::test_support::test_dispatcher;
+use super::test_support::{test_dispatcher, test_dispatcher_with_root};
+use super::{Dispatcher, RequestContext};
 use crate::harness_kind::HarnessKind;
+use crate::spawn_env::lookups::default_cwd_impl;
 use crate::transport::{DaemonLink, InProcessLink};
 
 /// A dispatcher whose settings live in a fresh data dir.
@@ -118,4 +119,47 @@ async fn the_sync_requests_complete_under_request_now() {
     // `Reprobe` is not run here: it resets the process-global login-shell
     // probe and starts a detached probe thread, and the pty env tests read
     // that same state. Its wire shape is covered by the proto round-trip.
+}
+
+async fn default_cwd_as(d: &Arc<Dispatcher>, ctx: RequestContext) -> Response {
+    d.dispatch_with(ctx, env(SpawnEnvRequest::DefaultCwd), None)
+        .await
+}
+
+fn remote() -> RequestContext {
+    RequestContext::remote(None, "dev1".to_owned())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remote_default_cwd_is_the_workspace_root() {
+    let data = TempDir::new().unwrap();
+    let root = TempDir::new().unwrap();
+    let d = test_dispatcher_with_root(data.path(), root.path());
+    let listed = json_of(
+        d.dispatch_with(remote(), Request::Workspaces(WorkspacesRequest::List), None)
+            .await,
+    );
+    assert!(listed["root"].is_string());
+    let cwd = json_of(default_cwd_as(&d, remote()).await);
+    assert_eq!(cwd, listed["root"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remote_default_cwd_is_refused_without_a_workspace_root() {
+    let (_data, d) = dispatcher();
+    let r = default_cwd_as(&d, remote()).await;
+    assert_eq!(r.unwrap_err(), "no_workspace_root");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_local_default_cwd_stays_the_home_directory() {
+    let (_data, d) = dispatcher();
+    let without = json_of(default_cwd_as(&d, RequestContext::local(None)).await);
+    assert_eq!(without, json!(default_cwd_impl()));
+
+    let data = TempDir::new().unwrap();
+    let root = TempDir::new().unwrap();
+    let d = test_dispatcher_with_root(data.path(), root.path());
+    let with = json_of(default_cwd_as(&d, RequestContext::local(None)).await);
+    assert_eq!(with, json!(default_cwd_impl()));
 }

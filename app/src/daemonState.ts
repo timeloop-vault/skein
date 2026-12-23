@@ -27,7 +27,9 @@ export type RefusedReason =
 	| "wrongDaemon"
 	| "noToken"
 	// The stored address or key is unusable. Terminal: only removing the host helps.
-	| "badEndpoint";
+	| "badEndpoint"
+	// This app could not set up its own TLS client. Retry after a restart or update.
+	| "tlsSetup";
 
 /// What `skein://daemon-state` and `daemon_state` carry beside the state (#985):
 /// the daemon's persistent id (null until the local daemon's first hello) and

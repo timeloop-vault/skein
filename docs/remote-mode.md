@@ -241,6 +241,7 @@ Settings row's button is "Retry"; the card's is "Retry now".
 | Refused, device limit | Too many connections (refused) | no | close another Skein window or computer using this pairing, then Retry (card: Retry now) |
 | Refused, wrong daemon | Different host at this address (refused) | no | remove the host and pair again if you trust it |
 | Refused, bad endpoint | Host address not usable (refused) | no | remove the host and pair again |
+| Refused, TLS setup | Secure connection not set up (refused) | no | restart or update Skein on this computer, then Retry (card: Retry now) |
 
 Notes:
 
@@ -356,8 +357,6 @@ the app does not reconnect.
   Unifying local and remote resolution is #1016.
 - Agent design verbs and screenshots do not work against a remote host
   (#1021).
-- A TLS setup failure on a host is shown as offline and retried forever
-  (#1018).
 - Settings, About does not show the agent API status per selected host
   (#1023).
 - A workspace root that is itself the checkout cannot use worktree mode.
