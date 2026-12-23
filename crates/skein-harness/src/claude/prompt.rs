@@ -28,6 +28,11 @@ const MAX_CHARS: usize = 200;
 /// with `\n`, cut to 200 chars with a trailing `…`.
 #[must_use]
 pub fn user_prompt_text(row: &Value) -> Option<String> {
+    full_prompt_text(row).map(|text| truncate(&text))
+}
+
+/// [`user_prompt_text`] before the cut: the same rows, the whole text.
+pub(super) fn full_prompt_text(row: &Value) -> Option<String> {
     if row.get("type").and_then(Value::as_str) != Some("user")
         || is_sidechain(row)
         || is_queue_transcript_only(row)
@@ -71,7 +76,7 @@ pub fn user_prompt_text(row: &Value) -> Option<String> {
             }
         }
     }
-    Some(truncate(&text))
+    Some(text)
 }
 
 fn flag(row: &Value, key: &str) -> bool {

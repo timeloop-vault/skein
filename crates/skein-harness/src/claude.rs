@@ -51,10 +51,12 @@ use crate::time::parse_iso8601_ms;
 
 pub mod background;
 pub mod cli_version;
+pub mod inputs;
 pub mod local_command;
 pub mod prompt;
 pub mod responses;
 
+pub use inputs::{AnsweredQuestion, InputItem, InputKind, SessionInputs, inputs};
 pub use responses::{ResponseFold, responses};
 
 // ── paths ─────────────────────────────────────────────────────────

@@ -94,6 +94,8 @@ will tell you:
     │                                #   transcript's own end of turn from its exit — it has no
     │                                #   user to await, so those are the same event. Shared with
     │                                #   the standalone cost tooling — parser fixes go HERE
+    │   └── src/claude/inputs.rs     #   #1128: everything a user asked in a session, uncut (prompts, slash commands, queued
+    │                                #   prompts, answers, tool results, compaction), unparsed lines counted
     │   └── src/agents/              #   Which agents each CLI accepts at `--agent` (#246).
     │                                #   Names come from the CLI itself — an unknown --agent makes
     │                                #   Claude enumerate its own list; opencode has `agent list`.
