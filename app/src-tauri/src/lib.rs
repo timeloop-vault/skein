@@ -98,6 +98,7 @@ pub fn run() {
         .invoke_handler(perf_cmds::timed(tauri::generate_handler![
             commands::app::ping,
             commands::app::window_raise_main,
+            commands::app::window_is_focused,
             commands::app::app_restart,
             commands::daemon::daemon_state,
             commands::daemon::daemon_status,

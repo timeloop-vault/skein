@@ -39,11 +39,9 @@ impl Hooks {
 }
 
 impl SessionEvents for Hooks {
-    fn permission_requested(&self, permission: PendingPermission) {
+    fn permission_requested(&self, permission: PendingPermission) -> bool {
         let closed = self.closed.lock();
-        if !*closed {
-            self.state.sink().requested(&self.harness_id, permission);
-        }
+        !*closed && self.state.sink().requested(&self.harness_id, permission)
     }
 
     fn permission_cancelled(&self, request_id: &Value) {

@@ -52,8 +52,9 @@ fn a_second_concurrent_request_does_not_reopen_the_phase() {
 #[test]
 fn the_same_request_id_twice_is_one_dialog() {
     let fx = Fx::new();
-    fx.request(json!(1), "Bash", None);
-    fx.request(json!(1), "Bash", None);
+    assert!(fx.perms.requested(H, permission(json!(1), "Bash", None)));
+    let again = fx.perms.requested(H, permission(json!(1), "Bash", None));
+    assert!(again, "still pending, so it must not be cancelled");
     assert_eq!(fx.pending_ids(), [json!(1)]);
     assert_eq!(fx.pending_counts(), [1], "no second event either");
 }

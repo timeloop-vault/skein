@@ -3,7 +3,7 @@
 //! runner reports permission dialogs (the next step implements it).
 
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -14,6 +14,13 @@ use crate::spawn_settings::SpawnSettings;
 use crate::structured::adapter::{check_version, locate_for_settings, resolve_claude};
 use crate::structured::events::{PendingPermission, SessionEvents};
 use crate::structured::session::{SessionError, SessionSpec, StructuredSession};
+use crate::structured::trust::FolderTrust;
+
+/// Would Claude Code trust the folder (first argument) for a session spawned
+/// with this environment (#1094)? Not part of [`StructuredLauncher`]: the
+/// runner always holds the real check, and only a test can replace it.
+pub(super) type TrustCheck =
+    Arc<dyn Fn(&Path, &[(OsString, OsString)]) -> FolderTrust + Send + Sync>;
 
 /// The two programs a session needs, resolved.
 #[derive(Debug, Clone)]
@@ -171,7 +178,9 @@ impl StructuredLauncher for RealLauncher {
 /// Where the runner reports a structured session's permission dialogs. The
 /// calls come from the session's reader thread: they must not block.
 pub trait StructuredPermissionSink: Send + Sync {
-    fn requested(&self, harness_id: &str, permission: PendingPermission);
+    /// `true`: the sink took the request, and a dialog is (or stays) pending.
+    /// `false`: nothing can ever answer it, so the caller must.
+    fn requested(&self, harness_id: &str, permission: PendingPermission) -> bool;
     fn cancelled(&self, harness_id: &str, request_id: &Value);
     /// The session is gone (ended or stopped): every dialog it had is void.
     fn session_ended(&self, harness_id: &str);
@@ -181,7 +190,9 @@ pub trait StructuredPermissionSink: Send + Sync {
 pub struct NoPermissionSink;
 
 impl StructuredPermissionSink for NoPermissionSink {
-    fn requested(&self, _: &str, _: PendingPermission) {}
+    fn requested(&self, _: &str, _: PendingPermission) -> bool {
+        false
+    }
     fn cancelled(&self, _: &str, _: &Value) {}
     fn session_ended(&self, _: &str) {}
 }

@@ -351,3 +351,78 @@ fn the_stored_start_failure_is_cleared_by_a_switch_back_to_the_pty() {
     assert!(fx.runner().pty_id("h1").is_some(), "the PTY started");
     assert_eq!(state.starts(), 1, "the adapter was not tried again");
 }
+
+// ---- a permission request during the start ----------------------------------------
+
+/// Asks for a permission inside `start`, then optionally fails it; keeps what
+/// the request was answered with.
+struct AsksInStart {
+    state: Arc<FakeState>,
+    fail: bool,
+    taken: Arc<Mutex<Vec<bool>>>,
+}
+
+impl StructuredLauncher for AsksInStart {
+    fn resolve(&self, s: &SpawnSettings, e: &[(OsString, OsString)]) -> Result<Programs, String> {
+        FakeLauncher(Arc::clone(&self.state)).resolve(s, e)
+    }
+    fn start(
+        &self,
+        spec: &SessionSpec,
+        events: Arc<dyn SessionEvents>,
+    ) -> Result<Box<dyn StructuredHandle>, SessionError> {
+        let taken = events.permission_requested(PendingPermission {
+            request_id: json!(1),
+            tool_call_id: "tc-early".to_owned(),
+            title: None,
+            tool_name: None,
+            parent_tool_use_id: None,
+            options: Vec::new(),
+        });
+        self.taken.lock().push(taken);
+        if self.fail {
+            return Err(SessionError::Adapter(AdapterError::NotFound));
+        }
+        FakeLauncher(Arc::clone(&self.state)).start(spec, events)
+    }
+}
+
+/// Starts `h1` through [`AsksInStart`] and returns what its request got.
+fn ask_in_start(fx: &Fx, state: &Arc<FakeState>, fail: bool) -> Vec<bool> {
+    let taken = Arc::new(Mutex::new(Vec::new()));
+    fx.runner().set_structured_launcher(Arc::new(AsksInStart {
+        state: Arc::clone(state),
+        fail,
+        taken: Arc::clone(&taken),
+    }));
+    fx.runner().reconcile_now();
+    taken.lock().clone()
+}
+
+#[test]
+fn a_permission_request_during_the_start_is_not_taken() {
+    let (fx, state) = structured_fixture();
+    assert_eq!(ask_in_start(&fx, &state, false), [false]);
+    assert!(fx.runner().structured_live("h1"));
+    assert_eq!(pending(&fx), Vec::<Value>::new());
+    assert_ne!(phase(&fx), Some(ActivityPhase::Permission));
+}
+
+#[test]
+fn a_failed_start_after_a_permission_request_leaves_none_pending() {
+    let (fx, state) = structured_fixture();
+    assert_eq!(ask_in_start(&fx, &state, true), [false]);
+    assert!(fx.runner().structured_start_error("h1").is_some());
+    assert_eq!(pending(&fx), Vec::<Value>::new());
+    assert_eq!(phase(&fx), Some(ActivityPhase::Exited));
+}
+
+/// A sink that had taken the request is told to drop it.
+#[test]
+fn a_failed_start_ends_the_session_at_the_permission_sink() {
+    let (fx, state) = structured_fixture();
+    let sink = Arc::new(Sink::default());
+    fx.runner().set_structured_permission_sink(sink.clone());
+    assert_eq!(ask_in_start(&fx, &state, true), [true]);
+    assert_eq!(*sink.0.lock(), ["requested h1 tc-early", "ended h1"]);
+}

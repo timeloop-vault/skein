@@ -19,7 +19,9 @@ use crate::acp::support::Agent;
 struct Ended(std::sync::Mutex<Sender<()>>);
 
 impl SessionEvents for Ended {
-    fn permission_requested(&self, _: PendingPermission) {}
+    fn permission_requested(&self, _: PendingPermission) -> bool {
+        true
+    }
     fn permission_cancelled(&self, _: &Value) {}
     fn prompt_finished(&self, _: u64, _: Result<String, AcpError>) {}
     fn update(&self, _: &str, _: &Value) {}

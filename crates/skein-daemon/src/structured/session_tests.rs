@@ -21,11 +21,13 @@ enum Ev {
     Ended(SessionEnd),
 }
 
-struct Rec(std::sync::Mutex<Sender<Ev>>);
+/// The flag is what `permission_requested` answers.
+struct Rec(std::sync::Mutex<Sender<Ev>>, bool);
 
 impl SessionEvents for Rec {
-    fn permission_requested(&self, p: PendingPermission) {
+    fn permission_requested(&self, p: PendingPermission) -> bool {
         self.send(Ev::Permission(p));
+        self.1
     }
     fn permission_cancelled(&self, id: &Value) {
         self.send(Ev::Cancelled(id.clone()));
@@ -56,9 +58,17 @@ fn begin(
     resume: Option<&'static str>,
     plugin_dir: Option<&'static str>,
 ) -> (Agent, Started, Receiver<Ev>) {
+    begin_taking(resume, plugin_dir, true)
+}
+
+fn begin_taking(
+    resume: Option<&'static str>,
+    plugin_dir: Option<&'static str>,
+    takes_permissions: bool,
+) -> (Agent, Started, Receiver<Ev>) {
     let (reader, writer, agent) = Agent::pipes();
     let (tx, rx) = mpsc::channel();
-    let core = Core::new(Arc::new(Rec(std::sync::Mutex::new(tx))));
+    let core = Core::new(Arc::new(Rec(std::sync::Mutex::new(tx), takes_permissions)));
     let handle = std::thread::spawn(move || {
         let open = Open {
             cwd: Path::new("/work/room"),
@@ -202,6 +212,27 @@ fn the_load_reply_divides_the_replayed_history_from_live_updates() {
             "available_commands_update"
         ]
     );
+}
+
+#[test]
+fn a_permission_request_before_the_session_reply_is_cancelled_and_the_start_completes() {
+    let (mut agent, handle, rx) = begin_taking(None, None, false);
+    expect_initialize(&mut agent);
+    let req = agent.read();
+    agent.send(
+        &json!({"jsonrpc": "2.0", "id": "early", "method": "session/request_permission",
+        "params": {"sessionId": "s", "toolCall": {"toolCallId": "tc1"}, "options": []}}),
+    );
+    // The session/new reply is still outstanding when the answer arrives.
+    assert_eq!(
+        agent.read(),
+        json!({"jsonrpc": "2.0", "id": "early", "result": {"outcome": {"outcome": "cancelled"}}})
+    );
+    reply(&mut agent, &req, &json!({"sessionId": "s"}));
+    expect_set_mode(&mut agent, "s");
+    let session = handle.join().unwrap().expect("started");
+    assert!(session.is_live());
+    assert!(matches!(next(&rx), Ev::Permission(p) if p.tool_call_id == "tc1"));
 }
 
 #[test]
@@ -441,7 +472,7 @@ fn stop_ends_once_and_is_idempotent() {
 #[test]
 fn an_end_during_start_is_delivered_when_start_succeeds_and_dropped_when_not() {
     let (tx, rx) = mpsc::channel();
-    let core = Core::new(Arc::new(Rec(std::sync::Mutex::new(tx))));
+    let core = Core::new(Arc::new(Rec(std::sync::Mutex::new(tx), true)));
     core.end(Some(3), EndReason::Exited);
     core.end(None, EndReason::Disconnected);
     assert!(rx.try_recv().is_err(), "held while starting");
@@ -453,7 +484,7 @@ fn an_end_during_start_is_delivered_when_start_succeeds_and_dropped_when_not() {
     assert!(rx.try_recv().is_err());
 
     let (tx, rx) = mpsc::channel();
-    let core = Core::new(Arc::new(Rec(std::sync::Mutex::new(tx))));
+    let core = Core::new(Arc::new(Rec(std::sync::Mutex::new(tx), true)));
     core.end(Some(1), EndReason::Exited);
     core.abandon();
     core.arm();
@@ -491,7 +522,7 @@ fn stop_returns_and_ends_once_while_a_write_is_stuck_on_a_full_pipe() {
     let (reader, writer, mut agent) = Agent::pipes();
     let (started, write_began) = mpsc::channel();
     let (tx, rx) = mpsc::channel();
-    let core = Core::new(Arc::new(Rec(std::sync::Mutex::new(tx))));
+    let core = Core::new(Arc::new(Rec(std::sync::Mutex::new(tx), true)));
     let handle = std::thread::spawn(move || {
         let open = Open {
             cwd: Path::new("/work/room"),

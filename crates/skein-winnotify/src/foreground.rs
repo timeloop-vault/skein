@@ -48,6 +48,19 @@ impl Drop for ThreadInputLink {
     }
 }
 
+/// Whether `hwnd` (a raw `HWND` value, as for [`bring_to_front`]) is
+/// exactly the OS foreground window right now. Asks Windows directly:
+/// tao's `is_focused` reads false at a focused startup until a later
+/// blur and focus (#1091).
+pub fn is_foreground_window(hwnd: isize) -> bool {
+    // SAFETY: no arguments to misuse; reads the current foreground
+    // window only.
+    let foreground = unsafe { GetForegroundWindow() };
+    // No foreground window at all is reported as null, which must not
+    // match a null `hwnd`.
+    !foreground.is_invalid() && foreground == HWND(hwnd as *mut core::ffi::c_void)
+}
+
 /// Best-effort foreground steal for `hwnd` (a raw `HWND` value, e.g.
 /// from `tauri::WebviewWindow::hwnd()` cast with `.0 as isize`).
 /// Restores the window first if minimized, then tries

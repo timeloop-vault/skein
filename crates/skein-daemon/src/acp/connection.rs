@@ -70,8 +70,10 @@ pub enum CloseReason {
 /// in arrival order.
 pub trait AcpHandler: Send {
     fn session_update(&mut self, session_id: &str, tag: &str, update: &Value);
-    /// Answer later with [`Connection::answer_permission`], any thread.
-    fn permission_requested(&mut self, request_id: Value, req: PermissionRequest);
+    /// `true`: answer later with [`Connection::answer_permission`], any
+    /// thread. `false`: nothing can take the request, and the connection
+    /// answers it `cancelled` at once.
+    fn permission_requested(&mut self, request_id: Value, req: PermissionRequest) -> bool;
     fn permission_cancelled(&mut self, request_id: &Value);
     fn prompt_finished(&mut self, id: u64, result: Result<String, AcpError>);
     /// Called exactly once, after every unfinished prompt got its
@@ -400,8 +402,20 @@ fn route_request(
     if method == "session/request_permission" {
         match serde_json::from_value::<PermissionRequest>(params) {
             Ok(req) => {
-                lock(&shared.state).permissions.insert(id.to_string());
-                handler.permission_requested(id, req);
+                let reply_id = id.clone();
+                let key = id.to_string();
+                lock(&shared.state).permissions.insert(key.clone());
+                if !handler.permission_requested(id, req) {
+                    // Removed first, so an answer already sent is not doubled.
+                    let unanswered = lock(&shared.state).permissions.remove(&key);
+                    if unanswered {
+                        tracing::info!(
+                            "acp: answered a permission request cancelled, no session could take it"
+                        );
+                        let outcome = PermissionOutcome::Cancelled.to_result();
+                        reply(shared, &result_msg(&reply_id, outcome));
+                    }
+                }
             }
             Err(_) => reply(shared, &error_msg(&id, INVALID_PARAMS, "invalid params")),
         }

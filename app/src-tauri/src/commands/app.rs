@@ -89,6 +89,22 @@ pub(crate) fn window_raise_main(app: tauri::AppHandle) {
     crate::setup::raise_main_window(&app);
 }
 
+/// Whether the calling window has the user's focus, for the webview's
+/// first read at page load (#1091). On Windows the OS foreground window is
+/// the answer: Tauri's `is_focused` reads false at a focused startup until
+/// a later blur and focus. Elsewhere, and when the handle cannot be read,
+/// it is Tauri's own answer.
+#[allow(clippy::needless_pass_by_value)]
+#[tauri::command]
+pub(crate) fn window_is_focused(window: tauri::WebviewWindow) -> bool {
+    #[cfg(windows)]
+    match window.hwnd() {
+        Ok(hwnd) => return skein_winnotify::is_foreground_window(hwnd.0 as isize),
+        Err(e) => tracing::warn!(error = %e, "window focus check: hwnd lookup failed"),
+    }
+    window.is_focused().unwrap_or(false)
+}
+
 /// Relaunch Skein into an update the updater installed in place (#692).
 /// `request_restart` exits through `RunEvent::Exit` first, so the
 /// sidecar cleanup in `lib.rs` and the single-instance socket release

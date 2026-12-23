@@ -19,6 +19,7 @@ pub mod session;
 pub mod shim;
 pub mod stream;
 pub mod translate;
+pub(crate) mod trust;
 
 #[cfg(test)]
 mod permissions_tests;

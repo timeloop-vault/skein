@@ -42,7 +42,7 @@ pub use activator::{ActivatorHandle, start_activator};
 #[cfg(windows)]
 pub use error::{Error, Result};
 #[cfg(windows)]
-pub use foreground::bring_to_front;
+pub use foreground::{bring_to_front, is_foreground_window};
 #[cfg(windows)]
 pub use registry::register_app;
 #[cfg(windows)]

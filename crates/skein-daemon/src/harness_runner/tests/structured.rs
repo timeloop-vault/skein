@@ -19,6 +19,7 @@ use crate::spawn_settings::SpawnSettings;
 use crate::structured::adapter::AdapterError;
 use crate::structured::events::{EndReason, PendingPermission, SessionEnd, SessionEvents};
 use crate::structured::session::{SessionError, SessionSpec};
+use crate::structured::trust::FolderTrust;
 
 mod agent;
 mod early_prompt;
@@ -26,6 +27,7 @@ mod gate;
 mod lifecycle;
 mod requests;
 mod stream;
+mod trust;
 
 #[derive(Default)]
 struct FakeHandle {
@@ -162,10 +164,11 @@ impl StructuredLauncher for FakeLauncher {
 struct Sink(Mutex<Vec<String>>);
 
 impl StructuredPermissionSink for Sink {
-    fn requested(&self, id: &str, p: PendingPermission) {
+    fn requested(&self, id: &str, p: PendingPermission) -> bool {
         self.0
             .lock()
             .push(format!("requested {id} {}", p.tool_call_id));
+        true
     }
     fn cancelled(&self, id: &str, request_id: &Value) {
         self.0.lock().push(format!("cancelled {id} {request_id}"));
@@ -248,6 +251,10 @@ fn fixture() -> (Fx, Arc<FakeState>) {
     let state = Arc::new(FakeState::default());
     fx.runner()
         .set_structured_launcher(Arc::new(FakeLauncher(Arc::clone(&state))));
+    // Never the developer's own `~/.claude.json`; `trust` puts the real
+    // check back.
+    fx.runner()
+        .set_folder_trust(Arc::new(|_, _| FolderTrust::Trusted));
     (fx, state)
 }
 

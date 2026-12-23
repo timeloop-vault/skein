@@ -142,3 +142,13 @@ fn ending_a_session_with_no_dialog_publishes_nothing() {
     fx.perms.session_ended(H);
     assert_eq!(seen.lock().len(), before);
 }
+
+#[test]
+fn a_refused_request_publishes_nothing() {
+    let fx = Fx::new();
+    let seen = watch(&fx.stream);
+    let before = seen.lock().len();
+    *fx.backend.session.lock() = None;
+    assert!(!fx.perms.requested(H, permission(json!(1), "Bash", None)));
+    assert_eq!(seen.lock().len(), before);
+}

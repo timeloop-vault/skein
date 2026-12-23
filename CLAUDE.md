@@ -381,6 +381,11 @@ will tell you:
     │                                #   pty/sidecar.rs `structured_claude_env`, and the ignored
     │                                #   transcript probe (harness_events_claude/
     │                                #   transcript_probe_tests.rs, env SKEIN_TRANSCRIPT_PROBE).
+    │                                #   #1094 added structured/trust.rs (`folder_trust`: reads Claude
+    │                                #   Code's trust record; an untrusted or unreadable folder refuses
+    │                                #   the structured start). #1087: a permission request no live
+    │                                #   session can take is answered `cancelled`; a failed start ends
+    │                                #   the session at the permission sink
     │                                #   #938 added structured/translate.rs (ACP update ->
     │                                #   HarnessUpdate; the only place that knows `_meta.claudeCode`),
     │                                #   structured/stream.rs (`StructuredStream`: per-harness 4 MiB
@@ -474,7 +479,10 @@ will tell you:
     ├── crates/skein-winnotify/      # Windows-only OS toasts + COM click activation (#155):
     │                                #   unpackaged-app AUMID registration, a
     │                                #   INotificationActivationCallback so Action Center/cold-start
-    │                                #   clicks work, foreground-window recovery. With
+    │                                #   clicks work, foreground-window recovery, and
+    │                                #   `is_foreground_window` (the app's first focus read,
+    │                                #   because tao's `is_focused` reads false at a focused
+    │                                #   startup on Windows, #1091). With
     │                                #   skein-webshot, skein-sysload and skein-procprio, one of
     │                                #   the workspace's FIVE crates allowed `unsafe` (with
     │                                #   skein-pipe): each has its
@@ -2020,7 +2028,12 @@ will tell you:
   from the ACP request and the plugin's hook ping is ignored for a
   structured record (`agent_api/phase_tap.rs`); dialogs are answered
   through the `structured` daemon requests (`permissions`,
-  `permissionAnswer`, `cancelTurn`, never the agent API). Prompts go out
+  `permissionAnswer`, `cancelTurn`, never the agent API). A request no
+  live session can take is answered `cancelled`, and a failed start ends
+  the session at the permission sink, so no dialog outlives it (#1087).
+  The adapter shows no folder-trust question, so before every start
+  skeind reads Claude Code's trust record and refuses an untrusted or
+  unreadable folder (`structured/trust.rs`, #1094). Prompts go out
   as `session/prompt` through the one deliverer
   (`prompt_delivery/structured_port.rs`). A view's terminal attach is
   refused with code `structured`. What the session does is a normalized

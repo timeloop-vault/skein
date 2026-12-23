@@ -53,7 +53,9 @@ pub struct SessionEnd {
 /// `stop` (which waits up to two seconds for the adapter, so hand it to
 /// another thread if that matters).
 pub trait SessionEvents: Send + Sync {
-    fn permission_requested(&self, permission: PendingPermission);
+    /// `true` when the request was taken and will be answered later, `false`
+    /// when nothing can take it: the connection then answers it cancelled.
+    fn permission_requested(&self, permission: PendingPermission) -> bool;
     /// The agent withdrew a request (`$/cancel_request`).
     fn permission_cancelled(&self, request_id: &Value);
     /// A prompt from `send_prompt` finished: the stop reason, or why not.
@@ -167,7 +169,7 @@ impl AcpHandler for Handler {
         self.0.events.update(tag, update);
     }
 
-    fn permission_requested(&mut self, request_id: Value, req: PermissionRequest) {
+    fn permission_requested(&mut self, request_id: Value, req: PermissionRequest) -> bool {
         let permission = PendingPermission {
             request_id,
             tool_call_id: req.tool_call.tool_call_id.clone(),
@@ -180,7 +182,7 @@ impl AcpHandler for Handler {
                 .map(|o| (o.option_id.clone(), o.name.clone(), o.kind.clone()))
                 .collect(),
         };
-        self.0.events.permission_requested(permission);
+        self.0.events.permission_requested(permission)
     }
 
     fn permission_cancelled(&mut self, request_id: &Value) {
