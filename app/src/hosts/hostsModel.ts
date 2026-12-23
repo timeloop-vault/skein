@@ -152,6 +152,15 @@ export function hostStatus(host: HostView): HostStatus {
 					action: "retry",
 				};
 			}
+			if (s.reason === "tlsSetup") {
+				return {
+					label: "refused",
+					tone: "warn",
+					detail:
+						"Skein on this computer could not set up a secure connection. Restart or update Skein, then retry.",
+					action: "retry",
+				};
+			}
 			return {
 				label: "refused",
 				tone: "warn",

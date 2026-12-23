@@ -45,7 +45,10 @@ pub enum SpawnEnvRequest {
     Reprobe,
     /// `default_shell`.
     DefaultShell,
-    /// `default_cwd`.
+    /// `default_cwd`. The answer depends on where the connection comes from.
+    /// Local socket: the home directory. Remote: the workspace root, the same
+    /// string `workspaces.list` returns as `root`, or the refusal
+    /// `no_workspace_root` when the daemon has none (#1022).
     DefaultCwd,
 }
 

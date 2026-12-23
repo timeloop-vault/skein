@@ -40,7 +40,7 @@ async fn settle() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn each_refusing_error_is_one_attempt_and_no_reconnect_loop() {
-    let cases: [(fn() -> ConnectError, RefusedReason); 5] = [
+    let cases: [(fn() -> ConnectError, RefusedReason); 6] = [
         (
             || ConnectError::InvalidEndpoint("the address is empty".into()),
             RefusedReason::BadEndpoint,
@@ -48,6 +48,10 @@ async fn each_refusing_error_is_one_attempt_and_no_reconnect_loop() {
         (|| ConnectError::Unauthorized, RefusedReason::Unauthorized),
         (|| ConnectError::KeyMismatch, RefusedReason::KeyMismatch),
         (|| ConnectError::DeviceLimit, RefusedReason::DeviceLimit),
+        (
+            || ConnectError::TlsSetup("no cipher suites".into()),
+            RefusedReason::TlsSetup,
+        ),
         (
             || ConnectError::Closed(CloseReason::Revoked),
             RefusedReason::Revoked,
@@ -107,6 +111,24 @@ async fn a_first_connect_that_is_offline_keeps_retrying_until_connected() {
 
     assert_eq!(attempts.load(Ordering::SeqCst), 4);
     assert_eq!(rig.daemon_starts(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_tls_handshake_keeps_retrying_until_connected() {
+    let rig = Rig::remote(DAEMON_ID);
+    rig.bring_daemon_up();
+    let attempts = fault(&rig.sup, |n| {
+        (n < 3).then(|| ConnectError::Tls("handshake failed".into()))
+    });
+
+    let first = rig.sup.connect_remote().await;
+    assert!(matches!(first, DaemonState::Failed { .. }), "{first:?}");
+    rig.wait_state("connected after retries", |s| {
+        matches!(s, DaemonState::Connected { .. })
+    })
+    .await;
+
+    assert_eq!(attempts.load(Ordering::SeqCst), 4);
 }
 
 #[tokio::test(flavor = "multi_thread")]

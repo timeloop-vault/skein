@@ -34,6 +34,9 @@ pub(crate) enum RefusedReason {
     /// The host's stored address or key can never work (not a usable
     /// address, key hash or header): remove the host and pair it again.
     BadEndpoint,
+    /// This app could not set up its own TLS client. Pairing again would not
+    /// help.
+    TlsSetup,
 }
 
 /// The connection's state. `generation` increases by one on every successful
@@ -205,6 +208,7 @@ mod tests {
             (WrongDaemon, "wrongDaemon"),
             (NoToken, "noToken"),
             (BadEndpoint, "badEndpoint"),
+            (TlsSetup, "tlsSetup"),
         ];
         for (reason, name) in cases {
             assert_eq!(

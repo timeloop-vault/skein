@@ -73,6 +73,7 @@ describe("hostPresence refused reasons", () => {
 		deviceLimit: { kind: "deviceLimit", action: "retry" },
 		wrongDaemon: { kind: "wrongDaemon", action: "openHosts" },
 		badEndpoint: { kind: "badEndpoint", action: "openHosts" },
+		tlsSetup: { kind: "tlsSetup", action: "retry" },
 	};
 	for (const [reason, want] of Object.entries(table) as [
 		RefusedReason,
@@ -136,6 +137,8 @@ describe("hostsStatusSegment", () => {
 		expect(hostsStatusSegment([r])?.text).toBe("build box: certificate changed");
 		const d = host({ state: "refused", reason: "deviceLimit", message: "" });
 		expect(hostsStatusSegment([d])?.text).toBe("build box: refused");
+		const t = host({ state: "refused", reason: "tlsSetup", message: "" });
+		expect(hostsStatusSegment([t])?.text).toBe("build box: refused");
 	});
 	it("several hosts count and list in the title", () => {
 		const seg = hostsStatusSegment([

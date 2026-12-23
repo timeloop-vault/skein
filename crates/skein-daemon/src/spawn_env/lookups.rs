@@ -150,8 +150,9 @@ pub fn default_shell_impl(spawn_env: &SpawnEnvState) -> Vec<String> {
     }
 }
 
-/// User's home directory as a path string. Used as the default cwd
-/// for newly-spawned harnesses until Phase 4 wires real worktrees.
+/// User's home directory as a path string: the `default_cwd` answer for a
+/// local connection. A remote one gets the workspace root (#1022, see
+/// `dispatch/spawn_env.rs`).
 #[must_use]
 pub fn default_cwd_impl() -> String {
     home_dir()

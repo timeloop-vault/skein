@@ -14,6 +14,7 @@ const KINDS: HostCardKind[] = [
 	"deviceLimit",
 	"wrongDaemon",
 	"badEndpoint",
+	"tlsSetup",
 	"versionMismatch",
 ];
 const card = (kind: HostCardKind): HostCard => ({

@@ -224,6 +224,11 @@
         <td>Wait for its other connections to close (another Skein using the same token, for example), then press Retry.</td>
       </tr>
       <tr>
+        <td>Refused: secure connection not set up</td>
+        <td>Skein on this computer could not set up its own side of the encrypted connection. Nothing was sent to the host.</td>
+        <td>Restart or update Skein, then press Retry. Pairing again would not help.</td>
+      </tr>
+      <tr>
         <td>Version mismatch</td>
         <td>The host and the app speak different protocol versions.</td>
         <td>If the host is older, run <code>skeind update</code> on it. If it is newer, update Skein. Then Retry.</td>

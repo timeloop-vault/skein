@@ -14,6 +14,7 @@ export type HostCardKind =
 	| "deviceLimit"
 	| "wrongDaemon"
 	| "badEndpoint"
+	| "tlsSetup"
 	| "versionMismatch";
 
 export interface HostCard {
@@ -97,6 +98,13 @@ function refusedCard(name: string, reason: RefusedReason, message: string): Host
 				title: "Host address not usable",
 				body: `The stored address or key for ${name} is not usable. Remove the host and pair again.`,
 				action: "openHosts",
+			};
+		case "tlsSetup":
+			return {
+				kind: "tlsSetup",
+				title: "Secure connection not set up",
+				body: `Skein on this computer could not set up a secure connection to ${name}. Restart or update Skein, then retry.`,
+				action: "retry",
 			};
 		default: {
 			// A reason this build does not know: show the shell's own message.
@@ -203,6 +211,7 @@ const SHORT: Record<HostCardKind, string> = {
 	deviceLimit: "refused",
 	wrongDaemon: "refused",
 	badEndpoint: "refused",
+	tlsSetup: "refused",
 	versionMismatch: "refused",
 };
 

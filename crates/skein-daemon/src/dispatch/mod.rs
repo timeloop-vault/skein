@@ -276,7 +276,7 @@ impl Dispatcher {
 
     /// The one exhaustive match. `ctx.client` is read by the phase group
     /// (#983: the induced-output mute is per client), `ctx.origin` by the
-    /// devices group (#977).
+    /// devices group (#977) and by spawn-env's `defaultCwd` (#1022).
     pub fn dispatch_with(
         self: &Arc<Self>,
         ctx: RequestContext,
@@ -303,7 +303,7 @@ impl Dispatcher {
                 }
                 Request::SpawnEnv(r) => {
                     reject_stream(name, stream.as_ref())?;
-                    spawn_env::dispatch(&this, r).await
+                    spawn_env::dispatch(&this, &ctx.origin, r).await
                 }
                 Request::Resume(r) => {
                     reject_stream(name, stream.as_ref())?;

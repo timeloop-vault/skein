@@ -114,7 +114,8 @@ describe("hostStatus", () => {
 				| "keyMismatch"
 				| "deviceLimit"
 				| "wrongDaemon"
-				| "noToken",
+				| "noToken"
+				| "tlsSetup",
 		) => st({ state: "refused", reason, message: "m" }).action;
 		for (const x of [
 			"revoked",
@@ -127,6 +128,15 @@ describe("hostStatus", () => {
 			expect(r(x)).toBe("repair");
 		}
 		expect(r("deviceLimit")).toBe("retry");
+		expect(r("tlsSetup")).toBe("retry");
+	});
+
+	it("tlsSetup asks for a restart or update, not a new pairing", () => {
+		const s = st({ state: "refused", reason: "tlsSetup", message: "m" });
+		expect(s.label).toBe("refused");
+		expect(s.tone).toBe("warn");
+		expect(s.detail).toContain("Restart or update Skein");
+		expect(s.detail).not.toMatch(/pair/i);
 	});
 
 	it("deviceLimit names the per-device connection cap, not a revoke", () => {

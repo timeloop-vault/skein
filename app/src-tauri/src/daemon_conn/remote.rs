@@ -77,11 +77,17 @@ pub(super) fn classify_remote(
             RefusedReason::BadEndpoint,
             "This host's stored address or key is not usable. Remove the host and pair it again.",
         ),
+        ConnectError::TlsSetup(detail) => {
+            // A rustls configuration error: it names no token or key.
+            tracing::warn!("TLS setup for a remote daemon failed: {detail}");
+            refused(
+                RefusedReason::TlsSetup,
+                "This app could not set up a secure connection. Restart or update Skein, then retry.",
+            )
+        }
         ConnectError::NotRunning => DaemonState::Failed {
             message: not_reachable(daemon_id),
         },
-        // `Tls` stays retried: the client reports a TLS setup failure and a
-        // non-pin handshake failure with the same variant.
         ConnectError::Io(_)
         | ConnectError::NotOwner
         | ConnectError::Protocol(_)
@@ -330,6 +336,11 @@ mod tests {
                 "refused",
             ),
             (ConnectError::Tls("t".into()), None, "failed"),
+            (
+                ConnectError::TlsSetup("s".into()),
+                Some(R::TlsSetup),
+                "refused",
+            ),
             (ConnectError::Http(502), None, "failed"),
         ];
         for (error, reason, kind) in cases {
@@ -424,6 +435,7 @@ mod tests {
             ConnectError::Unauthorized,
             ConnectError::KeyMismatch,
             ConnectError::InvalidEndpoint("the token cannot be sent as a header".into()),
+            ConnectError::TlsSetup("a detail naming the token".into()),
         ] {
             let (DaemonState::Refused { message, .. }, _) = classify_remote(&e, "d1") else {
                 panic!("expected refused");

@@ -1198,7 +1198,8 @@ to the chosen daemon. P3 adds no commit, push or merge anywhere (Skein
 performs no git mutations). The proposed worktree path
 `<repo>-wt/<slug>` must also fall under the root.
 Per-folder remembered choices are keyed by `(daemonId, path)`.
-`default_cwd` for a remote host is the workspace root.
+`default_cwd` for a remote host is the workspace root. A host with no root
+refuses it with `no_workspace_root` (since #1022).
 
 ## Host-bound state
 
@@ -2311,8 +2312,9 @@ the key is what the pin proves.
   ignores names.
 - A key other than the pin sets a flag in the verifier and fails the
   handshake. `open_tls` reads the flag after a failed handshake and returns
-  the typed `KeyMismatch`; any other handshake failure is `Tls(message)`. The
-  caller never has to match on text.
+  the typed `KeyMismatch`; any other handshake failure is `Tls(message)`. A
+  config that cannot be built is not a handshake failure: it is
+  `TlsSetup(message)` (since #1018). The caller never has to match on text.
 
 Because the pin is checked inside the handshake, nothing is written to a
 connection whose key is wrong: the token (in the upgrade) and the pairing
@@ -2322,7 +2324,9 @@ code (in `/pair`) have not left the machine.
 
 `Client::connect` with `Remote`, in order:
 
-1. Parse the pin and check the address and token (`InvalidEndpoint`).
+1. Parse the pin and check the address and token (`InvalidEndpoint`), then
+   build the pinned TLS config (`TlsSetup`, since #1018). Both happen before
+   any network I/O.
 2. TCP connect to `addr`, with `TCP_NODELAY`.
 3. The pinned TLS handshake.
 4. `GET /ws` with `Authorization: Bearer <token>`, the upgrade. Steps 2 to
@@ -2342,7 +2346,8 @@ matches the server's own incoming limit.
 |---|---|---|
 | nothing connects (refused, unreachable, timed out at the OS) | `Io` | the host is offline; retry later with backoff |
 | the key is not the pinned one | `KeyMismatch` | stop, never retry on its own; the user must pair again |
-| any other TLS failure | `Tls` | report it; a retry may help |
+| the app's own TLS setup fails, before any network I/O (since #1018) | `TlsSetup` | stop: retrying cannot help |
+| the handshake fails for any reason but the pin | `Tls` | report it; a retry may help |
 | 401 | `Unauthorized` | stop: the token is unknown, revoked or expired; this is the "revoked" card |
 | 429 with `Retry-After: <seconds>` | `RateLimited { retry_after }` | wait that long |
 | 429 without a usable `Retry-After` | `DeviceLimit` | the device holds its most connections already; do not hammer |
@@ -2961,6 +2966,7 @@ used until the user acts, and the app never retries it. The reasons
 | `wrongDaemon` | the hello answered with another `daemonId` than the entry's | no |
 | `noToken` | the keychain holds no token for an enabled host | no |
 | `badEndpoint` | the stored address, key hash or token cannot make an endpoint (`ConnectError::InvalidEndpoint`, since #989) | no |
+| `tlsSetup` | the app could not set up its own TLS client (`ConnectError::TlsSetup`, since #1018); not `badEndpoint`, because pairing again would not help | no |
 
 `revoked` and `expired` are read from `Client::close_reason()`: at connect
 (`ConnectError::Closed`) and when a live connection closes. A live
@@ -2974,7 +2980,8 @@ How `classify_remote` reads every other `ConnectError`:
 | `VersionMismatch` | `mismatch`, kind `protocol`, with both protocol versions | none until the user retries |
 | `RateLimited { retry_after }` | `failed`, with the error text | retry, waiting at least `retry_after` |
 | `InvalidEndpoint` | `refused`, reason `badEndpoint` (since #989; the client's detail is left out of the message) | none until the user removes the host and pairs again |
-| `NotRunning`, `Io`, `Timeout`, `Tls`, `Http`, `Protocol`, `NotOwner` | `failed` | retry by the backoff |
+| `TlsSetup` | `refused`, reason `tlsSetup` (since #1018; one attempt, the detail goes to the log) | none until the user retries |
+| `NotRunning`, `Io`, `Timeout`, `Tls` (handshake only), `Http`, `Protocol`, `NotOwner` | `failed` | retry by the backoff |
 
 The match has no wildcard, so a new `ConnectError` must be placed. A remote
 `NotRunning` never starts a daemon.
@@ -3255,9 +3262,11 @@ are new packages. The root `Cargo.lock` does not change.
 - "refused-revoked: the host answered 401" is `unauthorized`. `revoked` and
   `expired` are the 1008 close reasons. The Hosts section treats all of
   them as "Pair again". The design's `refused_certificate` is `keyMismatch`.
-- The design lists three refusals. Five more exist: `expired`,
-  `deviceLimit`, `wrongDaemon`, `noToken` and, since #989, `badEndpoint`.
-  `deviceLimit` has a Retry button, not Pair again, because a slot may free up.
+- The design lists three refusals. Six more exist: `expired`,
+  `deviceLimit`, `wrongDaemon`, `noToken`, since #989 `badEndpoint` and since
+  #1018 `tlsSetup`. `deviceLimit` has a Retry button, not Pair again, because
+  a slot may free up. `tlsSetup` has a Retry button too, because the fault is
+  in this app and not in the pairing.
 - "Offline" is `failed` (and `reconnecting` after a drop), not its own
   state. The backoff is 1, 2, 5, 10, 30 s, the last repeating, with a
   `Retry-After` as a floor. "1 to 30 s" in Figure 3 is that table.
@@ -3481,6 +3490,7 @@ cached rooms and one card. The card kind, title and action come from
 | `refused`, `deviceLimit` | `deviceLimit` | Too many connections | Retry now | no |
 | `refused`, `wrongDaemon` | `wrongDaemon` | Different host at this address | Open Hosts settings | no |
 | `refused`, `badEndpoint` | `badEndpoint` | Host address not usable | Open Hosts settings | no |
+| `refused`, `tlsSetup` (since #1018) | `tlsSetup` | Secure connection not set up | Retry now | no |
 | `refused`, a reason this build does not know | `offline` | Host refused this device | Open Hosts settings | no |
 
 Notes on the table:
@@ -3634,8 +3644,8 @@ loading does not count. With one host the text is `NAME: <short>`, with
 several `N hosts not connected` and the title lists each. The short word is
 `connecting` (never shown), `offline`, `revoked` (access revoked, access
 expired and no token), `needs update`, `newer than this app`, `certificate changed`, or
-`refused` (`deviceLimit`, `wrongDaemon`, `badEndpoint` and a plain version
-mismatch). A disabled host has no segment. A click opens Settings at
+`refused` (`deviceLimit`, `wrongDaemon`, `badEndpoint`, `tlsSetup` and a
+plain version mismatch). A disabled host has no segment. A click opens Settings at
 Hosts.
 
 ### What an offline room refuses
@@ -3756,10 +3766,6 @@ reached by a test; only the pure rules they call are.
 
 ### Known limits
 
-- `ConnectError::Tls` still retries as `failed`. The client reports a TLS
-  setup failure and a handshake failure that is not a key mismatch with the
-  same variant, so one cannot be told from the other. A TLS setup failure
-  that retries as offline is deferred to a follow-up issue.
 - A host removed while the app was closed leaves its cache entry. `forget`
   fires only for a host the app saw in its list in the same run.
 - A `stopped` connection is never retried by the app. Its card offers Retry
@@ -3907,9 +3913,11 @@ with no root keeps the short list and the panel says why. #987 deferred this.
 ### Differences from the sections above
 
 - "Workspaces and the folder browser" says `default_cwd` for a remote host is
-  the workspace root. As built the daemon's `default_cwd` request is
-  unchanged and still returns the home directory. The webview applies the rule
-  itself, from the `root` of `workspaces.list` (`startingFolder`).
+  the workspace root. Since #1022 the daemon answers that to a remote
+  connection, with the same string as the `root` of `workspaces.list`, and
+  refuses with `no_workspace_root` when it has no root. A local connection
+  still gets the home directory. The webview keeps its own rule
+  (`startingFolder`) as the fallback for older hosts.
 - The same section says the proposed worktree path must fall under the root.
   As built that is a lexical check in the webview, as an early notice; the
   daemon's #982 rules still decide.

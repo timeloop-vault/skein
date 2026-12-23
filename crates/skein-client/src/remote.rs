@@ -6,6 +6,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use rustls::crypto::CryptoProvider;
 use skein_proto::wire::{Hello, RemoteEndpoint};
 use tokio::io::{AsyncRead, AsyncWrite, DuplexStream};
 use tokio::net::TcpStream;
@@ -50,7 +51,7 @@ pub(crate) async fn open(r: &RemoteEndpoint, hello: &Hello) -> Result<Remote, Co
         .parse()
         .map_err(|_| invalid("the token cannot be sent as a header"))?;
     request.headers_mut().insert("authorization", bearer);
-    let tls = tls::pinned(pin).map_err(|e| ConnectError::Tls(e.to_string()))?;
+    let tls = setup_tls(&tls::ring_provider(), pin)?;
 
     let config = WebSocketConfig::default()
         .max_message_size(Some(MAX_WS_MESSAGE))
@@ -67,6 +68,14 @@ pub(crate) async fn open(r: &RemoteEndpoint, hello: &Hello) -> Result<Remote, Co
         .map_err(|_| ConnectError::Timeout)??;
 
     hello_over_pump(ws, hello).await
+}
+
+/// The pinned TLS config, built locally before any network I/O.
+pub(crate) fn setup_tls(
+    provider: &Arc<CryptoProvider>,
+    pin: KeyPin,
+) -> Result<PinnedTls, ConnectError> {
+    tls::pinned_with(provider, pin).map_err(|e| ConnectError::TlsSetup(e.to_string()))
 }
 
 /// Runs the pump over `ws` and the hello over its pipe. A failed hello is
