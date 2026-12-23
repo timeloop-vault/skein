@@ -1,6 +1,6 @@
 // Mirror of SpawnSettings.contextNudge (#689), fed by `publishSpawnSettings`
 // whenever the settings are loaded or saved. Rust owns the value; this only
-// lets components and the Shell & environment save read the latest copy.
+// lets components and the Environment save read the latest copy.
 
 import { useSyncExternalStore } from "react";
 import { type ContextNudgeSettings, DEFAULT_CONTEXT_NUDGE } from "./contextNudge.ts";
