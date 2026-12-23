@@ -37,6 +37,7 @@ mod supervisor;
 mod supervisor_state;
 pub mod transcript_sampler;
 pub mod translate;
+mod typed_silence;
 pub mod types;
 mod work;
 
@@ -58,6 +59,7 @@ pub use service::PhaseService;
 pub use stream::{HARNESS_PHASE_EVENT, PhaseUpdate, PhaseView};
 pub use structured_permission::PermissionOpen;
 pub use transcript_sampler::{TranscriptSampler, now_ms};
+pub use typed_silence::TranscriptProbe;
 pub use types::{
     ActivityPhase, AdapterEvent, DegradedBy, HarnessActivity, Transition, TransitionSource,
     TurnSignal, TurnSignalKind,

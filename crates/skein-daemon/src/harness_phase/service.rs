@@ -16,7 +16,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::mpsc::{Sender, channel};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
 use super::client_input::{ClientPhaseInput, RestartSource};
 use super::driver::{NOT_SLEEPING, Wake};
@@ -26,6 +26,7 @@ use super::stream::{EventRow, OutMsg, PhaseUpdate, spawn_output_thread};
 use super::translate::claude::{ClaudeTranslator, apply_hook_permission};
 use super::translate::hermes::{HermesHookOutcome, HermesTranslator};
 use super::translate::opencode::OpencodeTranslator;
+use super::typed_silence::TranscriptProbe;
 use super::types::{ActivityPhase, HarnessActivity, Transition, TransitionSource};
 use super::{ScreenReading, SupervisorFacts, WorkCounts};
 use crate::agent_api::hermes_event::HarnessHermesHook;
@@ -191,6 +192,8 @@ impl Inner {
 /// See the module docs.
 pub struct PhaseService {
     pub(super) inner: Mutex<Inner>,
+    /// #1080, see `typed_silence.rs`.
+    pub(super) transcript_probe: OnceLock<TranscriptProbe>,
     pub(super) clock: Clock,
     /// What the driver and supervisor threads sleep on; closed on drop.
     pub(super) wake: Arc<Wake>,
@@ -228,6 +231,7 @@ impl PhaseService {
         drop(spawn_output_thread(rx, db, Arc::clone(&events)));
         Arc::new(Self {
             inner: Mutex::new(Inner::new(tx, events)),
+            transcript_probe: OnceLock::new(),
             clock,
             wake: Arc::new(Wake::default()),
             #[cfg(test)]
@@ -259,7 +263,11 @@ impl PhaseService {
     /// is asleep this scans the whole machine for an earlier deadline and
     /// wakes it. Calls that name a harness use [`Self::with_for`].
     pub(super) fn with<R>(&self, f: impl FnOnce(&mut Inner, i64) -> R) -> R {
-        let now = (self.clock)();
+        self.with_at((self.clock)(), f)
+    }
+
+    /// [`Self::with`] at an instant the caller has already read.
+    pub(super) fn with_at<R>(&self, now: i64, f: impl FnOnce(&mut Inner, i64) -> R) -> R {
         let mut g = self.lock();
         let r = f(&mut g, now);
         g.after();
@@ -516,7 +524,9 @@ impl PhaseService {
     /// knows (live attaches, mail, transcript samples); gather it before
     /// calling, it is not read under the lock.
     pub fn tick_once(&self, facts: &SupervisorFacts) {
-        self.with(|s, now| {
+        let now = (self.clock)();
+        self.stand_down_typed_silence(now);
+        self.with_at(now, |s, now| {
             s.sweep = true;
             s.machine.tick(now);
             for v in s.machine.supervise(facts, now) {

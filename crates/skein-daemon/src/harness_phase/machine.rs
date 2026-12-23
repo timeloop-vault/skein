@@ -285,7 +285,9 @@ impl PhaseMachine {
     /// The adapter never spoke after a prompt was submitted: give up on it.
     /// Without this an adapter watching the wrong place freezes the harness
     /// for good: authority silences PTY output and the tick skips it (#259,
-    /// a JSONL path encoded differently from Claude's). `last_output_at`
+    /// a JSONL path encoded differently from Claude's). A typed Enter that
+    /// wrote no transcript at all is disarmed before the tick gets here
+    /// (#1080, `typed_silence.rs`). `last_output_at`
     /// restarts so the idle window is measured from here, not from spawn.
     /// The `spawning` branch is defensive: `should_arm_watchdog` excludes
     /// `spawning` (#644), so the normal arm path never reaches it; it only
@@ -466,7 +468,8 @@ pub fn at_safe_stopping_point(a: &HarnessActivity) -> bool {
 /// for this spawn. Each caller adds its own proof a prompt was actually
 /// submitted on top of this: `record_input` checks `data` for a `\r`/`\n`;
 /// `note_prompt_submitted`'s caller, `sendPrompt`, IS the submit, so it needs
-/// nothing further. Never while `spawning` (#644): until the CLI has proven
+/// nothing further. Arming is not the verdict: a typed Enter can still be
+/// stood down at expiry (#1080, `typed_silence.rs`). Never while `spawning` (#644): until the CLI has proven
 /// it is at its prompt (launch signal #273 or the adapter speaking) an Enter
 /// can't be a prompt submit: it answers the trust dialog. A harness stuck in
 /// spawning is the #273 launch-silent watchdog's job, so nothing is lost.

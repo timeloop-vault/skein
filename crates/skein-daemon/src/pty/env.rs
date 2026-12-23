@@ -28,6 +28,27 @@ pub(super) fn apply_statusline_env(builder: &mut CommandBuilder, user_command: O
     }
 }
 
+/// #1080: does a Claude child spawned with `builder` keep its transcripts
+/// where the daemon looks for them (its own `~/.claude`)? Ask after every env
+/// layer is applied.
+pub(super) fn uses_daemon_claude_store(builder: &CommandBuilder) -> bool {
+    let home_key = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    is_daemon_claude_store(
+        builder.get_env("CLAUDE_CONFIG_DIR"),
+        builder.get_env(home_key),
+        std::env::var_os(home_key).as_deref(),
+    )
+}
+
+/// The decision behind [`uses_daemon_claude_store`].
+pub(super) fn is_daemon_claude_store(
+    config_dir: Option<&OsStr>,
+    spawn_home: Option<&OsStr>,
+    daemon_home: Option<&OsStr>,
+) -> bool {
+    config_dir.is_none() && spawn_home == daemon_home
+}
+
 /// What `apply_env` did, for logging and for the Settings preview.
 pub struct AppliedEnv {
     pub path: OsString,

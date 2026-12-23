@@ -22,6 +22,7 @@ import { HARNESS_KINDS } from "./data.tsx";
 import { EnvProfileMenuSection } from "./EnvProfileMenuSection.tsx";
 import { staleLine } from "./envProfileMenu.ts";
 import { useEnvProfiles } from "./envProfileStore.ts";
+import { type ActionsError, errorAfterResult, visibleError } from "./harnessActionsError.ts";
 import { type ActionsMenuItem, actionsButtonState } from "./harnessActionsMenu.ts";
 import { useHarnessActivity } from "./harnessActivity.ts";
 import { type GateResult, harnessInput, sendPrompt } from "./harnessInput.ts";
@@ -69,7 +70,7 @@ export const HarnessActionsMenu = ({
 	onReattachTelemetry: (harness: HarnessKey) => void;
 }) => {
 	const [open, setOpen] = useState(false);
-	const [error, setError] = useState<string | undefined>(undefined);
+	const [error, setError] = useState<ActionsError | undefined>(undefined);
 	const [skills, setSkills] = useState<readonly RepoSkill[]>([]);
 	const skillsSeq = useRef(0);
 	const rootRef = useRef<HTMLDivElement | null>(null);
@@ -162,15 +163,17 @@ export const HarnessActionsMenu = ({
 
 	const onRestartClick = async () => {
 		if (!activeHarness) return;
+		const { key } = activeHarness;
 		setOpen(false);
-		const result = await onRestart(activeHarness.key);
-		setError(result.ok ? undefined : result.reason);
+		const result = await onRestart(key);
+		setError((current) => errorAfterResult(current, key, result));
 	};
 
 	const onChoose = (item: ActionsMenuItem) => {
 		if (!activeHarness || !item.gate.ok) return;
-		void sendPrompt(activeHarness.key, item.body).then((result) => {
-			if (!result.ok) setError(result.reason);
+		const { key } = activeHarness;
+		void sendPrompt(key, item.body).then((result) => {
+			setError((current) => errorAfterResult(current, key, result));
 		});
 		setOpen(false);
 	};
@@ -194,6 +197,8 @@ export const HarnessActionsMenu = ({
 		setOpen(false);
 	};
 
+	const shownError = visibleError(error, activeHarness?.key, open);
+
 	return (
 		<div className="sk-harness-actions" ref={rootRef}>
 			<button
@@ -201,7 +206,10 @@ export const HarnessActionsMenu = ({
 				className="sk-harness-actions-btn"
 				disabled={state.kind === "disabled" && !canReattach && !hasProfiles}
 				title={state.kind === "disabled" && !canReattach && !hasProfiles ? state.reason : undefined}
-				onClick={() => setOpen((o) => !o)}
+				onClick={() => {
+					if (!open) setError(undefined);
+					setOpen(!open);
+				}}
 			>
 				Actions ▾
 			</button>
@@ -270,9 +278,17 @@ export const HarnessActionsMenu = ({
 					)}
 				</div>
 			)}
-			{error && (
-				<div className="sk-harness-actions-error" title={error}>
-					{error}
+			{shownError && (
+				<div className="sk-harness-actions-error">
+					<span title={shownError}>{shownError}</span>
+					<button
+						type="button"
+						className="sk-harness-actions-dismiss"
+						aria-label="Dismiss"
+						onClick={() => setError(undefined)}
+					>
+						×
+					</button>
 				</div>
 			)}
 		</div>

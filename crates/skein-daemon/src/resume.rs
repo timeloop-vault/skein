@@ -279,6 +279,38 @@ pub fn claude_transcript_stat(
     stat_transcript(&claude::session_jsonl_path(&home, cwd, session_id))
 }
 
+/// Does any project directory hold `<session_id>.jsonl` (#1080)? A scan, not
+/// the computed path, so a drifted cwd encoding (#259) still finds it.
+/// `None` = cannot tell.
+#[must_use]
+pub fn claude_transcript_anywhere(session_id: &str) -> Option<bool> {
+    let home = crate::spawn_env::state::home_dir()?;
+    claude_transcript_anywhere_in(&home, session_id)
+}
+
+fn claude_transcript_anywhere_in(home: &std::path::Path, session_id: &str) -> Option<bool> {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    if session_id.is_empty() || session_id.contains(['/', '\\']) {
+        return None;
+    }
+    let file = format!("{session_id}.jsonl");
+    let projects = match std::fs::read_dir(claude::projects_dir(home)) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == NotFound => return Some(false),
+        Err(_) => return None,
+    };
+    for project in projects {
+        match std::fs::metadata(project.ok()?.path().join(&file)) {
+            Ok(m) if m.is_file() => return Some(true),
+            Ok(_) => {}
+            // No such file, or a stray plain file among the project dirs.
+            Err(e) if matches!(e.kind(), NotFound | NotADirectory) => {}
+            Err(_) => return None,
+        }
+    }
+    Some(false)
+}
+
 /// The real "does this harness's session still exist" probe, used by the
 /// runner's spawn-time derivation (#752). Runs on a blocking thread, so the
 /// async probes are driven with the ambient runtime handle; with none, the
@@ -459,5 +491,39 @@ mod tests {
     fn stat_transcript_missing_is_none() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(stat_transcript(&dir.path().join("nope.jsonl")), Ok(None));
+    }
+
+    #[test]
+    fn transcript_anywhere_scans_every_project_dir() {
+        let home = tempfile::tempdir().unwrap();
+        // No projects dir at all: definitely no transcript.
+        assert_eq!(
+            claude_transcript_anywhere_in(home.path(), "sid"),
+            Some(false)
+        );
+        let other = claude::projects_dir(home.path()).join("some-other-encoding");
+        std::fs::create_dir_all(&other).unwrap();
+        assert_eq!(
+            claude_transcript_anywhere_in(home.path(), "sid"),
+            Some(false)
+        );
+        std::fs::write(other.join("sid.jsonl"), "{}").unwrap();
+        assert_eq!(
+            claude_transcript_anywhere_in(home.path(), "sid"),
+            Some(true)
+        );
+        assert_eq!(claude_transcript_anywhere_in(home.path(), ""), None);
+        assert_eq!(claude_transcript_anywhere_in(home.path(), "a/b"), None);
+        // A project dir that cannot be asked (a NUL fails the stat everywhere).
+        assert_eq!(claude_transcript_anywhere_in(home.path(), "a\0b"), None);
+    }
+
+    #[test]
+    fn transcript_anywhere_cannot_tell_when_the_projects_root_is_unreadable() {
+        let home = tempfile::tempdir().unwrap();
+        let root = claude::projects_dir(home.path());
+        std::fs::create_dir_all(root.parent().unwrap()).unwrap();
+        std::fs::write(&root, "not a directory").unwrap();
+        assert_eq!(claude_transcript_anywhere_in(home.path(), "sid"), None);
     }
 }
