@@ -85,6 +85,10 @@
 	top: 100%;
 	left: 0;
 	z-index: 20;
+	display: flex;
+	align-items: flex-start;
+	gap: 6px;
+	width: max-content;
 	margin-top: 2px;
 	padding: 4px 8px;
 	max-width: 240px;
@@ -95,4 +99,18 @@
 	border: 1px solid var(--line-strong);
 	border-radius: 4px;
 	white-space: normal;
+}
+.sk-harness-actions-dismiss {
+	padding: 0 2px;
+	color: var(--fg-3);
+	font: inherit;
+	line-height: 1;
+	background: none;
+	border: none;
+	border-radius: 3px;
+	cursor: pointer;
+}
+.sk-harness-actions-dismiss:hover {
+	color: var(--fg-1);
+	background: var(--bg-2);
 }
