@@ -69,6 +69,7 @@ mod rooms;
 mod runner;
 mod spawn_env;
 mod structured;
+mod telemetry;
 mod todos;
 mod workspaces;
 
@@ -102,6 +103,8 @@ mod runner_pty_tests;
 mod spawn_env_tests;
 #[cfg(test)]
 mod structured_tests;
+#[cfg(test)]
+mod telemetry_tests;
 #[cfg(test)]
 pub(crate) mod test_support;
 #[cfg(test)]
@@ -244,6 +247,7 @@ impl Dispatcher {
             Request::Structured(r) => structured::yields(r),
             Request::Workspaces(r) => workspaces::yields(r),
             Request::Devices(r) => devices::yields(r),
+            Request::Telemetry(r) => telemetry::yields(r),
         }
     }
 
@@ -372,6 +376,10 @@ impl Dispatcher {
                 Request::Devices(r) => {
                     reject_stream(name, stream.as_ref())?;
                     devices::dispatch(&this, &ctx.origin, r).await
+                }
+                Request::Telemetry(r) => {
+                    reject_stream(name, stream.as_ref())?;
+                    telemetry::dispatch(&this, r).await
                 }
             }
         }

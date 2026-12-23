@@ -31,7 +31,7 @@ use crate::db::Database;
 use crate::room_store::RoomStore;
 
 /// The version of the pass recorded once it completes.
-const VERSION: u32 = 1;
+pub(crate) const VERSION: u32 = 1;
 /// How long after the rooms load the one-off pass starts.
 const START_DELAY: Duration = Duration::from_mins(1);
 /// The longest pause after one session file.

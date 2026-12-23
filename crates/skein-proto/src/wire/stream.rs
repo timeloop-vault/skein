@@ -97,6 +97,7 @@ impl Request {
             | Self::PlanUsage(_)
             | Self::Workspaces(_)
             | Self::Devices(_)
+            | Self::Telemetry(_)
             | Self::AgentApi(_) => None,
         }
     }

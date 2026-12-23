@@ -152,6 +152,8 @@ will tell you:
     │                                #   serialized, no PROTO_VERSION change),
     │                                #   15 since #991: the `fs` requests `resolvePaths` (`{cwd, candidates}`) and `pathInRoom` (`{root, path}`),
     │                                #   16 since #992: the `design` request `fetch` (`{roomId, path, query, offset}`); design_fetch.rs holds its reply codec (meta + 1 MiB chunk),
+    │                                #   17 since #344: the `telemetry` group (`rollup`); telemetry.rs holds its scope, window,
+    │                                #   grouping and the `TelemetryRollup` reply,
     │                                #   #900 added plan_usage.rs (PlanUsage, PlanUsageWindow)
     │                                #   #937 added `FrontEnd` on the Harness record (rooms.rs),
     │                                #   the `SetHarnessFrontEnd` room command, structured.rs
@@ -448,6 +450,10 @@ will tell you:
     │                                #   quiet transcript, attached or from a stored to-do) and db/usage_close.rs (`usage_close_pending`); #1117 added
     │                                #   usage_rebuild/opencode_costs.rs (once: dates old v1 cost rows, fills source, model, session; own marker) and
     │                                #   harness_actions_opencode/step_key.rs
+    │                                #   #344 added db/telemetry/ (`UsageReader::telemetry_rollup`: rows.rs = scope, row
+    │                                #   families and identity, aggregate.rs = dedupe, window and sums, price.rs, window.rs,
+    │                                #   upstream.rs = the `cost_state` check and incomplete harnesses) and
+    │                                #   dispatch/telemetry.rs (`telemetry.rollup`, scope resolved against the room store)
     │                                #   See docs/skeind-crates.md
     ├── crates/skein-review/         # The review model (#211 D3/D4, #212 D6). Tauri-free, pure.
     │   └── src/{content,hunks,      #   content+hunks: classify what is on disk
@@ -1020,7 +1026,8 @@ will tell you:
     │       │                        #   hosts_list, hosts_pair, hosts_set_enabled, hosts_remove,
     │       │                        #   hosts_retry; commands/devices.rs (#988): devices_list,
     │       │                        #   devices_revoke; commands/workspaces.rs (#990): workspaces_list,
-    │       │                        #   workspaces_browse (forward the daemon's `workspaces` requests)
+    │       │                        #   workspaces_browse (forward the daemon's `workspaces` requests);
+    │       │                        #   commands/telemetry.rs (#344): telemetry_rollup
     │       ├── (pty/)               # Moved to crates/skein-daemon (#581), re-exported here at
     │       │                        #   the old path (commands/pty.rs keeps the Tauri wrappers).
     │       │                        #   PtyManager (portable-pty); 4 threads per spawn (reader +
@@ -1783,6 +1790,21 @@ will tell you:
   opencode's own store and fills in their missing `source`, `model`, `provider`
   and `session_id`. A row it cannot match keeps `timestamp_ms` 0, and two rows
   of one step share a `source`, so a report counts each `source` once.
+- **Telemetry roll-up (#344):** `UsageReader::telemetry_rollup`
+  (`db/telemetry/`, over `telemetry.rollup`) is the one aggregation every cost
+  surface must call; there is no second one in TypeScript. An `api_usage` row
+  gives tokens, cost and calls; a Claude `turn_cost` row gives turns only, by
+  `request_id`; an opencode or Hermes `turn_cost` row gives the cost the tool
+  reported, never re-priced. Each `source` counts once within the asked scope,
+  before the window applies (Hermes rows share one constant source, so each
+  counts). Undated rows count only in the `all` window and are otherwise
+  reported in `undated`. `unpricedCalls` says how many calls have no known
+  cost. Days are the daemon host's local calendar days, so a remote daemon
+  answers in its own time zone. `incompleteHarnesses` is absent until the #343
+  pass has completed. The `upstream` check covers all sessions of a harness and
+  ignores the window. It runs on its own read-only connection. No index was
+  added: on a real 734k-row table, all rooms took about 0.15 s for today and
+  1.5 s for all time, warm.
 - **Review baselines** (#211, epic #52 D3/D4): a `review_baselines`
   row per (room, file) holds the content the user last reviewed. It is
   captured from the git HEAD blob at the moment a **live** `patch` row

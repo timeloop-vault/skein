@@ -92,11 +92,7 @@ impl Database {
     /// A read-only connection of its own, so the rebuild's reads (#343)
     /// never hold the daemon's one connection lock.
     pub fn usage_reader(&self) -> Result<UsageReader, String> {
-        let conn = Connection::open_with_flags(&self.path, OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .map_err(|e| e.to_string())?;
-        conn.busy_timeout(Duration::from_secs(5))
-            .map_err(|e| e.to_string())?;
-        Ok(UsageReader { conn })
+        UsageReader::open(&self.path)
     }
 
     /// Insert or overwrite one harness's rebuild outcome (#343).
@@ -168,16 +164,7 @@ impl Database {
 
     /// Whether the rebuild has completed at `version` or later (#343).
     pub fn usage_rebuild_done(&self, version: u32) -> Result<bool, String> {
-        let conn = self.conn.lock();
-        let stored: Option<i64> = conn
-            .query_row(
-                "SELECT version FROM usage_rebuild_state WHERE id = 1",
-                [],
-                |r| r.get(0),
-            )
-            .optional()
-            .map_err(|e| e.to_string())?;
-        Ok(stored.is_some_and(|v| v >= i64::from(version)))
+        rebuild_done(&self.conn.lock(), version)
     }
 
     /// Record that the rebuild completed at `version` (#343).
@@ -194,8 +181,21 @@ impl Database {
     }
 }
 
-/// Read-only queries over one harness's recorded history (#343). Every one
-/// seeks an index by `harness_id`.
+/// [`Database::usage_rebuild_done`] on any connection.
+pub(super) fn rebuild_done(conn: &Connection, version: u32) -> Result<bool, String> {
+    let stored: Option<i64> = conn
+        .query_row(
+            "SELECT version FROM usage_rebuild_state WHERE id = 1",
+            [],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    Ok(stored.is_some_and(|v| v >= i64::from(version)))
+}
+
+/// Read-only queries over the recorded history. The ones here (#343) seek an
+/// index by `harness_id`; the telemetry roll-up (#344) is in `telemetry`.
 pub struct UsageReader {
     pub(super) conn: Connection,
 }
@@ -231,6 +231,15 @@ const HAS_CLAUDE_WORK_SQL: &str = "SELECT EXISTS (SELECT 1 FROM harness_actions 
        WHERE harness_id = ?1 AND kind = 'tool_call' AND harness_kind = 'claude')";
 
 impl UsageReader {
+    /// A read-only connection to the database at `path`.
+    pub(super) fn open(path: &std::path::Path) -> Result<Self, String> {
+        let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)
+            .map_err(|e| e.to_string())?;
+        conn.busy_timeout(Duration::from_secs(5))
+            .map_err(|e| e.to_string())?;
+        Ok(Self { conn })
+    }
+
     /// Every harness id in `harness_actions`, with its room id.
     pub fn harness_ids(&self) -> Result<Vec<(String, String)>, String> {
         let pair = |r: &rusqlite::Row<'_>| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?));

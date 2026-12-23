@@ -135,6 +135,8 @@ pub(crate) fn claims(request: &Request) -> Result<Vec<Claim>, &'static str> {
         Request::PlanUsage(_) => Ok(vec![]),
         // Structured sessions: harness ids, option ids and values.
         Request::Structured(_) => Ok(vec![]),
+        // The telemetry roll-up: ids only.
+        Request::Telemetry(_) => Ok(vec![]),
     }
 }
 

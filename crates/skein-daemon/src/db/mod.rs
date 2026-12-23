@@ -51,6 +51,7 @@ mod rooms;
 mod schema;
 mod snapshots;
 mod sweep;
+mod telemetry;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 mod timed_lock;
@@ -71,6 +72,7 @@ pub use review_baselines::NewBaseline;
 pub use review_threads::{ReviewAddressedRow, ReviewCommentRow, ReviewThreadRow};
 pub use rooms::{CreatedBy, Harness, LoadOutcome, RepoIdentity, Room};
 pub use snapshots::replace_file;
+pub use telemetry::{RollupQuery, Zone};
 pub use usage_close::UsageClosePending;
 pub use usage_rebuild::{UsageReader, UsageRebuildHarnessRow, UsageRebuildStatus};
 
