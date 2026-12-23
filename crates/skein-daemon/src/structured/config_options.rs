@@ -1,6 +1,6 @@
 //! The adapter's `configOptions` array to [`ConfigOption`]s (#947): one parser
 //! for the `config_option_update` update, the `session/new` and
-//! `session/resume` replies and the `session/set_config_option` reply.
+//! `session/load` replies and the `session/set_config_option` reply.
 //!
 //! Lenient and never failing: an entry that does not fit (not a select, a
 //! grouped or malformed `options` list, a missing or non-string current

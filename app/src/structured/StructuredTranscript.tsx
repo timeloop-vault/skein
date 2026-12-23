@@ -11,7 +11,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isAway, turnsBefore } from "./layout.ts";
 import { TranscriptContext } from "./TranscriptContext.ts";
 import { TranscriptEntryView } from "./TranscriptEntryView.tsx";
-import type { TranscriptState } from "./transcript.ts";
+import { restartedText, type TranscriptState } from "./transcript.ts";
 import "./transcript.css";
 
 interface Props {
@@ -76,16 +76,25 @@ export const StructuredTranscript = ({ state, error, cwd, visible }: Props) => {
 						{state.restarted ? (
 							<div className="sv-replaydiv">
 								<span className="sv-ts-line" />
-								<span className="sv-ts-text">harness restarted · new session</span>
+								<span className="sv-ts-text">{restartedText(state)}</span>
 								<span className="sv-ts-line" />
 							</div>
 						) : null}
 						{state.entries.map((e, i) => (
 							<TranscriptEntryView key={e.key} entry={e} replayedTurns={turns[i] ?? 0} />
 						))}
-						{!hasContent && !error ? <div className="sv-empty">{emptyText(state)}</div> : null}
+						{!hasContent && !error && state.startFailure === null ? (
+							<div className="sv-empty">{emptyText(state)}</div>
+						) : null}
 						{state.ended !== null ? (
 							<div className="sv-banner">session ended: {state.ended}</div>
+						) : null}
+						{state.startFailure !== null ? (
+							<div className="sv-banner err sv-startfail" role="alert">
+								<div>The session did not start.</div>
+								<div>{state.startFailure}</div>
+								<div>Use Restart harness to try again.</div>
+							</div>
 						) : null}
 					</div>
 				</TranscriptContext.Provider>

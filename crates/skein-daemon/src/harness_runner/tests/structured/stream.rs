@@ -7,6 +7,8 @@ use skein_proto::harness_update::{ConfigOption, ContentBlock, HarnessUpdate, Mes
 use skein_proto::structured::StructuredStreamItem;
 
 use super::*;
+use crate::room_store::RoomStore;
+use crate::structured::stream::{HISTORY_BEGIN_TAG, HISTORY_END_TAG, START_FAILED_TAG};
 
 struct Collect(Arc<Mutex<Vec<StructuredStreamItem>>>);
 
@@ -288,12 +290,175 @@ fn a_restart_ends_the_old_session_and_starts_the_next_with_seq_continuing() {
     assert_eq!(seqs(&seen), [1, 2, 3]);
 }
 
+/// The one label of a start failure, with the sentence the runner kept.
+fn failure_label(fx: &Fx) -> String {
+    let why = fx.runner().structured_start_error("h1").unwrap();
+    format!(
+        "other {:?}",
+        HarnessUpdate::Unknown {
+            tag: START_FAILED_TAG.to_owned(),
+            raw: json!({ "message": why }),
+        }
+    )
+}
+
 #[test]
-fn a_start_that_fails_publishes_nothing() {
+fn a_start_the_adapter_fails_publishes_one_failure_item() {
     let (fx, state) = structured_fixture();
     *state.fail.lock() = Some(SessionError::Adapter(AdapterError::NotFound));
     let seen = watch(&fx);
     fx.runner().reconcile_now();
     assert_eq!(state.starts(), 1);
-    assert!(labels(&seen).is_empty(), "{:?}", labels(&seen));
+    assert_eq!(labels(&seen), [failure_label(&fx)]);
+    assert_eq!(seqs(&seen), [1]);
+}
+
+struct ResolveFails;
+
+impl StructuredLauncher for ResolveFails {
+    fn resolve(&self, _: &SpawnSettings, _: &[(OsString, OsString)]) -> Result<Programs, String> {
+        Err("no adapter here".to_owned())
+    }
+    fn start(
+        &self,
+        _: &SessionSpec,
+        _: Arc<dyn SessionEvents>,
+    ) -> Result<Box<dyn StructuredHandle>, SessionError> {
+        unreachable!("resolve fails first")
+    }
+}
+
+#[test]
+fn a_start_that_fails_to_resolve_publishes_one_failure_item() {
+    let (fx, _state) = structured_fixture();
+    fx.runner().set_structured_launcher(Arc::new(ResolveFails));
+    let seen = watch(&fx);
+    fx.runner().reconcile_now();
+    assert_eq!(
+        fx.runner().structured_start_error("h1").as_deref(),
+        Some("no adapter here")
+    );
+    assert_eq!(labels(&seen), [failure_label(&fx)]);
+}
+
+/// Sends updates during `start`, then fails it; keeps the events so a late
+/// update can follow.
+struct UpdatesThenFail(Arc<FakeState>);
+
+impl StructuredLauncher for UpdatesThenFail {
+    fn resolve(&self, s: &SpawnSettings, e: &[(OsString, OsString)]) -> Result<Programs, String> {
+        FakeLauncher(Arc::clone(&self.0)).resolve(s, e)
+    }
+    fn start(
+        &self,
+        _: &SessionSpec,
+        events: Arc<dyn SessionEvents>,
+    ) -> Result<Box<dyn StructuredHandle>, SessionError> {
+        agent_chunk(&events, "replayed");
+        self.0.events.lock().push(events);
+        Err(SessionError::Adapter(AdapterError::NotFound))
+    }
+}
+
+#[test]
+fn an_update_drained_after_a_failed_start_is_not_logged() {
+    let (fx, state) = structured_fixture();
+    fx.runner()
+        .set_structured_launcher(Arc::new(UpdatesThenFail(Arc::clone(&state))));
+    let seen = watch(&fx);
+    fx.runner().reconcile_now();
+    agent_chunk(&state.events(0), "late");
+    assert_eq!(labels(&seen), [failure_label(&fx)]);
+    let late = watch(&fx);
+    assert_eq!(labels(&late), [failure_label(&fx)]);
+}
+
+/// Replays one update of history, marks its end, then sends a live one, all
+/// during `start`.
+struct ReplaysHistory(FakeLauncher);
+
+impl StructuredLauncher for ReplaysHistory {
+    fn resolve(&self, s: &SpawnSettings, e: &[(OsString, OsString)]) -> Result<Programs, String> {
+        self.0.resolve(s, e)
+    }
+    fn start(
+        &self,
+        spec: &SessionSpec,
+        events: Arc<dyn SessionEvents>,
+    ) -> Result<Box<dyn StructuredHandle>, SessionError> {
+        agent_chunk(&events, "old");
+        events.history_replayed();
+        agent_chunk(&events, "new");
+        self.0.start(spec, events)
+    }
+}
+
+#[test]
+fn the_runner_forwards_the_end_of_the_replayed_history_to_the_stream() {
+    let (fx, state) = structured_fixture();
+    *state.config.lock() = vec![ConfigOption {
+        id: "model".into(),
+        name: "Model".into(),
+        description: None,
+        category: None,
+        current_value: "opus".into(),
+        options: Vec::new(),
+    }];
+    fx.runner()
+        .set_structured_launcher(Arc::new(ReplaysHistory(FakeLauncher(Arc::clone(&state)))));
+    let seen = watch(&fx);
+    fx.runner().reconcile_now();
+    let all = labels(&seen);
+    assert_eq!(all.len(), 6, "{all:?}");
+    assert_eq!(all[0], "started adapter-1");
+    assert!(all[1].contains("ConfigOptionUpdate"), "{all:?}");
+    assert!(all[2].contains(HISTORY_BEGIN_TAG), "{all:?}");
+    assert_eq!(all[3], "agent old");
+    assert!(all[4].contains(HISTORY_END_TAG), "{all:?}");
+    assert_eq!(all[5], "agent new");
+}
+
+#[test]
+fn each_failed_attempt_publishes_one_item() {
+    let (fx, state) = structured_fixture();
+    *state.fail.lock() = Some(SessionError::Adapter(AdapterError::NotFound));
+    let seen = watch(&fx);
+    fx.runner().reconcile_now();
+    fx.runner().reconcile_now();
+    assert_eq!(labels(&seen).len(), 1, "not retried, so not repeated");
+
+    restart(&fx);
+    fx.runner().reconcile_now();
+    assert_eq!(labels(&seen), [failure_label(&fx), failure_label(&fx)]);
+    assert_eq!(seqs(&seen), [1, 2]);
+}
+
+/// Archives the room while the start is running, then fails it.
+struct ArchiveThenFail(Arc<RoomStore>);
+
+impl StructuredLauncher for ArchiveThenFail {
+    fn resolve(&self, s: &SpawnSettings, e: &[(OsString, OsString)]) -> Result<Programs, String> {
+        FakeLauncher(Arc::default()).resolve(s, e)
+    }
+    fn start(
+        &self,
+        _: &SessionSpec,
+        _: Arc<dyn SessionEvents>,
+    ) -> Result<Box<dyn StructuredHandle>, SessionError> {
+        let archive = RoomCommand::ArchiveRoom {
+            room_id: "r1".to_owned(),
+            closed_by: None,
+        };
+        self.0.execute("test", vec![archive]).unwrap();
+        Err(SessionError::Adapter(AdapterError::NotFound))
+    }
+}
+
+#[test]
+fn a_failure_of_a_harness_removed_during_the_start_leaves_no_stream() {
+    let (fx, _state) = structured_fixture();
+    fx.runner()
+        .set_structured_launcher(Arc::new(ArchiveThenFail(Arc::clone(&fx.daemon.rooms))));
+    fx.runner().reconcile_now();
+    assert_eq!(fx.daemon.structured_stream.ids(), Vec::<String>::new());
 }

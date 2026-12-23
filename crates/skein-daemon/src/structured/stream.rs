@@ -7,6 +7,13 @@
 //! subscribers. `seq` is per harness, strictly increasing from 1 and never
 //! reset (a restart of the harness only clears the log).
 //!
+//! A resumed session's adapter replays the earlier conversation before it
+//! answers `session/load`. Those updates are bracketed in the log by the
+//! [`HISTORY_BEGIN_TAG`] and [`HISTORY_END_TAG`] updates (#946). The log's
+//! head (`started`, the config snapshot, the begin marker) is never evicted,
+//! except that the begin marker goes together with an evicted end marker, so
+//! the log never holds an open bracket.
+//!
 //! Locking: one mutex. An item is appended to the log and sent to every
 //! subscriber under it, so all subscribers see `seq` order, and an attach
 //! replays and registers under it, so it misses and doubles nothing.
@@ -32,6 +39,33 @@ use crate::stream_sink::StreamSink;
 /// attaches to many harnesses at once.
 pub const LOG_CAP_BYTES: usize = 4 * 1024 * 1024;
 
+/// The `tag` of the `unknown` update Skein logs before a resumed session's
+/// replayed history; its `raw` is `{"truncated": bool}`, true when the oldest
+/// history was dropped to the cap. A wire contract with app/src/structured.
+pub const HISTORY_BEGIN_TAG: &str = "skein_history_begin";
+/// The `tag` of the `unknown` update after the replayed history, `raw` `{}`.
+/// Everything after it is live. A wire contract with app/src/structured.
+pub const HISTORY_END_TAG: &str = "skein_history_end";
+/// The `tag` of the `unknown` update Skein logs when a session start fails
+/// (#964); its `raw` is `{"message": string}`, the user-facing sentence. A wire
+/// contract with app/src/structured.
+pub const START_FAILED_TAG: &str = "skein_start_failed";
+
+fn marker(tag: &str, raw: serde_json::Value) -> HarnessUpdate {
+    HarnessUpdate::Unknown {
+        tag: tag.to_owned(),
+        raw,
+    }
+}
+
+fn is_marker(item: &StructuredStreamItem, wanted: &str) -> bool {
+    matches!(
+        item,
+        StructuredStreamItem::Update { update: HarnessUpdate::Unknown { tag, .. }, .. }
+            if tag == wanted
+    )
+}
+
 type Sink = Box<dyn StreamSink<StructuredStreamItem>>;
 
 #[derive(Default)]
@@ -39,6 +73,8 @@ struct Entry {
     /// Items with their estimated size, oldest first.
     log: VecDeque<(StructuredStreamItem, usize)>,
     bytes: usize,
+    /// Items at the front of the log that eviction skips.
+    pinned: usize,
     next_seq: u64,
     session_id: Option<String>,
     running: bool,
@@ -50,6 +86,17 @@ struct Entry {
     pending_bytes: usize,
     /// Held updates dropped past the cap; non-zero makes the new log `truncated`.
     pending_dropped: usize,
+    history: History,
+}
+
+/// The replayed history among the held updates; empty until
+/// [`StructuredStream::history_replayed`].
+#[derive(Default, Clone, Copy)]
+struct History {
+    /// How many of the oldest held updates are history.
+    len: usize,
+    /// The cap dropped some of it.
+    truncated: bool,
 }
 
 impl Entry {
@@ -63,6 +110,10 @@ impl Entry {
             if let Some((_, old)) = self.pending.pop_front() {
                 self.pending_bytes -= old;
                 self.pending_dropped += 1;
+                if self.history.len > 0 {
+                    self.history.len -= 1;
+                    self.history.truncated = true;
+                }
             }
         }
     }
@@ -71,6 +122,7 @@ impl Entry {
         self.pending.clear();
         self.pending_bytes = 0;
         self.pending_dropped = 0;
+        self.history = History::default();
         self.starting = false;
     }
 
@@ -94,14 +146,33 @@ impl Entry {
         }
         self.subscribers = kept;
         self.log.push_back((item, size));
-        // The newest item stays, however large.
-        while self.bytes > cap && self.log.len() > 1 {
-            if let Some((_, old)) = self.log.pop_front() {
+        // The pinned head and the newest item stay, however large.
+        while self.bytes > cap && self.log.len() > self.pinned + 1 {
+            if let Some((item, old)) = self.log.remove(self.pinned) {
                 self.bytes -= old;
                 self.truncated = true;
+                if is_marker(&item, HISTORY_END_TAG) {
+                    self.remove_history_begin();
+                }
             }
         }
         dead
+    }
+
+    /// Remove the pinned begin marker, the last of the pinned head, once its
+    /// end marker is evicted: a begin with no end would make a later attach
+    /// read every live item as history.
+    fn remove_history_begin(&mut self) {
+        let Some(at) = self.pinned.checked_sub(1) else {
+            return;
+        };
+        let begin = self.log.get(at);
+        if begin.is_some_and(|(item, _)| is_marker(item, HISTORY_BEGIN_TAG))
+            && let Some((_, size)) = self.log.remove(at)
+        {
+            self.bytes -= size;
+            self.pinned -= 1;
+        }
     }
 }
 
@@ -145,9 +216,10 @@ impl StructuredStream {
     /// A start begins, before the adapter is launched: the updates that come
     /// before the session id is known are held (until
     /// [`session_started`](Self::session_started), or discarded by
+    /// [`start_failed`](Self::start_failed),
     /// [`session_ended`](Self::session_ended) or another `session_starting`).
-    /// The log is left as it is, so a start that fails changes nothing for the
-    /// subscribers or for a later attach.
+    /// The log is left as it is, so a start that fails keeps it for the
+    /// subscribers and for a later attach.
     pub fn session_starting(&self, harness_id: &str) {
         let mut state = self.state.lock();
         let entry = state.entry(harness_id.to_owned()).or_default();
@@ -155,16 +227,30 @@ impl StructuredStream {
         entry.starting = true;
     }
 
+    /// The updates held so far are the replayed history of a resumed
+    /// conversation. Ignored outside a start.
+    pub fn history_replayed(&self, harness_id: &str) {
+        let mut state = self.state.lock();
+        if let Some(entry) = state.get_mut(harness_id)
+            && entry.starting
+        {
+            entry.history = History {
+                len: entry.pending.len(),
+                truncated: entry.pending_dropped > 0,
+            };
+        }
+    }
+
     /// A session started: the previous log is cleared and restarts with a
     /// `started` item, then the updates held since `session_starting`, in
-    /// arrival order.
+    /// arrival order (any replayed history between its two markers).
     pub fn session_started(&self, harness_id: &str, session_id: &str) {
         self.session_started_with(harness_id, session_id, Vec::new());
     }
 
     /// [`session_started`](Self::session_started), with the session's config
     /// options as one `config_option_update` right after `started`, before
-    /// the held updates (a later one from the adapter supersedes it). Nothing
+    /// the history and the held updates (a later one from the adapter supersedes it). Nothing
     /// is logged for an empty list.
     pub fn session_started_with(
         &self,
@@ -176,7 +262,8 @@ impl StructuredStream {
         {
             let mut state = self.state.lock();
             let entry = state.entry(harness_id.to_owned()).or_default();
-            let held = std::mem::take(&mut entry.pending);
+            let mut held = std::mem::take(&mut entry.pending);
+            let history = entry.history;
             let held_truncated = entry.pending_dropped > 0;
             entry.log.clear();
             entry.bytes = 0;
@@ -184,6 +271,9 @@ impl StructuredStream {
             entry.drop_pending();
             entry.running = true;
             entry.session_id = Some(session_id.to_owned());
+            let snapshot = (!config_options.is_empty())
+                .then_some(HarnessUpdate::ConfigOptionUpdate { config_options });
+            entry.pinned = 1 + usize::from(snapshot.is_some()) + usize::from(history.len > 0);
             let seq = entry.seq();
             dead.extend(entry.push(
                 StructuredStreamItem::Started {
@@ -192,9 +282,19 @@ impl StructuredStream {
                 },
                 self.cap_bytes,
             ));
-            let snapshot = (!config_options.is_empty())
-                .then_some(HarnessUpdate::ConfigOptionUpdate { config_options });
-            for update in snapshot.into_iter().chain(held.into_iter().map(|(u, _)| u)) {
+            let live = held.split_off(history.len);
+            let mut replayed = Vec::new();
+            if history.len > 0 {
+                let raw = serde_json::json!({ "truncated": history.truncated });
+                replayed.push(marker(HISTORY_BEGIN_TAG, raw));
+                replayed.extend(held.into_iter().map(|(u, _)| u));
+                replayed.push(marker(HISTORY_END_TAG, serde_json::json!({})));
+            }
+            let updates = snapshot
+                .into_iter()
+                .chain(replayed)
+                .chain(live.into_iter().map(|(u, _)| u));
+            for update in updates {
                 let seq = entry.seq();
                 dead.extend(
                     entry.push(StructuredStreamItem::Update { seq, update }, self.cap_bytes),
@@ -217,8 +317,10 @@ impl StructuredStream {
         });
     }
 
-    /// The session ended; the log and the subscribers stay. A start that
-    /// failed (no `started` yet) discards what it held and logs nothing.
+    /// The session ended; the log and the subscribers stay. While a start is
+    /// in progress (no `started` yet) it discards what that start held and
+    /// logs nothing; the runner reports a failed start through
+    /// [`start_failed`](Self::start_failed) instead.
     pub fn session_ended(&self, harness_id: &str, reason: &str) {
         self.with_entry(harness_id, |entry, cap| {
             if entry.starting {
@@ -235,6 +337,21 @@ impl StructuredStream {
                 cap,
             )
         });
+    }
+
+    /// A start failed: what it held is discarded and one [`START_FAILED_TAG`]
+    /// update is logged after whatever the log has, for the attached and the
+    /// later subscribers. Makes the harness's entry if it has none.
+    pub fn start_failed(&self, harness_id: &str, message: &str) {
+        let dead = {
+            let mut state = self.state.lock();
+            let entry = state.entry(harness_id.to_owned()).or_default();
+            entry.drop_pending();
+            let update = marker(START_FAILED_TAG, serde_json::json!({ "message": message }));
+            let seq = entry.seq();
+            entry.push(StructuredStreamItem::Update { seq, update }, self.cap_bytes)
+        };
+        drop(dead);
     }
 
     /// Attach `sink`: `attached`, the logged items in order, `live`, then

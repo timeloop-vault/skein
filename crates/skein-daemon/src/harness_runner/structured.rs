@@ -441,8 +441,9 @@ impl HarnessRunner {
         let handle: Arc<dyn StructuredHandle> = match started {
             Ok(handle) => Arc::from(handle),
             Err(e) => {
-                // Discards the held updates; no `started` was logged.
-                self.structured.stream().session_ended(id, "failed");
+                // Close first: the killed adapter's pipe may still drain
+                // updates, which must not be logged after the failure item.
+                hooks.close();
                 return Err(self.structured_failed(id, room_id, &e.user_message()));
             }
         };
@@ -506,6 +507,8 @@ impl HarnessRunner {
     /// One `warn` with the user message (no paths, no environment values), the
     /// phase reads exited, and the reconcile does not retry (the attempt is
     /// recorded in `applied`): only a spec change or a client's ensure does.
+    /// The same message goes to the update stream, which discards whatever the
+    /// failed start had sent (#964).
     fn structured_failed(&self, id: &str, room_id: &str, message: &str) -> EnsureError {
         tracing::warn!(harness = %id, message, "structured: the session did not start");
         self.structured
@@ -513,6 +516,10 @@ impl HarnessRunner {
             .lock()
             .insert(id.to_owned(), message.to_owned());
         self.phase.start_failed(id, room_id);
+        self.structured.stream().start_failed(id, message);
+        // The harness may have been removed while the start ran, and its stream
+        // forgotten: the publish must not leave a new one behind.
+        self.forget_unwanted_streams();
         EnsureError::SpawnFailed(message.to_owned())
     }
 

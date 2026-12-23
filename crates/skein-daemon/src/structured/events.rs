@@ -60,6 +60,10 @@ pub trait SessionEvents: Send + Sync {
     fn prompt_finished(&self, prompt_id: u64, result: Result<String, AcpError>);
     /// A raw `session/update`: its tag and the whole update object.
     fn update(&self, tag: &str, update: &Value);
+    /// `session/load` answered: the updates so far are the replayed history of
+    /// the conversation, later ones are live. On the reader thread, in order
+    /// with [`update`](Self::update).
+    fn history_replayed(&self);
     /// Exactly once per started session, whichever of the process exit, the
     /// connection close and `stop` happens first. Not called when `start`
     /// failed.
@@ -98,6 +102,10 @@ impl Core {
     /// Mark that `stop` began: any end from here on is reported as stopped.
     pub(super) fn begin_stop(&self) {
         self.stopping.store(true, Ordering::SeqCst);
+    }
+
+    pub(super) fn history_replayed(&self) {
+        self.events.history_replayed();
     }
 
     pub(super) fn end(&self, exit_code: Option<i32>, reason: EndReason) {

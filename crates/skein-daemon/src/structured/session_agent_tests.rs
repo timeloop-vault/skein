@@ -23,6 +23,7 @@ impl SessionEvents for Ended {
     fn permission_cancelled(&self, _: &Value) {}
     fn prompt_finished(&self, _: u64, _: Result<String, AcpError>) {}
     fn update(&self, _: &str, _: &Value) {}
+    fn history_replayed(&self) {}
     fn ended(&self, _: SessionEnd) {
         let _ = self.0.lock().unwrap().send(());
     }
@@ -219,7 +220,7 @@ fn a_confirmed_agent_on_a_resume_starts() {
     let (mut end, handle, _rx) = begin(Some("old-id"), None, Some("reviewer"));
     expect_initialize(&mut end);
     let req = end.read();
-    assert_eq!(req["method"], "session/resume");
+    assert_eq!(req["method"], "session/load");
     assert_eq!(options_sent(&req).unwrap()["agent"], "reviewer");
     reply(
         &mut end,
@@ -236,7 +237,7 @@ fn an_unconfirmed_agent_on_a_resume_fails_the_start() {
     let (mut end, handle, rx) = begin(Some("old-id"), None, Some("reviewer"));
     expect_initialize(&mut end);
     let req = end.read();
-    assert_eq!(req["method"], "session/resume");
+    assert_eq!(req["method"], "session/load");
     reply(
         &mut end,
         &req,

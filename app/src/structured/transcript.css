@@ -284,6 +284,10 @@
 .sv-turnsep.cancelled .sv-ts-text {
 	color: var(--warn);
 }
+/* A turn boundary inside the replayed history has no label. */
+.sv-histturn {
+	margin: 12px 12px 8px;
+}
 
 /* Truncated-history notice at the very top of the transcript. */
 .sv-truncated {
@@ -396,4 +400,9 @@
 .sv-banner.err {
 	color: var(--err);
 	border-color: var(--err);
+}
+.sv-startfail {
+	line-height: 1.6;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
 }

@@ -94,12 +94,9 @@ pub fn new_session(conn: &Connection, new: NewSession<'_>) -> Result<SessionStar
     Ok(SessionStarted { session_id, raw })
 }
 
-fn existing(
-    conn: &Connection,
-    method: &str,
-    session: ExistingSession<'_>,
-    timeout: Duration,
-) -> Result<SessionStarted, AcpError> {
+/// The session's id and the request params of `session/resume` and
+/// `session/load`.
+fn existing_params(session: ExistingSession<'_>) -> (String, Value) {
     let mut params = json!({
         "sessionId": session.session_id,
         "cwd": session.cwd,
@@ -108,28 +105,32 @@ fn existing(
     if let Some(meta) = claude_meta(session.claude_options) {
         params["_meta"] = meta;
     }
-    let raw = conn.request(method, params, timeout)?;
-    Ok(SessionStarted {
-        session_id: session.session_id.to_owned(),
-        raw,
-    })
+    (session.session_id.to_owned(), params)
 }
 
 /// `session/resume`: continues a session without replaying its history.
+/// Structured starts use [`load_session`] instead.
 pub fn resume_session(
     conn: &Connection,
     session: ExistingSession<'_>,
 ) -> Result<SessionStarted, AcpError> {
-    existing(conn, "session/resume", session, SESSION_TIMEOUT)
+    let (session_id, params) = existing_params(session);
+    let raw = conn.request("session/resume", params, SESSION_TIMEOUT)?;
+    Ok(SessionStarted { session_id, raw })
 }
 
 /// `session/load`: the agent replays history as `session/update` notifications
-/// before it replies.
+/// before it replies. `history_end` runs on the reader thread when the reply
+/// arrives: what the handler got before it is history, what comes after is
+/// live.
 pub fn load_session(
     conn: &Connection,
     session: ExistingSession<'_>,
+    history_end: impl FnOnce() + Send + 'static,
 ) -> Result<SessionStarted, AcpError> {
-    existing(conn, "session/load", session, LOAD_TIMEOUT)
+    let (session_id, params) = existing_params(session);
+    let raw = conn.request_marking_reply("session/load", params, LOAD_TIMEOUT, history_end)?;
+    Ok(SessionStarted { session_id, raw })
 }
 
 /// `session/set_config_option`: the reply is `{configOptions: [...]}`, the full

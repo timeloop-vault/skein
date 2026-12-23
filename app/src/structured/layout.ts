@@ -45,12 +45,18 @@ export function isAway(
 	return scrollHeight - scrollTop - clientHeight > threshold;
 }
 
-/** Number of turn separators strictly before each entry's index. */
+/** Number of turns begun strictly before each entry's index: live turn
+ *  separators, the history's first user message and its turn boundaries. */
 export function turnsBefore(entries: TranscriptEntry[]): number[] {
 	let n = 0;
+	let historyUser = false;
 	return entries.map((e) => {
 		const before = n;
-		if (e.type === "turn") n++;
+		if (e.type === "turn" || e.type === "historyTurn") n++;
+		else if (!historyUser && e.type === "user" && e.history === true) {
+			historyUser = true;
+			n++;
+		}
 		return before;
 	});
 }

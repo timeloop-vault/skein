@@ -79,6 +79,13 @@ impl SessionEvents for Hooks {
         }
     }
 
+    fn history_replayed(&self) {
+        let closed = self.closed.lock();
+        if !*closed {
+            self.state.stream().history_replayed(&self.harness_id);
+        }
+    }
+
     fn ended(&self, end: SessionEnd) {
         // Held to the end: a stop or restart of this harness closes the hooks
         // first, so an `ended` of an old session never marks the exit of a

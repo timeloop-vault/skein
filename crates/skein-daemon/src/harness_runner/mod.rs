@@ -209,6 +209,9 @@ pub struct HarnessRunner {
     /// Set by `request_reconcile` (the rooms load is done); until then the
     /// worker starts nothing. Stops and `reconcile_now` are unaffected.
     starts_armed: std::sync::atomic::AtomicBool,
+    /// Set by the first start pass skipped for want of arming, so the worker
+    /// says so once and not on every poke.
+    unarmed_skip_logged: std::sync::atomic::AtomicBool,
     /// Set once by `begin_shutdown` (#798), never cleared: nothing starts.
     shutting_down: std::sync::atomic::AtomicBool,
     /// Test-only: while set the worker starts nothing (`reconcile_now` still
@@ -318,6 +321,7 @@ impl HarnessRunner {
             reevaluate_all: std::sync::atomic::AtomicBool::new(false),
             view_sizes: view_size::ViewSizes::default(),
             starts_armed: std::sync::atomic::AtomicBool::new(false),
+            unarmed_skip_logged: std::sync::atomic::AtomicBool::new(false),
             shutting_down: std::sync::atomic::AtomicBool::new(false),
             #[cfg(test)]
             worker_paused: std::sync::atomic::AtomicBool::new(false),
