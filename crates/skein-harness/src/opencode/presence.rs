@@ -28,7 +28,7 @@ impl SessionPresence {
     }
 }
 
-fn table_exists(conn: &Connection, table: &str) -> Result<bool> {
+pub(crate) fn table_exists(conn: &Connection, table: &str) -> Result<bool> {
     let mut stmt =
         conn.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1")?;
     Ok(stmt.exists([table])?)

@@ -295,3 +295,48 @@ fn missing_table_is_empty_not_an_error() {
         .unwrap();
     assert_eq!(session_messages(&conn, "ses_x").unwrap(), Vec::new());
 }
+
+#[test]
+fn checked_names_only_the_rows_that_are_not_json() {
+    let conn = db_with(&[]);
+    for (id, kind, seq, data) in [
+        ("msg_broken", "user", 1, "{not json"),
+        ("msg_future", "future", 2, "{}"),
+    ] {
+        conn.execute(
+            "INSERT INTO session_message (id, session_id, type, seq, time_created, time_updated, data) \
+             VALUES (?1, 'ses_x', ?2, ?3, 0, 0, ?4)",
+            rusqlite::params![id, kind, seq, data],
+        )
+        .unwrap();
+    }
+    let got = session_messages_checked(&conn, "ses_x").unwrap();
+    assert_eq!(got.invalid_ids, ["msg_broken"]);
+    assert!(!got.is_complete());
+    assert_eq!(got.messages, session_messages(&conn, "ses_x").unwrap());
+    let kinds: Vec<&MessageKind> = got.messages.iter().map(|m| &m.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            &MessageKind::Other {
+                kind: "user".into()
+            },
+            &MessageKind::Other {
+                kind: "future".into()
+            },
+        ]
+    );
+}
+
+#[test]
+fn checked_is_complete_for_a_good_session_and_a_missing_table() {
+    let conn = db_with(&[("B", MSGS_B)]);
+    let got = session_messages_checked(&conn, "ses_e114330feffek27Wru67RSzCAQ").unwrap();
+    assert!(got.is_complete());
+    assert_eq!(got.messages.len(), 4);
+
+    let empty = Connection::open_in_memory().unwrap();
+    let got = session_messages_checked(&empty, "ses_x").unwrap();
+    assert_eq!(got, SessionMessages::default());
+    assert!(got.is_complete());
+}

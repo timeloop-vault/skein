@@ -15,6 +15,7 @@ mod action;
 mod action_tests;
 #[cfg(test)]
 mod fixture_tests;
+pub mod sessions;
 mod sse;
 pub mod store;
 #[cfg(test)]

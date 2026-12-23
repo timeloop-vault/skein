@@ -224,9 +224,28 @@ fn table_exists(conn: &Connection) -> Result<bool> {
     Ok(stmt.exists([])?)
 }
 
+/// A session's rows together with the ones that could not be read.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SessionMessages {
+    /// Every row in `seq` order, the unreadable ones included as
+    /// [`MessageKind::Other`].
+    pub messages: Vec<StoredMessage>,
+    /// Ids of the rows whose `data` is not JSON, in `seq` order.
+    pub invalid_ids: Vec<String>,
+}
+
+impl SessionMessages {
+    /// Whether every row's `data` was JSON.
+    #[must_use]
+    pub fn is_complete(&self) -> bool {
+        self.invalid_ids.is_empty()
+    }
+}
+
 /// The session's messages in `seq` order. A database with no
 /// `session_message` table (v1 only) reads as empty, never as an error; a row
-/// whose `data` is not JSON reads as [`MessageKind::Other`].
+/// whose `data` is not JSON reads as [`MessageKind::Other`], like an unknown
+/// type. [`session_messages_checked`] tells the two apart.
 ///
 /// # Errors
 /// A sqlite failure other than a missing table.
@@ -244,8 +263,21 @@ pub fn session_messages_after(
     session_id: &str,
     after_seq: i64,
 ) -> Result<Vec<StoredMessage>> {
+    Ok(query_messages(conn, session_id, after_seq)?.messages)
+}
+
+/// Like [`session_messages`], also naming the rows whose `data` is not JSON.
+///
+/// # Errors
+/// A sqlite failure other than a missing table.
+pub fn session_messages_checked(conn: &Connection, session_id: &str) -> Result<SessionMessages> {
+    query_messages(conn, session_id, -1)
+}
+
+fn query_messages(conn: &Connection, session_id: &str, after_seq: i64) -> Result<SessionMessages> {
+    let mut out = SessionMessages::default();
     if !table_exists(conn)? {
-        return Ok(Vec::new());
+        return Ok(out);
     }
     let mut stmt = conn.prepare(
         "SELECT id, type, seq, time_created, data FROM session_message \
@@ -254,16 +286,24 @@ pub fn session_messages_after(
     let rows = stmt.query_map(params![session_id, after_seq], |r| {
         let kind: String = r.get(1)?;
         let data: String = r.get(4)?;
-        let kind = match serde_json::from_str::<Value>(&data) {
-            Ok(v) => parse_message(&kind, &v),
-            Err(_) => MessageKind::Other { kind },
+        let (kind, valid) = match serde_json::from_str::<Value>(&data) {
+            Ok(v) => (parse_message(&kind, &v), true),
+            Err(_) => (MessageKind::Other { kind }, false),
         };
-        Ok(StoredMessage {
+        let message = StoredMessage {
             id: r.get(0)?,
             seq: r.get(2)?,
             time_created: r.get(3)?,
             kind,
-        })
+        };
+        Ok((message, valid))
     })?;
-    Ok(rows.collect::<std::result::Result<_, _>>()?)
+    for row in rows {
+        let (message, valid) = row?;
+        if !valid {
+            out.invalid_ids.push(message.id.clone());
+        }
+        out.messages.push(message);
+    }
+    Ok(out)
 }
