@@ -143,8 +143,13 @@ pub struct HarnessActivity {
     pub adapter_heard: bool,
     /// When the user first pressed Enter while an attached adapter had
     /// still said nothing: arms the silent-adapter watchdog. `None`
-    /// until then. #259.
+    /// until then. #259. A seam submit can replace a typed Enter's
+    /// timestamp with its own (#1080).
     pub prompt_submitted_at: Option<i64>,
+    /// #1080: `prompt_submitted_at` was armed by a typed Enter, which may
+    /// have submitted nothing, not by a seam submit. Meaningless while it
+    /// is `None`.
+    pub armed_by_typing: bool,
     /// The watchdog gave up on this harness's adapter and handed phase
     /// back to L2a. Cleared (and authority restored) the moment the
     /// adapter does deliver. #259.
@@ -304,6 +309,7 @@ impl HarnessActivity {
             question_open: false,
             adapter_heard: false,
             prompt_submitted_at: None,
+            armed_by_typing: false,
             adapter_silent: false,
             degraded_by: None,
             launch_signal_at: None,

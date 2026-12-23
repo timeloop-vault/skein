@@ -236,8 +236,11 @@ impl PhaseService {
         self.driver_ticks
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         // Whole-machine pass on a wake, so every harness is examined for the
-        // stream (a registry change the tick made included).
-        self.with(|s, now| {
+        // stream (a registry change the tick made included). The same `now`
+        // for both, so the tick degrades nothing the probe was not asked
+        // about (#1080).
+        self.stand_down_typed_silence(now);
+        self.with_at(now, |s, now| {
             s.sweep = true;
             s.machine.tick(now);
         });

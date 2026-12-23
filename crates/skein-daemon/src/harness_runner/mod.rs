@@ -340,6 +340,13 @@ impl HarnessRunner {
             .map(|r| r.pty_id.clone())
     }
 
+    /// #1080: whether the harness's process keeps its Claude transcripts in
+    /// the daemon's own `~/.claude`. `None` when it has no PTY.
+    #[must_use]
+    pub fn uses_daemon_claude_store(&self, harness_id: &str) -> Option<bool> {
+        self.pty.uses_daemon_claude_store(&self.pty_id(harness_id)?)
+    }
+
     /// Record a client's session observation field-level (#755); see
     /// [`SessionReport`]. `Ok(true)` when the record changed.
     ///

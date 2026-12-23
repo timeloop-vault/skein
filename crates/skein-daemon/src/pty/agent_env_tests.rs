@@ -1,10 +1,29 @@
 use super::HarnessIdentity;
-use super::env::{AGENT_IDENTITY_ENV_KEYS, apply_env};
+use super::env::{
+    AGENT_IDENTITY_ENV_KEYS, apply_env, is_daemon_claude_store, uses_daemon_claude_store,
+};
 use super::probe::probe_snapshot;
 use crate::harness_config::Injection;
 use crate::spawn_settings::SpawnSettings;
 use portable_pty::CommandBuilder;
 use std::collections::HashMap;
+use std::ffi::OsStr;
+
+/// #1080: a config dir or another home moves the transcripts.
+#[test]
+fn a_moved_claude_store_is_not_the_daemons() {
+    let (home, other) = (OsStr::new("/home/a"), OsStr::new("/home/b"));
+    assert!(is_daemon_claude_store(None, Some(home), Some(home)));
+    assert!(!is_daemon_claude_store(Some(other), Some(home), Some(home)));
+    assert!(!is_daemon_claude_store(None, Some(other), Some(home)));
+    assert!(!is_daemon_claude_store(None, None, Some(home)));
+
+    let mut builder = CommandBuilder::new("skein-preview");
+    builder.env_remove("CLAUDE_CONFIG_DIR");
+    assert!(uses_daemon_claude_store(&builder));
+    builder.env("CLAUDE_CONFIG_DIR", "/elsewhere");
+    assert!(!uses_daemon_claude_store(&builder));
+}
 
 #[test]
 fn a_harness_is_told_where_its_rooms_review_lives() {

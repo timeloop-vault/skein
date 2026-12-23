@@ -29,6 +29,9 @@ impl PhaseMachine {
     /// #644: nor when `empty_composer` says the prompt was empty: a
     /// bare Enter submits nothing and Claude writes no transcript for it.
     /// The caller passes the fact in (`false` = today's behaviour).
+    /// #1080: a typed Enter may still have submitted nothing, so at expiry
+    /// the watchdog stands down if the launched Claude session has no
+    /// transcript anywhere (`typed_silence.rs`).
     pub fn record_input(&mut self, id: &str, data: &str, empty_composer: bool, now_ms: i64) {
         let Some(cur) = self.store.get_mut(id) else {
             return;
@@ -44,6 +47,7 @@ impl PhaseMachine {
             cur.has_user_input = true;
             if arm_watchdog {
                 cur.prompt_submitted_at = Some(now_ms);
+                cur.armed_by_typing = true;
             }
         }
         // #623: the user answered a screen-set waiting; do not wait for the
@@ -98,10 +102,14 @@ impl PhaseMachine {
         };
         // #423: a seam submit is a submit whatever the watchdog decides.
         cur.last_submit_at = Some(now_ms);
-        if cur.phase == ActivityPhase::Permission || !should_arm_watchdog(cur) {
+        // #1080: a definite prompt takes over a typed Enter's arm, with its
+        // own full window; it must never be stood down.
+        let takes_over = cur.authoritative && !cur.adapter_heard && cur.armed_by_typing;
+        if cur.phase == ActivityPhase::Permission || !(should_arm_watchdog(cur) || takes_over) {
             return;
         }
         cur.prompt_submitted_at = Some(now_ms);
+        cur.armed_by_typing = false;
     }
 
     /// Record a chunk of PTY output. Side-effects: bumps

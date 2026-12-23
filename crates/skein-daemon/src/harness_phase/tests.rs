@@ -28,5 +28,6 @@ mod service_fix;
 mod stream;
 mod structured_permission;
 mod supervisor;
+mod typed_silence;
 mod watchdog;
 mod watchdog_recover;

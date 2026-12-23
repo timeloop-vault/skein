@@ -259,6 +259,10 @@ will tell you:
     │                                #   writes harness_events and emits skein://harness-phase,
     │                                #   transcript_sampler for the supervisor, tests/ folders)
     │                                #   and pty/observer (the tap on a PTY's output and exit).
+    │                                #   #1080 added harness_phase/typed_silence.rs (a typed Enter that left
+    │                                #   no transcript file stands the silent-adapter watchdog down instead
+    │                                #   of degrading the harness; the probe is
+    │                                #   `resume::claude_transcript_anywhere`).
     │                                #   #794 added dispatch/ (`Dispatcher::from_daemon`, one
     │                                #   module per command group, one exhaustive match, and
     │                                #   `ClientStream`, the typed sink a streaming command

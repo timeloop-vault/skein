@@ -100,6 +100,7 @@ impl PhaseMachine {
         cur.adapter_silent = false;
         cur.degraded_by = None;
         cur.prompt_submitted_at = None;
+        cur.armed_by_typing = false;
         cur.silence_recovered = true;
         if cur.phase != ActivityPhase::Waiting {
             self.set_phase(

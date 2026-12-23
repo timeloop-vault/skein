@@ -126,6 +126,8 @@ struct Pty {
     tree: Option<skein_procprio::ProcessTree>,
     /// The child's OS pid, kept so #517 can scan its descendants.
     pid: Option<u32>,
+    /// #1080: the child's Claude store is the daemon's own `~/.claude`.
+    daemon_claude_store: bool,
     /// The opencode sidecar (#676) this PTY's TUI is attached to; killing
     /// the PTY ends that generation too.
     sidecar: Option<SidecarBinding>,
@@ -472,6 +474,7 @@ impl PtyManager {
             "pty_spawn resolved environment"
         );
 
+        let daemon_claude_store = env::uses_daemon_claude_store(&builder);
         let mut child = pair.slave.spawn_command(builder).map_err(|e| {
             tracing::error!(id = %id, cmd = ?cmd, error = %e, "pty_spawn child spawn failed");
             PtyError::from_err(e)
@@ -572,6 +575,7 @@ impl PtyManager {
             killer,
             tree,
             pid,
+            daemon_claude_store,
             sidecar,
             out,
         };
@@ -641,6 +645,12 @@ impl PtyManager {
     /// The PTY child's OS pid, if the PTY exists and the OS reported one.
     pub fn pid(&self, id: &str) -> Option<u32> {
         self.inner.lock().get(id).and_then(|p| p.pid)
+    }
+
+    /// #1080: whether the child's Claude store is the daemon's own
+    /// `~/.claude`. `None` when there is no such PTY.
+    pub fn uses_daemon_claude_store(&self, id: &str) -> Option<bool> {
+        self.inner.lock().get(id).map(|p| p.daemon_claude_store)
     }
 
     /// Kill (without removing the entry) every PTY bound to this sidecar

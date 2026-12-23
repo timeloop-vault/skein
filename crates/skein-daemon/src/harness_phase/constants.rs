@@ -45,7 +45,8 @@ pub const INDUCED_MUTE_MS: i64 = 800;
 /// says `connected` before anything else, so a healthy adapter speaks
 /// well inside this. Gated on a prompt rather than on spawn because
 /// Claude creates no transcript at all until the first one: a fresh
-/// harness left at its prompt is healthy, not silent.
+/// harness left at its prompt is healthy, not silent. A typed Enter that
+/// left no transcript file stands the watchdog down instead (#1080).
 pub const ADAPTER_SILENT_AFTER_MS: i64 = 10_000;
 /// #273: how long an authoritative harness may sit in `spawning` with
 /// no launch signal (`launch_signal_at` still `None`) before the tick

@@ -11,7 +11,7 @@
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use crate::agent_api::AgentApiState;
 use crate::agent_api::phase_tap::PhaseTap;
@@ -27,7 +27,7 @@ use crate::harness_config::HarnessConfig;
 use crate::harness_events_claude::ClaudeEventsManager;
 use crate::harness_events_opencode::OpencodeEventsManager;
 use crate::harness_phase::{
-    HarnessFacts, PhaseService, SupervisorFacts, TranscriptSampler, now_ms,
+    HarnessFacts, PhaseService, SupervisorFacts, TranscriptProbe, TranscriptSampler, now_ms,
 };
 use crate::harness_runner::{HarnessRunner, RunnerDeps};
 use crate::harness_work_hermes::{HermesWorkAttacher, HermesWorkManager};
@@ -38,6 +38,7 @@ use crate::prompt_delivery::daemon_env::unread_for;
 use crate::prompt_delivery::supervisor_facts::mail_state_for;
 use crate::prompt_delivery::{DaemonEnv, DeliveryHandle, DeliveryService, RunnerPty};
 use crate::pty::PtyManager;
+use crate::resume::claude_transcript_anywhere;
 use crate::room_store::RoomStore;
 use crate::rooms_load::RoomsLoader;
 use crate::spawn_env::state::SpawnEnvState;
@@ -288,6 +289,7 @@ fn start_phase_driver(
     state: &SharedState,
     rooms: &Arc<RoomStore>,
     delivery: &DeliveryHandle,
+    runner: &Arc<HarnessRunner>,
 ) {
     let weak = Arc::downgrade(phase);
     let delivery = delivery.clone();
@@ -298,6 +300,11 @@ fn start_phase_driver(
         state.hermes_actions.clone(),
     );
     let rooms = Arc::clone(rooms);
+    phase.set_transcript_probe(transcript_probe(
+        state.claude.clone(),
+        Arc::clone(&rooms),
+        Arc::downgrade(runner),
+    ));
     let sampler = TranscriptSampler::system();
     let facts = Arc::new(move || {
         let mut facts = SupervisorFacts::default();
@@ -350,6 +357,25 @@ fn start_phase_driver(
     // The handles are dropped: the threads end on their own when the service does.
     drop(phase.start_deadline_driver());
     drop(phase.start_supervisor(facts));
+}
+
+/// #1080: does this harness's Claude session have a transcript anywhere?
+/// `None` when it is not an attached Claude harness with a session id and cwd,
+/// or its process may write transcripts somewhere else (a `CLAUDE_CONFIG_DIR`
+/// or another home in its spawn environment).
+fn transcript_probe(
+    claude: ClaudeEventsManager,
+    rooms: Arc<RoomStore>,
+    runner: Weak<HarnessRunner>,
+) -> TranscriptProbe {
+    Arc::new(move |id| {
+        if !claude.is_attached(id) || runner.upgrade()?.uses_daemon_claude_store(id) != Some(true) {
+            return None;
+        }
+        let sources = rooms.session_sources(&HashSet::from([id.to_owned()]));
+        let (session_id, _cwd) = sources.get(id)?;
+        claude_transcript_anywhere(session_id)
+    })
 }
 
 /// Start prompt delivery (#733) and bind its three inputs: the phase
@@ -570,7 +596,7 @@ impl Daemon {
             Arc::clone(&harness_runner) as Arc<dyn crate::prompt_delivery::StructuredPort>,
         );
         // After the delivery worker: the supervisor's mail facts read it.
-        start_phase_driver(&phase, &state, &rooms, &delivery);
+        start_phase_driver(&phase, &state, &rooms, &delivery, &harness_runner);
         // #734: a room's agent token ends with the room being open.
         crate::agent_api::token_lifecycle::revoke_tokens_of_closed_rooms(&rooms, &state.db);
         if let Some(api) = &agent_api {
