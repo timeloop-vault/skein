@@ -1,0 +1,1087 @@
+# skeind P3b: daemon-to-daemon link (#586)
+
+Status: design, decided by Stefan on 2026-12-23 (D1 to D9 below). Details
+not asked are in "Proposed decisions not put to the user". Nothing is
+built.
+
+Epic: #575. Issue: #586. Design: [skeind-design.md](skeind-design.md)
+("Cross-daemon routing"). P3: [skeind-p3-design.md](skeind-p3-design.md).
+User doc: [remote-mode.md](remote-mode.md). Agent API:
+[agent-api.md](agent-api.md). Sibling design, written in parallel and
+possibly not there yet: `docs/skeind-p4-design.md` (#587, approvals).
+
+P3b adds a link between two daemons. An agent in a room on one machine can
+send mail to a room on another, list that machine's rooms, and, with the
+user's consent, open and close rooms there. A harness still talks only to
+its own daemon. That daemon routes.
+
+## Goals and non-goals
+
+Goals:
+
+- Mail between rooms on two linked daemons. Mail to an offline daemon
+  waits and arrives once.
+- Listings that include linked daemons and say which answers are live.
+- `create_room`, `close_room`, `open_harness` and `close_harness` across
+  the link, only where the owner has switched them on.
+- The owning daemon checks every rule for its own rooms.
+- A link credential that can do far less than a device token.
+
+Non-goals:
+
+- Terminal bytes, review or the event stream over the link. Clients connect
+  to each daemon directly.
+- Sign-off or approvals over the link.
+- Relaying through the client.
+- Links between two hosts (D6).
+- Discovery UX.
+- Per-request approval of rooms by a person (D2).
+
+## What #585 already delivers
+
+| #586 requirement | Status | Evidence |
+| --- | --- | --- |
+| A persistent daemon id | Met | `crates/skein-daemon/src/daemon_id.rs:20-36`; sent in the hello reply, `crates/skein-proto/src/wire/hello.rs:50-59` |
+| Daemon-qualified room ids | Partly | Qualified keys exist in the webview (`app/src/daemonKeys.ts:44-46`) and in room links (`?daemon=`, `crates/skein-daemon/src/agent_api/links.rs:28-44`). The agent API holds the daemon id for links (`agent_api/state.rs:127`, set at `daemon.rs:501`) |
+| A transport with TLS, a bearer token and a pinned key | Met, needs a dependency change | `crates/skein-client/src/remote.rs:40-72`, `crates/skein-client/src/tls.rs:123-138`. `skein-client` does not depend on `skein-daemon` (`crates/skein-client/Cargo.toml`), so the daemon can use it. Today it is only a dev-dependency (`crates/skein-daemon/Cargo.toml:73-78`) |
+| A credential scoped to routed verbs | Partly | Device tokens, pairing, revoke and expiry exist (`crates/skein-daemon/src/devices/mod.rs:190-243`, `:281-288`), revoke and expiry close live connections (`devices/mod.rs:281-288`, `:309-311`, `devices/connections.rs:64-90`), with a cap of 8 per device and a 5 s sweep (`transport/net/mod.rs:106-107`). The `devices` table has no kind, scope or role column (`db/schema.rs:444-452`) |
+| Gating by who is connected | Partly | Origin is `Local` or `Remote` (`dispatch/context.rs:9-16`). Only `Remote` is gated, by claimed paths and ids, not by request group (`dispatch/mod.rs:288-293`, `dispatch/remote_scope/gate.rs:30-64`) |
+| Daemon-to-client calls (for the reverse direction) | Met as a channel | `crates/skein-proto/src/wire/client_call.rs:37-62`. The app refuses all of them from a remote daemon (`app/src-tauri/src/daemon_conn/remote.rs:135-146`). #1021 is the open decision about that; this design does not affect it |
+| One daemon dials another | Not met | Every `skein_client` use in `crates/skein-daemon/src` is under `transport/tests/`, `transport/net/tests/` or `transport/tests.rs` |
+| `createdBy` names a room on a daemon | Not met | `CreatedBy` holds bare `room_id` and `harness_id` (`crates/skein-proto/src/rooms.rs:312-331`), stamped at `agent_api/verbs/room_create.rs:343-350` |
+| Store-and-forward mail with dedupe and expiry | Not met | One mail table per daemon, no outbox, no dedupe, no expiry (see "Today") |
+
+## Today
+
+**Mail.**
+
+- One table, `harness_messages` (`db/schema.rs:414-423`): id, recipient
+  room and harness, sender room and harness (nullable), body,
+  `created_ms`, `read_ms`.
+- `send_message` is in `agent_api/verbs/mail.rs:263-339`. `to` is resolved
+  at send time (`verbs/mail_routing.rs:14-55`). A room id means the first
+  harness that can read mail (`verbs/mail_routing.rs:108-115`).
+- The id is a new UUID (`verbs/mail.rs:319`). Nothing dedupes it.
+- A body is at most 64 KiB (`verbs/shared.rs:8`). A sending room may send
+  30 per 60 s (`verbs/mail.rs:16-17`, `db/mail.rs:255-268`). A recipient
+  holds at most 100 unread (`verbs/mail.rs:22`).
+- Inbox order is `created_ms`, then `rowid` (`db/mail.rs:76`, `db/mail.rs:99`).
+- `read_messages` is at `verbs/mail.rs:343-408`, `message_history` from
+  `verbs/mail.rs:490`.
+- Storing a message calls the mail hook (`agent_api/state.rs:388-401`),
+  bound to the delivery worker at `daemon.rs:420-427`.
+- Rows are deleted only by `sweep_orphans`, when the recipient room record
+  is gone (`db/sweep.rs:25`, `db/sweep.rs:55-70`).
+- `latest_status_by_room` reads the newest `status:` body per sending room
+  (`db/mail.rs:299-318`).
+
+**create_room** (`agent_api/verbs/room_create.rs:143`).
+
+- The Rooms tool group switch is checked at `:234`.
+- At most 5 attempts per 60 s per calling room (`:32-33`).
+- At most 20 open agent-created rooms per repository group (`:47`,
+  counted at `:256-281`). The count includes every open room with
+  `created_by` set, whoever created it.
+- There is no user confirmation in the daemon
+  (`agent_api/verbs/room_create.rs:143-360` asks for none), and the tool
+  wording does not ask for one (`agent_api/mcp/instructions.rs:31-45`,
+  `mcp/specs.rs:216-240`,
+  `app/src-tauri/harness-config/claude-plugin/skills/skein-mail/SKILL.md:47`).
+
+**close_room** (`agent_api/verbs/room_close.rs:84`).
+
+- Self and creator checks compare the bare room id (`:123`, `:131-135`).
+- The sign-off check (`:151-175`) uses `verbs/review.rs:511` and
+  `review_surface/signoff.rs:86`, which compares the stored `head_sha`
+  with the room's HEAD.
+- Unsaved Files buffers are asked about with `files.dirty`
+  (`verbs/close_apply.rs:24-25`, `:50-61`).
+
+**open_harness and close_harness** (`agent_api/verbs/harness_control.rs`).
+
+- The scope is the caller's own room or one it created (`:173-186`,
+  `:408-421`).
+- One shared bucket of 10 per 60 s (`:34-35`). At most 8 harnesses per
+  room (`:41`).
+
+**Listings.** `list_rooms` (`verbs/list_rooms.rs:226`, `created_by: "me"`
+at `:233-264`), `get_room` (`verbs/room_listing.rs:207`), `list_harnesses`
+(`verbs/room_listing.rs:312`), and `find_rooms_for_path`
+(`verbs/find_rooms.rs:92`), where `safe_to_remove` is `archived || retired`
+(`:124`).
+
+**Auth.** A bearer token names one room (`agent_api/auth.rs:124-151`). Some
+tool names are refused by name (`agent_api/mcp.rs:86-122`).
+
+## Decisions
+
+### D1. Link setup: a switch per host
+
+Decided by Stefan, 2026-12-23.
+
+**Decision.** Settings > Hosts has a "Link daemons" switch per host, off by
+default. Turning it on does two steps. First, the app, over its existing
+device connection, asks host B for a separate peer credential
+(`peers.mint`). Second, it hands address, port, key hash and token to the
+local daemon A (`peers.link`, local socket only). A keeps them in an
+owner-only file `<data_dir>/peers/<daemonId>.json`, protected like the TLS
+key (`tls_identity/mod.rs:39`, `:274`, `:295`, `:301`). Never in
+`hosts.json` (`app/src-tauri/src/hosts/store.rs:1`) or the app keychain.
+
+**Reason.** The user needs no second code. This bends "pair on the host
+only" (P3 D11; `openPairing` is refused for a non-local origin,
+`dispatch/devices.rs:26-28`). It is acceptable only because a peer
+credential can do strictly less than the device token the app already
+holds, which is a full login (P3 D1).
+
+**Rejected.**
+
+- A second code typed from the host (`skeind pair --peer`).
+- An automatic link for every paired host.
+
+**Consequences.**
+
+- A new request `peers.mint` that a device origin may call.
+- The daemon stores a secret in a file. A headless daemon has no keychain.
+- Revoking the minting device revokes the peer credential too (D7).
+
+### D2. Peer rights: mail on, rooms opt-in
+
+Decided by Stefan, 2026-12-23.
+
+**Decision.** A link allows mail and read-only listings in both
+directions. `create_room`, `close_room`, `open_harness` and `close_harness`
+from the other side need a second switch on the owning daemon, per peer:
+"This host may open rooms here". It is off by default and set separately on
+each daemon. A person sets it through a client or on the host
+(`skeind peers rooms`). A request that arrives over the link cannot set it.
+Where it is stored and when it resets is in "Link and credential".
+
+**Reason.** Opening a room with a prompt runs an agent. The switch is the
+daemon-enforced form of the user's yes for cross-daemon rooms: standing
+consent.
+
+**Rejected.**
+
+- Everything allowed once linked.
+- Per-request approval by a person. It depends on #587 and stalls
+  unattended work.
+
+**Consequences.**
+
+- A new setting per peer, and a `peer_rooms_disabled` refusal.
+- With the switch on, the peer can run code on this daemon (see "Threat
+  model").
+
+### D3. Ids: bare is local, no rewrite
+
+Decided by Stefan, 2026-12-23.
+
+**Decision.** A bare id means "on my own daemon". A room or harness
+elsewhere is `<daemonId>/<id>`, the webview's form
+(`app/src/daemonKeys.ts:11`, `:22-34`). Stored records are not rewritten.
+`CreatedBy`, `HarnessCreatedBy` (`crates/skein-proto/src/rooms.rs:195-201`)
+and `ClosedBy` (`rooms.rs:339-345`) gain an optional `daemonId`; absent
+means this daemon. This follows the field policy: every new Room or Harness
+field is `#[serde(default)]` or `Option`.
+
+**Reason.** Existing data stays valid and agents keep the ids they know.
+
+**Rejected.**
+
+- Always-qualified output.
+- Rewriting stored ids.
+
+**Consequences.**
+
+- Every creator or scope check compares the pair (daemon, room).
+- #586 asks how existing ids migrate. They do not.
+
+### D4. Queued mail: expire and tell the sender
+
+Decided by Stefan, 2026-12-23.
+
+**Decision.** Queued mail expires 7 days after it was sent. On expiry or a
+final refusal the sending harness gets a short notice in its own inbox.
+`send_message` answers `queued` or `delivered`. `message_history` shows the
+state.
+
+**Reason.** A sender must learn that a message will not arrive.
+
+**Rejected.**
+
+- State only, with no notice.
+- Never expiring.
+
+**Consequences.** An outbox table, an expiry sweep and a notice row. One
+exception: when the delivery attempt made inside `send_message` gets a final
+refusal, the sender gets it as the tool's error and no notice, because it
+was already told. Notices are for mail that had been answered `queued`.
+
+### D5. find_rooms_for_path: own daemon unless asked
+
+Decided by Stefan, 2026-12-23.
+
+**Decision.** By default the answer covers the caller's own daemon, as
+today. An optional `daemon` argument asks one linked peer about a path on
+that peer's disk. If the peer is offline the answer says so and never
+reports `safe_to_remove: true`.
+
+**Reason.** A path belongs to one machine's disk. Merging would let an open
+room on another machine with the same path text block an unrelated local
+cleanup. This departs from #586's "merge" wording on purpose.
+
+**Rejected.** Merging all peers.
+
+**Consequences.** The worktree sweep keeps today's behaviour.
+
+### D6. No host-to-host links
+
+Decided by Stefan, 2026-12-23.
+
+**Decision.** Links exist only between a daemon that dials (the desktop's)
+and each host it paired. A room on host B cannot reach host C. Mail to an
+unlinked daemon is refused at once (`unknown_daemon`). Parked.
+
+**Reason.** The rule that a remote daemon never dials a laptop leaves two
+hosts with no link unless one is added.
+
+**Rejected.**
+
+- The desktop daemon relaying. It fails when the desktop is off and adds
+  two-hop trust.
+- Hosts dialing each other. A larger design.
+
+**Consequences.** A peer's answer to a listing covers only its own rooms.
+It never includes its own peers' rooms.
+
+### D7. Revoking a device revokes the peer credentials it minted
+
+Decided by Stefan, 2026-12-23.
+
+**Decision.** The host records which device minted each peer credential.
+Revoking that device, or its expiry, also revokes those credentials and
+closes their links.
+
+**Reason.** One action cuts off a lost machine.
+
+**Rejected.** Independent credentials: two revokes, easy to forget.
+
+**Consequences.** Re-pairing the app drops the link, and it must be switched
+on again. The app unlinks on a re-pair, because a re-pair today leaves the
+old device valid on the host (`app/src-tauri/src/hosts/service.rs:225-315`
+revokes nothing). A credential minted over the local socket on the host has
+no minting device and is revoked by name (`skeind peers revoke`).
+
+### D8. Disabling a host pauses its link
+
+Decided by Stefan, 2026-12-23.
+
+**Decision.** Disabling a host in Settings > Hosts also stops the daemon's
+link. The app sends `peers.setEnabled {daemonId, enabled}` to the local
+daemon (local socket only). While disabled the daemon does not dial, mail
+both ways waits in the outboxes and expires as usual, and room verbs answer
+`daemon_offline`. Enabling resumes.
+
+**Reason.** A host the user switched off should not stay connected.
+
+**Rejected.** The link keeps running while the host is hidden.
+
+**Consequences.** A paused link is a link state. The app sends the current
+value again whenever it connects to the local daemon, so the two cannot
+drift.
+
+### D9. A peer may name any folder, like a local agent
+
+Decided by Stefan, 2026-12-23.
+
+**Decision.** With the rooms switch on, a peer's `createRoom` has no extra
+path rule. It may name any folder the owning daemon's own agents could.
+`create_room`'s existing checks apply: absolute, a directory, and a git
+repository in worktree mode (`agent_api/verbs/room_create.rs:204-232`). This
+holds on a daemon with a workspace root too: the agent API has no
+workspace-root rule for local agents today, and a peer gets the same.
+
+**Reason.** Once the switch is on, the peer can run an agent as the daemon
+user. A path rule would promise more than it delivers (the argument of P3
+D1). The simplest rule is the same as local.
+
+**Rejected.**
+
+- Known repositories only: under the workspace root, else a repository the
+  daemon already has a room for.
+- Known repositories with no new worktrees.
+
+**Consequences.** A compromised host with the switch on can start an agent in
+any git repository on the other machine, and in `current` branch mode in any
+folder, not only ones already used through Skein (see "Threat model").
+
+## Link and credential
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant App as Desktop app
+    participant B as Host B daemon
+    participant A as Local daemon A
+    U->>App: switch "Link daemons" on
+    App->>B: peers.mint over the device connection
+    B-->>App: peer token
+    App->>A: peers.link over the local socket
+    A->>B: TLS with pinned key, bearer peer token
+    A->>B: hello as client kind Daemon with daemonId
+    Note over B: kind and capabilities come from the credential
+    B-->>A: hello reply with daemonId
+    Note over A,B: link live
+```
+
+*Figure 1: turning the switch on gives A a credential for B, and A then
+dials B.*
+
+1. The user turns the switch on for host B.
+2. The app asks B to mint a peer credential.
+3. B returns the token, once, and the credential id. The app stores the id,
+   which is not a secret, as `peerCredentialId` in the host's entry in
+   `hosts.json`. It is a new optional field beside today's seven
+   (`app/src-tauri/src/hosts/model.rs:8-22`).
+4. The app passes address, port, key hash and token to A.
+5. A connects to B with the pinned key and the peer token.
+6. A says hello with its own daemon id. B takes the connection's kind and
+   capabilities from the credential, not from the hello.
+7. B answers with its daemon id, which A checks.
+
+Renders: "Link and credential". Non-normative: the text is authoritative.
+
+**Credential.** A separate `peer_credentials` table: `id`, `name`,
+`token_hash`, `peer_daemon_id`, `minted_by_device_id` (nullable),
+`rooms_allowed`, `created_ms`, `changed_ms`, `last_used_ms`, `revoked_ms`.
+It is left out of the db snapshots like `devices`
+(`db/snapshots.rs:41-49`). It is not a `kind` column on `devices`: an older
+skeind after a manual downgrade would ignore such a column and accept a peer
+token as a full device login, because it looks a token up in that table by
+hash and reads only the columns it knows (`db/devices.rs:75`,
+`devices/mod.rs:247-264`). The `/ws` upgrade
+(`transport/net/upgrade.rs:97`) checks both tables.
+
+- A peer credential has no expiry of its own. It follows its minting device
+  (D7): revoking the device, or its expiry (found by the 5 s sweep,
+  `transport/net/mod.rs:107`), sets `revoked_ms` on its credentials and
+  closes their connections. The upgrade also refuses a credential whose
+  minting device is revoked or expired.
+- A new mint for the same peer daemon id revokes the earlier credential.
+- One live connection per peer credential: a newer one replaces the older.
+  (Devices instead refuse past a cap, `devices/connections.rs:74-77`.)
+
+**The rooms switch (D2).** On the accepting daemon it is `rooms_allowed` on
+the credential row. On the dialing daemon it is a field in the peer file.
+Each direction of a connection is checked against its own field. A new
+credential or peer file starts with it off, and it is never inherited by
+daemon id. Unlink turns A's side off at once; B's row keeps its value until
+B's credential is revoked (see "Unlink").
+
+**Origin and allowlist.** A new origin
+`ConnectionOrigin::Peer { peer_daemon_id, credential_id }`. Two layers
+enforce it, because the dispatcher does not see every frame: the connection
+read loop handles `Subscribe` itself
+(`transport/connection.rs:189-197`) and opens streams before it dispatches
+(`:280-289`).
+
+- The connection layer refuses every frame on a `Peer` connection except
+  `Request` and `RequestNow` carrying a `peer` group request, and replies to
+  client calls. `Subscribe` and any request that opens a stream are refused
+  `peer_scope`.
+- The dispatcher applies an allowlist, the opposite of the `Remote` gate
+  (`dispatch/mod.rs:291-293`). Only the new request group `peer` is
+  accepted. Everything else is refused `peer_scope` before any handler,
+  through an exhaustive match, so a new request group is refused by default.
+
+The `peer` group is refused `peer_only` for `Local` and `Remote` origins. So
+the caller's daemon id always comes from an authenticated credential.
+
+**Hello.** A new `ClientKind::Daemon` (today `App`, `Tray`, `Cli`,
+`wire/hello.rs:8-12`). `Hello` gains an optional `daemonId`. B refuses a
+peer connection whose hello `daemonId` differs from the credential's
+`peer_daemon_id`. Today the daemon registers the hello's `clientKind` and
+capabilities as sent (`transport/connection.rs:135-141`, `:385-388`,
+`client_router/peers.rs:206-226`). For a `Peer` origin it instead registers
+kind `Daemon` and capabilities exactly `{Peer}`, and refuses a hello that
+claims anything else. A `Local` or `Remote` origin can never register
+`Peer` or kind `Daemon`. The router entry also records the peer's daemon id,
+so a call can target one peer (today an entry has no id of that kind,
+`client_router/peers.rs:60-66`).
+
+A refuses a reply whose `daemonId` is not the one it linked, the app's
+existing `wrongDaemon` rule
+(`app/src-tauri/src/daemon_conn/supervisor.rs:455-456`,
+`app/src-tauri/src/daemon_conn/remote.rs:115-119`). The exact
+`PROTO_VERSION` match applies
+(`crates/skein-client/src/connect.rs:117-130`). On mismatch the link state
+is `incompatible`, mail queues and verbs fail.
+
+**Own daemon id.** `peers.mint`, `peers.link` and a peer hello that name the
+receiving daemon's own id are refused `self_link`. Without this, a cloned
+data folder or a crafted mint could make foreign mail and `createdBy` read
+as local, because an own-id-qualified id is treated as local.
+
+**Peer label.** Each side has one locally stored label for a peer. The hello
+has no host name, so on B it is the `name` given to `peers.mint`: the user's
+client sets it at mint time, B sanitises it then and stores it on the
+credential row. On A it is the `label` given to `peers.link`, which is the
+host's name in the app's host list. The label is what a daemon uses in the
+nudge, in `daemon.hostName` and in the `daemons` entries of listings, always
+marked as remote. It is not peer-supplied text at delivery time: nothing the
+peer sends over the link can change it. A does not use the `hostName` of B's
+hello reply for this.
+
+**Request group `peers`** (managing links):
+
+| Request | Who may call it | Effect |
+| --- | --- | --- |
+| `mint {peerDaemonId, name}` | `Local`, `Remote` | Creates a peer credential, stores the sanitised name, records the minting device. Returns token and credential id |
+| `link {daemonId, address, port, keyHash, token, label}` | `Local` only | Writes the peer file and starts dialing |
+| `unlink {daemonId}` | `Local` only | Deletes the file, closes the link, fails queued mail for that peer |
+| `setEnabled {daemonId, enabled}` | `Local` only | Pauses or resumes a dialed link (D8) |
+| `list` | `Local`, `Remote` | Links dialed and credentials accepted, each with a state (connecting, live, offline, paused, incompatible, refused with a reason), its rooms switch and when it last changed |
+| `setRooms {daemonId, allowed}` | `Local`, `Remote` | The D2 switch for that peer |
+| `revoke {daemonId, credentialId?}` | `Local`, `Remote` | Revokes the peer's credential (only that one when `credentialId` is given) and closes its link |
+
+All of `peers` is refused for a `Peer` origin. `daemonId` must parse as a
+UUID, because `link` turns it into a file name.
+
+`devices.revoke` acts on device rows only (`dispatch/devices.rs:65-69`), so
+a peer credential has its own `revoke`.
+
+A daemon counts a peer as linked if it dials it (a peer file) or has a
+peer credential for it that is not revoked.
+
+**Notice of changes.** Every link, unlink and rooms switch change emits an
+event that the app shows as a notice.
+
+**On the host.** `skeind peers` lists accepted peers, their link state and
+rooms switch. `skeind peers rooms <daemonId> on|off` sets the switch.
+`skeind peers revoke <daemonId>` revokes. All three are clients of the local
+socket, like `skeind devices` (`crates/skeind/src/cli/`).
+
+**The dialer.** A `peer_link` supervisor in `skein-daemon`, one task per
+linked peer, dialing with `skein-client` (which becomes a normal
+dependency). Backoff 1, 2, 5, 10, 30 s with `Retry-After` as the floor, the
+app's numbers (`app/src-tauri/src/daemon_conn/mod.rs:133`,
+`app/src-tauri/src/daemon_conn/remote.rs:159-166`). Revoked, expired,
+unauthorized, key mismatch and wrong daemon are terminal until the user
+links again. It runs with no app attached. The desktop daemon needs no `--listen`.
+
+**Unlink.** A deletes its peer file, closes the link and fails its queued
+mail for that peer with a notice. The app then revokes the credential on B
+with `peers.revoke {daemonId, credentialId}` over its own device
+connection, with the `peerCredentialId` it stored at link time. The app does
+this and not A, because a `Peer` origin may not call `peers`. If B is
+unreachable, the app keeps a pending revoke (daemon id and that credential
+id, no token) in its host list and sends it when the host next connects.
+Naming the credential id means a late pending revoke cannot kill a newer
+link. Until the pending revoke lands, or `skeind peers revoke` is run on B,
+B's credential row stays valid and keeps its rooms switch. Removing a host
+unlinks first.
+
+Residual: if the host is removed while unreachable, the app deletes its
+token (`app/src-tauri/src/hosts/service.rs:364-377`) and cannot send the
+revoke. The credential stays valid on B until someone runs
+`skeind peers revoke <daemonId>` there, or revokes the minting device (D7).
+
+**Revoked by B.** When B revokes A's credential (by `peers.revoke` or D7),
+B fails its own queued mail for A with notices. A's link goes to the
+terminal state `refused` (revoked). A's queued mail for B waits and expires
+with notices as usual, unless the user links again.
+
+## Direction
+
+A dials B. B never dials. Both directions of traffic ride that one
+connection.
+
+- A to B: requests in the `peer` group.
+- B to A: the existing daemon-to-client call channel (`ClientCall`,
+  `wire/client_call.rs:37-62`, served by `client_router/`) gains a
+  `Peer { request }` variant. It is gated by a new capability `Peer` that
+  only a `Daemon` client advertises. A answers it with the same
+  `PeerRequest` handler.
+
+A call to B's peer goes to that peer's connection, not to any client with
+the capability. The in-process client never counts as having `Peer` (today
+it counts as having every capability, `client_router/mod.rs:73-78`). A
+authenticates B by the pinned TLS key plus the hello `daemonId`. B
+authenticates A by the peer token.
+
+On the dialing side, `peer_link` answers only `ClientCall::Peer`. It refuses
+`Agent` and `Capture` calls from B itself (`wire/client_call.rs:37-50`).
+They never reach A's client router or the app.
+
+| State | Mail | Room verbs | Listings |
+| --- | --- | --- | --- |
+| A up, B up | Delivered both ways | Work both ways, where switched on | Live |
+| A up, B down | A's mail to B waits on A | A's verbs toward B fail `daemon_offline` | A shows B's cache, stale |
+| A down, B up | B's mail to A waits on B | B's verbs toward A fail `daemon_offline` | B shows A's cache, stale |
+
+When the desktop is off nothing reaches A. B's mail to A waits in B's
+outbox (7 day expiry, D4) and drains when A next dials. A paused link (D8)
+behaves the same way in both directions.
+
+## The PeerRequest set
+
+`PeerRequest` lives in `skein-proto` (`peer.rs`). This is the complete list.
+Anything else does not exist on the link.
+
+`mailDeliver`, `listRooms`, `getRoom`, `listHarnesses`, `findRoomsForPath`,
+`createRoom`, `closeRoom`, `openHarness`, `closeHarness`.
+
+There is no sign-off, no review verb, no design verb, no approval or
+permission answer, no settings, no files and no terminal. `listRooms`,
+`getRoom`, `listHarnesses` and `findRoomsForPath` answer only about the
+receiving daemon's own rooms.
+
+**Peer-facing replies.** Every `PeerRequest` answers with its own set of
+reply types, not the local ones. No reply carries `signoff`, `session_id`
+or `last_status`, in `getRoom`, `listRooms`, `listHarnesses` and
+`createRoom` alike. Today's replies carry them
+(`verbs/room_listing.rs:160`, `:194`, `verbs/list_rooms.rs:91`,
+`verbs/room_create.rs:390`). Each reply has a test.
+
+**Refusals to a peer are coarsened.** A forwarded `close_room` answers one
+code, `not_signed_off`, for never approved and for stale (today two,
+`verbs/room_close.rs:157-173`). `unsaved_files` carries no file names (today
+it does, `verbs/close_apply.rs:82-85`).
+
+What still leaks: one bit of sign-off, that unsaved buffers exist, and
+`permission_open` or phase `permission` in listings and harness refusals.
+
+## Caller identity
+
+Every `PeerRequest` that acts for a room carries `{roomId, harnessId}` of
+the calling room as bare ids. The receiving daemon always takes the daemon
+part from the authenticated link, never from the payload. So a peer can
+speak for any of its own rooms (which one cannot be verified), but never for
+a room of the receiving daemon or of a third daemon.
+
+The verbs take a `Caller` that must today be a local room
+(`verbs/room_create.rs:197-202`, `verbs/harness_control.rs:160-165`).
+`Caller` becomes either local `{room, harness}` or peer
+`{daemon, room, harness}`. The "caller room must exist" check and the `self`
+rules (`close_room`, `verbs/room_close.rs:123`, and the self-harness branch of
+`close_harness`, `verbs/harness_control.rs:422-436`) apply to local callers
+only.
+
+## Ids for agents
+
+**Input.** Any `to`, `room` or `harness` argument accepts a bare id or
+`<daemonId>/<id>`, split at the first `/`. The own daemon id qualified is
+treated as local. An unknown daemon id is refused `unknown_daemon`.
+`create_room` has no id to qualify, so it gains an optional `daemon`
+argument. With a foreign `daemon`, `path` is required: the default is the
+calling room's folder (`verbs/room_create.rs:201-212`), which is on the
+wrong disk.
+
+**Output.** Local ids stay bare. Foreign ids are qualified, and each foreign
+room carries `daemon: {id, hostName}`, where `hostName` is the peer label.
+
+**What a peer may send.** Ids from a peer must have the local form. A room id
+is `s` and 1 to 5 characters of `0-9a-z`; a harness id is `h` and the same
+(`agent_api/verbs/harness_build.rs:165-188` mints five;
+`app/src/harnessCreation.ts:9` can yield fewer). A message id and a daemon id
+are UUIDs. Anything else is refused `invalid_id`, so a room or harness with a
+hand-made id cannot take part over a link.
+
+**Peer text.** Every peer-supplied string that is stored or shown (room and
+harness names, failure reasons, resolved names), and the `mint` and `link`
+labels when they are stored, is made one line, length capped (names 64
+characters, reasons 200), with control and bidirectional characters stripped.
+The character set is the devices name rule's (`devices/mod.rs:119-136`; that
+rule refuses, this one strips).
+
+**Nudge text.** The mail nudge is pasted and submitted into a waiting
+harness, and it names sender rooms (`prompt_delivery/mail.rs:364`,
+`prompt_delivery/mail_nudge.rs:92-99`; the names come from
+`agent_api/verbs/mail.rs:581-583`, which falls back to the raw room id). For
+mail from a peer the nudge holds no peer-supplied string: only the peer label
+and a count.
+
+**Checks.** The owner compares the pair (daemon, room) everywhere it
+compares a room id today. A local caller matches only `createdBy` with no
+`daemonId`. A peer caller matches only `createdBy.daemonId` equal to that
+peer. This covers the "own room" tests too: the `self` refusal
+(`verbs/room_close.rs:123`) and the `target.id == caller.room_id` half of
+the harness scope (`verbs/harness_control.rs:173`, `:408`) apply only to
+local callers. A test must prove that a peer's room id equal to a local room
+id never matches.
+
+If a peer's daemon id changes (reinstall), it can no longer close rooms it
+created. The user closes them. `created_by: "me"` works across daemons by
+the same pair.
+
+**Stored mail.** `harness_messages` gains nullable `from_daemon_id`,
+`sent_ms`, `from_room_name`, `from_harness_name`, `notice` and
+`about_message_id`. The codebase adds a column to an existing table with an
+`ADD COLUMN` guarded by a `PRAGMA table_info` check, because
+`CREATE TABLE IF NOT EXISTS` will not change an existing one
+(`db/schema.rs:9-15`, `:99-118`).
+
+A peer room id can equal a local room id. So every query or check keyed on
+`from_room_id` or on a caller room id compares the pair (daemon, room), a
+local room having no daemon:
+
+- the rate count (`db/mail.rs:255-268`);
+- `latest_status_by_room` (`:299-318`), grouped by the pair, so a peer's
+  entry is keyed by the qualified id;
+- `latest_message_from_room` (`:275-290`), used for `list_rooms`
+  `last_status` (`verbs/list_rooms.rs:287-293`);
+- `is_outbound` in `message_history` (`verbs/mail.rs:430-436`) and the
+  history SQL (`db/mail.rs:165-190`);
+- `queue_first_prompt` (`verbs/room_create.rs:418-455`), which for a peer's
+  `createRoom` stores the qualified sender;
+- sender names in `read_messages` (`verbs/mail.rs:379-385`) and the app's
+  unread and status summaries.
+
+Listings served to a peer omit `last_status`.
+
+**Paging.** `message_history` over inbox plus outbox is one merged order by
+`created_ms`, then id (today `created_ms`, then `rowid`,
+`db/mail.rs:185-188`). `since` accepts an id from either table and returns the
+rows strictly after it in that order.
+
+## Store-and-forward mail
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant S as Sending harness
+    participant A as Daemon A
+    participant B as Daemon B
+    S->>A: send_message to a room on B
+    A->>A: write outbox row
+    A-->>S: queued
+    Note over A,B: B is offline
+    A->>B: B is back, A dials and sends mailDeliver
+    B->>B: insert with the sender's id and nudge
+    B--xA: reply lost
+    A->>B: mailDeliver again with the same id
+    B-->>A: delivered, nothing inserted
+    A->>A: mark delivered
+    opt not deliverable within 7 days
+        A->>A: mark expired
+        A->>S: undeliverable notice in the inbox
+    end
+```
+
+*Figure 2: mail waits in A's outbox while B is offline, a repeat send is
+deduped, and undeliverable mail becomes a notice.*
+
+1. A harness sends to a room on B.
+2. A writes an outbox row.
+3. A answers `queued`.
+4. When B is back, A sends `mailDeliver`.
+5. B inserts the row and fires the nudge.
+6. The reply is lost.
+7. A sends the same message again.
+8. B answers `delivered` and inserts nothing.
+9. A marks the row delivered.
+10. Instead, if it was never delivered within 7 days, A marks it expired.
+11. A puts a notice in the sender's inbox.
+
+Renders: "Store-and-forward mail". Non-normative: the text is
+authoritative. The figure shows A sending; B sends to A the same way, over
+`ClientCall`.
+
+**Sender side.** For a foreign `to`, `send_message` checks in order: mail
+group on, body limits, peer linked (else `unknown_daemon`, nothing queued),
+the sender's rate cap (counting outbox rows too), outbox caps. It mints the
+UUID, writes a row to a new `mail_outbox` table and returns
+`{messageId, state}`. The row holds: id, `to_daemon_id`, `to` as given,
+`from_room_id`, `from_harness_id`, name snapshots, body, `created_ms`,
+`expires_ms`, state (`queued`, `delivered`, `failed`, `expired`),
+`attempts`, whether an attempt was sent with no reply, `last_error`,
+`delivered_ms`, and the resolved recipient ids and names. If the link is live
+and nothing older is queued for that recipient, one delivery attempt is made
+within a short deadline. `send_message` then answers `delivered` with the
+resolved recipient, or `queued`. If the attempt gets a final refusal, it
+returns that refusal as an error and writes no notice. The outbox row is kept
+in state `failed`, so nothing is left waiting to be sent; the rate cap counts
+the row and `message_history` shows it as failed.
+
+**Receiver side.** In one transaction, `mailDeliver` does
+`INSERT ... ON CONFLICT DO NOTHING` and then reads the stored row, so a
+resend that races a slow first attempt answers `delivered` (today's insert is
+a plain `INSERT`, `db/mail.rs:41-59`). The dedupe key is
+(`from_daemon_id`, id), and the id must be a UUID. If the stored row with that
+id came from another sender, including a local one, the answer is the final
+refusal `duplicate_id`, which says nothing about that row. A new message runs
+the owner's own rules first: mail group, room archived, harness can read
+mail, unread cap 100, inbound rate and byte budget per peer. An existing row
+from the same peer skips them and answers `delivered` with the stored
+recipient. The receiver resolves a room id to its lead harness at delivery
+time (a stated difference from local mail, which resolves at send time),
+inserts with the sender's id as primary key (`db/schema.rs:415`) and fires
+the mail hook so the normal nudge runs.
+
+`mailDeliver` cannot set `notice`, `aboutMessageId` or `from_daemon_id`. The
+receiver sets `from_daemon_id` from the link. Notices are only written by a
+daemon about its own outbox.
+
+**The guarantee.** A message is stored at most once per recipient while the
+recipient room's record exists and the receiver's database is not restored
+from a snapshot. `harness_messages` is left out of the db snapshots
+(`db/snapshots.rs:41`), so after a restore the dedupe rows are gone and a
+resend can store a message again. `mail_outbox` and `peer_rooms` are left out
+of the snapshots too, so a restored sender has lost its queued mail and sends
+no notice for it. The sender's view can also be wrong in this case: a
+message was delivered, the reply was lost, and then the room was deleted
+(the orphan sweep removes the row, `db/sweep.rs:55-70`) or the 7 days passed.
+So whenever an attempt was sent and no reply came back, a later failure
+notice says "may have been delivered".
+
+The receiver stamps `created_ms` with its own arrival time (sender clocks are
+not trusted, and this keeps inbox order monotonic) and keeps the sender's
+time in `sent_ms`.
+
+**Ordering.** Guaranteed per (sender daemon, recipient as given): one in
+flight per recipient, oldest first. Not guaranteed across recipients. A
+transient failure keeps the message at the head for that recipient and
+retries with backoff. A final refusal marks it failed and moves on.
+
+| Class | Causes | Effect |
+| --- | --- | --- |
+| Transient | link down, deadline, `inbox_full`, `rate_limited`, `not_implemented`, `daemon_incompatible`, internal error | Stays queued |
+| Final | `not_found`, `archived`, `cannot_read_mail`, `mail_disabled`, `duplicate_id`, `invalid_id`, `peer_scope` | Failed, with a notice (the inline attempt: a tool error, no notice) |
+
+**Expiry and notices (D4).** 7 days from send, on the sender's clock. On
+expired or failed (except the inline attempt, D4), a notice row goes into the
+sending harness's inbox, or the sending room's lead harness if the harness id
+is unknown. It is marked `notice: "undeliverable"`, with `aboutMessageId` and
+a one-line reason. Its `from_room_id` is the sending room's own id, because
+the column is `NOT NULL` (`db/schema.rs:418`), and `from_daemon_id` is null.
+It is exempt from the unread cap. A notice never produces a notice. Every
+sender-side reader skips rows with `notice` set: the rate count, the outbound
+side of `message_history`, `latest_status_by_room` and
+`latest_message_from_room`. The nudge for a notice says it is a delivery
+notice and names no sender.
+
+**What the sender sees.** `send_message` returns the state.
+`message_history` outbound rows for foreign mail come from the outbox, with
+`delivery`, `deliveredMs` and `reason`. `read_messages` reports nothing about
+undelivered mail but the notice. `latest_status_by_room` must also read the
+outbox, or a remote worker's `status:` mail to a desktop director would not
+show as "reported ..." on the worker's own daemon.
+
+**Caps** (proposed): 500 queued per destination daemon, 100 queued per
+sending room, 120 inbound per 60 s per peer, 16 MiB of inbound mail bodies per
+24 h per peer. The unread cap bounds the row count only until the recipient
+reads, so the byte budget is what bounds disk growth. Over a rate or budget
+the answer is `rate_limited`. Finished outbox rows are purged after 30 days.
+
+## Verbs that act at once
+
+For a foreign target the sender's daemon first applies its own Rooms switch
+and rate cap, then needs a live link:
+
+- unlinked: `unknown_daemon`
+- link not live: `daemon_offline`
+- version mismatch: `daemon_incompatible`
+
+Nothing is queued or retried by the daemon. The owner then runs its own
+rules in full: Rooms tool group, the D2 switch (`peer_rooms_disabled`), rate
+caps, ceilings, the creator check on the qualified `createdBy`, sign-off
+from its own record, and `files.dirty` to its own clients.
+
+The Rooms tool group and the D2 switch are checked before any path is probed.
+Today `create_room` probes the path (`verbs/room_create.rs:204-232`) before it
+checks the Rooms switch (`:234`).
+
+If the link drops or the deadline passes during a call, the outcome is
+unknown: refusal `outcome_unknown`. The daemon retries nothing. Before trying
+again the agent must check what happened: after `create_room` or `close_room`
+it calls `list_rooms` with `created_by: "me"`, and after `open_harness` or
+`close_harness` it calls `list_harnesses`. In both it must see that the peer
+is `live` in `daemons`. The tool wording says so.
+
+**Caps across daemons.** The peer asserts the caller's room id, so
+per-caller buckets cannot be trusted for a peer. For a `Peer` origin every
+rate bucket is keyed by the peer, and all its rooms share it: 5 creates,
+5 closes and 10 harness controls per 60 s (the existing numbers,
+`verbs/room_create.rs:32-33`, `verbs/room_close.rs:22-23`,
+`verbs/harness_control.rs:34-35`). Over one of these the answer is
+`peer_cap`. `MAX_OPEN_ROOMS_PER_GROUP` already counts agent-created rooms
+whoever created them. A new ceiling of 20 open rooms per peer is added
+(`peer_room_ceiling`).
+
+Past the switch, a peer's `createRoom` gets the same path checks as a local
+agent's and no other (D9).
+
+The `skein://agent-room-created` toast on the owner names the creating
+daemon by its peer label.
+
+## Listings
+
+`list_rooms` and `list_harnesses` include linked peers by default. The reply
+has a top-level `daemons` list, `{daemonId, hostName, state:
+live|stale|offline, asOfMs, hasMore}`, where `hostName` is the peer label.
+Each foreign entry has `daemon` and, when it comes from the cache,
+`stale: true` (harness phase reads `unknown`).
+
+Each daemon keeps the last successful listing per peer in a `peer_rooms`
+cache: id, name, repoRoot, branch, createdBy, archived and retired, only. The
+cache is filled only by the daemon's own unfiltered fetch of the peer's full
+room list (when the link comes up and on a refresh interval, within the
+listing limits below), never from an agent's filtered call. An agent's
+filters and `limit` are applied locally, to the cache or to a live reply. A
+live fetch that misses a short deadline falls back to the cache. An offline
+peer contributes rooms only: `list_harnesses` lists no harnesses of it and
+marks the peer `offline` in `daemons`.
+
+**Merged `list_rooms`.** Today the order is open rooms newest first, then
+archived ones (`verbs/list_rooms.rs:113-130`), and `since` is a room id in
+that listing (`:145-171`). Merged, local rooms come first, then each peer in
+link order, each in that same order. The filters (`include_archived`,
+`include_retired`, `created_by`, `lifecycle`) apply per daemon; a cached
+entry's phase is `unknown`. `limit` is per daemon, and each peer's `hasMore`
+is reported in that daemon's `daemons` entry. A `since` cursor applies only to
+the daemon it names (bare = local). The other daemons' rooms are left out of
+that reply, so paging one daemon never repeats the others' first page; the
+`daemons` entries still report each peer's state. The top-level `has_more`
+keeps today's meaning, for local rooms.
+
+**Limits on a peer's listings** (proposed): 30 listing requests per 60 s per
+peer, and at most 500 rooms (`verbs/list_rooms.rs:24` caps a page at 500)
+and 1 MiB per reply. Rows past that are dropped before they enter the cache,
+and `hasMore` says so. Over the rate the answer is `peer_cap`.
+
+`get_room` on a foreign room is live only: offline means `daemon_offline`.
+`find_rooms_for_path` follows D5. A peer sees every room of the other daemon
+in these listings, as local agents do today.
+
+## Approvals boundary
+
+Only a person on a client answers an approval. A peer daemon never does: the
+link has no request that grants, reads or changes a sign-off, answers a
+permission dialog or answers an approval record.
+
+That boundary holds for link requests only. With the rooms switch on, an
+agent the peer starts runs as the daemon user and can reach the local socket,
+like any local agent. Only a `Remote` origin is gated
+(`dispatch/mod.rs:291-293`). So rooms on voids the boundary in effect.
+
+One disclosure is unavoidable: a forwarded `close_room` refusal
+(`not_signed_off`) tells the peer one bit about the sign-off.
+
+## Protocol and PROTO_VERSION
+
+`PROTO_VERSION` is 16 (`crates/skein-proto/src/lib.rs:51`). Wire additions:
+
+- `Hello.daemonId`, `ClientKind::Daemon`, `Capability::Peer`,
+  `ClientCall::Peer`.
+- Request groups `peers` and `peer`, with their replies, and the
+  `PeerRequest` variants.
+- `daemonId` on `CreatedBy`, `HarnessCreatedBy` and `ClosedBy`.
+
+Refusal codes are strings and are listed in the agent API doc:
+`peer_scope`, `peer_only`, `self_link`, `unknown_daemon`, `daemon_offline`,
+`daemon_incompatible`, `outcome_unknown`, `not_implemented`,
+`peer_rooms_disabled`, `peer_cap`, `peer_room_ceiling`, `not_found`,
+`archived`, `cannot_read_mail`, `mail_disabled`, `duplicate_id`, `invalid_id`, `inbox_full`, `rate_limited`,
+`not_signed_off`, `unsaved_files`.
+
+Golden tests pin every wire addition. A change to the wire form bumps
+`PROTO_VERSION` and strands paired hosts until they run `skeind update`, so
+the release notes must say so (remote-mode.md, "Release-notes rule";
+CLAUDE.md, Conventions).
+
+Recommendation: slice 1 defines every wire addition above, including the
+whole `PeerRequest` enum. Later slices implement handlers without another
+bump; unimplemented variants answer `not_implemented`. Batch any further
+bump per release.
+
+## Threat model
+
+**Assets.** Both hosts and their files as the daemon user. Device and peer
+tokens. Mail, room names, folder paths and the sign-off.
+
+**Actors.** A network attacker, a compromised peer host, a compromised
+desktop process running as the user, and an agent harness on either side.
+
+| Threat | What the attacker can do | Mitigations | Residual risk |
+| --- | --- | --- | --- |
+| Rooms switch on: a compromised peer opens a room with a prompt | Run an agent on the other daemon. This is remote code execution as the daemon user. A compromised host B with A's switch on can run code on the desktop | Switch off by default and per direction, per-peer caps and ceiling, toast and `createdBy` naming the daemon, unlink and revoke | With the switch on it is remote code execution by design. The peer can start an agent in any git repository on the other machine (in `current` branch mode, any folder), not only ones already used through Skein (D9). After an unlink with B unreachable, B's switch stays as it was until the pending revoke lands or `skeind peers revoke` is run. It does not stop at the desktop: see below |
+| Prompt injection by mail | With only the link on, mail any mail-capable harness; delivery pastes a nudge into a waiting one | Origin daemon id and peer label on every message, no peer text in the nudge, agent instructions say mail is agent output, caps, unlink | An agent may still act on what it reads |
+| A peer impersonates its own rooms | Close or control any room on the other side that any of its rooms created | Close still needs the owner's sign-off, which only a person gives | Harness controls need no sign-off. It cannot speak for another daemon's rooms |
+| Stolen peer file from the desktop | The thief's connection replaces A's link, receives B's queued mail and the notices meant for A, and answers listings and verbs as A. Also mail into B, list B, and run code on B if B's switch is on | Owner-only file; revoke on B | "Owner-only" does not stop local agents running as the same user. Weaker than the keychain. Accepted: a headless daemon has no keychain |
+| A local agent, for example one steered by peer mail | Call `peers.link` or `peers.setRooms` over the local socket, leaving an outbound channel that survives a restart | Every link, unlink and rooms switch change emits an event the app shows as a notice; `peers.list` shows when each was last changed | The same-user risk of P3. A notice is only seen while a client is open, and the rooms switch is a yes only against the peer |
+| `peers.mint` over a device connection | Mint a credential with a `peerDaemonId` of the caller's choice | No escalation: a device token is already a full login on that host, and a peer credential can do strictly less. Revoking the device revokes it (D7) | A credential minted over the local socket needs its own revoke |
+| Network attacker | Read or forge traffic | TLS key pin plus token, as in P3 | None beyond P3 |
+| Replay and duplicates | Resend `mailDeliver` or `createRoom` | Message ids dedupe mail; the daemon never retries `createRoom` | A second `createRoom` after `outcome_unknown` makes a second room if the agent does not check first |
+| Flood | Fill inboxes or the disk, or a listing cache | Caps on both ends, 64 KiB bodies, outbox caps, a byte budget, listing limits | A linked peer can use its full caps |
+| A chosen message id collides with a row | Try to overwrite a message | Nothing is overwritten. A row from another sender answers `duplicate_id` and discloses nothing | The peer learns that the id exists |
+| Disclosure through listings | Read room names, folder paths, branches and prompt first lines | Only linked daemons; the sign-off, session ids and `last_status` are omitted | These cross machines. The sign-off leaks one bit through a close refusal |
+| Cloned data folder | Two daemons with one id and one credential replace each other's link | The P3 rule against cloning | The link flaps |
+
+**The reach of rooms on.** Code that runs on the desktop can read every other
+host's device token and the peer files. So host B can reach the desktop and
+from there host C, despite D6. It can also add devices, peers or switches
+that survive switch-off, unlink and revoke.
+
+**What a peer credential can never do.** Each gets a refusal test:
+
+- sign-off, approval records, permission answers, review, files, terminal,
+  settings, daemon stop;
+- `Subscribe`, and any stream request;
+- a hello claiming another kind or capability;
+- rooms commands, prompt delivery, workspaces, spawn env, daemon status;
+- device management, and peer management (including `peers.mint` and
+  `setRooms`);
+- `ClientCall::Agent` or `Capture` at the dialer;
+- forged notice fields in `mailDeliver`;
+- a `signoff`, `session_id` or `last_status` in any reply;
+- a room verb with the rooms switch off, refused before any path probe;
+- a link or hello under the receiving daemon's own id.
+
+## Proposed decisions not put to the user
+
+- The cap numbers and the 30 day purge.
+- Deadlines for a live delivery attempt, a live listing and a forwarded
+  verb.
+- The reverse direction reuses `ClientCall`.
+- The receiver stamps the arrival time.
+- The refresh interval of the peer room cache.
+- `get_room` is live only.
+- `signoff`, `session_id` and `last_status` are omitted over the link, and
+  refusals to a peer are coarsened.
+- The full wire set is defined in slice 1.
+- `create_room` gets a `daemon` argument.
+- Minting for a `peerDaemonId` revokes its earlier peer credentials.
+- Unlinking marks that peer's queued mail failed, with a notice.
+- A stored message id from another sender is answered `duplicate_id`.
+- The inbound byte budget of 16 MiB per 24 h per peer, and the listing limits.
+- The app keeps a pending revoke and sends it when the host next connects.
+- The daemon never retries `create_room`.
+
+## Slices
+
+Each slice ends with `cargo test --workspace` and
+`cargo test --manifest-path app/src-tauri/Cargo.toml` passing. Slices 1 to
+6 together are the smallest step that is useful alone ("mail only"): link,
+credential, dialer, app switch, routed mail, then expiry, notices, history
+and caps. Nothing smaller is useful, because mail needs the link, the
+credential and a way to switch it on, and a queued message must not fail
+silently. Until slice 7 (listings) an agent learns a foreign room id from a
+room link or from the user.
+
+1. **Wire types.**
+   Files: `crates/skein-proto` (`peer.rs`, `wire/hello.rs`,
+   `wire/client_call.rs`, `request/`, `rooms.rs`, `lib.rs`
+   `PROTO_VERSION`, golden tests), plus the stub arms the compiler demands
+   in the daemon's exhaustive matches.
+   Acceptance: golden tests pin every addition; old room blobs without
+   `daemonId` still parse; new groups answer `not_implemented`.
+   Depends on: none.
+2. **Peer credential and `Peer` origin on the accepting daemon.**
+   Files: the new `peer_credentials` table (`db/schema.rs`, new
+   `db/peer_credentials.rs`, `db/snapshots.rs`), `devices/` (revoke and
+   expiry cascade), `dispatch/context.rs`, new `dispatch/peer_scope/`,
+   `dispatch/peers.rs` (mint, list, setRooms, revoke),
+   `transport/connection.rs`, `transport/net/upgrade.rs`, `client_router/`,
+   `crates/skeind/src/cli/` (`skeind peers`).
+   Acceptance: one refusal test per request group for a peer; `Subscribe`
+   and a stream request (PTY attach) refused; a hello claiming another kind
+   or capability refused; `peer` refused for local and remote origins; wrong
+   hello daemon id and own daemon id refused; revoking or expiring the
+   minting device revokes the credential and closes the link; a second
+   connection replaces the first.
+   Depends on: 1.
+3. **Peer store and dialer.**
+   Files: new `crates/skein-daemon/src/peer_link/`, `Cargo.toml`
+   dependency, `dispatch/peers.rs` (link, unlink, setEnabled, change
+   events), `client_router/` for `ClientCall::Peer`.
+   Acceptance: loopback `wss` tests beside `transport/net/tests/`: link
+   goes live, both directions carry a request, restart relinks with no app,
+   a paused link does not dial, terminal refusals stop retrying, `Agent` and
+   `Capture` calls from the peer are refused, own daemon id refused, the
+   peer file is owner-only.
+   Depends on: 2.
+4. **App: the switch and link state.**
+   Files: `app/src/hosts/`, `app/src-tauri/src/commands/`,
+   `app/src-tauri/src/hosts/` (`model.rs`, `service.rs`, `store.rs`).
+   Acceptance: on mints, stores `peerCredentialId` and links; off unlinks and
+   revokes, keeping a pending revoke if the host is unreachable; a re-pair and
+   removing a host unlink first; disabling a host sends `peers.setEnabled`,
+   and the app resends it on each connect to the local daemon (D8); link
+   changes show a notice; link state is shown; the rooms switch is shown and
+   set (`peers.setRooms` on A over the local socket, and on B over the app's
+   device connection).
+   Depends on: 3.
+5. **Routed mail, forward path and exactly once.**
+   Files: `db/` (`mail_outbox`, `harness_messages` columns, `snapshots.rs`),
+   `agent_api/verbs/mail.rs`, `mail_routing.rs`, `prompt_delivery/` (the nudge
+   text), new peer handlers, an id parsing helper.
+   Acceptance: mail sent while the peer is offline is delivered exactly once
+   after it reconnects, in both directions; a lost reply does not duplicate;
+   order holds per recipient; an unknown daemon queues nothing; a peer room
+   id equal to a local one is not confused; a racing resend answers
+   `delivered`; `duplicate_id`, a malformed id and forged notice fields are
+   refused; the nudge holds no peer text and peer strings are cleaned.
+   Depends on: 3 (4 for use from the app).
+6. **Expiry, notices, history states and caps.**
+   Files: the outbox sweep, `verbs/mail.rs`, `db/mail.rs`,
+   `dispatch/peers.rs` (unlink and revoke fail queued mail),
+   `prompt_delivery/` (the notice nudge).
+   Acceptance: expiry and a final refusal of queued mail each give one notice;
+   a final refusal of the inline attempt is the tool's error, gives no notice
+   and leaves a `failed` row; a notice gives none, and sender-side readers
+   skip it; an attempt with no reply says "may have been delivered"; unlink
+   and revoke fail the acting daemon's queued mail with notices; history
+   shows each state and pages over both tables; status mail shows from the
+   outbox; each cap, including the byte budget, refuses.
+   Depends on: 5.
+7. **Qualified `createdBy` and merged listings.**
+   Files: `verbs/list_rooms.rs`, `room_listing.rs`, `find_rooms.rs`, the
+   `peer_rooms` cache (`db/`, left out of the snapshots).
+   Acceptance: a filtered call never changes the cache; paging one daemon
+   returns no other daemon's rooms; listings mark an offline peer stale;
+   `find_rooms_for_path` defaults to the own daemon and never says
+   `safe_to_remove: true` for an offline peer; `created_by: "me"` works across daemons; paging and filters
+   work per daemon; listing limits hold; no peer-facing listing reply carries
+   `signoff`, `session_id` or `last_status`.
+   Depends on: 3.
+8. **Forwarded room verbs.**
+   Files: `verbs/room_create/`, `room_create.rs`, `room_close.rs`,
+   `harness_control.rs`, `agent_api/verbs/close_apply.rs` (the
+   `unsaved_files` coarsening), settings for the rooms switch.
+   Acceptance: refused with the switch off; `close_room` refused unless
+   `createdBy` names the peer's room and the owner's sign-off covers HEAD;
+   an offline peer gives `daemon_offline` and queues nothing; per-peer caps
+   and the ceiling refuse; the switch refuses before any path probe; with the
+   switch on, a peer may name any folder a local agent could (D9); the
+   `createRoom` reply has no `session_id`; close refusals are coarsened; the tool wording says what to do on `outcome_unknown`.
+   Depends on: 4, 7.
+9. **Docs and agent wording.**
+   Files: `docs/agent-api.md`, `docs/remote-mode.md`, `mcp/specs.rs`,
+   `mcp/instructions.rs`, the plugin's `skein-mail` skill, CLAUDE.md,
+   release notes.
+   Acceptance: the refusal codes and arguments are documented; the threat
+   points are stated in the user doc.
+   Depends on: 1 to 8.
+
+## Risks
+
+- The reverse direction puts peer requests on a channel built for client
+  calls. Routing to the wrong connection would send a peer request to a
+  client.
+- Every place that compares a bare room id is a place to confuse a peer room
+  with a local one. The tests in slices 5, 7 and 8 must cover each.
+- A wire change strands hosts. Slice 1 is meant to take it once.
+- Rooms switched on is remote code execution.
+
+## Acceptance mapping
+
+| #586 acceptance line | Section | Slice |
+| --- | --- | --- |
+| Mail to an offline daemon is delivered exactly once after it reconnects | Store-and-forward mail (see "The guarantee") | 5, 6 |
+| Forwarded `close_room` needs a qualified `createdBy` and the owner's sign-off | Caller identity, Ids for agents, Verbs that act at once | 8 |
+| Room verbs against an offline peer return "daemon offline" and queue nothing | Verbs that act at once | 8 |
+| `list_rooms` marks an offline peer's rooms stale; `find_rooms_for_path` never reports them safe to remove | Listings, D5. Deviation: `find_rooms_for_path` does not merge peers; it answers about one peer only when asked | 7 |
+| A peer credential is refused outside the routed set and for sign-off | Link and credential, Approvals boundary, Threat model | 2, 3, 5, 7, 8 |
+| Both cargo test suites pass | Slices | all |
