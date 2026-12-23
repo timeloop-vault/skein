@@ -44,10 +44,11 @@ Skein never installs the adapter; you do. It speaks to one version only
   absolute path; a relative one is treated as not found. Edit it by hand:
   there is no settings UI for it, and saving the settings from the app never changes it. A
   configured path that does not exist is an error, not a fallback to `PATH`.
+- A folder that Claude Code has been told to trust (see "Folder trust").
 
-Before each start skeind runs `claude-agent-acp --version` (10 s limit) and
-requires exactly the pinned version. The adapter releases almost daily, so
-the pin is exact on purpose.
+Before each start skeind checks the folder's trust, then runs
+`claude-agent-acp --version` (10 s limit) and requires exactly the pinned
+version. The adapter releases almost daily, so the pin is exact on purpose.
 
 ## Switching a harness
 
@@ -98,12 +99,13 @@ flowchart LR
         T2 -->|"transcript tail"| K2
         A2 -->|"ACP: request_permission"| K2
         K2 -.->|"ACP: session/prompt, answers"| A2
+        R2["Claude Code's trust record"] -->|"read before start; untrusted: start refused"| K2
     end
 ```
 
-Caption: one Claude harness in each mode, who spawns what and which
-channel reaches skeind. Illustrates the sections "How it works" and "What comes
-from where" and the files named in them; non-normative, the text is
+Caption: one Claude harness in each mode, who spawns what, which channel
+reaches skeind, and the trust record that can refuse a structured start. Illustrates the sections
+"How it works" and "What comes from where" and the files named in them; non-normative, the text is
 authoritative.
 
 ### What comes from where
@@ -134,13 +136,15 @@ stored record, under the same spawn gate as a PTY spawn. In order:
 3. Build the environment: what a PTY Claude harness gets (PATH merge, the
    user's extra env, the room identity variables), minus the terminal-only
    variables and the inherited `CLAUDE_CODE_CHILD_SESSION`.
-4. Find the adapter, check its version, find `claude`, spawn the adapter.
+4. Refuse the start unless Claude Code trusts the folder (see "Folder
+   trust"). Nothing of the adapter has run yet.
+5. Find the adapter, check its version, find `claude`, spawn the adapter.
    At the spawn its environment also gets `CLAUDE_CODE_EXECUTABLE` (the
    `claude` found, or on Windows the `claude.exe` behind an npm `.cmd`
    shim, #959) and `CLAUDE_AGENT_ACP_PROTOCOL=v1`, and has the `GIT_*`
    variables removed. "claude was not found" is a start failure like a
    missing adapter.
-5. ACP handshake, then `session/new` or `session/load`. Skein's plugin
+6. ACP handshake, then `session/new` or `session/load`. Skein's plugin
    folder goes in `_meta.claudeCode.options.plugins` and `mcpServers` is
    empty, so the review and mail tools reach the session through the
    plugin's own `.mcp.json`, as in PTY mode. The record's agent goes in
@@ -153,13 +157,13 @@ stored record, under the same spawn gate as a PTY spawn. In order:
    option updates or permission requests, and replayed items carry no
    timestamps. The reply has the same fields as a resume reply. The call has
    a limit of 180 s.
-6. Set the permission mode `default` explicitly (`PERMISSION_MODE`). Left
+7. Set the permission mode `default` explicitly (`PERMISSION_MODE`). Left
    alone, a new session would default to a mode that asks nothing and a
    resumed one would keep whatever mode its transcript last had.
-7. Write the session id back. The adapter chooses the id of a new session;
+8. Write the session id back. The adapter chooses the id of a new session;
    skeind records it on the harness the way a PTY spawn does, as a
    field-level edit, only over the value this start read.
-8. Attach the Claude transcript tail on that session id and send the launch
+9. Attach the Claude transcript tail on that session id and send the launch
    signal.
 
 A start that fails (adapter missing, wrong version, handshake refused) is
@@ -169,7 +173,48 @@ exited. The same message goes on the harness's update stream as a
 stream"). The reconcile does not retry it. A change to the record, Restart
 harness, or a view asking for the harness starts a new attempt, and each
 failure logs once. A message about a missing or wrong adapter names the
-pinned version and the install command, never a local path.
+pinned version and the install command, never a local path. A folder trust
+refusal is logged as `structured: start refused, folder trust` instead, and
+is otherwise a failed start like any other.
+
+### Folder trust
+
+A session started through the adapter never shows Claude Code's "trust this
+folder?" question. It treats the folder as trusted. So the folder's hooks,
+`env` settings and `.mcp.json` servers ran unasked. Hooks and MCP servers ran
+when the session opened, before any prompt. Claude Code documents this for
+all `-p` and SDK sessions. Only the folder's permission allow rules are held
+back.
+
+Skein now checks first (#1094). Before every structured start, new or
+resumed, skeind reads Claude Code's own trust record:
+`projects[<folder>].hasTrustDialogAccepted` in `.claude.json`
+(`structured/trust.rs`). The file is in the home directory, or under
+`CLAUDE_CONFIG_DIR` when the session's environment sets it. The home
+directory is the one the session's environment names. A `.config.json` in
+`.claude` (or in `CLAUDE_CONFIG_DIR`) counts too. Unless the folder is
+trusted, the start is refused and the pane shows why.
+
+To trust a folder: switch the harness to the terminal view, start it there
+once, accept Claude's question, then switch back.
+
+The rule:
+
+- A repository is judged by its root: trusting it covers the folders inside.
+  A record for a folder between the root and the room's folder counts too. A
+  linked worktree is also covered by its main checkout, but only when the main
+  checkout's own git directory lists that worktree. The entry that vouches for
+  it must be in that git directory, outside the folder being checked. For a
+  bare repository the record of the bare directory covers its listed
+  worktrees.
+- A trusted parent folder never covers a repository inside it.
+- Outside a repository, a trusted ancestor covers the folder. When the
+  folder is reached through a link, the link's parents do not count.
+- How a folder is spelled in the record does not matter: slash direction,
+  and letter case on Windows.
+- If a record cannot be read and none says trusted, the start is refused with
+  a different message. It names the file, never its content. The daemon log
+  does not name it.
 
 ### Agent selection
 
@@ -214,6 +259,10 @@ dialogs per harness, oldest first; the phase opens `permission` for the
 first, and releases it to `running` (never `waiting`, never a notification)
 when the last one is answered. A subagent's dialog is tied to the subagent
 through the sidecar `toolUseId`.
+
+A permission request that arrives while a session is still starting, or that
+no live session can take, is answered `cancelled` at once and shows no dialog.
+A failed start leaves no pending request.
 
 ### Prompts
 
@@ -333,7 +382,7 @@ under the same lock, so it misses and repeats nothing.
   so a view can still show a finished session; the next successful start
   clears it. A start that fails emits neither `started` nor `ended`. It keeps
   the previous session's log and appends one `unknown` update with tag
-  `skein_start_failed` and `raw` `{"message": "<the logged sentence>"}`. The
+  `skein_start_failed` and `raw` `{"message": "<why it failed>"}`. The
   next successful start clears it with the rest of the log.
 - The stream stays open across restarts of the harness. It ends on a
   detach, a page reload, a lost connection, or when the harness is removed,
@@ -396,7 +445,7 @@ passed through:
 | :-- | :-- | :-- |
 | `skein_history_begin` | `{"truncated": bool}` | what follows is replayed history; `truncated`: the oldest of it was dropped to the cap |
 | `skein_history_end` | `{}` | the history ends; what follows is live |
-| `skein_start_failed` | `{"message": "..."}` | a session start failed, with the sentence that was logged |
+| `skein_start_failed` | `{"message": "..."}` | a session start failed, with the sentence saying why |
 
 ## The structured view (#938)
 
@@ -720,7 +769,8 @@ On Windows, 2026-12-23, adapter 0.117.0:
 - Switching an exited terminal harness to structured, and Restart harness on
   it, were run live; the session started in about 1.3 s.
 - A structured start in a folder Claude does not trust showed no trust
-  prompt. This was observed, not changed.
+  prompt, and the folder's hooks, `env` settings and `.mcp.json` server ran.
+  This is why skeind now checks trust itself (see "Folder trust").
 - In an isolated dev build of the app: Restart harness, a page reload, a
   switch to terminal and back, and a daemon stop and start each brought the
   conversation back as history with its divider, the prompt box usable and the
@@ -741,6 +791,14 @@ On Windows, 2026-12-23, adapter 0.117.0:
 ## Limits
 
 - The view's own limits are listed under "The structured view".
+- A room whose folder is the home directory cannot use structured mode:
+  Claude Code never stores trust for the home directory itself.
+- Skein only reads Claude Code's trust record and never writes it. Skein has
+  no trust question of its own yet; #1120 covers a UI for it.
+- The trust record's shape belongs to Claude Code. A change there could
+  refuse every structured start until Skein follows.
+- A refused start is not retried by itself. Restart the harness, or switch the
+  front end again.
 - The update log holds the current session, with a resumed conversation's
   replayed history, up to 4 MiB. History beyond that is not shown (#946).
 - A resume of a long conversation waits for the whole replay inside the
@@ -815,7 +873,8 @@ On Windows, 2026-12-23, adapter 0.117.0:
   (the end of the replayed history).
 - `crates/skein-daemon/src/structured/` the adapter (`adapter.rs`), its
   process, the session and its events, and the dialog store
-  (`permissions.rs`); `translate.rs` (ACP update to `HarnessUpdate`) and
+  (`permissions.rs`); `trust.rs` (the folder trust check);
+  `translate.rs` (ACP update to `HarnessUpdate`) and
   `stream.rs` (`StructuredStream`: log, seq, subscribers).
   `harness_runner/structured_hooks.rs` feeds it from the session.
 - `crates/skein-daemon/src/harness_runner/structured.rs` and

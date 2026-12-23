@@ -10,6 +10,7 @@ import {
 	isPermissionGranted,
 	requestPermission,
 } from "@choochmeque/tauri-plugin-notifications-api";
+import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { MutableRefObject } from "react";
 import { useEffect } from "react";
@@ -17,6 +18,7 @@ import { requestedActive, shouldClearDisplayedBadge } from "./requestedActiveHar
 import { type ActiveRoomKey, activeHarnessKeyOf } from "./roomKeys.ts";
 import type { Room } from "./types.ts";
 import { writePending } from "./viewFieldWrites.ts";
+import { createWindowFocusState } from "./windowFocusState.ts";
 
 export type NotificationPermission = "unknown" | "granted" | "denied";
 
@@ -30,6 +32,7 @@ export function useWindowFocusPermission(
 	useEffect(() => {
 		const win = getCurrentWindow();
 		let unlisten: (() => void) | null = null;
+		let disposed = false;
 		// Clear the badge on the currently-displayed harness. Used
 		// both by the (activeRoomId, displayedHarnessId) effect
 		// AND by the focus listener — coming back to Skein on the
@@ -50,17 +53,41 @@ export function useWindowFocusPermission(
 			if (!shouldClearDisplayedBadge(req, displayedH)) return;
 			void writePending(roomsRef, displayedH, 0, room.key);
 		};
-		void win.isFocused().then((f) => {
-			windowFocusedRef.current = f;
-		});
+		const focus = createWindowFocusState(windowFocusedRef.current);
+		// The first read asks the shell's native check: `win.isFocused()`
+		// can answer false in a focused window right after startup (#1091).
+		const readInitialFocus = () => {
+			void invoke<boolean>("window_is_focused")
+				.catch(() => win.isFocused())
+				.then((f) => {
+					focus.applyInitial(f);
+					windowFocusedRef.current = focus.current();
+				})
+				.catch((err: unknown) => {
+					const msg = err instanceof Error ? err.message : String(err);
+					console.warn("[skein] window focus read failed:", msg);
+				});
+		};
+		// Read only once the listener is registered, so a blur in between
+		// is not lost. A failed registration still gets the read.
 		void win
 			.onFocusChanged(({ payload }) => {
-				windowFocusedRef.current = payload;
+				focus.applyEvent(payload);
+				windowFocusedRef.current = focus.current();
 				if (payload) clearDisplayedHarnessPending();
 			})
-			.then((u) => {
-				unlisten = u;
-			});
+			.then(
+				(u) => {
+					if (disposed) return u();
+					unlisten = u;
+					readInitialFocus();
+				},
+				(err: unknown) => {
+					const msg = err instanceof Error ? err.message : String(err);
+					console.warn("[skein] window focus listener failed:", msg);
+					readInitialFocus();
+				},
+			);
 		// Permission flow: prompt once on first run if the user
 		// hasn't decided yet. The OS remembers the choice and
 		// future `isPermissionGranted` calls return granted/denied
@@ -80,6 +107,7 @@ export function useWindowFocusPermission(
 			}
 		})();
 		return () => {
+			disposed = true;
 			unlisten?.();
 		};
 	}, []);

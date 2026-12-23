@@ -203,6 +203,43 @@ fn permission_answered_cancelled_with_numeric_id() {
 }
 
 #[test]
+fn a_permission_the_handler_refuses_is_answered_cancelled_at_once() {
+    let mut fake = Fake::refusing_permissions();
+    fake.send(&agent_request(
+        json!("req-9"),
+        "session/request_permission",
+        perm_params("tc5"),
+    ));
+    let Event::Permission(id, _) = fake.event() else {
+        panic!("expected a permission request");
+    };
+    assert_eq!(
+        fake.read(),
+        json!({"jsonrpc": "2.0", "id": "req-9", "result": {"outcome": {"outcome": "cancelled"}}})
+    );
+    assert!(matches!(
+        fake.conn
+            .answer_permission(&id, &PermissionOutcome::Selected("allow".into())),
+        Err(AcpError::NotPending)
+    ));
+}
+
+#[test]
+fn a_permission_the_handler_takes_gets_no_automatic_reply() {
+    let mut fake = Fake::new();
+    fake.send(&agent_request(
+        json!(8),
+        "session/request_permission",
+        perm_params("tc6"),
+    ));
+    assert!(matches!(fake.event(), Event::Permission(..)));
+    // Answered by the reader thread after the permission was routed, so an
+    // automatic reply would have to come before it.
+    fake.send(&agent_request(json!("after"), "terminal/create", json!({})));
+    assert_eq!(fake.read()["id"], "after");
+}
+
+#[test]
 fn cancel_request_notification_cancels_a_pending_permission() {
     let mut fake = Fake::new();
     fake.send(&agent_request(

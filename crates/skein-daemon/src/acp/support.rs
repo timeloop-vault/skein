@@ -23,7 +23,8 @@ pub(crate) enum Event {
     Closed(CloseReason),
 }
 
-pub(crate) struct Recorder(Sender<Event>);
+/// The flag is what `permission_requested` answers: whether it takes them.
+pub(crate) struct Recorder(Sender<Event>, bool);
 
 impl AcpHandler for Recorder {
     fn session_update(&mut self, session_id: &str, tag: &str, update: &Value) {
@@ -33,8 +34,9 @@ impl AcpHandler for Recorder {
             update: update.clone(),
         });
     }
-    fn permission_requested(&mut self, request_id: Value, req: PermissionRequest) {
+    fn permission_requested(&mut self, request_id: Value, req: PermissionRequest) -> bool {
         let _ = self.0.send(Event::Permission(request_id, req));
+        self.1
     }
     fn permission_cancelled(&mut self, request_id: &Value) {
         let _ = self.0.send(Event::PermissionCancelled(request_id.clone()));
@@ -112,10 +114,19 @@ impl Fake {
         Self::with_limit(None)
     }
 
+    /// A handler that can take no permission request.
+    pub fn refusing_permissions() -> Fake {
+        Self::build(None, false)
+    }
+
     pub fn with_limit(max_line: Option<usize>) -> Fake {
+        Self::build(max_line, true)
+    }
+
+    fn build(max_line: Option<usize>, takes_permissions: bool) -> Fake {
         let (client_in, client_out, agent) = Agent::pipes();
         let (tx, events) = mpsc::channel();
-        let handler = Box::new(Recorder(tx));
+        let handler = Box::new(Recorder(tx, takes_permissions));
         let conn = match max_line {
             Some(max) => Connection::start_with_limit(client_in, client_out, handler, max),
             None => Connection::start(client_in, client_out, handler),

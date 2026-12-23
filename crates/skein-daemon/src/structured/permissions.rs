@@ -292,7 +292,7 @@ impl StructuredPermissions {
 }
 
 impl StructuredPermissionSink for StructuredPermissions {
-    fn requested(&self, harness_id: &str, permission: PendingPermission) {
+    fn requested(&self, harness_id: &str, permission: PendingPermission) -> bool {
         // A request that outlives its session (a buffered one the old reader
         // thread delivers after the stop or the adapter's exit) would open a
         // dialog nothing can answer or clear: nothing is stored or opened.
@@ -302,7 +302,7 @@ impl StructuredPermissionSink for StructuredPermissions {
             .filter(|_| self.backend.is_live(harness_id))
         else {
             tracing::debug!(harness = %harness_id, "structured: permission request for a session that is not live; dropped");
-            return;
+            return false;
         };
         let subagent: Option<ResolvedSubagent> = permission
             .parent_tool_use_id
@@ -342,7 +342,8 @@ impl StructuredPermissionSink for StructuredPermissions {
             entry.room_id.clone_from(&session.room_id);
         }
         if entry.dialogs.iter().any(|d| d.key == dialog.key) {
-            return;
+            // Still pending from the first time: it must not be cancelled.
+            return true;
         }
         let first = entry.dialogs.is_empty();
         self.stream.publish(
@@ -359,6 +360,7 @@ impl StructuredPermissionSink for StructuredPermissions {
         };
         self.show_oldest(harness_id, entry, when);
         self.emit(harness_id, &entry.room_id, entry.dialogs.len());
+        true
     }
 
     fn cancelled(&self, harness_id: &str, request_id: &Value) {

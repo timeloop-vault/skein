@@ -252,6 +252,12 @@
 
 /* ── turn boundary and replay divider ── */
 .sv-turnsep,
+.sv-replaydiv {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin: 12px 12px 8px;
+}
 .sv-ts-line {
 	flex: 1;
 	height: 1px;
@@ -264,12 +270,6 @@
 	letter-spacing: 0.06em;
 	color: var(--fg-3);
 	white-space: nowrap;
-}
-.sv-replaydiv {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	margin: 12px 12px 8px;
 }
 .sv-replaydiv {
 	margin: 16px 12px 12px;

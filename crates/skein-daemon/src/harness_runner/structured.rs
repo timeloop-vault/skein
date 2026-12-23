@@ -28,6 +28,7 @@ use super::gates::{EnsureError, Refusal, lookup, spawn_probe};
 use super::structured_hooks::{Hooks, reap_in_background};
 use super::structured_seam::{
     NoPermissionSink, RealLauncher, StructuredHandle, StructuredLauncher, StructuredPermissionSink,
+    TrustCheck,
 };
 use super::{EnsureRequest, HarnessRunner, RUNNER_ORIGIN};
 use crate::acp::{AcpError, PermissionOutcome};
@@ -42,6 +43,7 @@ use crate::structured::events::{SessionEnd, SessionEvents};
 use crate::structured::permission_seams::AnswerError;
 use crate::structured::session::SessionSpec;
 use crate::structured::stream::StructuredStream;
+use crate::structured::trust::session_folder_trust;
 
 /// A structured start slower than this logs a warning (#956).
 const SLOW_START_MS: u128 = 10_000;
@@ -81,6 +83,8 @@ pub struct StructuredInfo {
 pub(super) struct StructuredState {
     pub(super) entries: Mutex<HashMap<String, StructuredRunning>>,
     launcher: Mutex<Arc<dyn StructuredLauncher>>,
+    /// Asked before every start (#1094).
+    trust: Mutex<TrustCheck>,
     sink: Mutex<Arc<dyn StructuredPermissionSink>>,
     /// Where the session's updates go for attached clients (#938).
     stream: Mutex<Arc<StructuredStream>>,
@@ -97,6 +101,7 @@ impl StructuredState {
         Self {
             entries: Mutex::new(HashMap::new()),
             launcher: Mutex::new(launcher.unwrap_or_else(|| Arc::new(RealLauncher))),
+            trust: Mutex::new(Arc::new(session_folder_trust)),
             sink: Mutex::new(Arc::new(NoPermissionSink)),
             stream: Mutex::new(Arc::new(StructuredStream::new())),
             failures: Mutex::new(HashMap::new()),
@@ -392,6 +397,17 @@ impl HarnessRunner {
             Some(&self.harness_config),
             request_profile.or(harness.env_profile.as_deref()),
         );
+        // #1094: a session opened this way shows no trust dialog, yet runs
+        // the folder's hooks, env and MCP servers. Before anything runs the
+        // adapter (`resolve` already does), new session and resume alike.
+        let trust_began = Instant::now();
+        let trust = Arc::clone(&self.structured.trust.lock());
+        let refusal = trust(Path::new(&cwd), &env.env).refusal();
+        phases.push(("folder_trust", trust_began.elapsed().as_millis()));
+        if let Some((verdict, message)) = refusal {
+            tracing::info!(harness = %id, verdict, "structured: start refused, folder trust");
+            return Err(self.record_start_failure(id, room_id, &message));
+        }
         let launcher = Arc::clone(&self.structured.launcher.lock());
         let resolve_began = Instant::now();
         let resolved = launcher.resolve(&settings, &env.env);
@@ -444,6 +460,8 @@ impl HarnessRunner {
                 // Close first: the killed adapter's pipe may still drain
                 // updates, which must not be logged after the failure item.
                 hooks.close();
+                // No dialog may outlive a start that failed.
+                self.structured.sink().session_ended(id);
                 return Err(self.structured_failed(id, room_id, &e.user_message()));
             }
         };
@@ -511,6 +529,12 @@ impl HarnessRunner {
     /// failed start had sent (#964).
     fn structured_failed(&self, id: &str, room_id: &str, message: &str) -> EnsureError {
         tracing::warn!(harness = %id, message, "structured: the session did not start");
+        self.record_start_failure(id, room_id, message)
+    }
+
+    /// [`structured_failed`](Self::structured_failed) without its log line,
+    /// for a message that names a file the log should not.
+    fn record_start_failure(&self, id: &str, room_id: &str, message: &str) -> EnsureError {
         self.structured
             .failures
             .lock()
@@ -676,5 +700,10 @@ impl HarnessRunner {
     /// Test-only: replace the structured launcher.
     pub(super) fn set_structured_launcher(&self, launcher: Arc<dyn StructuredLauncher>) {
         *self.structured.launcher.lock() = launcher;
+    }
+
+    /// Test-only: replace the folder trust check.
+    pub(super) fn set_folder_trust(&self, check: TrustCheck) {
+        *self.structured.trust.lock() = check;
     }
 }

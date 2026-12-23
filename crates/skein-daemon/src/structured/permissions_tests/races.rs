@@ -3,6 +3,7 @@
 use super::super::permissions::PermissionError;
 use super::support::*;
 use crate::harness_phase::ActivityPhase;
+use crate::harness_runner::StructuredPermissionSink;
 use serde_json::{Value, json};
 use std::sync::atomic::Ordering;
 
@@ -11,7 +12,8 @@ use std::sync::atomic::Ordering;
 fn assert_dropped(fx: &Fx) {
     let before = fx.activity();
     let transitions = fx.transitions();
-    fx.request(json!(1), "Bash", None);
+    let taken = fx.perms.requested(H, permission(json!(1), "Bash", None));
+    assert!(!taken, "the caller must answer it");
     assert_eq!(fx.pending_ids(), Vec::<Value>::new(), "nothing stored");
     assert_eq!(fx.activity(), before, "no phase change");
     assert_eq!(fx.transitions(), transitions);
@@ -36,7 +38,7 @@ fn a_request_for_a_harness_with_no_session_is_dropped() {
 #[test]
 fn a_request_for_a_live_session_is_still_stored_and_opens_the_phase() {
     let fx = Fx::new();
-    fx.request(json!(1), "Bash", None);
+    assert!(fx.perms.requested(H, permission(json!(1), "Bash", None)));
     assert_eq!(fx.pending_ids(), [json!(1)]);
     assert_eq!(fx.phase(), ActivityPhase::Permission);
     // The same fake going away afterwards drops the next one only.
