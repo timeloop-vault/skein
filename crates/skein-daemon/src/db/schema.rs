@@ -329,6 +329,8 @@ impl Database {
         element_proposals::init_schema(conn)?;
         super::context_nudge::init_schema(conn)?;
         super::usage_rebuild::init_schema(conn)?;
+        super::usage_close::init_schema(conn)?;
+        super::opencode_costs::init_schema(conn)?;
 
         // Issue #214 (epic #52 D9, as corrected): the reviewer's
         // sign-off. One row per room, because a room is one review

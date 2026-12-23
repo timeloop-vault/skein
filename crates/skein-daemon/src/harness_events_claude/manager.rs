@@ -19,6 +19,7 @@ use super::attach::{ProcessFreshness, ReattachInstall, attach_at_impl, reattach_
 use super::paths::session_jsonl_path;
 use super::supervise::spawn_supervisor_thread;
 use super::tick::tick;
+use super::usage_close::{record_pending, spawn_usage_close_thread};
 use super::{ClaudeEvent, ClaudeEventsError};
 use crate::db::Database;
 use crate::harness_actions_claude::ActionExtractor;
@@ -55,6 +56,7 @@ impl ClaudeEventsManager {
     pub fn new(db: Arc<Database>, events: crate::event_sink::SharedEventSink) -> Self {
         let inner = Arc::new(Mutex::new(Registry::default()));
         spawn_supervisor_thread(Arc::downgrade(&inner));
+        spawn_usage_close_thread(Arc::downgrade(&inner), Arc::downgrade(&db));
         Self {
             inner,
             db,
@@ -95,6 +97,12 @@ impl ClaudeEventsManager {
     #[cfg(test)]
     pub(crate) fn supervise_once(&self) -> usize {
         supervise_map(&self.inner)
+    }
+
+    /// Test-only: one pass of the usage close thread, as of `now_ms`.
+    #[cfg(test)]
+    pub(super) fn close_usage_once(&self, now_ms: i64) {
+        super::usage_close::UsageCloser::default().pass(&self.inner, &self.db, now_ms);
     }
 
     /// Test-only: run dead-tail detection alone, without immediately
@@ -285,11 +293,17 @@ impl ClaudeEventsManager {
     /// pending automatic-re-attach backoff for this id (#410) — a
     /// harness that's gone has nothing left to back off from, and
     /// reusing a harness id later (unlikely, but IDs are caller-chosen)
-    /// must not inherit a stale cooldown.
+    /// must not inherit a stale cooldown. Leaves a stored to-do for the
+    /// last response's usage row (#1116).
     pub fn detach(&self, harness_id: &str) -> bool {
         let mut reg = self.inner.lock();
-        let removed = reg.adapters.remove(harness_id).is_some();
+        let adapter = reg.adapters.remove(harness_id);
         reg.last_auto_reattach.remove(harness_id);
+        drop(reg);
+        if let Some(adapter) = &adapter {
+            record_pending(adapter, crate::review::now_ms());
+        }
+        let removed = adapter.is_some();
         tracing::info!(harness_id, removed, "claude_events: detach");
         removed
     }

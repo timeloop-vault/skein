@@ -43,6 +43,7 @@ mod element_anchors;
 mod element_proposals;
 mod harness_log;
 mod mail;
+mod opencode_costs;
 mod review_baselines;
 mod review_threads;
 mod room_rows;
@@ -54,6 +55,7 @@ mod sweep;
 pub mod test_support;
 mod timed_lock;
 mod todos;
+mod usage_close;
 mod usage_rebuild;
 
 use timed_lock::TimedMutex;
@@ -64,10 +66,12 @@ pub use devices::DeviceRow;
 pub use element_anchors::ReviewElementAnchorRow;
 pub use harness_log::{HarnessAction, HarnessEvent, LatestTurnCost, NewHarnessAction, action_kind};
 pub use mail::HarnessMessageRow;
+pub use opencode_costs::{OpencodeCostLink, OpencodeCostRow};
 pub use review_baselines::NewBaseline;
 pub use review_threads::{ReviewAddressedRow, ReviewCommentRow, ReviewThreadRow};
 pub use rooms::{CreatedBy, Harness, LoadOutcome, RepoIdentity, Room};
 pub use snapshots::replace_file;
+pub use usage_close::UsageClosePending;
 pub use usage_rebuild::{UsageReader, UsageRebuildHarnessRow, UsageRebuildStatus};
 
 /// Per-room ceiling on the total size of `review_baseline_images` rows

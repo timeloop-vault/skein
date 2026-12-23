@@ -14,9 +14,10 @@
 //! through are removed by the boot orphan sweep.
 
 mod harnesses;
+mod opencode_costs;
 mod pass;
 mod status;
-mod transcript;
+pub(crate) mod transcript;
 
 #[cfg(test)]
 mod tests;
@@ -119,19 +120,26 @@ impl UsageRebuild {
             .mark_usage_rebuild_done(VERSION, crate::review::now_ms())
     }
 
-    /// Start the one-off pass on its own thread, after a delay. The thread
-    /// does nothing when the pass has already completed.
+    /// Start the one-off passes on their own thread, after a delay: first the
+    /// opencode cost repair (#1117), then the rebuild. Each has its own
+    /// marker and does nothing once it has completed.
     pub fn spawn_once(self: &Arc<Self>) {
         let this = Arc::clone(self);
         let spawned = std::thread::Builder::new()
             .name("skein-usage-rebuild".into())
             .spawn(move || {
                 std::thread::sleep(START_DELAY);
-                this.run_if_due(std::thread::sleep);
+                let store = crate::resume::opencode_db_path();
+                this.run_once(store.as_deref(), std::thread::sleep);
             });
         if let Err(e) = spawned {
             tracing::warn!(error = %e, "usage rebuild: could not start the thread");
         }
+    }
+
+    fn run_once(&self, opencode_db: Option<&Path>, wait: impl FnOnce(Duration)) {
+        opencode_costs::run_if_due(&self.db, opencode_db);
+        self.run_if_due(wait);
     }
 
     fn run_if_due(&self, wait: impl FnOnce(Duration)) {

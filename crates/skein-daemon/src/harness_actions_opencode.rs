@@ -19,6 +19,7 @@
 //!   dedicated `patch` part-type rows (file-list snapshots).
 //! - `turn_cost` — `step-finish` parts (carry tokens + cost), plus the
 //!   `model`, `provider` and `session_id` they came from (`ModelTracker`).
+//!   `source` is the part id (#1117), which backfill dedupes on.
 //! - `user_prompt` — the human's prompt: live, from a user-role
 //!   `message.updated` plus its non-synthetic text part (see
 //!   `UserPromptTracker`); backfill, from the same text parts in the DB.
@@ -51,7 +52,17 @@ pub struct ExtractedAction {
 ///
 /// `models` remembers each assistant message's model for the `step-finish`
 /// parts that follow it; keep one per adapter.
+///
+/// A `turn_cost` row is dated by the event's `properties.time`, else now.
 pub fn extract_from_sse(payload: &Value, models: &mut ModelTracker) -> Vec<ExtractedAction> {
+    extract_from_sse_at(payload, models, crate::review::now_ms())
+}
+
+fn extract_from_sse_at(
+    payload: &Value,
+    models: &mut ModelTracker,
+    now_ms: i64,
+) -> Vec<ExtractedAction> {
     models.observe(payload);
     let mut out = Vec::new();
     let Some(ty) = payload.get("type").and_then(Value::as_str) else {
@@ -62,6 +73,13 @@ pub fn extract_from_sse(payload: &Value, models: &mut ModelTracker) -> Vec<Extra
         "message.part.updated" => {
             if let Some(part) = props.and_then(|p| p.get("part")) {
                 extract_from_part(part, &models.origin_of(part), &mut out);
+            }
+            let event_time = props
+                .and_then(|p| p.get("time"))
+                .and_then(Value::as_i64)
+                .filter(|t| *t > 0);
+            for cost in out.iter_mut().filter(|a| a.kind == action_kind::TURN_COST) {
+                cost.timestamp_ms = event_time.unwrap_or(now_ms);
             }
         }
         "session.updated" => {
@@ -238,9 +256,11 @@ fn extract_step_finish(part: &Value, origin: &CostOrigin, out: &mut Vec<Extracte
     origin.insert_into(&mut payload);
     out.push(ExtractedAction {
         kind: action_kind::TURN_COST,
+        // The caller dates it: the SSE event or the stored row.
         timestamp_ms: 0,
         payload: payload.to_string(),
-        source: None,
+        // Stored `part.data` has no id; backfill takes it from the column.
+        source: part.get("id").and_then(Value::as_str).map(str::to_owned),
     });
 }
 
@@ -432,12 +452,17 @@ fn join_prompt_text(parts: &[Value]) -> Option<String> {
 }
 
 mod backfill;
-mod model_tracker;
+pub(crate) mod model_tracker;
+pub(crate) mod step_key;
+#[cfg(test)]
+pub(crate) use backfill::backfill_from_conn;
 pub use backfill::backfill_from_db;
 use model_tracker::CostOrigin;
 pub use model_tracker::ModelTracker;
 
 pub(crate) mod v2;
 
+#[cfg(test)]
+mod step_tests;
 #[cfg(test)]
 mod tests;

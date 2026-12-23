@@ -197,7 +197,7 @@ impl Database {
 /// Read-only queries over one harness's recorded history (#343). Every one
 /// seeks an index by `harness_id`.
 pub struct UsageReader {
-    conn: Connection,
+    pub(super) conn: Connection,
 }
 
 /// Loose index scan: one seek per distinct harness id, as in `sweep.rs`.

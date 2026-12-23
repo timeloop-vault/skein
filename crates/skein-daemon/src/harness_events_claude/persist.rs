@@ -153,8 +153,31 @@ pub(super) fn persist_extracted(
     }
 }
 
-/// Batch counterpart to `persist_extracted`, used by `scan_history`'s
-/// backfill path (#171e): one transaction for the whole history read
+/// The unfinished row at the end of `content`, else empty: a last line with
+/// no newline that does not parse yet. A tail that starts at EOF carries it,
+/// so the row is read whole once the rest arrives.
+pub(super) fn torn_tail(content: &str) -> &str {
+    let last = content.rsplit('\n').next().unwrap_or_default();
+    let trimmed = last.trim();
+    if trimmed.is_empty() || serde_json::from_str::<serde_json::Value>(trimmed).is_ok() {
+        ""
+    } else {
+        last
+    }
+}
+
+/// A completed line as a row. Its first `carried` bytes came from earlier
+/// reads; when the whole does not parse, the rest is tried alone, because a
+/// resumed process appends after a torn row with no newline between.
+pub(super) fn parse_joined(line: &str, carried: usize) -> Option<serde_json::Value> {
+    serde_json::from_str(line.trim()).ok().or_else(|| {
+        let new = line.get(carried..).filter(|_| carried > 0)?;
+        serde_json::from_str(new.trim()).ok()
+    })
+}
+
+/// Batch counterpart to `persist_extracted`, used by the silent paths: the
+/// history backfill (#171e) and the quiet close (#1116): one transaction for the whole history read
 /// instead of one `INSERT` per action. Backfill never emits — same
 /// reasoning as `persist_extracted`'s `emit` flag — so there's no
 /// per-row broadcast or review-baseline capture to replicate here.
@@ -162,8 +185,8 @@ pub(super) fn persist_extracted(
 /// this skips the allocation).
 ///
 /// Takes `&ActionPersistence`, not `&mut`: `extracted` already came out
-/// of `scan_history`'s walk over the extractor, so this function only
-/// writes rows — it never feeds the extractor itself.
+/// of a history walk (`scan_history`, `seed_subagent`), so this function
+/// only writes rows — it never feeds the extractor itself.
 pub(super) fn persist_extracted_batch(
     ap: &ActionPersistence,
     extracted: Vec<crate::harness_actions_claude::ExtractedAction>,

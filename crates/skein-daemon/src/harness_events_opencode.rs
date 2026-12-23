@@ -104,19 +104,7 @@ impl OpencodeEventsManager {
         }
         // Backfill from opencode's SQLite when we know the session.
         if let Some(sid) = &session_id {
-            let max_ts = self
-                .db
-                .recent_harness_actions_by_harness(&harness_id, -1, 1)
-                .ok()
-                .and_then(|rows| rows.into_iter().next())
-                .map_or(0, |r| r.timestamp_ms);
-            harness_actions_opencode::backfill_from_db(
-                sid,
-                &harness_id,
-                &room_id,
-                max_ts,
-                &self.db,
-            );
+            harness_actions_opencode::backfill_from_db(sid, &harness_id, &room_id, &self.db);
         }
         let cancel = Arc::new(Notify::new());
         let cancel_for_task = Arc::clone(&cancel);

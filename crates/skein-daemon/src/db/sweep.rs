@@ -25,6 +25,7 @@ pub(super) const ROOM_KEYED_TABLES: &[&str] = &[
     "harness_messages",
     "context_nudge_marks",
     "usage_rebuild_harness",
+    "usage_close_pending",
 ];
 
 impl Database {

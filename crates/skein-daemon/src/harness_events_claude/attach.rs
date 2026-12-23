@@ -6,12 +6,14 @@ use super::adapter::{
 use super::background_tasks::{BackgroundState, now_ms, reconcile_background};
 use super::cli_version::latest_cli_version_event;
 use super::paths::{DirId, desired_watches};
-use super::persist::{persist_extracted_batch, scan_history_dated};
+use super::persist::{persist_extracted_batch, scan_history_dated, torn_tail};
 use super::resync::fingerprint_of;
-use super::subagents::subagent_lifecycle_from_content;
+use super::subagents::seed_subagent;
 use super::supervise::panic_message;
 use super::tick::{DEBOUNCE_MS, tick};
+use super::usage_close::record_pending;
 use super::{ClaudeEvent, ClaudeEventsError};
+use crate::review::now_ms as now_ms_i64;
 use notify_debouncer_mini::notify::RecursiveMode;
 use notify_debouncer_mini::{DebounceEventResult, new_debouncer};
 use parking_lot::Mutex;
@@ -135,6 +137,7 @@ where
         let mut local_command = LocalCommandTracker::default();
         let mut seed_cli_version = None;
         let mut tail_ts_ms = None;
+        let mut partial = String::new();
         let (last_pos, attached, initial_event, fingerprint) = match fs::read_to_string(&path) {
             Ok(content) => {
                 seed_cli_version = latest_cli_version_event(&content);
@@ -148,6 +151,8 @@ where
                 if let Some(ap) = actions.as_ref() {
                     persist_extracted_batch(ap, fresh);
                 }
+                // A row still being written is read whole by the tail.
+                torn_tail(&content).clone_into(&mut partial);
                 let len = u64::try_from(content.len()).unwrap_or(u64::MAX);
                 (len, true, init, fingerprint_of(content.as_bytes()))
             }
@@ -190,7 +195,8 @@ where
         // watcher — same reasoning as the history probe above: the
         // disk is the truth, and a subagent could already be mid-flight
         // by the time we watch. `last_pos` starts at each file's
-        // current length (everything already there counts as "seen");
+        // current length (everything already there counts as "seen", and
+        // every closed response there gets its `api_usage` row, #1116);
         // `finished` reflects whichever row is last, so a subagent
         // that already finished before this attach doesn't get
         // replayed as freshly started. The `SubagentStart` events
@@ -210,6 +216,7 @@ where
         // same way, even though the harness itself never restarted.
         let mut initial_subagents: HashMap<String, SubagentTail> = HashMap::new();
         let mut initial_subagent_starts: Vec<ClaudeEvent> = Vec::new();
+        let mut subagent_usage = Vec::new();
         if let Some(dir) = &subagents_dir_opt
             && let Ok(entries) = fs::read_dir(dir)
         {
@@ -220,9 +227,8 @@ where
                 };
                 let content = fs::read_to_string(&sub_path).unwrap_or_default();
                 let last_pos = u64::try_from(content.len()).unwrap_or(u64::MAX);
-                let lifecycle =
-                    subagent_lifecycle_from_content(&content, &mut background, &agent_id);
-                let finished = lifecycle.is_finished();
+                let seed = seed_subagent(&content, &mut background, &agent_id);
+                let finished = seed.lifecycle.is_finished();
                 let meta = skein_harness::claude::read_subagent_meta(&sub_path);
                 let meta_settled = meta.is_some();
                 let (agent_type, description) =
@@ -246,13 +252,14 @@ where
                         initial: true,
                     });
                 }
+                subagent_usage.extend(seed.usage_actions(&agent_id, agent_type.as_deref()));
                 initial_subagents.insert(
                     agent_id,
                     SubagentTail {
                         path: sub_path,
                         last_pos,
-                        partial: String::new(),
-                        lifecycle,
+                        partial: torn_tail(&content).to_owned(),
+                        lifecycle: seed.lifecycle,
                         agent_type,
                         meta_settled,
                         description,
@@ -262,10 +269,13 @@ where
                         started_ms_resolved: true,
                         last_ts_ms: 0,
                         open_failure_logged: false,
-                        responses: skein_harness::claude::ResponseFold::default(),
+                        responses: seed.responses,
                     },
                 );
             }
+        }
+        if let Some(ap) = actions.as_ref() {
+            persist_extracted_batch(ap, subagent_usage);
         }
 
         // Background tasks (#445): main and subagent history are both
@@ -282,7 +292,7 @@ where
             harness_id: harness_id.to_string(),
             path,
             last_pos,
-            partial: String::new(),
+            partial,
             attached,
             ever_attached,
             fingerprint,
@@ -453,15 +463,26 @@ where
     F: Fn(ClaudeEvent) + Send + Sync + 'static,
 {
     let (mut adapter, info) = build_adapter(harness_id, path, on_event, actions, freshness)?;
+    let recipe = adapter.reattach_recipe.clone();
+    // This attach's scan and the quiet close cover its transcript (#1116).
+    // Dropped before the install, so a detach right after it keeps its own.
+    if let Some(r) = recipe
+        && let Err(e) =
+            r.db.delete_usage_close_pending(&r.harness_id, &info.path.to_string_lossy())
+    {
+        tracing::warn!(harness_id, error = %e,
+            "claude_events: could not drop the usage close to-do");
+    }
     let mut reg = inner.lock();
     reg.next_generation += 1;
     adapter.generation = reg.next_generation;
-    let replaced = reg
-        .adapters
-        .insert(harness_id.to_string(), adapter)
-        .is_some();
+    let replaced = reg.adapters.insert(harness_id.to_string(), adapter);
     drop(reg);
-    if replaced {
+    if let Some(old) = replaced {
+        // Another transcript the replaced adapter was tailing is not covered.
+        if old.state.lock().path != info.path {
+            record_pending(&old, now_ms_i64());
+        }
         tracing::info!(
             harness_id,
             "claude_events: attach replaced an existing adapter for this harness"
