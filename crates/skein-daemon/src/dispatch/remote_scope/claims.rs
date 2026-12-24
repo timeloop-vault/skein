@@ -11,7 +11,7 @@ use skein_proto::Request;
 use skein_proto::request::{
     DesignRequest, FsRequest, GitRequest, HarnessEventsRequest, HermesActionsRequest,
     HermesProfileRequest, ResumeRequest, ReviewRequest, ReviewSurfaceRequest, RoomsRequest,
-    RunnerRequest, SpawnEnvRequest,
+    RunnerRequest, SpawnEnvRequest, StructuredRequest,
 };
 use skein_proto::room_commands::RoomCommand;
 use skein_proto::rooms::Harness;
@@ -39,6 +39,12 @@ pub(crate) enum Claim {
     /// folder up and applies [`RemoteScope::check_scoped`] to it. An unknown
     /// room or one with no folder passes, for the handler to refuse.
     RoomFolder(String),
+    /// Rule 1 for the folder a structured session of this harness id starts
+    /// in (its own `cwd`, else its room's), looked up by the gate. An unknown
+    /// harness or one with no folder passes, for the handler to refuse. The
+    /// folder a trust "yes" would cover, which can lie above it (the
+    /// repository root, or a linked worktree's main checkout), must pass too.
+    HarnessFolder(String),
 }
 
 /// The `invalid_id` rule: an id that becomes a file name must be one plain
@@ -134,8 +140,7 @@ pub(crate) fn claims(request: &Request) -> Result<Vec<Claim>, &'static str> {
         Request::Design(r) => Ok(design(r)),
         // The plan-usage report: no input.
         Request::PlanUsage(_) => Ok(vec![]),
-        // Structured sessions: harness ids, option ids and values.
-        Request::Structured(_) => Ok(vec![]),
+        Request::Structured(r) => Ok(structured(r)),
         // The telemetry roll-up: ids only.
         Request::Telemetry(_) => Ok(vec![]),
         // Daemon links: ids and labels; the group checks its own origin.
@@ -185,6 +190,24 @@ fn design(r: &DesignRequest) -> Vec<Claim> {
         DesignRequest::ListEntries { room_id, .. }
         | DesignRequest::WatchStart { room_id, .. }
         | DesignRequest::Fetch { room_id, .. } => vec![Claim::RoomFolder(room_id.clone())],
+    }
+}
+
+fn structured(r: &StructuredRequest) -> Vec<Claim> {
+    match r {
+        // These two read a folder from disk and decide about it, so it must
+        // be in the remote scope.
+        StructuredRequest::FolderTrust { harness_id }
+        | StructuredRequest::FolderTrustAccept { harness_id, .. } => {
+            vec![Claim::HarnessFolder(harness_id.clone())]
+        }
+        // A running session: harness ids, option ids and values.
+        StructuredRequest::Attach { .. }
+        | StructuredRequest::Detach { .. }
+        | StructuredRequest::Permissions { .. }
+        | StructuredRequest::PermissionAnswer { .. }
+        | StructuredRequest::CancelTurn { .. }
+        | StructuredRequest::SetConfigOption { .. } => vec![],
     }
 }
 

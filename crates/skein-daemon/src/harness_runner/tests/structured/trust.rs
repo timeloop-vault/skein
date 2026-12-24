@@ -57,11 +57,11 @@ fn trust(fx: &Fx, state: &Arc<FakeState>, config: &PathBuf) {
 }
 
 /// The stream's one item is the failure the runner kept; returns its text.
-fn refused_with(fx: &Fx, seen: &Seen) -> String {
+fn refused_with(fx: &Fx, seen: &Seen, code: &str) -> String {
     let why = fx.runner().structured_start_error("h1").expect("refused");
     let item = HarnessUpdate::Unknown {
         tag: crate::structured::stream::START_FAILED_TAG.to_owned(),
-        raw: json!({ "message": why }),
+        raw: json!({ "message": why, "code": code }),
     };
     assert_eq!(labels(seen), [format!("other {item:?}")]);
     assert_eq!(phase(fx), Some(ActivityPhase::Exited));
@@ -75,7 +75,7 @@ fn an_untrusted_folder_is_refused_before_anything_runs_and_not_retried() {
     let seen = watch(&fx);
     fx.runner().reconcile_now();
 
-    let why = refused_with(&fx, &seen);
+    let why = refused_with(&fx, &seen, "folder_untrusted");
     assert_eq!(Some(why), FolderTrust::Untrusted.refusal().map(|r| r.1));
     assert_eq!(stored(&fx).session_id, None);
 
@@ -100,7 +100,7 @@ fn an_unreadable_trust_record_is_refused_with_its_own_text() {
     let seen = watch(&fx);
     fx.runner().reconcile_now();
 
-    let why = refused_with(&fx, &seen);
+    let why = refused_with(&fx, &seen, "folder_trust_unreadable");
     assert!(why.contains("could not read"), "{why}");
     assert!(why.contains("not valid JSON"), "{why}");
     assert_eq!(stored(&fx).session_id, None);
@@ -119,7 +119,7 @@ fn a_resume_in_an_untrusted_folder_is_refused_too() {
     let seen = watch(&fx);
     fx.runner().reconcile_now();
 
-    refused_with(&fx, &seen);
+    refused_with(&fx, &seen, "folder_untrusted");
     assert_eq!(stored(&fx).session_id.as_deref(), Some("old"));
 }
 

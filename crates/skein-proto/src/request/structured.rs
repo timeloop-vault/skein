@@ -37,6 +37,15 @@ pub enum StructuredRequest {
     Attach { harness_id: String },
     /// Close the stream an attach opened.
     Detach { harness_id: String, attach_id: u64 },
+    /// Whether the harness's folder is trusted and what it brings (#1120);
+    /// replies `FolderTrustReport`, or an error `<code>: <sentence>` with the
+    /// code one of `unknown_harness`, `not_structured`, `folder_missing`,
+    /// `store_failed`.
+    FolderTrust { harness_id: String },
+    /// Trust the folder and start the harness (#1120); `token` is the one the
+    /// report gave. Replies null, or an error: the codes of `folderTrust`, and
+    /// `changed`, `not_storable`, `start_failed`.
+    FolderTrustAccept { harness_id: String, token: String },
 }
 
 impl StructuredRequest {
@@ -50,6 +59,8 @@ impl StructuredRequest {
             Self::SetConfigOption { .. } => "setConfigOption",
             Self::Attach { .. } => "attach",
             Self::Detach { .. } => "detach",
+            Self::FolderTrust { .. } => "folderTrust",
+            Self::FolderTrustAccept { .. } => "folderTrustAccept",
         }
     }
 }

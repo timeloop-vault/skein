@@ -111,6 +111,8 @@ mod spawn_env_tests;
 #[cfg(test)]
 mod structured_tests;
 #[cfg(test)]
+mod structured_trust_tests;
+#[cfg(test)]
 mod telemetry_tests;
 #[cfg(test)]
 pub(crate) mod test_support;
@@ -381,7 +383,9 @@ impl Dispatcher {
                     reject_stream(name, stream.as_ref())?;
                     plan_usage::dispatch(&this, &r)
                 }
-                Request::Structured(r) => structured::dispatch(&this, name, r, stream).await,
+                Request::Structured(r) => {
+                    structured::dispatch(&this, &ctx.origin, name, r, stream).await
+                }
                 Request::Workspaces(r) => {
                     reject_stream(name, stream.as_ref())?;
                     workspaces::dispatch(&this, r).await

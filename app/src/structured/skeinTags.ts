@@ -21,3 +21,11 @@ export function startFailedMessage(raw: JsonValue | undefined): string {
 	const message = field(raw, "message");
 	return typeof message === "string" && message !== "" ? message : "unknown reason";
 }
+
+export type StartFailedCode = "folder_untrusted" | "folder_trust_unreadable";
+
+/** `skein_start_failed`: set for a folder-trust refusal, null otherwise. */
+export function startFailedCode(raw: JsonValue | undefined): StartFailedCode | null {
+	const code = field(raw, "code");
+	return code === "folder_untrusted" || code === "folder_trust_unreadable" ? code : null;
+}

@@ -8,13 +8,16 @@
 // conversation, and the latest turn is what the user came for).
 
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { HarnessKey } from "../daemonKeys.ts";
 import { isAway, turnsBefore } from "./layout.ts";
 import { TranscriptContext } from "./TranscriptContext.ts";
 import { TranscriptEntryView } from "./TranscriptEntryView.tsx";
+import { TrustCard } from "./TrustCard.tsx";
 import { restartedText, type TranscriptState } from "./transcript.ts";
 import "./transcript.css";
 
 interface Props {
+	harness: HarnessKey;
 	state: TranscriptState;
 	error: string | null;
 	cwd: string;
@@ -28,7 +31,7 @@ function emptyText(state: TranscriptState): string {
 	return state.running ? "no messages yet" : "no messages in this session";
 }
 
-export const StructuredTranscript = ({ state, error, cwd, visible }: Props) => {
+export const StructuredTranscript = ({ harness, state, error, cwd, visible }: Props) => {
 	const scrollRef = useRef<HTMLDivElement | null>(null);
 	const pinned = useRef(true);
 	const [away, setAway] = useState(false);
@@ -89,13 +92,19 @@ export const StructuredTranscript = ({ state, error, cwd, visible }: Props) => {
 						{state.ended !== null ? (
 							<div className="sv-banner">session ended: {state.ended}</div>
 						) : null}
-						{state.startFailure !== null ? (
+						{state.startFailure === null ? null : state.startFailureCode !== null ? (
+							<TrustCard
+								harness={harness}
+								message={state.startFailure}
+								code={state.startFailureCode}
+							/>
+						) : (
 							<div className="sv-banner err sv-startfail" role="alert">
 								<div>The session did not start.</div>
 								<div>{state.startFailure}</div>
 								<div>Use Restart harness to try again.</div>
 							</div>
-						) : null}
+						)}
 					</div>
 				</TranscriptContext.Provider>
 			</div>

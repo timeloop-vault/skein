@@ -159,6 +159,8 @@ will tell you:
     │                                #   #1107 joined 17 (daemon-to-daemon link, wire types only): peer.rs, peers.rs,
     │                                #   request/peers.rs, `ClientKind::Daemon`, `Capability::Peer`, `Hello.daemonId`,
     │                                #   `HelloReply::Refused.code`, `ClientCall::Peer`, `daemonId` on createdBy/closedBy records
+    │                                #   #1120 joined 17 without a bump (no release carried it): the `structured`
+    │                                #   requests folderTrust / folderTrustAccept and folder_trust.rs (`FolderTrustReport`),
     │                                #   #900 added plan_usage.rs (PlanUsage, PlanUsageWindow)
     │                                #   #937 added `FrontEnd` on the Harness record (rooms.rs),
     │                                #   the `SetHarnessFrontEnd` room command, structured.rs
@@ -383,7 +385,7 @@ will tell you:
     │                                #   harness_runner/structured*.rs (start/stop beside the PTY
     │                                #   `entries`, `Refusal::Structured`), harness_phase/
     │                                #   structured_permission.rs (the one permission signal),
-    │                                #   dispatch/structured.rs (the five `structured` requests),
+    │                                #   dispatch/structured.rs (the `structured` requests),
     │                                #   prompt_delivery/structured_port.rs (`session/prompt`),
     │                                #   pty/sidecar.rs `structured_claude_env`, and the ignored
     │                                #   transcript probe (harness_events_claude/
@@ -393,6 +395,11 @@ will tell you:
     │                                #   the structured start). #1087: a permission request no live
     │                                #   session can take is answered `cancelled`; a failed start ends
     │                                #   the session at the permission sink
+    │                                #   #1120 added structured/brings/ (read-only inspection of what a folder
+    │                                #   would bring), harness_runner/structured_trust.rs (report and accept),
+    │                                #   db/folder_trust.rs (Skein's own trust record, out of the snapshots),
+    │                                #   `Claim::HarnessFolder` in remote_scope/ and `TRUST_ALIASES` in
+    │                                #   agent_api/mcp.rs
     │                                #   #938 added structured/translate.rs (ACP update ->
     │                                #   HarnessUpdate; the only place that knows `_meta.claudeCode`),
     │                                #   structured/stream.rs (`StructuredStream`: per-harness 4 MiB
@@ -659,7 +666,9 @@ will tell you:
     │   │   │                        #   StructuredView.tsx (mounted by HarnessPaneBody for
     │   │   │                        #   frontEnd structured), transcript.ts reducer, header
     │   │   │                        #   (mode and model pickers: sessionOptions.ts,
-    │   │   │                        #   OptionPicker.tsx), permission dock, prompt box. useSetFrontEnd.ts (in
+    │   │   │                        #   OptionPicker.tsx), permission dock, prompt box, and the folder-trust
+    │   │   │                        #   card (#1120: TrustCard.tsx, TrustBrings.tsx, pure trustCard.ts,
+    │   │   │                        #   trust.css). useSetFrontEnd.ts (in
     │   │   │                        #   src/) sends the switch for the palette items and the
     │   │   │                        #   header button; see docs/structured-mode.md
     │   │   ├── reportedStatus/      # A room's latest `status: <state> — <task>` mail (#913), read via
@@ -1033,7 +1042,8 @@ will tell you:
     │       │                        #   `daemon`; the state event and command carry `daemonId` and
     │       │                        #   `isLocal`); commands/structured.rs
     │       │                        #   (#938): structured_attach (the stream), _detach,
-    │       │                        #   _permissions, _permission_answer, _cancel_turn;
+    │       │                        #   _permissions, _permission_answer, _cancel_turn,
+    │       │                        #   _folder_trust, _folder_trust_accept (#1120);
     │       │                        #   commands/hosts.rs (#987, shell-only, errors are `HostError`):
     │       │                        #   hosts_list, hosts_pair, hosts_set_enabled, hosts_remove,
     │       │                        #   hosts_retry; commands/devices.rs (#988): devices_list,
@@ -2084,8 +2094,11 @@ will tell you:
   live session can take is answered `cancelled`, and a failed start ends
   the session at the permission sink, so no dialog outlives it (#1087).
   The adapter shows no folder-trust question, so before every start
-  skeind reads Claude Code's trust record and refuses an untrusted or
-  unreadable folder (`structured/trust.rs`, #1094). Prompts go out
+  skeind refuses a folder that neither Claude Code's trust record (read
+  only, `structured/trust.rs`, #1094) nor Skein's own `folder_trust` table
+  covers (#1120). The view then shows a card listing what the folder
+  brings; a yes (`folderTrustAccept`, checked against the report's token) is
+  stored per host and starts the harness. No agent can answer. Prompts go out
   as `session/prompt` through the one deliverer
   (`prompt_delivery/structured_port.rs`). A view's terminal attach is
   refused with code `structured`. What the session does is a normalized

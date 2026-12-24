@@ -22,6 +22,8 @@ import {
 	HISTORY_END_TAG,
 	historyTruncated,
 	START_FAILED_TAG,
+	type StartFailedCode,
+	startFailedCode,
 	startFailedMessage,
 } from "./skeinTags.ts";
 import {
@@ -123,6 +125,8 @@ export interface TranscriptState {
 	history: { truncated: boolean } | null;
 	/** Why the latest session start failed; cleared by `started`. */
 	startFailure: string | null;
+	/** Set when that failure is a folder-trust refusal. */
+	startFailureCode: StartFailedCode | null;
 }
 
 export function initialTranscript(): TranscriptState {
@@ -149,6 +153,7 @@ export function initialTranscript(): TranscriptState {
 		turnStartMs: undefined,
 		history: null,
 		startFailure: null,
+		startFailureCode: null,
 	};
 }
 
@@ -185,6 +190,7 @@ function applyMarker(s: TranscriptState, tag: string, raw: JsonValue): boolean {
 		}
 		case START_FAILED_TAG:
 			s.startFailure = startFailedMessage(raw);
+			s.startFailureCode = startFailedCode(raw);
 			return true;
 		default:
 			return false;

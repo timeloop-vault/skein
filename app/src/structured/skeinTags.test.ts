@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { historyTruncated, startFailedMessage } from "./skeinTags.ts";
+import { historyTruncated, startFailedCode, startFailedMessage } from "./skeinTags.ts";
 import type { JsonValue } from "./types.ts";
 
 const malformed: (JsonValue | undefined)[] = [undefined, null, 7, "x", [], {}, { other: 1 }];
@@ -16,5 +16,13 @@ describe("skein tag parsers", () => {
 		expect(startFailedMessage({ message: 3 })).toBe("unknown reason");
 		expect(startFailedMessage({ message: "" })).toBe("unknown reason");
 		for (const raw of malformed) expect(startFailedMessage(raw)).toBe("unknown reason");
+	});
+
+	it("reads the two folder-trust codes, null for anything else", () => {
+		expect(startFailedCode({ code: "folder_untrusted" })).toBe("folder_untrusted");
+		expect(startFailedCode({ code: "folder_trust_unreadable" })).toBe("folder_trust_unreadable");
+		expect(startFailedCode({ code: "start_failed" })).toBeNull();
+		expect(startFailedCode({ code: 3 })).toBeNull();
+		for (const raw of malformed) expect(startFailedCode(raw)).toBeNull();
 	});
 });

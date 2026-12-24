@@ -9,9 +9,11 @@ use skein_proto::structured::PermissionAnswer;
 use skein_proto::structured::StructuredAttached;
 use skein_proto::{RequestName, Response};
 
-use super::{ClientStream, Dispatcher, blocking, json, missing_stream, reject_stream};
+use super::{
+    ClientStream, ConnectionOrigin, Dispatcher, blocking, json, missing_stream, reject_stream,
+};
 use crate::acp::PermissionOutcome;
-use crate::harness_runner::SetConfigError;
+use crate::harness_runner::{SetConfigError, TrustError};
 
 /// The harness exists and its record is structured.
 fn structured_harness(d: &Dispatcher, harness_id: &str) -> Result<(), String> {
@@ -35,6 +37,7 @@ impl From<PermissionAnswer> for PermissionOutcome {
 
 pub(super) async fn dispatch(
     d: &Dispatcher,
+    origin: &ConnectionOrigin,
     name: RequestName,
     request: StructuredRequest,
     stream: Option<ClientStream>,
@@ -124,6 +127,38 @@ pub(super) async fn dispatch(
             .await?;
             json(&())
         }
+        StructuredRequest::FolderTrust { harness_id } => {
+            reject_stream(name, stream.as_ref())?;
+            structured_harness(d, &harness_id)?;
+            let runner = std::sync::Arc::clone(&d.harness_runner);
+            // Blocking: it reads the folder.
+            let report = blocking(move || {
+                runner
+                    .structured_folder_trust(&harness_id)
+                    .map_err(|e: TrustError| e.to_string())
+            })
+            .await?;
+            json(&report)
+        }
+        StructuredRequest::FolderTrustAccept { harness_id, token } => {
+            reject_stream(name, stream.as_ref())?;
+            structured_harness(d, &harness_id)?;
+            let runner = std::sync::Arc::clone(&d.harness_runner);
+            let origin = match origin {
+                ConnectionOrigin::Local => "local",
+                ConnectionOrigin::Remote { .. } => "remote",
+                // `peer_scope` has refused a peer daemon already: trusting a
+                // folder is the user's decision.
+                ConnectionOrigin::Peer { .. } => return Err("peer_scope".to_owned()),
+            };
+            blocking(move || {
+                runner
+                    .structured_folder_trust_accept(&harness_id, &token, origin)
+                    .map_err(|e: TrustError| e.to_string())
+            })
+            .await?;
+            json(&())
+        }
     }
 }
 
@@ -134,7 +169,10 @@ pub(super) fn yields(request: &StructuredRequest) -> bool {
     match request {
         StructuredRequest::PermissionAnswer { .. }
         | StructuredRequest::CancelTurn { .. }
-        | StructuredRequest::SetConfigOption { .. } => true,
+        | StructuredRequest::SetConfigOption { .. }
+        // Both read the folder from disk, and an accept starts the session.
+        | StructuredRequest::FolderTrust { .. }
+        | StructuredRequest::FolderTrustAccept { .. } => true,
         // Attach and detach only take the stream's own mutex; nothing awaits.
         StructuredRequest::Permissions { .. }
         | StructuredRequest::Attach { .. }

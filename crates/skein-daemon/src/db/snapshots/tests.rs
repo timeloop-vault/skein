@@ -176,6 +176,13 @@ fn seed_everything(db: &Database) {
     })
     .unwrap();
     db.mark_usage_rebuild_done(1, 1).unwrap();
+    db.folder_trust_insert(&crate::db::FolderTrustRow {
+        folder_key: "/repo".into(),
+        folder: "/repo".into(),
+        trusted_at_ms: 1,
+        origin: "local".into(),
+    })
+    .unwrap();
     let conn = db.conn.lock();
     conn.execute(
         "INSERT INTO harness_events \

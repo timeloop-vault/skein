@@ -7,7 +7,7 @@ use tempfile::TempDir;
 
 use super::{
     FolderTrust, candidate_folders, decide, folder_trust, is_unc_or_device, path_key,
-    session_folder_trust, session_home,
+    session_folder_trust, session_home, too_wide_to_trust,
 };
 
 /// A temp dir in its resolved spelling, so keys built from it match.
@@ -590,15 +590,16 @@ fn the_dot_config_file_alone_counts() {
 }
 
 #[test]
-fn a_refusal_points_to_the_terminal_view() {
+fn a_refusal_points_to_the_pane() {
     assert_eq!(FolderTrust::Trusted.refusal(), None);
     let (kind, message) = FolderTrust::Untrusted.refusal().unwrap();
     assert_eq!(kind, "untrusted");
+    assert!(message.contains("in this pane"), "{message}");
     assert!(message.contains("terminal view"), "{message}");
     let (kind, message) = FolderTrust::Unreadable("why".to_owned()).refusal().unwrap();
     assert_eq!(kind, "unreadable");
     assert!(message.contains("(why)"), "{message}");
-    assert!(message.contains("terminal view"), "{message}");
+    assert!(message.contains("from this pane"), "{message}");
 }
 
 #[test]
@@ -615,4 +616,76 @@ fn broken_json_is_unreadable_unless_another_file_says_trusted() {
 
     write(&fx.home.join(".claude/.config.json"), &trusting(&[&cwd]));
     assert_eq!(fx.verdict(&cwd), FolderTrust::Trusted);
+}
+
+#[test]
+fn a_root_the_home_and_anything_above_it_are_too_wide_to_trust() {
+    let fx = Fixture::new();
+    let below = fx.dir("home/project");
+    let beside = fx.dir("elsewhere");
+    let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let env = env_of(&[(home_var, fx.home.to_str().unwrap())]);
+    let filesystem_root = fx.root.ancestors().last().unwrap().to_path_buf();
+
+    for wide in [&filesystem_root, &fx.root, &fx.home] {
+        assert!(too_wide_to_trust(wide, &env, None), "{wide:?}");
+    }
+    for narrow in [&below, &beside] {
+        assert!(!too_wide_to_trust(narrow, &env, None), "{narrow:?}");
+    }
+    // A root is too wide whatever the home is.
+    let elsewhere = env_of(&[(home_var, "/no/such/home")]);
+    assert!(too_wide_to_trust(&filesystem_root, &elsewhere, None));
+}
+
+#[test]
+fn the_daemon_users_home_is_too_wide_whatever_home_the_session_names() {
+    let fx = Fixture::new();
+    let real = fx.dir("users/me");
+    let below = fx.dir("users/me/project");
+    let home_var = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
+    let env = env_of(&[(home_var, fx.home.to_str().unwrap())]);
+
+    for wide in [&real, &fx.root.join("users")] {
+        assert!(!too_wide_to_trust(wide, &env, None), "{wide:?}");
+        assert!(too_wide_to_trust(wide, &env, Some(&real)), "{wide:?}");
+    }
+    assert!(!too_wide_to_trust(&below, &env, Some(&real)));
+    // With no home named by the session, the real one still counts.
+    assert!(too_wide_to_trust(&real, &[], Some(&real)));
+}
+
+/// A link to nothing: a junction on Windows when symlinks need a privilege.
+/// `false` when neither can be made.
+fn dangling_link(link: &Path) -> bool {
+    let target = link.with_file_name("no-such-target");
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, link).is_ok()
+    }
+    #[cfg(windows)]
+    {
+        std::os::windows::fs::symlink_dir(&target, link).is_ok()
+            || std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .arg(link)
+                .arg(&target)
+                .output()
+                .is_ok_and(|out| out.status.success())
+    }
+}
+
+#[test]
+fn a_linked_git_entry_ends_the_walk_without_being_followed() {
+    let fx = Fixture::new();
+    let inner = fx.dir("outer/inner");
+    if !dangling_link(&inner.join(".git")) {
+        eprintln!("skipped: cannot create a link here");
+        return;
+    }
+
+    fx.trust(&[&fx.root.join("outer")]);
+    assert_eq!(fx.verdict(&inner), FolderTrust::Untrusted);
+    fx.trust(&[&inner]);
+    assert_eq!(fx.verdict(&inner), FolderTrust::Trusted);
 }

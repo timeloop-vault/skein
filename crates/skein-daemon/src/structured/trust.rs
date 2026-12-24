@@ -31,10 +31,19 @@ pub(crate) enum FolderTrust {
 /// Shown when a structured start is refused in an untrusted folder.
 const UNTRUSTED_MESSAGE: &str = "Claude has not been told to trust this folder. Structured mode \
 starts Claude without its trust question, so the folder's hooks, environment settings and MCP \
-servers would run unasked. Switch this harness to the terminal view, start it there once and \
-accept Claude's question, then switch back to structured.";
+servers would run unasked. Skein asks here, in this pane, whether to trust the folder. You can \
+also switch this harness to the terminal view and accept Claude's own question there.";
 
 impl FolderTrust {
+    /// The machine-readable code of the refusal; `None` for a trusted folder.
+    pub(crate) fn code(&self) -> Option<&'static str> {
+        match self {
+            Self::Trusted => None,
+            Self::Untrusted => Some("folder_untrusted"),
+            Self::Unreadable(_) => Some("folder_trust_unreadable"),
+        }
+    }
+
     /// Why a structured start is refused, as `(verdict kind for the log,
     /// message for the user)`; `None` for a trusted folder.
     pub(crate) fn refusal(&self) -> Option<(&'static str, String)> {
@@ -46,8 +55,8 @@ impl FolderTrust {
                 format!(
                     "Skein could not read Claude's record of trusted folders ({reason}), so it \
                      cannot tell whether this folder is trusted. Structured mode needs that \
-                     because it starts Claude without its trust question. Use the terminal view \
-                     for this harness."
+                     because it starts Claude without its trust question. You can trust the \
+                     folder in Skein from this pane instead."
                 ),
             )),
         }
@@ -197,7 +206,9 @@ fn candidate_folders(
 }
 
 fn git_root(cwd: &Path) -> Option<&Path> {
-    cwd.ancestors().find(|dir| dir.join(".git").exists())
+    // Not followed: a linked `.git` could open a network share.
+    cwd.ancestors()
+        .find(|dir| std::fs::symlink_metadata(dir.join(".git")).is_ok())
 }
 
 /// Why a folder with a `.git` file is not accepted as a linked worktree.
@@ -230,7 +241,7 @@ impl NotLinked {
 
 /// On Windows, a UNC or device path, in any slash direction. Merely looking
 /// one up can send the user's credentials to a remote host.
-fn is_unc_or_device(path: &str) -> bool {
+pub(super) fn is_unc_or_device(path: &str) -> bool {
     if !cfg!(windows) {
         return false;
     }
@@ -322,6 +333,74 @@ fn linked_main_root(root: &Path) -> Result<Option<PathBuf>, NotLinked> {
     })
 }
 
+/// [`linked_main_root`], logging why one was refused.
+fn verified_main_root(root: &Path) -> Option<PathBuf> {
+    linked_main_root(root).unwrap_or_else(|why| {
+        why.log();
+        None
+    })
+}
+
+/// The folder a "yes" would trust and the roots the inspection needs.
+pub(crate) struct TrustRoots {
+    pub resolved: PathBuf,
+    pub repo_root: Option<PathBuf>,
+    pub main_root: Option<PathBuf>,
+}
+
+pub(crate) fn trust_roots(cwd: &Path) -> TrustRoots {
+    let resolved = dunce::canonicalize(cwd).unwrap_or_else(|_| cwd.to_path_buf());
+    let repo_root = git_root(&resolved).map(Path::to_path_buf);
+    let main_root = repo_root.as_deref().and_then(verified_main_root);
+    TrustRoots {
+        resolved,
+        repo_root,
+        main_root,
+    }
+}
+
+impl TrustRoots {
+    pub(crate) fn target(&self) -> &Path {
+        self.main_root
+            .as_deref()
+            .or(self.repo_root.as_deref())
+            .unwrap_or(&self.resolved)
+    }
+}
+
+/// [`path_key`] of every folder whose record would cover `cwd`: what Skein's
+/// own trust records (#1120) are matched against.
+pub(crate) fn candidate_keys(cwd: &Path) -> Vec<String> {
+    candidates_on_disk(cwd)
+        .iter()
+        .map(|p| path_key(p))
+        .collect()
+}
+
+/// The key a trusted folder is stored under; see [`candidate_keys`].
+pub(crate) fn key_of(folder: &Path) -> String {
+    path_key(folder)
+}
+
+/// Whether a record for `folder` would cover far too much: a filesystem root,
+/// or the home directory of a session with the environment `env`, or the
+/// daemon user's `real_home`, or any folder above either. `folder` must be
+/// resolved.
+pub(crate) fn too_wide_to_trust(
+    folder: &Path,
+    env: &[(OsString, OsString)],
+    real_home: Option<&Path>,
+) -> bool {
+    if folder.parent().is_none() {
+        return true;
+    }
+    let session = session_home(env, None);
+    session.as_deref().into_iter().chain(real_home).any(|home| {
+        let home = dunce::canonicalize(home).unwrap_or_else(|_| home.to_path_buf());
+        is_within(&home, folder)
+    })
+}
+
 /// The candidates for both the resolved and the given spelling of `cwd`.
 fn candidates_on_disk(cwd: &Path) -> Vec<PathBuf> {
     let canonical = dunce::canonicalize(cwd).ok();
@@ -330,12 +409,7 @@ fn candidates_on_disk(cwd: &Path) -> Vec<PathBuf> {
         .is_some_and(|real| path_key(real) != path_key(cwd));
     let resolved = canonical.unwrap_or_else(|| cwd.to_path_buf());
     let root = git_root(&resolved);
-    let main_root = root.and_then(|root| {
-        linked_main_root(root).unwrap_or_else(|why| {
-            why.log();
-            None
-        })
-    });
+    let main_root = root.and_then(verified_main_root);
 
     let mut folders = candidate_folders(&resolved, root, main_root.as_deref());
     match root {

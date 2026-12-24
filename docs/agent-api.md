@@ -1521,6 +1521,12 @@ another's. The dialogs of a structured harness (#937) are answered only
 through the daemon's `structured` requests, which are not agent verbs;
 see [structured-mode.md](structured-mode.md).
 
+Nor can an agent trust a folder for a structured session (#1120).
+Trusting a folder lets its hooks, environment settings and MCP servers
+run, so the user answers it in the structured view of the harness.
+`trust_folder`, `accept_folder_trust`, `grant_folder_trust` and the
+other obvious names are refused **by name** in `tools/call`.
+
 **Creating a room is allowed; only the room that opened it may close
 it, and only once it is done.** `create_room` (#330) was deliberately
 not paired with any `close_room` at first — the line it drew was
@@ -1676,7 +1682,7 @@ Since #582 the `agent_api/` and `review_surface/` files below live in
 | `agent_api/token_lifecycle.rs` | the room-store observer that revokes a room's token when it is archived or removed (#734) |
 | `agent_api/daemon_handles.rs` | how the verbs reach the room store, the harness runner and the harness config (#734) |
 | `agent_api/verbs.rs` + `verbs/` | the twenty-three verbs (`context_status` in `verbs/context_status.rs`, #689) — the whole testable core, including the mailbox (#327, plus `message_history`, #364), the cross-room reads (#354, #356), `create_room`/`close_room`/`open_harness`/`close_harness` (#330, #411; run in the daemon since #734 by `room_create/`, `room_close.rs`, `harness_control.rs`, `harness_build.rs`, `close_apply.rs` and `room_naming.rs`) and the design-pane verbs (#512) |
-| `agent_api/mcp.rs` | JSON-RPC, the tool schemas, the resolve/approve refusals, and the `archive_room`/`remove_worktree`/`delete_room` refusals (#411) |
+| `agent_api/mcp.rs` | JSON-RPC, the tool schemas, the resolve/approve refusals, the `archive_room`/`remove_worktree`/`delete_room` refusals (#411) and the folder-trust refusals (#1120) |
 | `agent_api/http.rs` + `http/` | the routes, including `/api/messages` and `/api/messages/history` (#327, #364), `/api/rooms`/`/api/rooms/{id}`/`/api/harnesses` (#356), `/api/harness/permission` (#86), `/api/harness/session-start` (#273) and the Hermes hook routes (`http/hermes_hooks.rs`, `hermes_event.rs`, #625) |
 | `agent_api/tests.rs` + `*_tests.rs` | `tests.rs` holds the shared fixtures; the `*_tests.rs` siblings hold the tests by concern: scoping, both prohibitions (`refusal_tests.rs`), lifecycle, real HTTP |
 | `review_surface/signoff.rs` | the sign-off itself, and the staleness rule (#214) |

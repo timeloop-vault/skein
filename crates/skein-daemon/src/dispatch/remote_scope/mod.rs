@@ -23,7 +23,9 @@
 //! not the key they would use), `invalid_id` (an id that would become a file
 //! name, see `claims::check_id`), `not_found` (a `..` in a path that does not
 //! exist, or a missing/dangling target), `local_only`, and the io codes of
-//! `workspaces::scope::io_code`.
+//! `workspaces::scope::io_code`. The one refusal with a sentence is
+//! `trust_out_of_scope: <sentence>` (#1120): the folder a trust question
+//! would cover is out of scope.
 
 mod claims;
 #[cfg(test)]
@@ -41,6 +43,8 @@ mod review_path_tests;
 mod rooms_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod trust_tests;
 
 use std::path::{Component, Path, PathBuf};
 

@@ -136,8 +136,9 @@ stored record, under the same spawn gate as a PTY spawn. In order:
 3. Build the environment: what a PTY Claude harness gets (PATH merge, the
    user's extra env, the room identity variables), minus the terminal-only
    variables and the inherited `CLAUDE_CODE_CHILD_SESSION`.
-4. Refuse the start unless Claude Code trusts the folder (see "Folder
-   trust"). Nothing of the adapter has run yet.
+4. Refuse the start unless Claude Code's record or Skein's own says the
+   folder is trusted (see "Folder trust"). Nothing of the adapter has run
+   yet.
 5. Find the adapter, check its version, find `claude`, spawn the adapter.
    At the spawn its environment also gets `CLAUDE_CODE_EXECUTABLE` (the
    `claude` found, or on Windows the `claude.exe` behind an npm `.cmd`
@@ -174,8 +175,10 @@ stream"). The reconcile does not retry it. A change to the record, Restart
 harness, or a view asking for the harness starts a new attempt, and each
 failure logs once. A message about a missing or wrong adapter names the
 pinned version and the install command, never a local path. A folder trust
-refusal is logged as `structured: start refused, folder trust` instead, and
-is otherwise a failed start like any other.
+refusal is logged as `structured: start refused, folder trust` instead. Its
+`skein_start_failed` item also carries a `code`, `folder_untrusted` or
+`folder_trust_unreadable`, and other failures carry none. It is otherwise a
+failed start like any other.
 
 ### Folder trust
 
@@ -187,18 +190,48 @@ all `-p` and SDK sessions. Only the folder's permission allow rules are held
 back.
 
 Skein now checks first (#1094). Before every structured start, new or
-resumed, skeind reads Claude Code's own trust record:
-`projects[<folder>].hasTrustDialogAccepted` in `.claude.json`
-(`structured/trust.rs`). The file is in the home directory, or under
-`CLAUDE_CONFIG_DIR` when the session's environment sets it. The home
-directory is the one the session's environment names. A `.config.json` in
-`.claude` (or in `CLAUDE_CONFIG_DIR`) counts too. Unless the folder is
-trusted, the start is refused and the pane shows why.
+resumed, skeind asks two records (`harness_runner/structured.rs`). Either one
+is enough:
 
-To trust a folder: switch the harness to the terminal view, start it there
-once, accept Claude's question, then switch back.
+- Claude Code's own trust record:
+  `projects[<folder>].hasTrustDialogAccepted` in `.claude.json`
+  (`structured/trust.rs`). The file is in the home directory, or under
+  `CLAUDE_CONFIG_DIR` when the session's environment sets it. The home
+  directory is the one the session's environment names. A `.config.json` in
+  `.claude` (or in `CLAUDE_CONFIG_DIR`) counts too. Skein only reads it.
+- Skein's own record (#1120): the `folder_trust` table in skeind's sqlite
+  database (`db/folder_trust.rs`), one per host. If it cannot be read at a
+  start, it does not count.
 
-The rule:
+Unless one of them covers the folder, the start is refused and the pane asks.
+
+There are two ways to trust a folder:
+
+- Answer the trust card in the structured view. The yes goes into Skein's
+  record, and the harness starts.
+- Switch the harness to the terminal view, start it there once, accept
+  Claude's question, then switch back. The yes goes into Claude's record.
+
+Skein does not write Claude's record. Claude Code's lock on its config file is
+not reliable for another program, there are open upstream reports of lost
+writes and resets, and the file holds the user's secrets and settings. So
+after a yes on the card, the terminal view still asks Claude's own question
+once. Until Claude itself trusts the folder, Claude Code also keeps ignoring
+the folder's pre-approved tool rules (`permissions.allow`) in structured mode.
+
+A yes on the card is stored for one folder: the repository root, the main
+checkout for a linked worktree that passes the check below (for a bare
+repository, the bare directory), or the folder itself outside a repository.
+It covers the folders the rule below lets a Claude record cover. It holds for
+good, and the first answer wins. The row records whether a local or a remote
+client answered. The table is left out of the database's `.bak` snapshots, so
+a restored snapshot asks again. Skein refuses to store a yes that would cover
+too much (`not_storable`): the session's home directory, a folder above it, or
+a filesystem root. The daemon user's own home directory and the folders above
+it are refused too, which matters when an environment profile points the
+session's home elsewhere.
+
+The rule, for both records:
 
 - A repository is judged by its root: trusting it covers the folders inside.
   A record for a folder between the root and the room's folder counts too. A
@@ -212,9 +245,132 @@ The rule:
   folder is reached through a link, the link's parents do not count.
 - How a folder is spelled in the record does not matter: slash direction,
   and letter case on Windows.
-- If a record cannot be read and none says trusted, the start is refused with
-  a different message. It names the file, never its content. The daemon log
-  does not name it.
+- If Claude's record cannot be read and neither record says trusted, the start
+  is refused with a different message. It names the file, never its content.
+  The daemon log does not name it.
+
+#### What the card shows
+
+The card lists what the folder would bring. The daemon reads the folder's own
+files for it (`structured/brings/`) and runs nothing:
+
+- `.claude/settings.json` and `.claude/settings.local.json` in the folder, and
+  `settings.local.json` at the repository root and the main checkout.
+- `.mcp.json` in the folder and in every parent.
+- The frontmatter of skills, commands and agents under `.claude/`, from the
+  folder up to the repository root (only the folder itself outside a
+  repository).
+- Plugins inside skills (`.claude-plugin/plugin.json`).
+- Workflow scripts in `.claude/workflows/`, `.claude/scheduled_tasks.json` and
+  `.claude/loop.md` in the folder.
+
+The items are in seven groups: hooks, MCP servers, helper commands,
+environment variable names, pre-approved tools and folders, plugins and other
+settings.
+
+- Helper commands include the settings keys `subagentStatusLine` and
+  `proxyAuthHelper`.
+- A top-level settings key that Skein has no rule for is listed by name under
+  "Other settings", after the known items, unless its value is null. Past the
+  group's 40 shown items it is only counted. `$schema` is ignored.
+
+- Environment values, and the `env` and `headers` values of MCP servers, are
+  never shown. Command text, arguments and URLs are shown as written, so a
+  secret written into one of those is visible on the card.
+- Control characters become spaces, and characters that reorder or hide text
+  are removed. The folder path on the card is cleaned of both too, like every
+  other text from the folder. The stored record keeps the real path.
+- A text is cut at 300 characters. A group lists 40 items and shows its real
+  total.
+- At most 1 MiB of a JSON file and 64 KiB of a markdown file are read. A
+  larger JSON file is listed as not inspected. A directory listing stops at
+  500 entries, one inspection at 5000, and `commands/` and `agents/` are
+  walked three levels deep.
+- Links are not followed, and only regular files are opened. A linked file or
+  folder, or anything else that is not a regular file, is listed as not
+  inspected. So is a network or device path on Windows.
+
+The card does not inspect instruction files (`CLAUDE.md` and the like), what a
+listed command or an installed plugin does when it runs, or git's own
+configuration.
+
+#### The answer
+
+The report carries a token: a hash of the bytes read from every inspected
+file, of the not-inspected lines with each such file's size and modified time,
+and of the folder a yes would trust. An accept whose token no longer matches is
+refused `changed`, and the card reads the list again. The token has limits:
+
+- For a link it covers the link itself, not what the link points at.
+- Files past the entry limits are not covered. For a markdown file over
+  64 KiB it covers the first 64 KiB and the length.
+- There is a short window between the accept's check and the adapter reading
+  the files.
+- After a yes, later changes do not ask again, as in Claude Code.
+
+After an accept, skeind starts that harness. The yes is stored before the
+start, so a start that fails for another reason returns `start_failed` and the
+trust stays. Other refused harnesses in the same folder stay refused until
+they are restarted or their own card is answered.
+
+A paired desktop client may read and answer the question for a remote host's
+rooms. For a remote origin the harness's start folder, and the folder a yes
+would trust, must both be inside the remote scope
+(`dispatch/remote_scope/gate.rs`). If the second one is not, both requests are
+refused `trust_out_of_scope`. This is deliberate: that question must be
+answered on the host itself.
+
+The report has one exception to the scope. It lists the MCP servers of the
+`.mcp.json` files in every parent folder of the room, also parents outside the
+scope, with their names and commands. They run after a yes, so the answer must
+be informed.
+
+No agent can answer: the agent API has no route for it, and names such as
+`trust_folder` are refused by name (`agent_api/mcp.rs`). This has a limit. An
+agent that runs as the same user can still edit files on disk, including
+Claude Code's own record. It could also connect to skeind's owner-only local
+socket and send the accept request as a local client. The card protects the
+user's decision inside Skein's own interfaces. It is not a boundary against a
+process that runs as the same user.
+
+```mermaid
+sequenceDiagram
+    participant V as View
+    participant F as App forwarder
+    participant D as skeind
+    participant C as Claude record, read only
+    participant S as Skein record
+    participant P as Folder files
+    participant A as claude-agent-acp
+    D->>C: is the folder trusted
+    D->>S: is the folder trusted
+    D-->>V: start failed marker with a code, on the stream
+    V->>F: read the trust report
+    F->>D: structured folderTrust
+    D->>C: is the folder trusted
+    D->>S: is the folder trusted
+    D->>P: inspect the files
+    D-->>F: report with a token
+    F-->>V: report shown on the card
+    V->>F: the user says yes
+    F->>D: structured folderTrustAccept with the token
+    D->>P: inspect the files again
+    alt the token matches
+        D->>S: store the trusted folder
+        D->>A: start the session
+        D-->>V: started, on the stream
+        D-->>F: reply null
+    else changed
+        D-->>F: error changed
+        F-->>V: error changed
+        V->>F: read the trust report again
+    end
+```
+
+Caption: how a refused start is answered from the card. Renders "Folder trust"
+and "The `structured` requests"; non-normative, the text is authoritative. The
+first three arrows are the refused start. The diagram shows only the accepted
+and the `changed` outcomes of an answer.
 
 ### Agent selection
 
@@ -476,7 +632,8 @@ A harness whose record says `frontEnd: structured` shows
   from the transcript tail, attached after the start as before; permission
   dialogs come only from live ACP requests; a held message is not sent by a
   history item. A failed start shows "The session did not start.", the
-  reason, and "Use Restart harness to try again."
+  reason, and "Use Restart harness to try again." A folder trust refusal
+  shows the trust card instead (see "The trust card" below).
 - **Permission dock** (`PermissionDock.tsx`): the open dialogs, with one
   button per option the dialog offers.
 - **Prompt box** (`PromptBox.tsx`): type and hold. Enter during a turn does
@@ -534,6 +691,27 @@ solid edges are the stream and the prompt path.
    (`turn_ended`) a held message is sent; if the gate refuses, it stays
    queued with the reason and is retried when the phase becomes `waiting`
    or `idle`.
+
+### The trust card
+
+When the `skein_start_failed` item has a trust code, the transcript shows
+`TrustCard.tsx` instead of the failure banner (#1120). `TrustBrings.tsx` draws
+the list and `trustCard.ts` decides the buttons and the wording.
+
+- "Trust and start" is never focused by default and has no shortcut.
+- "Not now" collapses the card to one line with a "Review" button. It sends
+  nothing.
+- A `changed` refusal reads the list again.
+- When the report says the folder is already trusted, the button reads
+  "Start". The accept then stores nothing and only starts the harness.
+- A `not_storable` refusal removes the yes button. The card does not offer
+  "Trust and start" again until the view attaches again.
+- After `start_failed` there is nothing left to answer. A new start failure
+  without a code shows the ordinary banner.
+
+The wrappers are `readFolderTrust` and `acceptFolderTrust` (`api.ts`), over
+the Tauri commands `structured_folder_trust` and
+`structured_folder_trust_accept`.
 
 ### Switching in the app
 
@@ -615,9 +793,10 @@ update.
 
 ## The `structured` requests
 
-Six requests in the group `structured` (`PROTO_VERSION` 11). They are not
-agent verbs: an agent cannot answer its own dialog, and the agent API has
-no route for it. Errors read `<code>: <sentence>`.
+Eight requests in the group `structured`. The two folder trust requests are
+part of `PROTO_VERSION` 17, the other six of 11. They are not agent verbs: an
+agent cannot answer its own dialog or trust a folder, and the agent API has no
+route for either. Errors read `<code>: <sentence>`.
 
 `attach` opens the harness's update stream (a streaming request,
 `StreamKind::Structured`) and replies `{"attachId":n}`; the items are
@@ -717,6 +896,53 @@ changed: `{"harnessId":"..","roomId":"..","pending":N}`, plus the usual
 event seq. It never carries titles or content: those travel only in the
 reply to `permissions`.
 
+`folderTrust` says whether the folder of a harness is trusted and, if not,
+what it would bring (#1120, see "Folder trust"):
+
+```json
+{"group":"structured","request":{"type":"folderTrust","harnessId":"<id>"}}
+```
+
+The reply is a `FolderTrustReport`
+(`crates/skein-proto/src/folder_trust.rs`):
+
+```json
+{"state":"untrusted","folder":"<folder>","coversWorktrees":true,"brings":[{"kind":"mcpServers","total":1,"items":[{"label":"<name>","detail":"<command>","source":".mcp.json"}]}],"uninspected":["<file>: too large"],"token":"<token>"}
+```
+
+- `state`: `trusted`, `untrusted` or `unreadable`.
+- `trustedBy`: `claude` or `skein`, only when trusted.
+- `folder`: the folder a yes would trust. `coversWorktrees`: it is in a git
+  repository.
+- `reason`: why the state is `unreadable`.
+- `brings`: the groups that have items. `kind` is `hooks`, `mcpServers`,
+  `helpers`, `env`, `preApproved`, `plugins` or `other`; `total` counts all
+  found; an item has `label`, `source` and sometimes `detail`.
+- `uninspected`: what exists but was not inspected.
+- `token`: what an accept sends back.
+
+A trusted folder is not inspected: `brings` and `uninspected` are empty and
+`token` is empty.
+
+`folderTrustAccept` trusts the folder and starts the harness. The reply is
+null:
+
+```json
+{"group":"structured","request":{"type":"folderTrustAccept","harnessId":"<id>","token":"<token>"}}
+```
+
+Error codes:
+
+- Both: `unknown_harness`, `not_structured`, `folder_missing`, `store_failed`.
+- `folderTrustAccept` only: `changed` (the token no longer matches),
+  `not_storable` (the folder would cover too much), `start_failed` (the yes is
+  stored, but the session did not start).
+
+For a remote origin both requests also pass the remote scope gate on the
+harness's start folder (`Claim::HarnessFolder`), which can refuse them with its
+codes, among them `outside_remote_scope` and `trust_out_of_scope`. The other
+`structured` requests claim no folder.
+
 ## Refreshing the pin
 
 When the pin moves, check that the transcript tail still parses what the
@@ -788,17 +1014,56 @@ On Windows, 2026-12-23, adapter 0.117.0:
 - Not exercised live: a permission dialog during these runs, a history larger
   than the log cap (unit-tested only), and thinking in history.
 
+On Windows 11, 2026-12-24, an isolated dev build, adapter 0.117.0 and Claude
+Code 2.1.357, in a throwaway repository with a harmless `SessionStart` hook, an
+`env` entry, a pre-approved rule and a `.mcp.json` server. Each was checked
+once:
+
+- The trust card appeared instead of the failure banner and listed the hook,
+  the server, the variable name and the rule. The `env` value and the MCP
+  server's `env` value appeared neither on the page nor in the logs.
+- "Trust and start" was not focused, and Enter in the prompt box did not answer.
+- "Not now" left the start refused: nothing was stored and the hook did not run.
+- A settings change while the card was open was refused as changed, and the
+  list was read again.
+- A yes started the session, the hook ran and one record was stored with origin
+  `local`. A prompt got a reply. Claude Code's own config got no entry for the
+  folder.
+- Restart harness, and a room on a subfolder, started with no card.
+- A start made to fail after a yes showed the ordinary failure and kept the yes.
+- Not checked live: a remote host, macOS, Linux.
+
 ## Limits
 
 - The view's own limits are listed under "The structured view".
 - A room whose folder is the home directory cannot use structured mode:
-  Claude Code never stores trust for the home directory itself.
-- Skein only reads Claude Code's trust record and never writes it. Skein has
-  no trust question of its own yet; #1120 covers a UI for it.
-- The trust record's shape belongs to Claude Code. A change there could
-  refuse every structured start until Skein follows.
-- A refused start is not retried by itself. Restart the harness, or switch the
-  front end again.
+  Claude Code never stores trust for the home directory itself, and Skein
+  refuses to (`not_storable`). The same refusal applies when the folder a yes
+  would trust is the home directory or above, such as a repository rooted
+  there. "Home directory" means both the session's and the daemon user's (see
+  "Folder trust").
+- A yes given in Skein cannot be withdrawn from the app. The row can only be
+  removed from the database by hand (#1134).
+- The card offers a yes or nothing. Starting a session without the folder's
+  own settings (the adapter's `settingSources` option), as a third choice, is a
+  possible follow-up.
+- The trust record's shape belongs to Claude Code. A change there could make
+  Skein read a trusted folder as untrusted; the card is then the way through.
+- macOS: it is not verified whether Claude Code stores non-ASCII folder names
+  in a different Unicode form than the file system returns. If it does, the
+  #1094 check could read a trusted folder as untrusted, and the card is then
+  the way through. This is left as it is on purpose.
+- Windows only: the #1094 check can be led to a network share by a link in a
+  folder from an unpacked archive. The search for the repository root does not
+  follow a `.git` entry that is a link. Paths read from git's own files
+  (`gitdir`, `commondir`) are refused by their text only, so a link on disk
+  that resolves to a share can still be followed (#1132). The card's inspection
+  never enters links.
+- A refused start is not retried by itself. Accepting the trust card starts its
+  own harness; otherwise restart the harness, or switch the front end again.
+- If the start after a yes fails for another reason, the pane shows the
+  ordinary start failure with its reason and the pointer to Restart harness.
+  The yes stays stored, and the pane does not say so separately.
 - The update log holds the current session, with a resumed conversation's
   replayed history, up to 4 MiB. History beyond that is not shown (#946).
 - A resume of a long conversation waits for the whole replay inside the
@@ -873,22 +1138,29 @@ On Windows, 2026-12-23, adapter 0.117.0:
   (the end of the replayed history).
 - `crates/skein-daemon/src/structured/` the adapter (`adapter.rs`), its
   process, the session and its events, and the dialog store
-  (`permissions.rs`); `trust.rs` (the folder trust check);
+  (`permissions.rs`); `trust.rs` (the folder trust check) and `brings/` (what
+  a folder would bring, for the card);
   `translate.rs` (ACP update to `HarnessUpdate`) and
   `stream.rs` (`StructuredStream`: log, seq, subscribers).
   `harness_runner/structured_hooks.rs` feeds it from the session.
 - `crates/skein-daemon/src/harness_runner/structured.rs` and
   `structured_seam.rs` start, stop and restart; `dispatch/structured.rs`
-  the six requests; `harness_runner/structured_config.rs` `setConfigOption`; `harness_phase/structured_permission.rs` the phase
+  the eight requests; `harness_runner/structured_trust.rs` the folder trust
+  report and accept; `db/folder_trust.rs` Skein's record;
+  `dispatch/remote_scope/` the remote claim; `agent_api/mcp.rs` the refused
+  trust names; `crates/skein-proto/src/folder_trust.rs` the report types;
+  `harness_runner/structured_config.rs` `setConfigOption`; `harness_phase/structured_permission.rs` the phase
   side; `prompt_delivery/structured_port.rs` the prompt port;
   `room_store/commands.rs` the front-end command.
-- App side: `app/src-tauri/src/commands/structured.rs` (the six commands),
+- App side: `app/src-tauri/src/commands/structured.rs` (the eight commands),
   `socket_link/forward.rs` (the stream arm), `app/src/structured/`
   (`types.ts`, `api.ts`: `subscribeStructured` and the request wrappers;
   `StructuredView.tsx` and the files named in "The structured view";
   `transcript.ts` the reducer, `transcriptEntries.ts` its entry-list
-  operations, `skeinTags.ts` Skein's own tags); `app/src/useSetFrontEnd.ts` and
+  operations, `skeinTags.ts` Skein's own tags; `TrustCard.tsx`,
+  `TrustBrings.tsx`, `trustCard.ts` and `trust.css` the trust card);
+  `app/src/useSetFrontEnd.ts` and
   `paletteItems.ts` the switch.
-- Issues: #937 (this), #938 (the structured view and its stream), #939 (the normalized harness update type), #946 (history on resume), #964 (a start that did not show). Recon:
+- Issues: #937 (this), #938 (the structured view and its stream), #939 (the normalized harness update type), #946 (history on resume), #964 (a start that did not show), #1094 (the folder trust check), #1120 (the trust card). Recon:
   [structured-harness-recon.md](structured-harness-recon.md). The agent API
   side: [agent-api.md](agent-api.md).
