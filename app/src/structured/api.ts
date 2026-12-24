@@ -1,5 +1,6 @@
 // Thin API over the daemon's structured (ACP) harness commands (#938): the
-// stream, the permission dialogs, the turn cancel and the front-end switch.
+// stream, the permission dialogs, the turn cancel, folder trust and the
+// front-end switch.
 // No state lives here; Tauri access goes through `StructuredDeps` so tests
 // run without it.
 
@@ -9,6 +10,7 @@ import { type HarnessKey, type RoomKey, splitHarnessKey, splitRoomKey } from "..
 import { pageGenArg } from "../pageBoot.ts";
 import { type CommandDeps, executeRoomCommands, type RoomCommand } from "../roomCommands.ts";
 import type {
+	FolderTrustReport,
 	PendingDialog,
 	PermissionAnswer,
 	StructuredAttached,
@@ -125,6 +127,26 @@ export const setStructuredConfigOption = async (
 ): Promise<void> => {
 	const { daemon, harnessId } = splitHarnessKey(harness);
 	await deps.invoke<null>("structured_set_config_option", { harnessId, configId, value, daemon });
+};
+
+/** Whether the harness's folder is trusted, and what it brings (#1120). */
+export const readFolderTrust = (
+	harness: HarnessKey,
+	deps: StructuredDeps = defaultStructuredDeps,
+): Promise<FolderTrustReport> => {
+	const { daemon, harnessId } = splitHarnessKey(harness);
+	return deps.invoke<FolderTrustReport>("structured_folder_trust", { harnessId, daemon });
+};
+
+/** Trust the folder and start the harness; `token` is the report's. Rejects
+ *  with the daemon's error. */
+export const acceptFolderTrust = async (
+	harness: HarnessKey,
+	token: string,
+	deps: StructuredDeps = defaultStructuredDeps,
+): Promise<void> => {
+	const { daemon, harnessId } = splitHarnessKey(harness);
+	await deps.invoke<null>("structured_folder_trust_accept", { harnessId, token, daemon });
 };
 
 /** Listen for a harness's dialogs changing (open or answered). Re-read with

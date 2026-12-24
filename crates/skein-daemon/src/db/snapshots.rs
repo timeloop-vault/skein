@@ -57,6 +57,9 @@ pub(super) const SNAPSHOT_EXCLUDED: &[&str] = &[
     "opencode_cost_repair_state",
     // To-dos against harness_actions, which is left out (#1116).
     "usage_close_pending",
+    // A restored snapshot must not bring back a trust decision; the user is
+    // asked again (#1120).
+    "folder_trust",
 ];
 
 /// `rename` that also replaces an existing `to` on Windows, where

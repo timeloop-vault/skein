@@ -37,6 +37,7 @@ mod structured;
 mod structured_config;
 mod structured_hooks;
 mod structured_seam;
+mod structured_trust;
 mod view_size;
 
 pub use self::events::OpencodeTarget;
@@ -47,6 +48,7 @@ pub use self::structured_seam::{
     NoPermissionSink, Programs, RealLauncher, StructuredHandle, StructuredLauncher,
     StructuredPermissionSink,
 };
+pub(crate) use self::structured_trust::{TrustError, structured_cwd};
 
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};

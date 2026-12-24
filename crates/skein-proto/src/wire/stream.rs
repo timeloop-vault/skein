@@ -77,7 +77,9 @@ impl Request {
                 | StructuredRequest::PermissionAnswer { .. }
                 | StructuredRequest::CancelTurn { .. }
                 | StructuredRequest::SetConfigOption { .. }
-                | StructuredRequest::Detach { .. } => None,
+                | StructuredRequest::Detach { .. }
+                | StructuredRequest::FolderTrust { .. }
+                | StructuredRequest::FolderTrustAccept { .. } => None,
             },
             Self::Rooms(_)
             | Self::Fs(_)

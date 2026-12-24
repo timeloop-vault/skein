@@ -341,13 +341,18 @@ impl StructuredStream {
 
     /// A start failed: what it held is discarded and one [`START_FAILED_TAG`]
     /// update is logged after whatever the log has, for the attached and the
-    /// later subscribers. Makes the harness's entry if it has none.
-    pub fn start_failed(&self, harness_id: &str, message: &str) {
+    /// later subscribers. `code` names a refusal a client can act on. Makes
+    /// the harness's entry if it has none.
+    pub fn start_failed(&self, harness_id: &str, message: &str, code: Option<&str>) {
         let dead = {
             let mut state = self.state.lock();
             let entry = state.entry(harness_id.to_owned()).or_default();
             entry.drop_pending();
-            let update = marker(START_FAILED_TAG, serde_json::json!({ "message": message }));
+            let mut raw = serde_json::json!({ "message": message });
+            if let Some(code) = code {
+                raw["code"] = code.into();
+            }
+            let update = marker(START_FAILED_TAG, raw);
             let seq = entry.seq();
             entry.push(StructuredStreamItem::Update { seq, update }, self.cap_bytes)
         };

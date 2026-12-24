@@ -2,7 +2,7 @@
 //! `dispatch_with` calls it for `ConnectionOrigin::Remote` only; a `Local`
 //! request never reaches this module.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use skein_proto::{Request, RequestName};
 
@@ -10,6 +10,9 @@ use super::RemoteScope;
 use super::claims::{Claim, check_id, claims};
 use crate::db::Database;
 use crate::dispatch::{Dispatcher, blocking};
+use crate::harness_runner::structured_cwd;
+use crate::room_store::RoomStore;
+use crate::structured::trust::trust_roots;
 
 /// Refuses, with a bare code, a request that carries a path or an id out of
 /// the remote scope, or that a remote origin may not make at all.
@@ -55,15 +58,30 @@ async fn check(d: &Dispatcher, request: &Request) -> Result<(), String> {
         return Ok(());
     }
     let db = std::sync::Arc::clone(&d.db);
+    let store = std::sync::Arc::clone(&d.rooms);
     let root = d.workspaces.root().map(std::path::Path::to_path_buf);
     if Dispatcher::yields(request) {
-        blocking(move || check_paths(&db, root.as_deref(), &paths)).await
+        blocking(move || check_paths(&db, &store, root.as_deref(), &paths)).await
     } else {
-        check_paths(&db, root.as_deref(), &paths)
+        check_paths(&db, &store, root.as_deref(), &paths)
     }
 }
 
-fn check_paths(db: &Database, root: Option<&Path>, paths: &[Claim]) -> Result<(), String> {
+/// The folder a structured session of `harness_id` would start in, read from
+/// the store the runner reads.
+fn harness_folder(store: &RoomStore, harness_id: &str) -> Option<String> {
+    let (room_id, harness) = store.find_harness(harness_id)?;
+    let rooms = store.rooms();
+    let room = rooms.iter().find(|r| r.id == room_id)?;
+    structured_cwd(room, &harness)
+}
+
+fn check_paths(
+    db: &Database,
+    store: &RoomStore,
+    root: Option<&Path>,
+    paths: &[Claim],
+) -> Result<(), String> {
     // Fail closed: no room list, no scope.
     let cwds = db.room_cwds()?;
     let scope = RemoteScope::new(root, &cwds);
@@ -79,8 +97,30 @@ fn check_paths(db: &Database, root: Option<&Path>, paths: &[Claim]) -> Result<()
                     _ => continue,
                 }
             }
+            Claim::HarnessFolder(harness_id) => {
+                // Unknown harness or no folder: the handler's own error.
+                match harness_folder(store, harness_id) {
+                    Some(cwd) => scope
+                        .check_scoped(&cwd)
+                        .and_then(|_| check_trust_target(&scope, &cwd)),
+                    None => continue,
+                }
+            }
             Claim::Id(_) => continue,
         }?;
     }
     Ok(())
+}
+
+const TRUST_OUT_OF_SCOPE: &str = "trust_out_of_scope: trusting this folder would cover a \
+     repository folder outside this host's workspace scope; answer it on the host itself";
+
+/// A trust "yes" is recorded for [`trust_roots`]' target, not for `cwd`, so
+/// that folder must be in the scope as well. The refusal names no path.
+fn check_trust_target(scope: &RemoteScope, cwd: &str) -> Result<PathBuf, String> {
+    trust_roots(Path::new(cwd))
+        .target()
+        .to_str()
+        .and_then(|target| scope.check_scoped(target).ok())
+        .ok_or_else(|| TRUST_OUT_OF_SCOPE.to_owned())
 }

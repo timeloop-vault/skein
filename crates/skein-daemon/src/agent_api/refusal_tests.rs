@@ -308,6 +308,47 @@ async fn destroying_a_room_is_refused_by_name() {
 }
 
 #[tokio::test]
+async fn trusting_a_folder_is_refused_by_name_and_is_not_a_listed_tool() {
+    // #1120: folder trust is answered by the user, never by an agent.
+    let f = fixture();
+    save(&f.db, &[room("r1", vec![harness("h1", "claude", "main")])]);
+    let caller = caller_for(&f.db, "r1", Some("h1"));
+    let state = agent_api_state(&f);
+    let listed: Vec<String> = mcp::tool_specs()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_owned())
+        .collect();
+
+    for name in [
+        "trust_folder",
+        "accept_folder_trust",
+        "folder_trust_accept",
+        "grant_folder_trust",
+        "set_folder_trust",
+        "answer_folder_trust",
+        "mcp__skein__trust_folder",
+    ] {
+        let err = mcp::call_tool(
+            &state,
+            &caller,
+            name,
+            &json!({}),
+            &MailContext::permissive(),
+        )
+        .await
+        .expect_err("an agent must not be able to trust a folder");
+        assert!(
+            matches!(&err, VerbError::Refused(m) if m.contains("the user's decision")),
+            "{name} gave {err:?}"
+        );
+        assert!(
+            !listed.iter().any(|n| n == name),
+            "{name} must not be listed"
+        );
+    }
+}
+
+#[tokio::test]
 async fn archive_room_is_refused_by_name_and_points_at_close_room() {
     // #411: `archive_room` stays refused, but as an alias for the real
     // verb now, so its refusal must name `close_room` rather than

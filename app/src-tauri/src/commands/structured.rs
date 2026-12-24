@@ -1,5 +1,5 @@
 //! The structured (ACP) harness commands (#937, #938): the update stream,
-//! the open permission dialogs, answering one, and stopping the turn.
+//! the open permission dialogs, answering one, stopping the turn and folder trust.
 //! Forwarders to the daemon's `dispatch/structured.rs`.
 
 use skein_daemon::dispatch::ClientStream;
@@ -100,6 +100,35 @@ pub(crate) async fn structured_set_config_option(
             config_id,
             value,
         }),
+    )
+    .await
+}
+
+/// Whether the harness's folder is trusted and what it brings (#1120);
+/// replies the daemon's `FolderTrustReport`.
+#[tauri::command]
+pub(crate) async fn structured_folder_trust(
+    harness_id: String,
+    daemon: DaemonArg,
+) -> Result<serde_json::Value, String> {
+    call_json(
+        &daemon,
+        structured(StructuredRequest::FolderTrust { harness_id }),
+    )
+    .await
+}
+
+/// Trust the folder and start the harness; `token` is the report's. Replies
+/// null.
+#[tauri::command]
+pub(crate) async fn structured_folder_trust_accept(
+    harness_id: String,
+    token: String,
+    daemon: DaemonArg,
+) -> Result<serde_json::Value, String> {
+    call_json(
+        &daemon,
+        structured(StructuredRequest::FolderTrustAccept { harness_id, token }),
     )
     .await
 }

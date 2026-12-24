@@ -2,18 +2,20 @@ import { describe, expect, it, vi } from "vitest";
 import { asDaemonId, harnessKey, roomKey } from "../daemonKeys.ts";
 import type { CommandDeps } from "../roomCommands.ts";
 import {
+	acceptFolderTrust,
 	answerStructuredPermission,
 	cancelStructuredTurn,
 	type ItemChannel,
 	listStructuredPermissions,
 	onStructuredPermissionsChanged,
+	readFolderTrust,
 	type StructuredDeps,
 	setHarnessFrontEnd,
 	setHarnessFrontEndCommand,
 	setStructuredConfigOption,
 	subscribeStructured,
 } from "./api.ts";
-import type { StructuredStreamItem } from "./types.ts";
+import type { FolderTrustReport, StructuredStreamItem } from "./types.ts";
 
 const DA = asDaemonId("da");
 const DB = asDaemonId("db");
@@ -163,6 +165,35 @@ describe("permissions and cancel", () => {
 		const cb = vi.fn();
 		await onStructuredPermissionsChanged(cb, f.deps);
 		expect(f.deps.listen).toHaveBeenCalledWith("skein://structured-permissions", cb);
+	});
+});
+
+describe("folder trust", () => {
+	it("reads the report from the harness's daemon and passes it through", async () => {
+		const report: FolderTrustReport = {
+			state: "untrusted",
+			folder: "/repo",
+			coversWorktrees: true,
+			brings: [],
+			uninspected: [],
+			token: "t1",
+		};
+		const f = fakeDeps({ structured_folder_trust: report });
+		expect(await readFolderTrust(H1, f.deps)).toEqual(report);
+		expect(f.calls).toEqual([
+			{ command: "structured_folder_trust", args: { harnessId: "h1", daemon: "da" } },
+		]);
+	});
+
+	it("accepts with the report's token", async () => {
+		const f = fakeDeps();
+		await acceptFolderTrust(harnessKey(DB, "h1"), "t1", f.deps);
+		expect(f.calls).toEqual([
+			{
+				command: "structured_folder_trust_accept",
+				args: { harnessId: "h1", daemon: "db", token: "t1" },
+			},
+		]);
 	});
 });
 

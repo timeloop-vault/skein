@@ -77,6 +77,32 @@ fn the_set_config_option_request_pins_its_wire_form() {
 }
 
 #[test]
+fn the_folder_trust_request_pins_its_wire_form() {
+    let req = Request::Structured(StructuredRequest::FolderTrust {
+        harness_id: "h".into(),
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "structured", "request": {"type": "folderTrust", "harnessId": "h"}})
+    );
+    assert_eq!(req.name(), "structured.folderTrust");
+}
+
+#[test]
+fn the_folder_trust_accept_request_pins_its_wire_form() {
+    let req = Request::Structured(StructuredRequest::FolderTrustAccept {
+        harness_id: "h".into(),
+        token: "ab12".into(),
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "structured", "request": {
+            "type": "folderTrustAccept", "harnessId": "h", "token": "ab12"}})
+    );
+    assert_eq!(req.name(), "structured.folderTrustAccept");
+}
+
+#[test]
 fn the_permission_answer_request_pins_both_outcome_forms() {
     let selected = Request::Structured(StructuredRequest::PermissionAnswer {
         harness_id: "h".into(),

@@ -1,0 +1,79 @@
+/* The folder-trust card, in the transcript where the start failure would be. */
+.sv-trust {
+	margin: 16px 12px;
+	padding: 10px 12px;
+	background: var(--bg-card);
+	border: 1px solid var(--line);
+	border-left: 2px solid var(--st-permission);
+	border-radius: 4px;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	font-family: var(--sk-mono);
+	font-size: calc(var(--cfs) * 0.92);
+	line-height: 1.6;
+	color: var(--fg-1);
+	overflow-wrap: anywhere;
+}
+.sv-trust-heading {
+	color: var(--fg-0);
+	font-weight: 700;
+}
+.sv-trust-folder {
+	color: var(--fg-0);
+}
+.sv-trust-text {
+	white-space: pre-wrap;
+}
+.sv-trust-muted {
+	color: var(--fg-2);
+}
+.sv-trust-error {
+	color: var(--err);
+	white-space: pre-wrap;
+}
+.sv-trust-warn {
+	color: var(--warn);
+}
+.sv-trust-list {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	max-height: min(360px, 40vh);
+	overflow: auto;
+	padding: 8px 10px;
+	border: 1px solid var(--line-strong);
+	border-radius: 3px;
+}
+.sv-trust-list ul {
+	margin: 4px 0 0;
+	padding-left: 16px;
+}
+.sv-trust-list li {
+	margin-bottom: 6px;
+	white-space: pre-wrap;
+}
+.sv-trust-group {
+	color: var(--fg-0);
+}
+.sv-trust-detail {
+	color: var(--fg-0);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+/* Stays on screen when the card is taller than the transcript. */
+.sv-trust-foot {
+	position: sticky;
+	bottom: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 4px 0;
+	background: var(--bg-card);
+}
+.sv-trust-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}

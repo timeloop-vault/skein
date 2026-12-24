@@ -27,18 +27,17 @@ use super::desired::RunSpec;
 use super::gates::{EnsureError, Refusal, lookup, spawn_probe};
 use super::structured_hooks::{Hooks, reap_in_background};
 use super::structured_seam::{
-    NoPermissionSink, RealLauncher, StructuredHandle, StructuredLauncher, StructuredPermissionSink,
-    TrustCheck,
+    FolderInspect, NoPermissionSink, RealLauncher, StructuredHandle, StructuredLauncher,
+    StructuredPermissionSink, TrustCheck,
 };
+use super::structured_trust::structured_cwd;
 use super::{EnsureRequest, HarnessRunner, RUNNER_ORIGIN};
 use crate::acp::{AcpError, PermissionOutcome};
 use crate::git::{IdentityCheck, check_identity};
 use crate::harness_argv::ProbeAnswer;
 use crate::harness_kind::HarnessKind;
 use crate::harness_phase::ClientPhaseInput;
-use crate::pty::command::harness_identity;
-use crate::pty::structured_claude_env;
-use crate::structured::adapter::ADAPTER_COMMAND;
+use crate::structured::brings::inspect_folder;
 use crate::structured::events::{SessionEnd, SessionEvents};
 use crate::structured::permission_seams::AnswerError;
 use crate::structured::session::SessionSpec;
@@ -84,7 +83,10 @@ pub(super) struct StructuredState {
     pub(super) entries: Mutex<HashMap<String, StructuredRunning>>,
     launcher: Mutex<Arc<dyn StructuredLauncher>>,
     /// Asked before every start (#1094).
-    trust: Mutex<TrustCheck>,
+    pub(super) trust: Mutex<TrustCheck>,
+    /// Reads what an untrusted folder would bring (#1120). A seam because it
+    /// walks up to the filesystem root, and a test must stop at its temp dir.
+    pub(super) inspect: Mutex<FolderInspect>,
     sink: Mutex<Arc<dyn StructuredPermissionSink>>,
     /// Where the session's updates go for attached clients (#938).
     stream: Mutex<Arc<StructuredStream>>,
@@ -102,6 +104,7 @@ impl StructuredState {
             entries: Mutex::new(HashMap::new()),
             launcher: Mutex::new(launcher.unwrap_or_else(|| Arc::new(RealLauncher))),
             trust: Mutex::new(Arc::new(session_folder_trust)),
+            inspect: Mutex::new(Arc::new(inspect_folder)),
             sink: Mutex::new(Arc::new(NoPermissionSink)),
             stream: Mutex::new(Arc::new(StructuredStream::new())),
             failures: Mutex::new(HashMap::new()),
@@ -363,15 +366,7 @@ impl HarnessRunner {
             self.note_gate_refusal(room, harness, refusal);
             EnsureError::Refused(refusal)
         };
-        let cwd = harness
-            .cwd
-            .clone()
-            .or_else(|| room.cwd.clone())
-            .filter(|c| {
-                crate::room_gate::folder_state(Path::new(c))
-                    != crate::room_gate::FolderState::Missing
-            })
-            .ok_or_else(|| refused(Refusal::FolderMissing))?;
+        let cwd = structured_cwd(room, harness).ok_or_else(|| refused(Refusal::FolderMissing))?;
         let repo_dir = room.cwd.as_deref().unwrap_or(&cwd);
         if check_identity(room.repo_identity.as_ref(), Path::new(repo_dir))
             == IdentityCheck::Mismatch
@@ -389,24 +384,21 @@ impl HarnessRunner {
         phases.push(("resume_probe", probe_began.elapsed().as_millis()));
 
         let settings = self.spawn_env.snapshot();
-        let identity = harness_identity(&self.endpoint, &self.db, room_id, id);
-        let env = structured_claude_env(
-            ADAPTER_COMMAND,
-            &settings,
-            identity.as_ref(),
-            Some(&self.harness_config),
-            request_profile.or(harness.env_profile.as_deref()),
-        );
+        let env = self.structured_spawn_env(&settings, room_id, harness, request_profile);
         // #1094: a session opened this way shows no trust dialog, yet runs
         // the folder's hooks, env and MCP servers. Before anything runs the
         // adapter (`resolve` already does), new session and resume alike.
         let trust_began = Instant::now();
         let trust = Arc::clone(&self.structured.trust.lock());
-        let refusal = trust(Path::new(&cwd), &env.env).refusal();
+        let verdict = trust(Path::new(&cwd), &env.env);
+        // Skein's own record (#1120) is as good as Claude's.
+        let refusal = verdict
+            .refusal()
+            .filter(|_| !self.skein_trusts_or_false(Path::new(&cwd)));
         phases.push(("folder_trust", trust_began.elapsed().as_millis()));
-        if let Some((verdict, message)) = refusal {
-            tracing::info!(harness = %id, verdict, "structured: start refused, folder trust");
-            return Err(self.record_start_failure(id, room_id, &message));
+        if let Some((kind, message)) = refusal {
+            tracing::info!(harness = %id, verdict = kind, "structured: start refused, folder trust");
+            return Err(self.record_start_failure(id, room_id, &message, verdict.code()));
         }
         let launcher = Arc::clone(&self.structured.launcher.lock());
         let resolve_began = Instant::now();
@@ -529,18 +521,24 @@ impl HarnessRunner {
     /// failed start had sent (#964).
     fn structured_failed(&self, id: &str, room_id: &str, message: &str) -> EnsureError {
         tracing::warn!(harness = %id, message, "structured: the session did not start");
-        self.record_start_failure(id, room_id, message)
+        self.record_start_failure(id, room_id, message, None)
     }
 
     /// [`structured_failed`](Self::structured_failed) without its log line,
     /// for a message that names a file the log should not.
-    fn record_start_failure(&self, id: &str, room_id: &str, message: &str) -> EnsureError {
+    fn record_start_failure(
+        &self,
+        id: &str,
+        room_id: &str,
+        message: &str,
+        code: Option<&str>,
+    ) -> EnsureError {
         self.structured
             .failures
             .lock()
             .insert(id.to_owned(), message.to_owned());
         self.phase.start_failed(id, room_id);
-        self.structured.stream().start_failed(id, message);
+        self.structured.stream().start_failed(id, message, code);
         // The harness may have been removed while the start ran, and its stream
         // forgotten: the publish must not leave a new one behind.
         self.forget_unwanted_streams();
@@ -705,5 +703,17 @@ impl HarnessRunner {
     /// Test-only: replace the folder trust check.
     pub(super) fn set_folder_trust(&self, check: TrustCheck) {
         *self.structured.trust.lock() = check;
+    }
+
+    /// Test-only: the folder inspection reads nothing above `ceiling` (resolved).
+    pub(crate) fn set_inspection_ceiling(&self, ceiling: PathBuf) {
+        *self.structured.inspect.lock() = Arc::new(move |cwd, repo_root, main_root| {
+            crate::structured::brings::inspect_folder_below(
+                cwd,
+                repo_root,
+                main_root,
+                Some(&ceiling),
+            )
+        });
     }
 }

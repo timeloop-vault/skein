@@ -10,6 +10,7 @@
 pub mod design_fetch;
 pub mod devices;
 pub mod events;
+pub mod folder_trust;
 pub mod harness_kind;
 pub mod harness_log;
 pub mod harness_started;
@@ -56,4 +57,7 @@ pub use wire::{Endpoint, FrameHeader, FrameKind, RemoteEndpoint, WireError};
 /// `Capability::Peer`, `HelloReply::Refused.code`, `ClientCall::Peer`, the
 /// `peers` and `peer` request groups with their replies and event, and
 /// `daemon_id` on the attribution records).
+/// #1120 added the `structured` requests `folderTrust` and
+/// `folderTrustAccept` and `folder_trust` to 17 without a bump, because no
+/// release carried 17.
 pub const PROTO_VERSION: u32 = 17;

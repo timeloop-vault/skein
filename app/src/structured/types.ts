@@ -5,6 +5,7 @@
 //   crates/skein-proto/src/harness_update/mod.rs      HarnessUpdate, MessageChunk, ToolCall, ToolCallUpdate
 //   crates/skein-proto/src/harness_update/content.rs  ContentBlock, ToolCallContent, small enums
 //   crates/skein-proto/src/structured.rs              StructuredStreamItem, PendingDialog, PermissionAnswer
+//   crates/skein-proto/src/folder_trust.rs            FolderTrustReport and its parts
 //
 // Optional Rust fields skipped when `None` are `field?: T` here. Fields that
 // Rust always serializes (`ToolCall.kind`, `status`, `content`, `locations`)
@@ -198,4 +199,46 @@ export interface StructuredPermissionsChanged {
 	pending: number;
 	/** The per-daemon event seq the event bus stamps on every payload. */
 	seq?: number;
+}
+
+export type FolderTrustState = "trusted" | "untrusted" | "unreadable";
+
+export type BringsKind =
+	| "hooks"
+	| "mcpServers"
+	| "helpers"
+	| "env"
+	| "preApproved"
+	| "plugins"
+	| "other";
+
+export interface BringsItem {
+	label: string;
+	detail?: string;
+	/** The file it was found in. */
+	source: string;
+}
+
+export interface BringsGroup {
+	kind: BringsKind;
+	/** How many were found; `items` may hold fewer. */
+	total: number;
+	items: BringsItem[];
+}
+
+/** The reply of `structured_folder_trust` (#1120). */
+export interface FolderTrustReport {
+	state: FolderTrustState;
+	/** Whose record says trusted. */
+	trustedBy?: "claude" | "skein";
+	/** The folder a yes would trust. */
+	folder: string;
+	coversWorktrees: boolean;
+	/** Why the state is `unreadable`. */
+	reason?: string;
+	brings: BringsGroup[];
+	/** Files that exist but could not be inspected. */
+	uninspected: string[];
+	/** Names the state of the files shown; sent back with a yes. */
+	token: string;
 }

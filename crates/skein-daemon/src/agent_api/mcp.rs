@@ -121,6 +121,19 @@ const SIGNOFF_ALIASES: &[&str] = &[
 /// sharing `remove_worktree`'s/`delete_room`'s.
 const DESTROY_ALIASES: &[&str] = &["archive_room", "remove_worktree", "delete_room"];
 
+/// Names that would mark a folder trusted for a structured Claude session
+/// (#1120), refused for the same reason as [`SIGNOFF_ALIASES`]: an agent
+/// that can grant trust could let a folder's own hooks and servers run
+/// without the user ever deciding to.
+const TRUST_ALIASES: &[&str] = &[
+    "trust_folder",
+    "accept_folder_trust",
+    "folder_trust_accept",
+    "grant_folder_trust",
+    "set_folder_trust",
+    "answer_folder_trust",
+];
+
 /// What the HTTP layer should do with a parsed message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -286,6 +299,14 @@ pub async fn call_tool(
              say what you'd like removed and why, and let them do it."
         };
         return Err(VerbError::Refused(message.to_owned()));
+    }
+    if TRUST_ALIASES.contains(&name) {
+        return Err(VerbError::Refused(
+            "trusting a folder lets its hooks, environment settings and MCP \
+             servers run, so it is the user's decision. The user answers it \
+             in the structured view of the harness; an agent cannot."
+                .into(),
+        ));
     }
     // A group that is off is hidden from `tools/list` and refused here,
     // so a client that cached the list (or guesses a name) learns why.

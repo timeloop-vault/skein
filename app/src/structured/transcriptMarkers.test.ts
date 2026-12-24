@@ -243,6 +243,15 @@ describe("failed start", () => {
 		expect(run([noSession, item, live], s).startFailure).toBe("no adapter");
 	});
 
+	it("keeps a trust code until `attached` or `started`, null when uncoded", () => {
+		const coded = failed({ message: "untrusted", code: "folder_untrusted" });
+		const s = run([noSession, coded]);
+		expect(s.startFailureCode).toBe("folder_untrusted");
+		expect(run([noSession], s).startFailureCode).toBeNull();
+		expect(run([started()], s).startFailureCode).toBeNull();
+		expect(run([failed()], s).startFailureCode).toBeNull();
+	});
+
 	it("reads a malformed raw as an unknown reason", () => {
 		for (const raw of [null, {}, "x", { message: 1 }]) {
 			expect(run([noSession, failed(raw)]).startFailure).toBe("unknown reason");

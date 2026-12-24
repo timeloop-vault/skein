@@ -12,6 +12,7 @@ use skein_proto::harness_update::ConfigOption;
 use crate::acp::{AcpError, PermissionOutcome};
 use crate::spawn_settings::SpawnSettings;
 use crate::structured::adapter::{check_version, locate_for_settings, resolve_claude};
+use crate::structured::brings::Inspection;
 use crate::structured::events::{PendingPermission, SessionEvents};
 use crate::structured::session::{SessionError, SessionSpec, StructuredSession};
 use crate::structured::trust::FolderTrust;
@@ -21,6 +22,12 @@ use crate::structured::trust::FolderTrust;
 /// runner always holds the real check, and only a test can replace it.
 pub(super) type TrustCheck =
     Arc<dyn Fn(&Path, &[(OsString, OsString)]) -> FolderTrust + Send + Sync>;
+
+/// [`crate::structured::brings::inspect_folder`]: what a folder would bring,
+/// from `cwd`, `repo_root` and `main_root` (#1120). Like [`TrustCheck`], only a
+/// test can replace it.
+pub(super) type FolderInspect =
+    Arc<dyn Fn(&Path, Option<&Path>, Option<&Path>) -> Inspection + Send + Sync>;
 
 /// The two programs a session needs, resolved.
 #[derive(Debug, Clone)]

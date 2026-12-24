@@ -24,6 +24,7 @@ export const StructuredView = ({ room, harness, visible }: Props) => {
 				<StructuredHeader room={room} harness={harness} state={state} />
 			</div>
 			<StructuredTranscript
+				harness={harness.key}
 				state={state}
 				error={error}
 				cwd={harness.cwd ?? room.cwd ?? ""}

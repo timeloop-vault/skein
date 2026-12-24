@@ -331,7 +331,7 @@ fn a_failed_start_leaves_the_previous_log_for_everyone() {
 fn a_start_failure_with_an_empty_log_reaches_attached_and_later_subscribers() {
     let s = stream();
     let (early, _) = attach(&s);
-    s.start_failed(H, "no adapter");
+    s.start_failed(H, "no adapter", None);
     assert_eq!(
         early.labels(),
         ["attached - false false", "live", "failed no adapter"]
@@ -345,7 +345,7 @@ fn a_start_failure_with_an_empty_log_reaches_attached_and_later_subscribers() {
 
     // With no entry at all, one is made.
     let fresh = stream();
-    fresh.start_failed(H, "no adapter");
+    fresh.start_failed(H, "no adapter", None);
     assert_eq!(fresh.ids(), [H]);
 }
 
@@ -355,7 +355,7 @@ fn a_start_failure_after_an_ended_session_keeps_the_log_and_appends() {
     start(&s, "s1");
     s.publish(H, text("one"));
     s.session_ended(H, "exited");
-    s.start_failed(H, "boom");
+    s.start_failed(H, "boom", None);
 
     let (late, _) = attach(&s);
     assert_eq!(
@@ -380,7 +380,7 @@ fn a_failure_while_starting_discards_what_was_held_and_publishes_one_item() {
     s.publish(H, text("lost"));
     s.history_replayed(H);
     s.publish(H, text("also lost"));
-    s.start_failed(H, "boom");
+    s.start_failed(H, "boom", None);
     assert_eq!(a.labels()[2..], ["failed boom"]);
 
     // No longer starting: an update is logged, not held.
@@ -392,7 +392,7 @@ fn a_failure_while_starting_discards_what_was_held_and_publishes_one_item() {
 fn the_start_failure_has_this_wire_form() {
     let s = stream();
     let (a, _) = attach(&s);
-    s.start_failed(H, "no adapter");
+    s.start_failed(H, "no adapter", None);
     assert_eq!(
         serde_json::to_string(&a.items()[2]).unwrap(),
         r#"{"kind":"update","seq":1,"update":{"sessionUpdate":"unknown","tag":"skein_start_failed","raw":{"message":"no adapter"}}}"#
@@ -402,7 +402,7 @@ fn the_start_failure_has_this_wire_form() {
 #[test]
 fn a_later_start_clears_the_failure() {
     let s = stream();
-    s.start_failed(H, "boom");
+    s.start_failed(H, "boom", None);
     start(&s, "s1");
     let (late, _) = attach(&s);
     assert_eq!(
@@ -600,7 +600,7 @@ fn a_failed_load_discards_its_history() {
     s.session_starting(H);
     s.publish(H, text("lost"));
     s.history_replayed(H);
-    s.start_failed(H, "boom");
+    s.start_failed(H, "boom", None);
     start(&s, "s1");
     // One failure item, and nothing of the history in the next start's log.
     assert_eq!(a.labels()[2..], ["failed boom", "started s1"]);
