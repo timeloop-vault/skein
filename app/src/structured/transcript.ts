@@ -21,6 +21,9 @@ import {
 	HISTORY_BEGIN_TAG,
 	HISTORY_END_TAG,
 	historyTruncated,
+	OPTION_DROPPED_TAG,
+	type OptionDropped,
+	optionDropped,
 	START_FAILED_TAG,
 	type StartFailedCode,
 	startFailedCode,
@@ -29,6 +32,7 @@ import {
 import {
 	addChunk,
 	ensureCall,
+	hasMessages,
 	isLive,
 	lastOf,
 	push,
@@ -74,6 +78,8 @@ export type TranscriptEntry =
 			durationMs?: number;
 	  })
 	| (EntryBase & { type: "unknown"; tag: string; raw: JsonValue })
+	/** A saved session option the daemon dropped at start (#963). */
+	| (EntryBase & { type: "optionDropped"; notice: OptionDropped })
 	| (EntryBase & { type: "replayDivider" })
 	/** Boundary between two turns of the replayed history. */
 	| (EntryBase & { type: "historyTurn" })
@@ -290,6 +296,11 @@ function applyUpdate(s: TranscriptState, update: HarnessUpdate, nowMs: number): 
 		case "unknown": {
 			if (applyMarker(s, update.tag, update.raw) || QUIET_UNKNOWN_TAGS.has(update.tag)) return;
 			const at = stamp(s, nowMs);
+			const notice = update.tag === OPTION_DROPPED_TAG ? optionDropped(update.raw) : null;
+			if (notice) {
+				push(s, undefined, (key) => ({ key, ...at, type: "optionDropped", notice }));
+				return;
+			}
 			push(s, undefined, (key) => ({
 				key,
 				...at,
@@ -343,12 +354,9 @@ export function applyItem(
 			if (state.phase === "live") return state;
 			const s = { ...state, phase: "live" as const };
 			// History already ends in its own divider, and mid-history there is none yet.
-			const last = state.entries[state.entries.length - 1]?.type;
-			if (
-				state.history === null &&
-				last !== "historyDivider" &&
-				state.entries.some((e) => e.type !== "truncated")
-			) {
+			// Dropped-option notices follow the history, so they are looked past.
+			const last = [...state.entries].reverse().find((e) => e.type !== "optionDropped")?.type;
+			if (state.history === null && last !== "historyDivider" && hasMessages(state.entries)) {
 				push(s, undefined, (key) => ({ key, type: "replayDivider" }));
 			}
 			return s;

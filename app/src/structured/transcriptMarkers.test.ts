@@ -219,6 +219,48 @@ describe("truncated replay", () => {
 	});
 });
 
+describe("dropped option", () => {
+	const notice = { configId: "model", value: "old", current: "opus" };
+	const dropped = () => marker("skein_option_dropped", notice);
+	const snapshot = () => upd({ sessionUpdate: "config_option_update", configOptions: [] });
+
+	it("adds a row where it arrived and starts no turn", () => {
+		const s = run([attached, started(), dropped(), agent("x", "m")]);
+		expect(types(s)).toEqual(["optionDropped", "agent"]);
+		expect(s.entries[0]).toMatchObject({ notice });
+		expect(s.turnActive).toBe(false);
+	});
+
+	it("is not counted as replayed content", () => {
+		// The daemon's order: started, options snapshot, history, notices, live.
+		const s = run([
+			attached,
+			started(),
+			snapshot(),
+			marker("skein_history_begin"),
+			user("hi", "u"),
+			marker("skein_history_end"),
+			dropped(),
+			live,
+		]);
+		expect(types(s)).toEqual(["user", "historyDivider", "optionDropped"]);
+	});
+
+	it("adds no divider to a new session that only has a notice", () => {
+		const s = run([attached, started(), snapshot(), dropped(), live]);
+		expect(types(s)).toEqual(["optionDropped"]);
+	});
+
+	it("falls back to the unknown row when malformed", () => {
+		const s = run([attached, marker("skein_option_dropped", { configId: "model" })]);
+		expect(types(s)).toEqual(["unknown"]);
+	});
+
+	it("is reset by `started`", () => {
+		expect(run([attached, dropped(), started()]).entries).toEqual([]);
+	});
+});
+
 describe("failed start", () => {
 	const failed = (raw: JsonValue = { message: "no adapter" }) => marker("skein_start_failed", raw);
 

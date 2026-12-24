@@ -50,6 +50,11 @@ pub const HISTORY_END_TAG: &str = "skein_history_end";
 /// (#964); its `raw` is `{"message": string}`, the user-facing sentence. A wire
 /// contract with app/src/structured.
 pub const START_FAILED_TAG: &str = "skein_start_failed";
+/// The `tag` of the `unknown` update Skein logs when a session start drops a
+/// saved option the adapter does not accept (#963); its `raw` is
+/// `{"configId": string, "value": string, "current"?: string}`. A wire contract
+/// with app/src/structured.
+pub const OPTION_DROPPED_TAG: &str = "skein_option_dropped";
 
 fn marker(tag: &str, raw: serde_json::Value) -> HarnessUpdate {
     HarnessUpdate::Unknown {
@@ -258,11 +263,26 @@ impl StructuredStream {
         session_id: &str,
         config_options: Vec<ConfigOption>,
     ) {
+        self.session_started_overlaid(harness_id, session_id, config_options, |_| {});
+    }
+
+    /// [`session_started_with`](Self::session_started_with), passing each held
+    /// update (not the snapshot) through `overlay` before it is logged.
+    pub fn session_started_overlaid(
+        &self,
+        harness_id: &str,
+        session_id: &str,
+        config_options: Vec<ConfigOption>,
+        mut overlay: impl FnMut(&mut HarnessUpdate),
+    ) {
         let mut dead = Vec::new();
         {
             let mut state = self.state.lock();
             let entry = state.entry(harness_id.to_owned()).or_default();
             let mut held = std::mem::take(&mut entry.pending);
+            for (update, _) in &mut held {
+                overlay(update);
+            }
             let history = entry.history;
             let held_truncated = entry.pending_dropped > 0;
             entry.log.clear();
@@ -357,6 +377,23 @@ impl StructuredStream {
             entry.push(StructuredStreamItem::Update { seq, update }, self.cap_bytes)
         };
         drop(dead);
+    }
+
+    /// A saved option was dropped at the start: one [`OPTION_DROPPED_TAG`]
+    /// update, logged like any other. `current` is the value the session is on,
+    /// when it has the option.
+    pub fn option_dropped(
+        &self,
+        harness_id: &str,
+        config_id: &str,
+        value: &str,
+        current: Option<&str>,
+    ) {
+        let mut raw = serde_json::json!({ "configId": config_id, "value": value });
+        if let Some(current) = current {
+            raw["current"] = current.into();
+        }
+        self.publish(harness_id, marker(OPTION_DROPPED_TAG, raw));
     }
 
     /// Attach `sink`: `attached`, the logged items in order, `live`, then

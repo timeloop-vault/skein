@@ -310,6 +310,32 @@ fn a_client_command_keeps_the_stored_last_size_and_a_new_record_starts_without_o
     assert_eq!(stored(&f, "r2", "h3").last_size, None);
 }
 
+#[test]
+fn a_client_command_keeps_the_stored_session_options_and_a_new_record_starts_without_any() {
+    let f = Fixture::with_rooms(&[room_with("r1", &["h1"])]);
+    let options = std::collections::BTreeMap::from([("model".to_string(), "x".to_string())]);
+    f.store
+        .edit_harness("daemon", "r1", "h1", |h| {
+            h.session_options.clone_from(&options);
+        })
+        .unwrap();
+
+    f.execute("client", vec![rename("r1", "h1", "renamed")]);
+    let h = stored(&f, "r1", "h1");
+    assert_eq!(h.name, "renamed");
+    assert_eq!(h.session_options, options);
+
+    let mut born = harness("h2");
+    born.session_options.clone_from(&options);
+    f.execute("client", add("r1", born));
+    assert!(stored(&f, "r1", "h2").session_options.is_empty());
+
+    let mut r2 = room_with("r2", &["h3"]);
+    r2.harnesses[0].session_options.clone_from(&options);
+    f.execute("client", vec![C::CreateRoom { room: r2 }]);
+    assert!(stored(&f, "r2", "h3").session_options.is_empty());
+}
+
 // The room gate (#842) is the daemon's verdict: no client write moves it.
 
 fn gated_fixture() -> Fixture {

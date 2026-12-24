@@ -140,6 +140,7 @@ fn a_structured_record_infers_no_launch() {
     let structured = Harness {
         front_end: Some(FrontEnd::Structured),
         last_size: None,
+        session_options: std::collections::BTreeMap::new(),
         ..with("claude", &["pwsh.exe"], None)
     };
     assert_eq!(infer_launch(&structured), None);

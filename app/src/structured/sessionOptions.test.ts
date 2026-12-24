@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	applyCurrentMode,
+	droppedOptionText,
 	MODE_OPTION_ID,
 	MODEL_OPTION_ID,
 	optionById,
@@ -52,6 +53,28 @@ describe("optionById", () => {
 	it("finds or returns undefined", () => {
 		expect(optionById([mode, model], "model")).toBe(model);
 		expect(optionById([mode], "model")).toBeUndefined();
+	});
+});
+
+describe("droppedOptionText", () => {
+	it("uses the option's and the values' names", () => {
+		const notice = { configId: "model", value: "sonnet", current: "opus" };
+		expect(droppedOptionText(notice, [mode, model])).toBe(
+			"Saved model Sonnet is no longer available. Using Opus.",
+		);
+	});
+	it("falls back to the raw values and names the default without `current`", () => {
+		expect(droppedOptionText({ configId: "model", value: "old-1" }, [model])).toBe(
+			"Saved model old-1 is no longer available. Using the default.",
+		);
+		expect(droppedOptionText({ configId: "model", value: "old-1", current: "x-2" }, [model])).toBe(
+			"Saved model old-1 is no longer available. Using x-2.",
+		);
+	});
+	it("uses the id of an option the list does not have", () => {
+		expect(droppedOptionText({ configId: "effort", value: "max" }, [model])).toBe(
+			"Saved effort max is no longer available. Using the default.",
+		);
 	});
 });
 

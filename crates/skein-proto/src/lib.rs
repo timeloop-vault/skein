@@ -59,5 +59,5 @@ pub use wire::{Endpoint, FrameHeader, FrameKind, RemoteEndpoint, WireError};
 /// `daemon_id` on the attribution records).
 /// #1120 added the `structured` requests `folderTrust` and
 /// `folderTrustAccept` and `folder_trust` to 17 without a bump, because no
-/// release carried 17.
+/// release carried 17. #963 added `Harness.session_options` the same way.
 pub const PROTO_VERSION: u32 = 17;

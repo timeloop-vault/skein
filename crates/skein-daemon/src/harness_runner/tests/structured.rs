@@ -27,6 +27,8 @@ mod folder_trust;
 mod folder_trust_start;
 mod gate;
 mod lifecycle;
+mod options;
+mod options_overlay;
 mod requests;
 mod stream;
 mod trust;

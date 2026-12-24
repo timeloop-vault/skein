@@ -84,6 +84,7 @@ fn harness(id: &str, launch: Option<LaunchMode>) -> Harness {
         restart_gen: None,
         front_end: None,
         last_size: None,
+        session_options: std::collections::BTreeMap::new(),
     }
 }
 

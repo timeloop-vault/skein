@@ -165,6 +165,26 @@ fn last_size_has_the_documented_wire_form() {
 }
 
 #[test]
+fn session_options_are_empty_in_an_old_blob_and_omitted_from_the_wire() {
+    let h: Harness = serde_json::from_value(blob(&json!({}))).expect("parse");
+    assert!(h.session_options.is_empty());
+    let back = serde_json::to_value(&h).expect("serialize");
+    assert!(back.get("sessionOptions").is_none());
+}
+
+#[test]
+fn session_options_round_trip() {
+    let options = json!({"model":"x","effort":"low"});
+    let h: Harness =
+        serde_json::from_value(blob(&json!({"sessionOptions": options}))).expect("parse");
+    assert_eq!(h.session_options.len(), 2);
+    assert_eq!(h.session_options["model"], "x");
+    assert_eq!(h.session_options["effort"], "low");
+    let back = serde_json::to_value(&h).expect("serialize");
+    assert_eq!(back["sessionOptions"], options);
+}
+
+#[test]
 fn attribution_without_a_daemon_id_parses_and_stays_without_one() {
     let old = json!({
         "id": "s1", "name": "n", "task": "t", "status": "idle", "badge": 0,

@@ -2,6 +2,7 @@
 //! updates, prompt ends and the session's own end, bound to the start that made
 //! it. See `structured.rs` for the locking rules these follow.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use parking_lot::Mutex;
@@ -9,6 +10,7 @@ use serde_json::Value;
 use skein_proto::harness_update::HarnessUpdate;
 
 use super::structured::StructuredState;
+use super::structured_options::overlay_update;
 use super::structured_seam::StructuredHandle;
 use crate::acp::AcpError;
 use crate::harness_phase::PhaseService;
@@ -30,6 +32,10 @@ pub(super) struct Hooks {
     /// sink call to one session generation: after `close`, nothing of an old
     /// session can reach the sink, the phase or a restarted session.
     pub(super) closed: Mutex<bool>,
+    /// The saved options' values the adapter confirmed in this session
+    /// (#963), laid over its updates. An update is published while this is
+    /// held: once a writer has it, every earlier update is in the stream.
+    pub(super) confirmed: Mutex<BTreeMap<String, String>>,
 }
 
 impl Hooks {
@@ -71,9 +77,10 @@ impl SessionEvents for Hooks {
         tracing::debug!(harness = %self.harness_id, tag, "structured: update");
         let closed = self.closed.lock();
         if !*closed {
-            self.state
-                .stream()
-                .publish(&self.harness_id, translate(tag, update));
+            let mut update = translate(tag, update);
+            let confirmed = self.confirmed.lock();
+            overlay_update(&mut update, &confirmed);
+            self.state.stream().publish(&self.harness_id, update);
         }
     }
 

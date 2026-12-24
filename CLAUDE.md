@@ -2119,8 +2119,9 @@ will tell you:
   logged right after `started` at each session start. The `structured`
   request `setConfigOption` sets one (`agent` is refused, `owned_option`);
   the reply's list is published into the stream and that is what every view
-  follows. Picks are session-only and never written to the record: each
-  start returns to mode Manual. See docs/structured-mode.md.
+  follows. `model` and `effort` picks are saved in the daemon-owned
+  `Harness.sessionOptions` and set again at each start (#963); other picks are
+  session-only, and each start returns to mode Manual. See docs/structured-mode.md.
 
 ## Running it
 

@@ -44,9 +44,10 @@ const OWNED_ROOM_KEYS: [&str; 6] = [
 /// Harness keys a patch may not set: the daemon owns `sessionId` and
 /// `opencodeVersion` (#755), `launch` and `shellClaim` (#758: set through
 /// `StartShell`, `SetShellClaim`, `ReleaseShellClaim`, `RestartHarness` and
-/// unarchive), `lastSize` (#842: the runner records it), and a running
-/// process must not disagree with its record about `kind`.
-const OWNED_HARNESS_KEYS: [&str; 10] = [
+/// unarchive), `lastSize` (#842: the runner records it), `sessionOptions`
+/// (#963: saved when the adapter confirms a pick), and a running process
+/// must not disagree with its record about `kind`.
+const OWNED_HARNESS_KEYS: [&str; 11] = [
     "id",
     "kind",
     "sessionId",
@@ -57,6 +58,7 @@ const OWNED_HARNESS_KEYS: [&str; 10] = [
     "launch",
     "shellClaim",
     "lastSize",
+    "sessionOptions",
 ];
 
 // Every wire name of the record, the one list a patch key is checked against.
@@ -113,6 +115,7 @@ pub(super) const HARNESS_KEYS: &[&str] = &[
     "restartGen",
     "frontEnd",
     "lastSize",
+    "sessionOptions",
 ];
 
 /// Apply `cmd` to `rooms`. `Err` carries the refusal reason.

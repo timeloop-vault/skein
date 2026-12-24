@@ -400,6 +400,28 @@ fn the_start_failure_has_this_wire_form() {
 }
 
 #[test]
+fn a_dropped_option_notice_has_this_wire_form_with_and_without_a_current_value() {
+    let s = stream();
+    start(&s, "s1");
+    let (a, _) = attach(&s);
+    a.clear();
+    s.option_dropped(H, "model", "gone", Some("opus"));
+    s.option_dropped(H, "effort", "max", None);
+    let wire: Vec<_> = a
+        .items()
+        .iter()
+        .map(|i| serde_json::to_string(i).unwrap())
+        .collect();
+    assert_eq!(
+        wire,
+        [
+            r#"{"kind":"update","seq":2,"update":{"sessionUpdate":"unknown","tag":"skein_option_dropped","raw":{"configId":"model","current":"opus","value":"gone"}}}"#,
+            r#"{"kind":"update","seq":3,"update":{"sessionUpdate":"unknown","tag":"skein_option_dropped","raw":{"configId":"effort","value":"max"}}}"#,
+        ]
+    );
+}
+
+#[test]
 fn a_later_start_clears_the_failure() {
     let s = stream();
     s.start_failed(H, "boom", None);
