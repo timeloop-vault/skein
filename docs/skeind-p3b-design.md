@@ -2,7 +2,9 @@
 
 Status: design, decided by Stefan on 2026-12-23 (D1 to D9 below). Details
 not asked are in "Proposed decisions not put to the user". Built so far:
-slice 1 (wire types), nothing else. See "Slice 1 as built (#1107)".
+slices 1 (wire types) and 2 (the peer credential and the accepting side).
+Nothing dials yet, so no link can go live between two daemons. See "Slice 1
+as built (#1107)" and "Slice 2 as built (#1108)".
 
 Epic: #575. Issue: #586. Design: [skeind-design.md](skeind-design.md)
 ("Cross-daemon routing"). P3: [skeind-p3-design.md](skeind-p3-design.md).
@@ -456,8 +458,9 @@ UUID, because `link` turns it into a file name.
 `devices.revoke` acts on device rows only (`dispatch/devices.rs:65-69`), so
 a peer credential has its own `revoke`.
 
-A daemon counts a peer as linked if it dials it (a peer file) or has a
-peer credential for it that is not revoked.
+A daemon counts a peer as linked if it dials it (a peer file) or has an
+active peer credential for it. `list` also returns inactive credentials, as
+`refused`; they are not links.
 
 **Notice of changes.** Every link, unlink and rooms switch change emits an
 event that the app shows as a notice. It is one typed event,
@@ -1120,15 +1123,126 @@ Wire types only. No link exists yet.
   listing replies and `findRoomsForPath` carry `hasMore`.
 - Secrets, mail bodies and prompts are redacted in `Debug`.
 
-It fails closed until later slices:
+It failed closed until later slices. Slice 2 changed the first three points,
+as marked:
 
-- Both request groups answer `not_implemented` for every origin. Slice 2 adds
-  `peer_only` and `peer_scope`.
-- The remote-scope claims refuse both groups.
+- Both request groups answered `not_implemented` for every origin. Slice 2
+  added `peer_only` and `peer_scope` and built part of `peers`.
+- The remote-scope claims refused both groups. Since slice 2 a device may
+  send `peers`; `peer` is still refused.
 - A hello that claims kind `daemon` or capability `peer` is closed without a
-  reply, exactly as an unknown value was before.
+  reply, exactly as an unknown value was before. Since slice 2 this holds for
+  local and device connections only.
 - The in-process client never counts as having `Peer`.
 - The app refuses a `ClientCall::Peer`.
+
+## Slice 2 as built (#1108)
+
+The accepting side only. A daemon can mint a credential and serve a peer that
+connects with it. Nothing dials, and every `peer` command answers
+`not_implemented`.
+
+**Credential.**
+
+- Table `peer_credentials`, with the columns listed under "Link and
+  credential" (`db/schema.rs`, `db/peer_credentials.rs`). Only the SHA-256 of
+  the token is stored. The table is left out of the db snapshots.
+- A credential is active when it is not revoked, and its minting device (if
+  any) exists and is neither revoked nor expired.
+- Mint is one transaction: check that the minting device is active (else
+  `unknown_device`, nothing written), revoke the peer daemon's earlier
+  credential, insert with the rooms switch off. The old connection is then
+  closed. Also refused: `invalid_id` and `self_link`.
+- The label is cleaned: one line, no control or invisible characters, at most
+  64 characters. Empty becomes "daemon".
+- Revoking a device revokes its credentials in the same transaction. Expiry is
+  found by the 5 s sweep of the network listener. The upgrade also checks the
+  minting device itself, so it does not wait for the sweep.
+
+**Origin.** `ConnectionOrigin::Peer { peer_daemon_id, credential_id }`, taken
+from the credential. The `/ws` upgrade looks a token up in `devices` first,
+then in `peer_credentials` (`transport/net/upgrade.rs`, `admitted.rs`).
+
+**Two layers, one check** (`dispatch/peer_scope/`). A peer may send the `peer`
+group only (`peer_scope`); no other origin may send it (`peer_only`). The
+dispatcher runs the check before the remote gate and any handler. The
+connection layer runs the same check before it opens a stream. It also answers
+`Subscribe` with `peer_scope` and ignores `StreamClose`
+(`transport/connection.rs`).
+
+**Hello** (`transport/hello.rs`). A peer's hello must name the credential's
+daemon id, be kind `daemon` and claim capability `peer` only. Refusal codes,
+checked in this order: `self_link`, `wrong_daemon`, `peer_scope`. A protocol
+version mismatch is refused first, with no code. The router registers the
+connection with the daemon id and `Peer` only.
+
+**One live connection per credential.** It takes two steps
+(`devices/peer_connections.rs`):
+
+- At the upgrade the connection is registered as **pending**. It replaces
+  nothing. A revoke, a device revoke and the expiry sweep close pending
+  connections too. A credential has at most 8 pending; one more gets 429.
+- When its hello is accepted it is **activated**, before the `ok` reply is
+  sent. The older active one is then closed with reason `replaced`. A
+  connection already closed does not activate and is not served.
+
+So a plain request with a good token, a refused hello, another protocol
+version or a silent connection leaves the live link alone.
+
+**The `peers` group** (`dispatch/peers.rs`), for the local socket and for a
+device:
+
+- `mint` records the minting device; over the local socket there is none.
+- `list` shows every accepted credential, inactive ones too, as `skeind
+  devices` does with revoked devices: active ones first, then inactive, each
+  oldest first, so one daemon can be on several rows. An active one is `live`
+  (a connection is activated, so its hello was accepted) or `offline`. An
+  inactive one is `refused`, with `roomsAllowed` false and its reason:
+  `revoked` (revoked, or its minting device revoked or gone) or `expired` (its
+  minting device expired). Once the expiry sweep has revoked it, an expired
+  one reads `revoked`; that is accepted.
+- `setRooms` and `revoke` answer `unknown_daemon` or `invalid_id`. `revoke`
+  is idempotent.
+- `link`, `unlink` and `setEnabled` are `local_only` for a device and
+  `not_implemented` over the local socket.
+- No `skein://peers-changed` event is emitted yet (#1109). Until then the
+  notice named in "Threat model" does not exist.
+
+**On the host.** `skeind peers`, `skeind peers rooms <daemonId> on|off` and
+`skeind peers revoke <daemonId>` (`crates/skeind/src/cli/`).
+
+```mermaid
+flowchart TD
+    A["1. Token at the upgrade"] --> B["2. Register as pending"]
+    B --> C["3. Hello, then activate"]
+    C --> D["4. Each frame"]
+    D --> E["5. Dispatcher"]
+    E --> F["peer handler: not_implemented"]
+```
+
+*Figure 3: what the accepting daemon checks for a peer connection, in order.*
+
+1. The token must belong to an active peer credential, else 401.
+2. The connection is registered as pending, else 401 (revoked) or 429 (too
+   many pending). Nothing is replaced.
+3. The hello must match the credential, else it is refused with a code. An
+   accepted one activates the connection, which closes the older one.
+4. A `Request` or `RequestNow` must be in the `peer` group. `Subscribe` is
+   refused.
+5. The dispatcher runs the same origin check again, then calls the handler.
+
+Renders: "Slice 2 as built (#1108)". Non-normative: the text is
+authoritative.
+
+**For slice 3:**
+
+- `skein-client` drops the `code` of a refused hello.
+- It does not map the close reason `replaced` (only `revoked` and `expired`).
+  A dialer that retries at once on `replaced` can make two dialers replace
+  each other for ever.
+- `ClientRouter::daemon_peer` finds the connection to call a given peer on.
+- A client must skip `refused` accepted entries in `peers.list` when it
+  decides whether a peer is linked. The app's link switch needs this.
 
 ## Risks
 

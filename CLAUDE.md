@@ -459,8 +459,12 @@ will tell you:
     │                                #   families and identity, aggregate.rs = dedupe, window and sums, price.rs, window.rs,
     │                                #   upstream.rs = the `cost_state` check and incomplete harnesses) and
     │                                #   dispatch/telemetry.rs (`telemetry.rollup`, scope resolved against the room store)
-    │                                #   #1107: dispatch/peer.rs + dispatch/peers.rs answer `not_implemented`, and a
-    │                                #   daemon/peer hello is refused (docs/skeind-p3b-design.md, "Slice 1 as built (#1107)")
+    │                                #   #1108, the accepting side of a daemon link: db/peer_credentials.rs (hash only, left out of the snapshots),
+    │                                #   devices/peer_{credentials,connections}.rs (one live connection per credential, replaced only when a newer hello is accepted; device revoke and expiry cascade),
+    │                                #   dispatch/peer_scope/ (a peer sends the `peer` group only), dispatch/peers.rs (mint, list, setRooms, revoke;
+    │                                #   link/unlink/setEnabled and all of `peer` are `not_implemented`), transport/hello.rs, transport/net/admitted.rs,
+    │                                #   client_router's daemon id (`add_daemon_peer`, `daemon_peer`). Nothing dials yet.
+    │                                #   See docs/skeind-p3b-design.md, "Slice 2 as built (#1108)"
     │                                #   See docs/skeind-crates.md
     ├── crates/skein-review/         # The review model (#211 D3/D4, #212 D6). Tauri-free, pure.
     │   └── src/{content,hunks,      #   content+hunks: classify what is on disk
@@ -562,7 +566,8 @@ will tell you:
     │                                #   stderr is ignored, #908). It holds
     │                                #   `<data-dir>/skeind.lock`; when another skeind has it,
     │                                #   it refuses at once if that one serves, else waits up to 20 s (lock_wait.rs). Since #977 cli/ (parse, render) runs `skeind pair [--name] [--expires]`,
-    │                                #   `skeind devices` and `skeind devices revoke <id>` as a client of the local socket, finding the daemon by
+    │                                #   `skeind devices` and `skeind devices revoke <id>` (#1108: also `skeind peers`, `peers rooms <id> on|off`,
+    │                                #   `peers revoke <id>`) as a client of the local socket, finding the daemon by
     │                                #   `--identifier`/`--data-dir` or `SKEIND_IDENTIFIER`/`SKEIND_DATA_DIR`; skein-client is a normal dependency
     │                                #   Since #978 optional `--listen <addr:port>` (flag only; net.rs binds it and the TLS key before the
     │                                #   daemon is built); without it `skeind pair` is refused `not_listening`. The app never passes it

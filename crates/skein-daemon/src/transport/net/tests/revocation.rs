@@ -41,7 +41,7 @@ fn now() -> i64 {
 
 /// Reads until the Close message and returns its code and reason; fails when
 /// none arrives within `span`.
-async fn close_of(ws: &mut Ws, span: Duration) -> (u16, String) {
+pub(super) async fn close_of(ws: &mut Ws, span: Duration) -> (u16, String) {
     tokio::time::timeout(span, async {
         loop {
             match ws.next().await {

@@ -1,4 +1,4 @@
-//! Parsing of the host subcommands `pair`, `devices` and `update`, pure like
+//! Parsing of the host subcommands `pair`, `devices`, `peers` and `update`, pure like
 //! `args.rs`. Flags may come in any order after the subcommand; a repeated
 //! flag, an unknown flag or a stray positional is an error.
 
@@ -14,7 +14,7 @@ pub const DATA_DIR_ENV: &str = "SKEIND_DATA_DIR";
 
 /// Whether `arg` names a host subcommand.
 pub fn is_subcommand(arg: &str) -> bool {
-    matches!(arg, "pair" | "devices" | "update")
+    matches!(arg, "pair" | "devices" | "peers" | "update")
 }
 
 /// `30d`, `12h`, `5m` or `90s` as seconds: a positive integer and one unit.
@@ -44,7 +44,7 @@ pub fn parse_expiry(text: &str) -> Result<u64, String> {
         .ok_or_else(|| format!("`--expires` is too large: `{text}`"))
 }
 
-/// Parses the arguments after the subcommand `sub` (`pair`, `devices` or `update`).
+/// Parses the arguments after the subcommand `sub` (`pair`, `devices`, `peers` or `update`).
 ///
 /// # Errors
 /// A message naming the unknown, repeated, valueless or missing argument.
@@ -98,6 +98,8 @@ pub fn parse<I: IntoIterator<Item = String>>(
             name,
             expires_in_secs,
         }
+    } else if sub == "peers" {
+        peers_action(positionals)?
     } else {
         let mut rest = positionals.into_iter();
         match (rest.next().as_deref(), rest.next(), rest.next()) {
@@ -121,6 +123,32 @@ pub fn parse<I: IntoIterator<Item = String>>(
         },
         action,
     }))
+}
+
+/// The action of `peers` from its positionals.
+fn peers_action(positionals: Vec<String>) -> Result<Action, String> {
+    let mut rest = positionals.into_iter();
+    let action = match rest.next().as_deref() {
+        None => Action::Peers,
+        Some("rooms") => {
+            let daemon_id = rest.next().ok_or("`rooms` needs a daemon id")?;
+            let allowed = match rest.next().as_deref() {
+                Some("on") => true,
+                Some("off") => false,
+                Some(other) => return Err(format!("`rooms` needs `on` or `off`, not `{other}`")),
+                None => return Err("`rooms` needs `on` or `off`".to_owned()),
+            };
+            Action::PeersRooms { daemon_id, allowed }
+        }
+        Some("revoke") => Action::PeersRevoke {
+            daemon_id: rest.next().ok_or("`revoke` needs a daemon id")?,
+        },
+        Some(other) => return Err(format!("unknown argument `{other}`")),
+    };
+    match rest.next() {
+        Some(extra) => Err(format!("unexpected argument `{extra}`")),
+        None => Ok(action),
+    }
 }
 
 #[cfg(test)]

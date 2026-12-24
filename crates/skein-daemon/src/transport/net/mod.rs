@@ -19,6 +19,7 @@
 
 use std::time::Duration;
 
+mod admitted;
 mod listener;
 mod pair;
 mod rate_limit;

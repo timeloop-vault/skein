@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use futures_util::future::BoxFuture;
 use serde_json::Value;
-use skein_proto::request::DevicesRequest;
+use skein_proto::request::{DevicesRequest, PeerRequest};
 use skein_proto::{Reply, Request, Response};
 
 use super::support::{read_response, serve_duplex, write_request};
@@ -42,6 +42,20 @@ async fn a_remote_connection_is_refused_local_only_by_the_real_dispatcher() {
 async fn a_local_connection_is_not_refused_local_only() {
     let response = open_pairing_over(ConnectionOrigin::Local).await;
     assert_ne!(response, Err("local_only".to_owned()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_local_socket_is_refused_the_peer_group() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let dispatcher = crate::dispatch::test_support::test_dispatcher(dir.path());
+    let link = Arc::new(InProcessLink::new(dispatcher));
+    let (mut client, _task) = serve_duplex(link, ConnectionOrigin::Local).await;
+    let request = Request::Peer(PeerRequest::ListRooms {});
+    write_request(&mut client, 1, &request).await;
+    assert_eq!(
+        read_response(&mut client).await,
+        (1, Err("peer_only".to_owned()))
+    );
 }
 
 /// A link that knows nothing about origins and counts the local paths.

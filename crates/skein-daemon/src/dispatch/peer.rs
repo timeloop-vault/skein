@@ -1,10 +1,12 @@
-//! The peer group (#1107): is what a peer daemon asks over a link.
-//! A stub until the handlers exist: every command is refused.
+//! The peer group (#1107): what a peer daemon asks over a link. Only a
+//! `ConnectionOrigin::Peer` request reaches it (`peer_scope` refuses the rest
+//! with `peer_only`). A stub until the handlers exist: every command is
+//! refused.
 
 use skein_proto::Response;
 use skein_proto::request::PeerRequest;
 
-/// Refuses every command, for every origin.
+/// Refuses every command.
 pub(super) fn dispatch(_request: &PeerRequest) -> Response {
     Err("not_implemented".to_owned())
 }

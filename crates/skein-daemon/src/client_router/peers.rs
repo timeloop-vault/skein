@@ -57,10 +57,12 @@ struct PeerState {
 }
 
 /// One connected client.
-pub(crate) struct Peer {
+pub struct Peer {
     pub(super) id: u64,
     kind: ClientKind,
     capabilities: Vec<Capability>,
+    /// The daemon's id, for a peer daemon's connection only (#1108).
+    daemon_id: Option<String>,
     sender: Arc<dyn PeerSender>,
     state: Mutex<PeerState>,
 }
@@ -86,6 +88,12 @@ impl Drop for CallGuard<'_> {
 }
 
 impl Peer {
+    /// The id of this connection, as [`PeerHandle::id`].
+    #[must_use]
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
     pub(crate) fn kind(&self) -> ClientKind {
         self.kind
     }
@@ -177,12 +185,24 @@ impl PeerHandle {
         self.peer.id
     }
 
+    /// Whether this is a peer daemon's connection.
+    pub(crate) fn is_daemon(&self) -> bool {
+        self.peer.daemon_id.is_some()
+    }
+
     /// Deliver the client's reply to the call on `channel`. A channel nothing
     /// waits on (never issued, timed out, cancelled) is logged and ignored.
     pub fn complete(&self, channel: u32, response: Response) {
         let tx = self.peer.state.lock().pending.remove(&channel);
         if let Some(tx) = tx {
             let _ = tx.send(Ok(response));
+        } else if self.is_daemon() {
+            // Debug, so a peer daemon cannot flood the log.
+            tracing::debug!(
+                peer = self.peer.id,
+                channel,
+                "client reply for a call nobody is waiting on"
+            );
         } else {
             tracing::warn!(
                 peer = self.peer.id,
@@ -209,12 +229,47 @@ impl ClientRouter {
         capabilities: Vec<Capability>,
         sender: Arc<dyn PeerSender>,
     ) -> PeerHandle {
+        self.add(kind, capabilities, None, sender)
+    }
+
+    /// Register the connection of the peer daemon `daemon_id` (#1108): kind
+    /// `Daemon`, capability `Peer` and nothing else, so no call for a client
+    /// ever reaches it.
+    pub fn add_daemon_peer(&self, daemon_id: String, sender: Arc<dyn PeerSender>) -> PeerHandle {
+        self.add(
+            ClientKind::Daemon,
+            vec![Capability::Peer],
+            Some(daemon_id),
+            sender,
+        )
+    }
+
+    /// The connection of the peer daemon `daemon_id`: the newest one, so a
+    /// replaced one that is still closing is passed over.
+    #[must_use]
+    pub fn daemon_peer(&self, daemon_id: &str) -> Option<Arc<Peer>> {
+        self.peers
+            .lock()
+            .iter()
+            .rev()
+            .find(|p| p.daemon_id.as_deref() == Some(daemon_id))
+            .cloned()
+    }
+
+    fn add(
+        &self,
+        kind: ClientKind,
+        capabilities: Vec<Capability>,
+        daemon_id: Option<String>,
+        sender: Arc<dyn PeerSender>,
+    ) -> PeerHandle {
         let peer = Arc::new(Peer {
             id: self
                 .next_peer
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             kind,
             capabilities,
+            daemon_id,
             sender,
             state: Mutex::new(PeerState::default()),
         });

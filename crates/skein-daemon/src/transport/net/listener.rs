@@ -13,6 +13,7 @@ use hyper_util::service::TowerToHyperService;
 use parking_lot::Mutex;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 use tokio_rustls::TlsAcceptor;
 
@@ -108,7 +109,8 @@ impl NetListener {
         let unauth = Arc::new(Unauth::default());
         let (alive, mut ended) = mpsc::channel::<()>(1);
         tokio::pin!(shutdown);
-        // Closes the connections of devices whose expiry has passed.
+        // Closes the connections of devices whose expiry has passed, and of
+        // the peer credentials such a device minted.
         let sweep_every = self
             .limits
             .expiry_sweep_interval
@@ -116,6 +118,7 @@ impl NetListener {
         let mut sweep =
             tokio::time::interval_at(tokio::time::Instant::now() + sweep_every, sweep_every);
         sweep.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        let mut peer_sweep: Option<JoinHandle<()>> = None;
         loop {
             let accepted = tokio::select! {
                 () = &mut shutdown => break,
@@ -123,6 +126,11 @@ impl NetListener {
                     let closed = self.devices.close_expired(crate::review::now_ms());
                     if closed > 0 {
                         tracing::info!(closed, "closed connections of expired devices");
+                    }
+                    // sqlite: off the async threads, not awaited (accepts go
+                    // on) and never two at once.
+                    if peer_sweep.as_ref().is_none_or(JoinHandle::is_finished) {
+                        peer_sweep = Some(sweep_peers(self.devices.clone()));
                     }
                     continue;
                 }
@@ -175,6 +183,16 @@ impl NetListener {
             tracing::warn!("network connections did not close in time");
         }
     }
+}
+
+fn sweep_peers(devices: Devices) -> JoinHandle<()> {
+    tokio::task::spawn_blocking(move || {
+        match devices.close_expired_peers(crate::review::now_ms()) {
+            Ok(0) => {}
+            Ok(closed) => tracing::info!(closed, "closed connections of expired peer credentials"),
+            Err(e) => tracing::error!(error = %e, "peer credential expiry sweep failed"),
+        }
+    })
 }
 
 /// The unauthenticated connections now open: the total and the count per

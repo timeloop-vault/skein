@@ -22,12 +22,14 @@ use tokio_tungstenite::{WebSocketStream, client_async};
 
 use super::super::tls::ring_provider;
 use super::super::{NetConfig, NetLimits, NetListener, server_config};
+use crate::client_router::ClientRouter;
 use crate::db::test_support::fresh_db;
 use crate::devices::Devices;
 use crate::dispatch::{ClientStream, RequestContext};
+use crate::event_seq::SeqEventSink;
 use crate::tls_identity::TlsIdentity;
-use crate::transport::DaemonLink;
 use crate::transport::tests::support::{FakeLink, Raw, events, info};
+use crate::transport::{DaemonLink, HelloInfo};
 
 /// Accepts exactly one certificate, by its DER bytes, and checks handshake
 /// signatures with the ring provider: what the real client does (it pins the
@@ -175,6 +177,8 @@ pub struct Net {
     pub cert_pem: String,
     /// Lowercase hex SHA-256 of the identity's public key, as in a pairing string.
     pub key_hash: String,
+    /// The sink the listener stamps and subscribes from.
+    pub events: Arc<SeqEventSink>,
     stop: Option<oneshot::Sender<()>>,
     pub task: JoinHandle<()>,
     _dir: tempfile::TempDir,
@@ -212,6 +216,19 @@ pub async fn start_with_devices(
     limits: NetLimits,
     shared: Option<Devices>,
 ) -> Net {
+    start_full(handler, link, limits, shared, info(), None).await
+}
+
+/// [`start_with_devices`] with what the daemon says about itself and the
+/// router its clients are registered in.
+pub async fn start_full(
+    handler: Arc<dyn DaemonLink>,
+    link: Arc<RemoteLink>,
+    limits: NetLimits,
+    shared: Option<Devices>,
+    hello: HelloInfo,
+    clients: Option<Arc<ClientRouter>>,
+) -> Net {
     let (dir, db) = fresh_db();
     let devices = shared.unwrap_or_else(|| Devices::new(Arc::new(db)));
     let identity = TlsIdentity::load_or_create(dir.path()).unwrap();
@@ -219,11 +236,12 @@ pub async fn start_with_devices(
         .await
         .unwrap();
     let addr = claimed.local_addr().unwrap();
+    let events = events();
     let listener = claimed.attach(
         handler,
-        info(),
-        events(),
-        None,
+        hello,
+        Arc::clone(&events),
+        clients,
         NetConfig {
             devices: devices.clone(),
             tls: server_config(&identity).unwrap(),
@@ -240,6 +258,7 @@ pub async fn start_with_devices(
         link,
         cert_pem: identity.cert_pem().to_owned(),
         key_hash: identity.spki_sha256_hex().to_owned(),
+        events,
         stop: Some(stop),
         task,
         _dir: dir,
@@ -256,6 +275,16 @@ impl Net {
             .redeem(opened.code.expose(), None, now)
             .unwrap();
         (paired.device_id, paired.token.expose().to_owned())
+    }
+
+    /// Mints a peer credential of the daemon `peer` on the daemon `own`,
+    /// for the device `minted_by`; returns the credential id and the token.
+    pub fn mint_peer(&self, own: &str, peer: &str, minted_by: Option<&str>) -> (String, String) {
+        let minted = self
+            .devices
+            .mint_peer(own, peer, "peer", minted_by, crate::review::now_ms())
+            .unwrap();
+        (minted.credential_id, minted.token.expose().to_owned())
     }
 
     /// Pairs a device whose token is already expired.

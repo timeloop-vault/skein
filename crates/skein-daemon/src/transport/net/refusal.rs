@@ -60,3 +60,10 @@ pub(super) fn too_many(peer: SocketAddr, device_id: &str) -> Response {
     tracing::warn!(%peer, %device_id, "network upgrade refused, too many connections");
     StatusCode::TOO_MANY_REQUESTS.into_response()
 }
+
+/// [`too_many`] for a peer credential with too many connections that have not
+/// said their hello.
+pub(super) fn too_many_peer(peer: SocketAddr, credential_id: &str) -> Response {
+    tracing::warn!(%peer, credential = %credential_id, "network upgrade refused, too many pending connections");
+    StatusCode::TOO_MANY_REQUESTS.into_response()
+}

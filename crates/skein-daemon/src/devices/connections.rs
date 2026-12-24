@@ -15,6 +15,9 @@ use super::is_expired;
 pub enum CloseReason {
     Revoked,
     Expired,
+    /// A newer connection of the same peer credential took its place (#1108).
+    /// Device connections never get it.
+    Replaced,
 }
 
 /// Why a connection was not registered.
@@ -35,14 +38,36 @@ struct Live {
 impl Live {
     /// Fire once; the first reason stays. Returns whether this call fired it.
     fn fire(&self, reason: CloseReason) -> bool {
-        self.signal.send_if_modified(|v| {
-            if v.is_some() {
-                false
-            } else {
-                *v = Some(reason);
-                true
-            }
-        })
+        fire(&self.signal, reason)
+    }
+}
+
+/// Fire a connection's close signal once; the first reason stays. Returns
+/// whether this call fired it.
+pub(super) fn fire(signal: &watch::Sender<Option<CloseReason>>, reason: CloseReason) -> bool {
+    signal.send_if_modified(|v| {
+        if v.is_some() {
+            false
+        } else {
+            *v = Some(reason);
+            true
+        }
+    })
+}
+
+/// Wait for a close signal. Cancel-safe.
+pub(super) async fn fired(rx: &watch::Receiver<Option<CloseReason>>) -> CloseReason {
+    let mut rx = rx.clone();
+    // The watch `Ref` is copied out at once: held across the `pending`
+    // await below it would make this future `!Send`.
+    let waited = rx
+        .wait_for(Option::is_some)
+        .await
+        .map(|v| v.expect("waited for Some"));
+    match waited {
+        Ok(reason) => reason,
+        // The sender lives in the registry as long as the guard does.
+        Err(_) => std::future::pending().await,
     }
 }
 
@@ -140,18 +165,7 @@ impl ConnectionGuard {
     /// Resolves when the connection must close, at once if it already must.
     /// Cancel-safe.
     pub async fn closed(&self) -> CloseReason {
-        let mut rx = self.rx.clone();
-        // The watch `Ref` is copied out at once: held across the `pending`
-        // await below it would make this future `!Send`.
-        let waited = rx
-            .wait_for(Option::is_some)
-            .await
-            .map(|v| v.expect("waited for Some"));
-        match waited {
-            Ok(reason) => reason,
-            // The sender lives in the registry as long as this guard does.
-            Err(_) => std::future::pending().await,
-        }
+        fired(&self.rx).await
     }
 
     /// Why the connection must close, if it does.

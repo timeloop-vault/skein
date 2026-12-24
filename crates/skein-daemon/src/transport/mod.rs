@@ -19,13 +19,16 @@ use futures_util::future::BoxFuture;
 use skein_proto::{Request, Response};
 
 use crate::agent_api::client::{ClientRequests, WebviewCapture};
-use crate::dispatch::{ClientStream, ConnectionOrigin, Dispatcher, RequestContext, poll_once_now};
+use crate::dispatch::{
+    ClientStream, ConnectionOrigin, Dispatcher, RequestContext, check_peer_scope, poll_once_now,
+};
 use crate::event_sink::SharedEventSink;
 
 mod client_calls;
 mod connection;
 mod events;
 mod frame_io;
+mod hello;
 mod listener;
 #[cfg(unix)]
 mod listener_unix;
@@ -112,7 +115,7 @@ pub trait DaemonLink: Send + Sync + 'static {
         match (&ctx.origin, ctx.client) {
             (ConnectionOrigin::Local, Some(client)) => self.request_from(client, request, stream),
             (ConnectionOrigin::Local, None) => self.request(request, stream),
-            (ConnectionOrigin::Remote { .. }, _) => {
+            (ConnectionOrigin::Remote { .. } | ConnectionOrigin::Peer { .. }, _) => {
                 Box::pin(std::future::ready(Err(REMOTE_UNSUPPORTED.to_owned())))
             }
         }
@@ -131,7 +134,9 @@ pub trait DaemonLink: Send + Sync + 'static {
                 self.request_now_from(client, request, stream)
             }
             (ConnectionOrigin::Local, None) => self.request_now(request, stream),
-            (ConnectionOrigin::Remote { .. }, _) => Err(REMOTE_UNSUPPORTED.to_owned()),
+            (ConnectionOrigin::Remote { .. } | ConnectionOrigin::Peer { .. }, _) => {
+                Err(REMOTE_UNSUPPORTED.to_owned())
+            }
         }
     }
 
@@ -217,6 +222,8 @@ impl DaemonLink for InProcessLink {
 impl InProcessLink {
     fn now(&self, ctx: RequestContext, request: Request, stream: Option<ClientStream>) -> Response {
         let name = request.name_parts();
+        // A refusal by origin outranks "would yield", and has no effect.
+        check_peer_scope(&ctx.origin, &request)?;
         let would_yield = || Err(format!("{name} would yield; use request"));
         if Dispatcher::yields(&request) {
             return would_yield();

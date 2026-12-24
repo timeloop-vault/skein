@@ -1,4 +1,5 @@
-//! The host commands `skeind pair`, `skeind devices` (#977) and `skeind update` (#994): a `cli`
+//! The host commands `skeind pair`, `skeind devices` (#977), `skeind peers` (#1108) and
+//! `skeind update` (#994): a `cli`
 //! client of the running daemon over its local socket. They take no instance
 //! lock, set up no logging and build no daemon: connect, send one request,
 //! print, exit. The pairing string is a secret and goes to stdout only.
@@ -13,7 +14,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use skein_client::Client;
 use skein_proto::devices::{DeviceList, PairingOpened};
-use skein_proto::request::DevicesRequest;
+use skein_proto::peers::PeerList;
+use skein_proto::request::{DevicesRequest, PeersRequest};
 use skein_proto::wire::{ClientKind, Endpoint, Hello};
 use skein_proto::{Reply, Request};
 
@@ -68,6 +70,17 @@ pub enum Action {
     List,
     Revoke {
         device_id: String,
+    },
+    /// `skeind peers` (#1108).
+    Peers,
+    /// `skeind peers rooms <daemonId> on|off`.
+    PeersRooms {
+        daemon_id: String,
+        allowed: bool,
+    },
+    /// `skeind peers revoke <daemonId>`: every credential of that peer.
+    PeersRevoke {
+        daemon_id: String,
     },
     /// `skeind update [--version X]` (#994).
     Update {
@@ -180,31 +193,42 @@ pub async fn run(inv: Invocation) -> Result<(), CliError> {
             name,
             expires_in_secs,
         } => (
-            DevicesRequest::OpenPairing {
+            Request::Devices(DevicesRequest::OpenPairing {
                 name,
                 expires_in_secs,
-            },
+            }),
             Kind::Pair,
         ),
         // Handled above, before connecting.
         Action::Update { .. } => return Ok(()),
-        Action::List => (DevicesRequest::List, Kind::List),
+        Action::List => (Request::Devices(DevicesRequest::List), Kind::List),
         Action::Revoke { device_id } => (
-            DevicesRequest::Revoke {
+            Request::Devices(DevicesRequest::Revoke {
                 device_id: device_id.clone(),
-            },
+            }),
             Kind::Revoke(device_id),
         ),
+        Action::Peers => (Request::Peers(PeersRequest::List), Kind::Peers),
+        Action::PeersRooms { daemon_id, allowed } => (
+            Request::Peers(PeersRequest::SetRooms {
+                daemon_id: daemon_id.clone(),
+                allowed,
+            }),
+            Kind::PeersRooms(daemon_id, allowed),
+        ),
+        Action::PeersRevoke { daemon_id } => (
+            Request::Peers(PeersRequest::Revoke {
+                daemon_id: daemon_id.clone(),
+                credential_id: None,
+            }),
+            Kind::Revoke(daemon_id),
+        ),
     };
-    Ok(devices_command(&client, request, kind).await?)
+    Ok(send_command(&client, request, kind).await?)
 }
 
-async fn devices_command(
-    client: &Client,
-    request: DevicesRequest,
-    kind: Kind,
-) -> Result<(), String> {
-    let reply = tokio::time::timeout(REQUEST_TIMEOUT, client.request(Request::Devices(request)))
+async fn send_command(client: &Client, request: Request, kind: Kind) -> Result<(), String> {
+    let reply = tokio::time::timeout(REQUEST_TIMEOUT, client.request(request))
         .await
         .map_err(|_| "the daemon did not answer in time".to_owned())?
         .map_err(|e| render::refusal_message(&e))?;
@@ -219,6 +243,17 @@ async fn devices_command(
             ),
             STDOUT_FAILED,
         )?,
+        Kind::Peers => out(
+            &render::peers_table(
+                &serde_json::from_value::<PeerList>(json_of(reply)?)
+                    .map_err(unreadable)?
+                    .peers,
+            ),
+            STDOUT_FAILED,
+        )?,
+        Kind::PeersRooms(id, allowed) => {
+            out(&render::rooms_set(&id, allowed), STDOUT_FAILED)?;
+        }
         Kind::Pair => {
             let opened =
                 serde_json::from_value::<PairingOpened>(json_of(reply)?).map_err(unreadable)?;
@@ -233,7 +268,10 @@ async fn devices_command(
 enum Kind {
     Pair,
     List,
+    /// A revoked device or peer, by its id.
     Revoke(String),
+    Peers,
+    PeersRooms(String, bool),
 }
 
 #[cfg(test)]

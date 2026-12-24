@@ -101,3 +101,34 @@ fn a_reply_on_an_unknown_channel_is_ignored() {
     let (_p, h) = peer(&r, ClientKind::App, &D);
     h.complete(99, Ok(Reply::Json(json!(null))));
 }
+
+#[test]
+fn a_daemon_peer_gets_no_client_call_and_the_newest_one_is_found() {
+    let r = crate::client_router::tests::support::router(
+        &crate::client_router::tests::support::FakeLocal::new(false),
+    );
+    let sender = || std::sync::Arc::new(crate::client_router::tests::support::FakePeer::default());
+    let older = r.add_daemon_peer("d1".to_owned(), sender());
+    let newer = r.add_daemon_peer("d1".to_owned(), sender());
+    for capability in [
+        skein_proto::wire::Capability::Design,
+        skein_proto::wire::Capability::Capture,
+        skein_proto::wire::Capability::FilesDirty,
+    ] {
+        assert!(!r.has_client_for(capability), "{capability:?}");
+        let legs = r.peer_legs(
+            capability,
+            "kind",
+            &serde_json::Value::Null,
+            std::time::Duration::from_secs(1),
+        );
+        assert!(legs.is_empty(), "{capability:?}");
+    }
+    assert!(!r.has_view_client());
+    assert!(r.daemon_peer("d2").is_none());
+    assert_eq!(r.daemon_peer("d1").unwrap().id(), newer.id());
+    drop(older);
+    assert_eq!(r.daemon_peer("d1").unwrap().id(), newer.id());
+    drop(newer);
+    assert!(r.daemon_peer("d1").is_none());
+}

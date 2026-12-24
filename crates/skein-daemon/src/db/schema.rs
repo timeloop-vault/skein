@@ -457,6 +457,27 @@ impl Database {
         )
         .map_err(|e| e.to_string())?;
 
+        // Issue #1108: credentials of linked daemons. A table of its own,
+        // not a `kind` column on `devices`: an older skeind would ignore the
+        // column and accept a peer token as a full device login. Only the
+        // SHA-256 of the token is stored. No `room_id`, like `devices`.
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS peer_credentials (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                peer_daemon_id TEXT NOT NULL,
+                minted_by_device_id TEXT,
+                rooms_allowed INTEGER NOT NULL DEFAULT 0,
+                created_ms INTEGER NOT NULL,
+                changed_ms INTEGER NOT NULL,
+                last_used_ms INTEGER,
+                revoked_ms INTEGER
+            )",
+            [],
+        )
+        .map_err(|e| e.to_string())?;
+
         Ok(())
     }
 }

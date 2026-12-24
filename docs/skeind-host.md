@@ -188,6 +188,22 @@ export SKEIND_DATA_DIR=$HOME/.local/state/skeind
 
 The units set the same values. A wrong value gives "no daemon found".
 
+`skeind devices` lists the paired devices and `skeind devices revoke <id>`
+revokes one. Linked daemons have the same kind of commands, found the same
+way:
+
+```sh
+skeind peers                              # linked daemons, state, rooms switch
+skeind peers rooms <daemon-id> on|off     # the rooms switch for one of them
+skeind peers revoke <daemon-id>           # revoke its credential
+```
+
+`skeind peers` also lists revoked and expired credentials, as `refused`, after
+the active ones. They are not links.
+
+The app has no switch to create a link yet, so `skeind peers` prints "no
+linked peers" for now.
+
 ## 7. Start with systemd (Linux)
 
 ```sh

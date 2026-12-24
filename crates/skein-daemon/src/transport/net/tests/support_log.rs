@@ -38,6 +38,9 @@ impl Captured {
 fn wanted(target: &str) -> bool {
     [
         "skein_daemon::transport",
+        "skein_daemon::devices",
+        "skein_daemon::dispatch",
+        "skein_daemon::client_router",
         "hyper",
         "axum",
         "rustls",

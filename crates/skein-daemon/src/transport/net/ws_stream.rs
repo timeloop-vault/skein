@@ -26,7 +26,8 @@ pub(super) const CLOSE_GRACE: Duration = Duration::from_secs(2);
 /// WebSocket close code: a data type the endpoint cannot accept.
 const CLOSE_UNSUPPORTED_DATA: u16 = 1003;
 
-/// WebSocket close code: policy violation (the device was revoked or expired).
+/// WebSocket close code: policy violation (revoked, expired, or a peer
+/// connection `replaced` by a newer one).
 const CLOSE_POLICY: u16 = 1008;
 
 /// Why the receiving side stopped.
@@ -41,7 +42,8 @@ enum Ended {
     Error,
     /// `serve_connection` dropped its end.
     AppGone,
-    /// The device was revoked or expired; the text is the close reason.
+    /// The connection was revoked, expired or `replaced`; the text is the
+    /// close reason.
     Policy(&'static str),
 }
 

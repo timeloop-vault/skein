@@ -89,8 +89,8 @@ fn review_exact(cwd: &str, p: &str) -> Claim {
 ///
 /// # Errors
 /// A bare refusal code: `local_only` for `daemon.stop`, `not_absolute` for a
-/// room patch whose `cwd` is neither a string nor null, `not_implemented` for
-/// the `peers` and `peer` groups.
+/// room patch whose `cwd` is neither a string nor null, `peer_only` for the
+/// `peer` group.
 // One arm per group, each saying why it has no claim; merging them would drop that.
 #[allow(clippy::match_same_arms)]
 pub(crate) fn claims(request: &Request) -> Result<Vec<Claim>, &'static str> {
@@ -138,9 +138,10 @@ pub(crate) fn claims(request: &Request) -> Result<Vec<Claim>, &'static str> {
         Request::Structured(_) => Ok(vec![]),
         // The telemetry roll-up: ids only.
         Request::Telemetry(_) => Ok(vec![]),
-        // Daemon links (#1107): closed to a remote origin until a later slice
-        // decides which of these it may send and opens them here.
-        Request::Peers(_) | Request::Peer(_) => Err("not_implemented"),
+        // Daemon links: ids and labels; the group checks its own origin.
+        Request::Peers(_) => Ok(vec![]),
+        // For peer daemons only; `peer_scope` has refused it already.
+        Request::Peer(_) => Err("peer_only"),
     }
 }
 

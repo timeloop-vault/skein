@@ -11,10 +11,16 @@ pub enum ConnectionOrigin {
     Local,
     /// A paired device over the network.
     Remote { device_id: String },
+    /// Another skeind, authenticated by the peer credential `credential_id`
+    /// (#1108). It may send the `peer` group only (`peer_scope`).
+    Peer {
+        peer_daemon_id: String,
+        credential_id: String,
+    },
 }
 
 /// The per-request facts a command group may read. No `Default`: name the
-/// origin through `local` or `remote`.
+/// origin through `local`, `remote` or `peer`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RequestContext {
     /// The socket connection (`Table::client_id`); `None` = none (#983).
@@ -39,6 +45,19 @@ impl RequestContext {
         Self {
             client,
             origin: ConnectionOrigin::Remote { device_id },
+        }
+    }
+
+    /// A request from the daemon `peer_daemon_id` over its peer credential
+    /// `credential_id`, on connection `client`.
+    #[must_use]
+    pub fn peer(client: Option<u64>, peer_daemon_id: String, credential_id: String) -> Self {
+        Self {
+            client,
+            origin: ConnectionOrigin::Peer {
+                peer_daemon_id,
+                credential_id,
+            },
         }
     }
 }

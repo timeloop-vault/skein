@@ -90,6 +90,7 @@ fn default_cwd(d: &Dispatcher, origin: &ConnectionOrigin) -> Result<String, Stri
             .root()
             .map(path_string)
             .ok_or_else(|| "no_workspace_root".to_owned()),
+        ConnectionOrigin::Peer { .. } => Err("peer_scope".to_owned()),
     }
 }
 
