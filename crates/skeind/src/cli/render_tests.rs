@@ -107,6 +107,85 @@ fn table_has_header_dashes_and_alignment() {
     assert!(lines.iter().all(|l| *l == l.trim_end()), "{table}");
 }
 
+fn peer(id: &str, direction: PeerDirection, state: PeerLinkState) -> PeerEntry {
+    PeerEntry {
+        daemon_id: id.into(),
+        label: "box".into(),
+        direction,
+        credential_id: None,
+        minted_by_device_id: None,
+        state,
+        reason: None,
+        rooms_allowed: false,
+        changed_ms: 0,
+    }
+}
+
+#[test]
+fn empty_peer_list_text() {
+    assert_eq!(peers_table(&[]), "no linked peers");
+}
+
+#[test]
+fn peers_table_shows_every_column() {
+    let a = peer("d-1", PeerDirection::Dialed, PeerLinkState::Live);
+    let mut b = peer(
+        "daemon-two",
+        PeerDirection::Accepted,
+        PeerLinkState::Refused,
+    );
+    b.label = "a rather long label".into();
+    b.reason = Some("revoked".into());
+    b.rooms_allowed = true;
+    b.changed_ms = 1_709_164_800_000;
+    let table = peers_table(&[a, b]);
+    let lines: Vec<&str> = table.lines().collect();
+    assert_eq!(lines.len(), 3, "{table}");
+    assert!(lines[0].starts_with("DAEMON ID"), "{table}");
+    for col in ["LABEL", "DIRECTION", "STATE", "ROOMS", "CHANGED"] {
+        let at = lines[0].find(col).unwrap();
+        assert!(
+            lines[1..]
+                .iter()
+                .all(|l| l.chars().nth(at - 1) == Some(' ') && l.chars().nth(at) != Some(' ')),
+            "column {col} is misaligned:\n{table}"
+        );
+    }
+    for cell in ["dialed", "  live  ", "  off  ", "1970-01-01 00:00"] {
+        assert!(lines[1].contains(cell), "{cell}: {table}");
+    }
+    for cell in [
+        "accepted",
+        "refused (revoked)",
+        "  on  ",
+        "2024-02-29 00:00",
+    ] {
+        assert!(lines[2].contains(cell), "{cell}: {table}");
+    }
+    assert!(!table.ends_with('\n'));
+}
+
+#[test]
+fn peers_table_lists_one_daemon_on_a_live_and_a_revoked_row() {
+    let mut live = peer("d-1", PeerDirection::Accepted, PeerLinkState::Live);
+    live.rooms_allowed = true;
+    let mut old = peer("d-1", PeerDirection::Accepted, PeerLinkState::Refused);
+    old.reason = Some("revoked".into());
+    let table = peers_table(&[live, old]);
+    let lines: Vec<&str> = table.lines().collect();
+    assert_eq!(lines.len(), 3, "{table}");
+    assert!(lines[1].starts_with("d-1 ") && lines[2].starts_with("d-1 "));
+    let at = lines[0].find("ROOMS").unwrap();
+    assert!(lines[1][..at].contains("live") && lines[1][at..].starts_with("on "));
+    assert!(lines[2][..at].contains("refused (revoked)") && lines[2][at..].starts_with("off "));
+}
+
+#[test]
+fn rooms_set_text() {
+    assert_eq!(rooms_set("d-1", true), "rooms on for d-1");
+    assert_eq!(rooms_set("d-1", false), "rooms off for d-1");
+}
+
 #[test]
 fn pair_note_names_the_hash_and_no_secret() {
     let hash = "ab".repeat(32);
@@ -121,6 +200,10 @@ fn pair_note_names_the_hash_and_no_secret() {
 #[test]
 fn refusal_messages() {
     assert!(refusal_message("unknown_device").contains("no such device"));
+    let unknown = refusal_message("unknown_daemon");
+    assert!(unknown.contains("no peer with that id is linked here"));
+    assert!(unknown.contains("`skeind peers`"));
+    assert!(refusal_message("invalid_id").contains("daemon id is not valid"));
     assert!(refusal_message("invalid_name").contains("name is not valid"));
     assert!(refusal_message("invalid_expiry").contains("expiry is not valid"));
     assert!(refusal_message("local_only").contains("local socket"));

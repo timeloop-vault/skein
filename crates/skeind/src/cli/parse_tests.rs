@@ -237,8 +237,63 @@ fn only_the_host_commands_are_subcommands() {
     assert!(is_subcommand("pair"));
     assert!(is_subcommand("devices"));
     assert!(is_subcommand("update"));
-    for other in ["", "Pair", "device", "revoke", "--pair", "--identifier"] {
+    assert!(is_subcommand("peers"));
+    for other in [
+        "",
+        "Pair",
+        "device",
+        "peer",
+        "rooms",
+        "revoke",
+        "--pair",
+        "--identifier",
+    ] {
         assert!(!is_subcommand(other), "{other}");
+    }
+}
+
+#[test]
+fn peers_lists_sets_rooms_and_revokes() {
+    assert_eq!(inv("peers", &ID, &[]).action, Action::Peers);
+    assert_eq!(inv("peers", &ID, &[]).conn, conn());
+    for (word, allowed) in [("on", true), ("off", false)] {
+        let mut args = vec!["rooms", "d-1", word];
+        args.extend(ID);
+        assert_eq!(
+            inv("peers", &args, &[]).action,
+            Action::PeersRooms {
+                daemon_id: "d-1".into(),
+                allowed
+            }
+        );
+    }
+    let mut args = vec!["revoke", "d-1"];
+    args.extend(ID);
+    assert_eq!(
+        inv("peers", &args, &[]).action,
+        Action::PeersRevoke {
+            daemon_id: "d-1".into()
+        }
+    );
+    assert_eq!(run("peers", &["--help"], &[]).unwrap(), Command::Help);
+}
+
+#[test]
+fn peers_refuses_bad_arguments() {
+    let cases: [(&[&str], &str); 9] = [
+        (&["rooms"], "`rooms` needs a daemon id"),
+        (&["rooms", "a"], "`rooms` needs `on` or `off`"),
+        (&["rooms", "a", "On"], "not `On`"),
+        (&["rooms", "a", "yes"], "not `yes`"),
+        (&["rooms", "a", "on", "b"], "unexpected argument `b`"),
+        (&["revoke"], "`revoke` needs a daemon id"),
+        (&["revoke", "a", "b"], "unexpected argument `b`"),
+        (&["list"], "unknown argument `list`"),
+        (&["--name", "x"], "unknown argument `--name`"),
+    ];
+    for (args, want) in cases {
+        let e = parse("peers", with_id(args), env_of(&[])).unwrap_err();
+        assert!(e.contains(want), "{args:?}: {e}");
     }
 }
 

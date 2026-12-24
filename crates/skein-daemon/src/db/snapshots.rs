@@ -44,6 +44,9 @@ pub(super) const SNAPSHOT_EXCLUDED: &[&str] = &[
     // Paired devices (#977): losing them only means pairing again, while a
     // restored snapshot could bring back a device revoked since.
     "devices",
+    // Peer credentials (#1108), as `devices`: a restored snapshot could bring
+    // back a link revoked since.
+    "peer_credentials",
     // Re-derived from the newest turn_cost row on the next check (#689).
     "context_nudge_marks",
     // harness_actions is left out, so a restored .bak must rebuild again (#343).

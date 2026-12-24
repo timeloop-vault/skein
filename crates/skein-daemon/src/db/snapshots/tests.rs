@@ -210,6 +210,13 @@ fn seed_everything(db: &Database) {
         [],
     )
     .unwrap();
+    conn.execute(
+        "INSERT INTO peer_credentials \
+         (id, name, token_hash, peer_daemon_id, created_ms, changed_ms) \
+         VALUES ('pc1', 'n', 'h', 'd', 1, 1)",
+        [],
+    )
+    .unwrap();
 }
 
 #[test]

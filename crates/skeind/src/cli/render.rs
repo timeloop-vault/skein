@@ -5,6 +5,7 @@ use std::path::Path;
 
 use skein_client::ConnectError;
 use skein_proto::devices::DeviceEntry;
+use skein_proto::peers::{PeerDirection, PeerEntry, PeerLinkState};
 
 /// Epoch ms as UTC `YYYY-MM-DD HH:MM`.
 pub fn format_utc(ms: u64) -> String {
@@ -63,7 +64,71 @@ pub fn devices_table(devices: &[DeviceEntry], now_ms: u64) -> String {
             device_state(d, now_ms).to_owned(),
         ]
     }));
-    let widths: [usize; 6] =
+    aligned(&rows)
+}
+
+/// The linked peers as an aligned table with a header row, or one line when
+/// there are none. No trailing newline.
+pub fn peers_table(peers: &[PeerEntry]) -> String {
+    if peers.is_empty() {
+        return "no linked peers".to_owned();
+    }
+    let mut rows = vec![
+        [
+            "DAEMON ID",
+            "LABEL",
+            "DIRECTION",
+            "STATE",
+            "ROOMS",
+            "CHANGED",
+        ]
+        .map(str::to_owned),
+    ];
+    rows.extend(peers.iter().map(|p| {
+        let direction = match p.direction {
+            PeerDirection::Dialed => "dialed",
+            PeerDirection::Accepted => "accepted",
+        };
+        [
+            p.daemon_id.clone(),
+            p.label.clone(),
+            direction.to_owned(),
+            peer_state(p),
+            on_off(p.rooms_allowed).to_owned(),
+            format_utc(p.changed_ms),
+        ]
+    }));
+    aligned(&rows)
+}
+
+/// The link state, followed by `(reason)` when the daemon gave one.
+fn peer_state(p: &PeerEntry) -> String {
+    let state = match p.state {
+        PeerLinkState::Connecting => "connecting",
+        PeerLinkState::Live => "live",
+        PeerLinkState::Offline => "offline",
+        PeerLinkState::Paused => "paused",
+        PeerLinkState::Incompatible => "incompatible",
+        PeerLinkState::Refused => "refused",
+    };
+    match &p.reason {
+        Some(reason) => format!("{state} ({reason})"),
+        None => state.to_owned(),
+    }
+}
+
+fn on_off(on: bool) -> &'static str {
+    if on { "on" } else { "off" }
+}
+
+/// What `peers rooms` prints once the switch is set.
+pub fn rooms_set(daemon_id: &str, allowed: bool) -> String {
+    format!("rooms {} for {daemon_id}", on_off(allowed))
+}
+
+/// Rows as columns two spaces apart, each as wide as its longest cell.
+fn aligned<const N: usize>(rows: &[[String; N]]) -> String {
+    let widths: [usize; N] =
         std::array::from_fn(|i| rows.iter().map(|r| r[i].chars().count()).max().unwrap_or(0));
     rows.iter()
         .map(|row| {
@@ -98,6 +163,11 @@ pub fn refusal_message(refusal: &str) -> String {
         "unknown_device" => {
             "no such device; run `skeind devices` to see the paired ones".to_owned()
         }
+        "unknown_daemon" => {
+            "no peer with that id is linked here; run `skeind peers` to see the linked ones"
+                .to_owned()
+        }
+        "invalid_id" => "the daemon id is not valid".to_owned(),
         "invalid_name" => "the device name is not valid".to_owned(),
         "invalid_expiry" => "the expiry is not valid".to_owned(),
         "local_only" => "this command is only allowed over the daemon's local socket".to_owned(),

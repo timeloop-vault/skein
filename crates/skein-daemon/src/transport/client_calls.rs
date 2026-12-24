@@ -52,6 +52,11 @@ pub(super) fn handle_reply(
     };
     match decode_client_reply(kind, payload) {
         Ok(response) => peer.complete(channel, response),
+        // A peer daemon's: debug and no detail, so it cannot flood the log or
+        // put its own text there.
+        Err(_) if peer.is_daemon() => {
+            tracing::debug!(channel, "undecodable client reply, ignored");
+        }
         Err(e) => tracing::warn!(channel, error = %e, "undecodable client reply, ignored"),
     }
 }

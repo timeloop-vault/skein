@@ -59,6 +59,7 @@ mod harness_log;
 mod hermes_actions;
 mod hermes_profile;
 mod peer;
+mod peer_scope;
 mod peers;
 mod phase;
 mod plan_usage;
@@ -94,6 +95,8 @@ mod now_tests;
 #[cfg(test)]
 mod peer_tests;
 #[cfg(test)]
+mod peers_tests;
+#[cfg(test)]
 mod phase_delivery_tests;
 #[cfg(test)]
 mod resume_tests;
@@ -115,6 +118,7 @@ pub(crate) mod test_support;
 mod tests;
 
 pub use context::{ConnectionOrigin, RequestContext};
+pub(crate) use peer_scope::{PEER_SCOPE, check as check_peer_scope};
 
 /// The sink a streaming command passes beside its request.
 pub enum ClientStream {
@@ -286,7 +290,9 @@ impl Dispatcher {
 
     /// The one exhaustive match. `ctx.client` is read by the phase group
     /// (#983: the induced-output mute is per client), `ctx.origin` by the
-    /// devices group (#977) and by spawn-env's `defaultCwd` (#1022).
+    /// devices group (#977), the peers group (#1108) and spawn-env's
+    /// `defaultCwd` (#1022). Which origin may send which group is checked
+    /// before everything else (`peer_scope`).
     pub fn dispatch_with(
         self: &Arc<Self>,
         ctx: RequestContext,
@@ -296,6 +302,7 @@ impl Dispatcher {
         let this = Arc::clone(self);
         async move {
             let name = request.name_parts();
+            check_peer_scope(&ctx.origin, &request)?;
             // A remote origin's paths are checked before any handler runs
             // (#982); a local origin skips this entirely.
             if let ConnectionOrigin::Remote { device_id } = &ctx.origin {
@@ -389,7 +396,7 @@ impl Dispatcher {
                 }
                 Request::Peers(r) => {
                     reject_stream(name, stream.as_ref())?;
-                    peers::dispatch(&r)
+                    peers::dispatch(&this, &ctx.origin, r).await
                 }
                 Request::Peer(r) => {
                     reject_stream(name, stream.as_ref())?;

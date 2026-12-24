@@ -13,7 +13,7 @@ pub enum Command {
     Help,
     Version,
     Run(Args),
-    /// A host command (`pair`, `devices`): talks to a running daemon.
+    /// A host command (`pair`, `devices`, `peers`, `update`): talks to a running daemon.
     Cli(crate::cli::Invocation),
 }
 
@@ -52,6 +52,9 @@ pub const USAGE: &str =
        skeind pair [--name <device>] [--expires <duration>] [HOST OPTIONS]
        skeind devices [HOST OPTIONS]
        skeind devices revoke <device-id> [HOST OPTIONS]
+       skeind peers [HOST OPTIONS]
+       skeind peers rooms <daemon-id> on|off [HOST OPTIONS]
+       skeind peers revoke <daemon-id> [HOST OPTIONS]
        skeind update [--version <version>] [HOST OPTIONS]
        skeind --help | --version
 
@@ -94,6 +97,9 @@ nothing; they take no instance lock (update locks its install directory):
                                    no expiry
   devices   list the paired devices
   devices revoke <device-id>   revoke one
+  peers     list the linked daemons, their link state and rooms switch
+  peers rooms <daemon-id> on|off   set a peer's rooms switch
+  peers revoke <daemon-id>     revoke a peer's credential
   update    replace this host's skeind with the newest signed host package
             (or --version <version>), then stop the daemon so the service
             manager restarts it: running harnesses stop and conversations
@@ -406,7 +412,7 @@ mod tests {
 
     #[test]
     fn first_argument_pair_or_devices_routes_to_the_cli() {
-        for sub in ["pair", "devices"] {
+        for sub in ["pair", "devices", "peers"] {
             let c = parse_with_env(
                 [sub, "--identifier", "x.y", "--data-dir", "d"].map(ToString::to_string),
                 |_| None,

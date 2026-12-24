@@ -1,49 +1,16 @@
-//! The `peers` and `peer` groups (#1107) are closed: every command answers
-//! `not_implemented`, whoever asks.
-
-use std::sync::Arc;
+//! The `peer` group (#1107): a stub for a peer daemon, `peer_only` for
+//! everyone else.
 
 use skein_proto::Request;
 use skein_proto::peer::PeerCaller;
-use skein_proto::request::{PeerLink, PeerRequest, PeersRequest};
+use skein_proto::request::PeerRequest;
 use tempfile::TempDir;
 
+use super::RequestContext;
 use super::test_support::test_dispatcher;
-use super::{ConnectionOrigin, Dispatcher, RequestContext};
 
 fn s(v: &str) -> String {
     v.to_owned()
-}
-
-fn peers_requests() -> Vec<PeersRequest> {
-    vec![
-        PeersRequest::Mint {
-            peer_daemon_id: s("d"),
-            name: s("laptop"),
-        },
-        PeersRequest::Link(PeerLink {
-            daemon_id: s("d"),
-            address: s("box"),
-            port: 7777,
-            key_hash: s("ab"),
-            token: s("t"),
-            label: s("Box"),
-        }),
-        PeersRequest::Unlink { daemon_id: s("d") },
-        PeersRequest::SetEnabled {
-            daemon_id: s("d"),
-            enabled: true,
-        },
-        PeersRequest::List,
-        PeersRequest::SetRooms {
-            daemon_id: s("d"),
-            allowed: true,
-        },
-        PeersRequest::Revoke {
-            daemon_id: s("d"),
-            credential_id: None,
-        },
-    ]
 }
 
 fn peer_requests() -> Vec<PeerRequest> {
@@ -94,43 +61,34 @@ fn peer_requests() -> Vec<PeerRequest> {
     ]
 }
 
-fn origins() -> [ConnectionOrigin; 2] {
-    [
-        ConnectionOrigin::Local,
-        ConnectionOrigin::Remote {
-            device_id: s("dev"),
-        },
-    ]
-}
-
-async fn assert_closed(d: &Arc<Dispatcher>, requests: Vec<Request>) {
+#[tokio::test(flavor = "multi_thread")]
+async fn every_peer_command_is_peer_only_for_local_and_remote() {
+    let data = TempDir::new().unwrap();
+    let requests = peer_requests();
+    assert_eq!(requests.len(), 9);
+    let d = test_dispatcher(data.path());
     for request in requests {
-        for origin in origins() {
-            let what = format!("{} from {origin:?}", request.name());
-            let ctx = RequestContext {
-                client: Some(1),
-                origin,
-            };
-            let r = d.dispatch_with(ctx, request.clone(), None).await;
-            assert_eq!(r, Err(s("not_implemented")), "{what}");
+        for ctx in [
+            RequestContext::local(Some(1)),
+            RequestContext::remote(Some(1), s("dev")),
+        ] {
+            let what = format!("{:?} {:?}", request, ctx.origin);
+            let r = d
+                .dispatch_with(ctx, Request::Peer(request.clone()), None)
+                .await;
+            assert_eq!(r, Err(s("peer_only")), "{what}");
         }
     }
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn every_peers_command_is_not_implemented_for_local_and_remote() {
+async fn every_peer_command_is_not_implemented_for_a_peer() {
     let data = TempDir::new().unwrap();
-    let requests = peers_requests();
-    assert_eq!(requests.len(), 7);
     let d = test_dispatcher(data.path());
-    assert_closed(&d, requests.into_iter().map(Request::Peers).collect()).await;
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn every_peer_command_is_not_implemented_for_local_and_remote() {
-    let data = TempDir::new().unwrap();
-    let requests = peer_requests();
-    assert_eq!(requests.len(), 9);
-    let d = test_dispatcher(data.path());
-    assert_closed(&d, requests.into_iter().map(Request::Peer).collect()).await;
+    for request in peer_requests() {
+        let what = format!("{request:?}");
+        let ctx = RequestContext::peer(Some(1), s("daemon"), s("cred"));
+        let r = d.dispatch_with(ctx, Request::Peer(request), None).await;
+        assert_eq!(r, Err(s("not_implemented")), "{what}");
+    }
 }

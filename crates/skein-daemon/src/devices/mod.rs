@@ -9,6 +9,10 @@
 //! The connection registry (`connections`) tracks each device's live
 //! connections in memory, so revoke and expiry can close them; it too has no
 //! network and no clock.
+//!
+//! Peer credentials (#1108), the tokens of linked daemons, live beside them in
+//! `peer_credentials` (the store's methods) and `peer_connections` (their live
+//! connections).
 
 use std::sync::Arc;
 
@@ -18,11 +22,16 @@ use subtle::ConstantTimeEq;
 use crate::db::{Database, DeviceRow};
 
 mod connections;
+mod peer_connections;
+mod peer_credentials;
 mod secrets;
 
 use connections::ConnectionRegistry;
 pub use connections::{CloseReason, ConnectionGuard, RegisterRefusal};
-pub use secrets::{DeviceToken, PairingCode};
+pub use peer_connections::PeerConnectionGuard;
+use peer_connections::PeerConnectionRegistry;
+pub use peer_credentials::{MintedPeer, clean_label};
+pub use secrets::{DeviceToken, PairingCode, PeerToken};
 
 /// How long a pairing code works.
 pub const PAIRING_CODE_TTL_MS: i64 = 5 * 60 * 1000;
@@ -95,6 +104,11 @@ pub enum TokenCheck {
         device_id: String,
         expires_ms: Option<i64>,
     },
+    /// A peer credential (#1108), whose minting device (if any) is active.
+    ActivePeer {
+        credential_id: String,
+        peer_daemon_id: String,
+    },
     Unknown,
     Revoked,
     Expired,
@@ -114,6 +128,7 @@ pub struct Devices {
     db: Arc<Database>,
     pairing: Arc<Mutex<Option<OpenPairing>>>,
     connections: Arc<ConnectionRegistry>,
+    peer_connections: Arc<PeerConnectionRegistry>,
 }
 
 /// Bidirectional and invisible format characters: not `is_control`, but they
@@ -141,6 +156,7 @@ impl Devices {
             db,
             pairing: Arc::new(Mutex::new(None)),
             connections: Arc::new(ConnectionRegistry::default()),
+            peer_connections: Arc::new(PeerConnectionRegistry::default()),
         }
     }
 
@@ -242,14 +258,13 @@ impl Devices {
         })
     }
 
-    /// Resolve a presented token. Revoked beats expired; an active hit
+    /// Resolve a presented token: a device token first, and only when it is
+    /// no device's, a peer credential's. Revoked beats expired; an active hit
     /// records `last_used_ms`.
     pub fn authenticate(&self, token: &str, now_ms: i64) -> Result<TokenCheck, String> {
-        let Some(row) = self
-            .db
-            .find_device_by_token_hash(&secrets::sha256_hex(token))?
-        else {
-            return Ok(TokenCheck::Unknown);
+        let token_hash = secrets::sha256_hex(token);
+        let Some(row) = self.db.find_device_by_token_hash(&token_hash)? else {
+            return self.authenticate_peer(&token_hash, now_ms);
         };
         if row.revoked_ms.is_some() {
             return Ok(TokenCheck::Revoked);
@@ -269,7 +284,8 @@ impl Devices {
         self.db.list_devices()
     }
 
-    /// Revoke a device. Idempotent: the first `revoked_ms` stays.
+    /// Revoke a device and every peer credential it minted (#1108, D7).
+    /// Idempotent: the first `revoked_ms` stays.
     ///
     /// Order is the point: the db write comes first, then the revoked marker
     /// and the fire of every live connection in ONE critical section of the
@@ -278,13 +294,18 @@ impl Devices {
     /// registers before the lock section is fired by it; one that registers
     /// after finds the marker and is refused. So every interleaving of
     /// "authenticate, then register" against "revoke" ends refused or fired.
+    /// The credentials follow the same order: one db transaction for the
+    /// device and its credentials, then the device registry, then each
+    /// credential in the peer registry.
     pub fn revoke(&self, device_id: &str, now_ms: i64) -> Result<(), String> {
-        if self.db.revoke_device(device_id, now_ms)? {
-            self.connections.revoke(device_id);
-            Ok(())
-        } else {
-            Err("unknown_device".into())
+        let Some(credentials) = self.db.revoke_device(device_id, now_ms)? else {
+            return Err("unknown_device".into());
+        };
+        self.connections.revoke(device_id);
+        for id in &credentials {
+            self.peer_connections.close(id, CloseReason::Revoked);
         }
+        Ok(())
     }
 
     /// Register a live connection of an authenticated device. Refused when the
@@ -313,5 +334,9 @@ impl Devices {
 
 #[cfg(test)]
 mod connections_tests;
+#[cfg(test)]
+mod peer_connections_tests;
+#[cfg(test)]
+mod peer_credentials_tests;
 #[cfg(test)]
 mod tests;

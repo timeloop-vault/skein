@@ -94,22 +94,42 @@ impl Database {
             .map_err(|e| e.to_string())
     }
 
-    /// Mark a device revoked, unless it already is (the first `revoked_ms`
-    /// stays). Returns whether the id exists.
-    pub fn revoke_device(&self, id: &str, now_ms: i64) -> Result<bool, String> {
+    /// The device with this id.
+    pub fn find_device(&self, id: &str) -> Result<Option<DeviceRow>, String> {
         let conn = self.conn.lock();
-        conn.execute(
+        conn.query_row(
+            &format!("SELECT {COLUMNS} FROM devices WHERE id = ?1"),
+            params![id],
+            row_to_device,
+        )
+        .optional()
+        .map_err(|e| e.to_string())
+    }
+
+    /// Mark a device revoked, unless it already is (the first `revoked_ms`
+    /// stays), and in the same transaction every peer credential it minted
+    /// that is not revoked yet (#1108). Returns the ids of those
+    /// credentials, or `None` when the device id is unknown.
+    pub fn revoke_device(&self, id: &str, now_ms: i64) -> Result<Option<Vec<String>>, String> {
+        let mut conn = self.conn.lock();
+        let tx = conn.transaction().map_err(|e| e.to_string())?;
+        tx.execute(
             "UPDATE devices SET revoked_ms = ?2 WHERE id = ?1 AND revoked_ms IS NULL",
             params![id, now_ms],
         )
         .map_err(|e| e.to_string())?;
-        let exists: Option<i64> = conn
+        let exists: Option<i64> = tx
             .query_row("SELECT 1 FROM devices WHERE id = ?1", params![id], |r| {
                 r.get(0)
             })
             .optional()
             .map_err(|e| e.to_string())?;
-        Ok(exists.is_some())
+        if exists.is_none() {
+            return Ok(None);
+        }
+        let credentials = super::peer_credentials::revoke_minted_by(&tx, id, now_ms)?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok(Some(credentials))
     }
 
     pub fn set_device_last_used(&self, id: &str, now_ms: i64) -> Result<(), String> {

@@ -65,6 +65,26 @@ impl fmt::Debug for DeviceToken {
     }
 }
 
+/// A peer credential's token (#1108): the same shape as a device token, a
+/// type of its own so one is never passed for the other.
+pub struct PeerToken(String);
+
+impl PeerToken {
+    pub fn generate() -> Result<Self, String> {
+        Ok(Self(encode(&random_bytes::<TOKEN_BYTES>()?)))
+    }
+
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for PeerToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("PeerToken(<redacted>)")
+    }
+}
+
 /// A pairing code: 16 random bytes, 22 chars.
 pub struct PairingCode(String);
 

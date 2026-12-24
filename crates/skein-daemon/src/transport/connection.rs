@@ -6,32 +6,31 @@
 //! `Subscribe` and, answering a daemon call (#797), `ClientReplyJson` and
 //! `ClientReplyBytes`, each on a non-zero channel; anything else closes the
 //! connection. Replies take no permit; see `client_calls`. Streams are in `streams`, the event subscription in `events`,
-//! the writer and its queue in `outgoing`.
+//! the writer and its queue in `outgoing`, the handshake in `hello`.
+//!
+//! A peer daemon (`ConnectionOrigin::Peer`, #1108) may only send `peer` group
+//! requests and replies to client calls: its other requests are refused before
+//! a stream is opened, its `Subscribe` is refused, its `StreamClose` ignored.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use skein_proto::wire::{
-    Capability, ClientKind, FrameHeader, FrameKind, HelloReply, encode_response, parse_hello,
-    peek_proto_version, refused_reply,
-};
-use skein_proto::{PROTO_VERSION, Request, Response};
+use skein_proto::wire::{FrameHeader, FrameKind, encode_response};
+use skein_proto::{Request, Response};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::DaemonLink;
 use super::client_calls::{ConnectionSender, handle_reply};
 use super::events::{LiveSub, subscribe};
-use super::frame_io::{read_frame, write_frame};
+use super::frame_io::read_frame;
+use super::hello::{Greeted, handshake};
 use super::outgoing::{MAX_STREAM_BACKLOG, Outbox, fit, write_loop};
 use super::shutdown::{CloseSignal, await_writer};
 use super::streams::{self, Entry, Table};
 use crate::client_router::ClientRouter;
-use crate::dispatch::{ConnectionOrigin, RequestContext};
+use crate::dispatch::{ConnectionOrigin, PEER_SCOPE, RequestContext, check_peer_scope};
 use crate::event_seq::SeqEventSink;
-
-/// How long a new connection has to send its hello.
-const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How long answered-but-unwritten responses get to drain after the client
 /// half-closed; then the writer is aborted and the connection is dropped.
@@ -83,14 +82,6 @@ impl Shared {
     }
 }
 
-/// What a connection said about itself in its hello; #797 routes
-/// daemon-to-client calls by it.
-#[derive(Debug)]
-struct Peer {
-    kind: ClientKind,
-    capabilities: Vec<Capability>,
-}
-
 /// Serves one connection until it ends. A protocol error closes this
 /// connection only. `origin` is who is on the other end (the local socket
 /// passes `Local`); every request of the connection carries it (#978).
@@ -98,16 +89,32 @@ pub(super) async fn serve_connection<S>(stream: S, shared: Arc<Shared>, origin: 
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    serve_admitted(stream, shared, origin, None).await;
+}
+
+/// Called when a peer's hello is accepted, before the Ok reply; `false`
+/// drops the connection unserved. Local and device connections have none.
+pub(super) type Activate<'a> = &'a (dyn Fn() -> bool + Send + Sync);
+
+/// [`serve_connection`] for a connection the network side must activate.
+pub(super) async fn serve_admitted<S>(
+    stream: S,
+    shared: Arc<Shared>,
+    origin: ConnectionOrigin,
+    activate: Option<Activate<'_>>,
+) where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
     let (mut reader, mut writer) = tokio::io::split(stream);
 
     let hello = tokio::select! {
-        peer = handshake(&mut reader, &mut writer, &shared) => peer,
+        greeted = handshake(&mut reader, &mut writer, &shared, &origin, activate) => greeted,
         () = shared.close.wait() => None,
     };
-    let Some(peer) = hello else {
+    let Some(greeted) = hello else {
         return;
     };
-    tracing::debug!(kind = ?peer.kind, "socket client connected");
+    tracing::debug!(client = ?greeted, "socket client connected");
 
     // Backpressure. At most MAX_IN_FLIGHT requests are between "accepted" and
     // "response written". A frame is read first; only the kinds that produce a
@@ -133,11 +140,11 @@ where
     let mut live: Option<LiveSub> = None;
     // Dropped with the rest of the teardown: pending calls then fail at once.
     let peer_handle = shared.clients.as_ref().map(|router| {
-        router.add_peer(
-            peer.kind,
-            peer.capabilities,
-            Arc::new(ConnectionSender::new(Arc::clone(&outbox))),
-        )
+        let sender = Arc::new(ConnectionSender::new(Arc::clone(&outbox)));
+        match greeted {
+            Greeted::Client { kind, capabilities } => router.add_peer(kind, capabilities, sender),
+            Greeted::Daemon { daemon_id } => router.add_daemon_peer(daemon_id, sender),
+        }
     });
 
     loop {
@@ -156,6 +163,8 @@ where
         }
         let channel = header.channel;
         match header.kind {
+            // A peer has nothing open to close; no line per frame.
+            FrameKind::StreamClose if conn.is_peer() => continue,
             FrameKind::StreamClose => {
                 conn.stream_close(channel, &mut live);
                 continue;
@@ -186,6 +195,7 @@ where
             // requests is not guaranteed; responses are matched by channel.
             FrameKind::Request => conn.request(channel, &payload, permit, false),
             FrameKind::RequestNow => conn.request(channel, &payload, permit, true),
+            FrameKind::Subscribe if conn.is_peer() => conn.refuse_subscribe(channel, permit),
             FrameKind::Subscribe => subscribe(
                 &shared.events,
                 &outbox,
@@ -267,6 +277,30 @@ impl Conn {
         }
     }
 
+    fn is_peer(&self) -> bool {
+        matches!(self.origin, ConnectionOrigin::Peer { .. })
+    }
+
+    /// A peer gets no events: the refusal, then the channel's one end.
+    fn refuse_subscribe(&self, channel: u32, permit: OwnedSemaphorePermit) {
+        if let ConnectionOrigin::Peer {
+            peer_daemon_id,
+            credential_id,
+        } = &self.origin
+        {
+            tracing::info!(
+                peer = %peer_daemon_id,
+                credential = %credential_id,
+                code = PEER_SCOPE,
+                "peer subscribe refused"
+            );
+        }
+        self.respond(channel, &Err(PEER_SCOPE.to_owned()), permit);
+        let _ = self
+            .outbox
+            .send_stream(FrameKind::StreamEnd, channel, Vec::new());
+    }
+
     /// Decodes one request and hands it to the handler NOW; its response is
     /// queued when it completes (at once for `now`).
     fn request(&self, channel: u32, payload: &[u8], permit: OwnedSemaphorePermit, now: bool) {
@@ -277,6 +311,14 @@ impl Conn {
                 return;
             }
         };
+        // Before a stream is opened and before the handler. Only for a peer:
+        // the dispatcher does the rest, and logs a refusal once either way.
+        if self.is_peer()
+            && let Err(code) = check_peer_scope(&self.origin, &request)
+        {
+            self.respond(channel, &Err(code), permit);
+            return;
+        }
         let stream = match request.stream_kind() {
             None => None,
             Some(kind) => match streams::open(kind, channel, &self.outbox, &self.table) {
@@ -325,81 +367,4 @@ impl Conn {
             None => tracing::warn!(channel, "StreamClose for a channel with nothing open"),
         }
     }
-}
-
-/// Reads the hello within [`HELLO_TIMEOUT`] and answers it; `None` closes.
-async fn handshake<R, W>(reader: &mut R, writer: &mut W, shared: &Shared) -> Option<Peer>
-where
-    R: AsyncRead + Unpin,
-    W: AsyncWrite + Unpin,
-{
-    let first = tokio::time::timeout(HELLO_TIMEOUT, read_frame(reader)).await;
-    let (header, payload) = match first {
-        Ok(Ok(Some(frame))) => frame,
-        Ok(Ok(None)) => return None,
-        Ok(Err(e)) => {
-            tracing::warn!(error = %e, "socket hello failed");
-            return None;
-        }
-        Err(_) => {
-            tracing::warn!("socket client sent no hello in time, closing");
-            return None;
-        }
-    };
-    if header.kind != FrameKind::Hello {
-        tracing::warn!(kind = ?header.kind, "first frame was not a hello, closing");
-        return None;
-    }
-    let client_version = match peek_proto_version(&payload) {
-        Ok(v) => v,
-        Err(e) => {
-            tracing::warn!(error = %e, "unreadable hello, closing");
-            return None;
-        }
-    };
-    if client_version != PROTO_VERSION {
-        tracing::info!(
-            client_version,
-            "refusing a client with another protocol version"
-        );
-        send_hello_reply(writer, &refused_reply(client_version)).await;
-        return None;
-    }
-    let hello = match parse_hello(&payload) {
-        Ok(h) => h,
-        Err(e) => {
-            tracing::warn!(error = %e, "malformed hello, closing");
-            return None;
-        }
-    };
-    // A peer daemon (#1107) is closed with no reply, on every origin: what a
-    // hello with these values got before they existed. #1108 opens this for an
-    // authenticated peer origin. `daemon_id` alone is ignored.
-    if hello.client_kind == ClientKind::Daemon || hello.capabilities.contains(&Capability::Peer) {
-        tracing::warn!("peer daemon hello, closing");
-        return None;
-    }
-    let reply = HelloReply::Ok {
-        proto_version: PROTO_VERSION,
-        build: shared.info.build.clone(),
-        instance_id: shared.events.instance_id().to_owned(),
-        daemon_id: shared.info.daemon_id.clone(),
-        host_name: shared.info.host_name.clone(),
-    };
-    if !send_hello_reply(writer, &reply).await {
-        return None;
-    }
-    Some(Peer {
-        kind: hello.client_kind,
-        capabilities: hello.capabilities,
-    })
-}
-
-async fn send_hello_reply<W: AsyncWrite + Unpin>(writer: &mut W, reply: &HelloReply) -> bool {
-    let Ok(body) = serde_json::to_vec(reply) else {
-        return false;
-    };
-    write_frame(writer, FrameKind::HelloReply, 0, &body)
-        .await
-        .is_ok()
 }
