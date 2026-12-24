@@ -198,8 +198,11 @@ skeind peers rooms <daemon-id> on|off     # the rooms switch for one of them
 skeind peers revoke <daemon-id>           # revoke its credential
 ```
 
-`skeind peers` also lists revoked and expired credentials, as `refused`, after
-the active ones. They are not links.
+`skeind peers` lists the links this daemon dials, then the credentials it has
+accepted. A dialed link that cannot work reads `refused`, with the reason.
+Revoked and expired credentials are `refused` too, after the active ones; they
+are not links. `peers rooms` sets the switch for both directions;
+`peers revoke` acts on accepted credentials only.
 
 The app has no switch to create a link yet, so `skeind peers` prints "no
 linked peers" for now.

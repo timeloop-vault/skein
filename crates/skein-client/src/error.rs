@@ -21,6 +21,12 @@ pub enum ConnectError {
         daemon: u32,
         message: String,
     },
+    /// The daemon speaks this protocol version and refused the hello all the
+    /// same. `code` is text from the other side; the known codes are
+    /// `self_link` (a daemon dialled itself), `wrong_daemon` (the hello named
+    /// another daemon than the one that answered) and `peer_scope` (the
+    /// credential may not do what was asked). Its message is not carried.
+    Refused { code: String },
     /// The daemon broke the protocol during the handshake, or the endpoint
     /// is not of this OS's kind.
     Protocol(String),
@@ -28,8 +34,9 @@ pub enum ConnectError {
     /// and upgrade steps within their 10 s limit.
     Timeout,
     /// The remote host closed the connection on purpose before the hello was
-    /// answered: the device was revoked or its access expired. Stop, do not
-    /// reconnect with the same token.
+    /// answered. `Revoked` and `Expired`: stop, do not reconnect with the same
+    /// token. `Replaced`: a newer connection with the same credential took
+    /// over.
     Closed(CloseReason),
     /// The remote endpoint's address or key hash is unusable. The message
     /// never contains the token.
@@ -84,6 +91,9 @@ impl fmt::Display for ConnectError {
                 f,
                 "protocol version mismatch (client {client}, daemon {daemon}): {message}"
             ),
+            Self::Refused { code } => {
+                write!(f, "skeind refused the connection (code {code:?})")
+            }
             Self::Protocol(m) => write!(f, "skeind protocol error: {m}"),
             Self::Timeout => f.write_str("skeind did not answer in time"),
             Self::Closed(CloseReason::Revoked) => {
@@ -92,6 +102,9 @@ impl fmt::Display for ConnectError {
             Self::Closed(CloseReason::Expired) => {
                 f.write_str("the host closed the connection: the device's access expired")
             }
+            Self::Closed(CloseReason::Replaced) => f.write_str(
+                "the host closed the connection: a newer connection with the same credential took over",
+            ),
             Self::InvalidEndpoint(m) => write!(f, "invalid remote skeind endpoint: {m}"),
             Self::KeyMismatch => f.write_str(
                 "the remote host presents a different key than the paired one; refusing to connect",

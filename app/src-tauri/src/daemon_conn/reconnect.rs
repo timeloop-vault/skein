@@ -8,7 +8,7 @@ use skein_client::{Client, CloseReason};
 use tokio::sync::mpsc;
 
 use super::DaemonState;
-use super::remote::{refused_by_close, wait_after};
+use super::remote::{after_close, wait_after};
 use super::stopping::stopped_state;
 use super::supervisor::{Closed, Entry, Inner, Supervisor};
 
@@ -37,7 +37,7 @@ impl Supervisor {
         let announced = self.announced(generation);
         let end = self.end_of(announced.as_deref(), reason);
         let target = match &end {
-            End::Stopped(state) | End::Refused(state) => state.clone(),
+            End::Stopped(state) | End::Refused(state) | End::Replaced(state) => state.clone(),
             End::Lost => DaemonState::Reconnecting,
         };
         let current = self.set_state_if(
@@ -70,6 +70,13 @@ impl Supervisor {
                 return;
             }
             End::Lost => {}
+            End::Replaced(_) => {
+                tracing::warn!(%daemon, local, "the host replaced this connection; reconnecting");
+                let epoch = self.0.epoch.load(Ordering::SeqCst);
+                // `failed` already: wait before the first attempt.
+                self.retry_loop(epoch, true).await;
+                return;
+            }
         }
         if let Some(reason) = announced {
             tracing::warn!(
@@ -88,13 +95,20 @@ impl Supervisor {
     /// The one place local and remote differ when a connection ends. A local
     /// daemon that announced its stop stays stopped. A remote one's
     /// announcement does not say whether it will come back (a restart or an
-    /// update looks the same), so it is a lost link; only a close reason ends
-    /// the retries, since the same token cannot work again.
+    /// update looks the same), so it is a lost link. A revoked or expired close
+    /// ends the retries, since the same token cannot work again; a replaced
+    /// one is retried as offline.
     fn end_of(&self, announced: Option<&str>, reason: Option<CloseReason>) -> End {
         if self.is_local() {
             announced.map_or(End::Lost, |why| End::Stopped(stopped_state(why)))
         } else {
-            reason.map_or(End::Lost, |why| End::Refused(refused_by_close(why)))
+            match reason {
+                None => End::Lost,
+                Some(why @ CloseReason::Replaced) => End::Replaced(after_close(why)),
+                Some(why @ (CloseReason::Revoked | CloseReason::Expired)) => {
+                    End::Refused(after_close(why))
+                }
+            }
         }
     }
 
@@ -168,6 +182,9 @@ enum End {
     Refused(DaemonState),
     /// Lost: `reconnecting`, with the kind's backoff and no time limit.
     Lost,
+    /// A newer connection took this one's place: this `failed` state, then
+    /// retried like a lost link.
+    Replaced(DaemonState),
 }
 
 /// Receives each adopted connection's end and watches it on a task of its

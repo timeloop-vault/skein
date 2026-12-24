@@ -46,6 +46,23 @@ impl std::fmt::Debug for PeerCredentialRow {
     }
 }
 
+/// A credential a write just changed: what an event about it names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerRef {
+    pub id: String,
+    pub peer_daemon_id: String,
+    pub name: String,
+}
+
+/// What [`Database::revoke_peer_credentials`] touched.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RevokedPeers {
+    /// Every matching credential id, already revoked ones too.
+    pub matched: Vec<String>,
+    /// Those this call revoked.
+    pub revoked: Vec<PeerRef>,
+}
+
 /// Where a stored credential stands at a given time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PeerStatus {
@@ -85,17 +102,34 @@ fn ids(conn: &Connection, sql: &str, args: impl rusqlite::Params) -> Result<Vec<
         .map_err(|e| e.to_string())
 }
 
-/// Revoke the un-revoked credentials a device minted; returns their ids. Runs
+/// The rows of a statement that selects or returns
+/// `id, peer_daemon_id, name`.
+fn refs(conn: &Connection, sql: &str, args: impl rusqlite::Params) -> Result<Vec<PeerRef>, String> {
+    let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
+    stmt.query_map(args, |r| {
+        Ok(PeerRef {
+            id: r.get(0)?,
+            peer_daemon_id: r.get(1)?,
+            name: r.get(2)?,
+        })
+    })
+    .map_err(|e| e.to_string())?
+    .collect::<Result<Vec<_>, _>>()
+    .map_err(|e| e.to_string())
+}
+
+/// Revoke the un-revoked credentials a device minted; returns them. Runs
 /// inside the caller's transaction (`revoke_device`).
 pub(super) fn revoke_minted_by(
     conn: &Connection,
     device_id: &str,
     now_ms: i64,
-) -> Result<Vec<String>, String> {
-    ids(
+) -> Result<Vec<PeerRef>, String> {
+    refs(
         conn,
         "UPDATE peer_credentials SET revoked_ms = ?2, changed_ms = ?2 \
-         WHERE minted_by_device_id = ?1 AND revoked_ms IS NULL RETURNING id",
+         WHERE minted_by_device_id = ?1 AND revoked_ms IS NULL \
+         RETURNING id, peer_daemon_id, name",
         params![device_id, now_ms],
     )
 }
@@ -212,14 +246,14 @@ impl Database {
     }
 
     /// Set the rooms switch of the peer daemon's active credential.
-    /// `changed_ms` moves only when the value changes. Returns whether an
-    /// active credential exists.
+    /// `changed_ms` moves only when the value changes. Returns the credentials
+    /// whose value changed, or `None` when no active credential exists.
     pub fn set_peer_credential_rooms(
         &self,
         peer_daemon_id: &str,
         allowed: bool,
         now_ms: i64,
-    ) -> Result<bool, String> {
+    ) -> Result<Option<Vec<PeerRef>>, String> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction().map_err(|e| e.to_string())?;
         let active = ids(
@@ -227,28 +261,29 @@ impl Database {
             &format!("SELECT id FROM peer_credentials WHERE peer_daemon_id = ?2 AND {ACTIVE}"),
             params![now_ms, peer_daemon_id],
         )?;
+        let mut changed = Vec::new();
         for id in &active {
-            tx.execute(
+            changed.extend(refs(
+                &tx,
                 "UPDATE peer_credentials SET rooms_allowed = ?2, changed_ms = ?3 \
-                 WHERE id = ?1 AND rooms_allowed <> ?2",
+                 WHERE id = ?1 AND rooms_allowed <> ?2 RETURNING id, peer_daemon_id, name",
                 params![id, allowed, now_ms],
-            )
-            .map_err(|e| e.to_string())?;
+            )?);
         }
         tx.commit().map_err(|e| e.to_string())?;
-        Ok(!active.is_empty())
+        Ok((!active.is_empty()).then_some(changed))
     }
 
     /// Revoke the peer daemon's credentials, or only `credential_id` of them.
     /// Idempotent: the first `revoked_ms` stays. Returns every matching id,
-    /// already revoked ones too (their connections are to be closed), or
-    /// `None` when the peer has no such row.
+    /// already revoked ones too (their connections are to be closed), and
+    /// those this call revoked, or `None` when the peer has no such row.
     pub fn revoke_peer_credentials(
         &self,
         peer_daemon_id: &str,
         credential_id: Option<&str>,
         now_ms: i64,
-    ) -> Result<Option<Vec<String>>, String> {
+    ) -> Result<Option<RevokedPeers>, String> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction().map_err(|e| e.to_string())?;
         let matched = ids(
@@ -257,25 +292,27 @@ impl Database {
              WHERE peer_daemon_id = ?1 AND (?2 IS NULL OR id = ?2)",
             params![peer_daemon_id, credential_id],
         )?;
-        tx.execute(
+        let revoked = refs(
+            &tx,
             "UPDATE peer_credentials SET revoked_ms = ?3, changed_ms = ?3 \
-             WHERE peer_daemon_id = ?1 AND (?2 IS NULL OR id = ?2) AND revoked_ms IS NULL",
+             WHERE peer_daemon_id = ?1 AND (?2 IS NULL OR id = ?2) AND revoked_ms IS NULL \
+             RETURNING id, peer_daemon_id, name",
             params![peer_daemon_id, credential_id, now_ms],
-        )
-        .map_err(|e| e.to_string())?;
+        )?;
         tx.commit().map_err(|e| e.to_string())?;
-        Ok((!matched.is_empty()).then_some(matched))
+        Ok((!matched.is_empty()).then_some(RevokedPeers { matched, revoked }))
     }
 
     /// The expiry sweep: revoke every un-revoked credential whose minting
-    /// device is expired, revoked or gone at `now_ms`; returns their ids.
-    pub fn revoke_orphaned_peer_credentials(&self, now_ms: i64) -> Result<Vec<String>, String> {
+    /// device is expired, revoked or gone at `now_ms`; returns them.
+    pub fn revoke_orphaned_peer_credentials(&self, now_ms: i64) -> Result<Vec<PeerRef>, String> {
         let conn = self.conn.lock();
-        ids(
+        refs(
             &conn,
             &format!(
                 "UPDATE peer_credentials SET revoked_ms = ?1, changed_ms = ?1 \
-                 WHERE revoked_ms IS NULL AND NOT ({ACTIVE}) RETURNING id"
+                 WHERE revoked_ms IS NULL AND NOT ({ACTIVE}) \
+                 RETURNING id, peer_daemon_id, name"
             ),
             params![now_ms],
         )

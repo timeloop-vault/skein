@@ -8,7 +8,9 @@ use skein_proto::wire::StreamItem;
 use skein_proto::{LoggedEvent, Response};
 use tokio::sync::{mpsc, watch};
 
-pub const CLOSED: &str = "daemon connection closed";
+/// The error of every request the connection ended under. Anything else is
+/// the daemon's own answer.
+pub const CONNECTION_CLOSED: &str = "daemon connection closed";
 
 /// What runs when the answer to a request arrives (or the connection fails).
 pub type Completion = Box<dyn FnOnce(Response) + Send>;
@@ -87,7 +89,7 @@ impl Shared {
     ) -> Result<(u32, u64), String> {
         let mut st = self.lock();
         if st.closed {
-            return Err(CLOSED.to_string());
+            return Err(CONNECTION_CLOSED.to_string());
         }
         let mut id = st.next_id;
         loop {
@@ -176,7 +178,7 @@ impl Shared {
         drop(streams);
         drop(calls);
         for (_, completion) in drained {
-            completion(Err(CLOSED.to_string()));
+            completion(Err(CONNECTION_CLOSED.to_string()));
         }
         self.closed_tx.send_replace(true);
     }

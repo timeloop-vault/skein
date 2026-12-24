@@ -2,6 +2,7 @@
 //! the rooms switch, revoke and the expiry sweep. Like the device half: no
 //! network, no clock, and nothing here logs a token, a hash or a name.
 
+use skein_proto::peers::PeerChange;
 use uuid::Uuid;
 
 use super::{
@@ -88,6 +89,9 @@ impl Devices {
         for id in &replaced {
             self.peer_connections.close(id, CloseReason::Revoked);
         }
+        // Also when it replaced an earlier one: the link was minted, not
+        // revoked.
+        self.announce(&row.peer_daemon_id, &row.name, PeerChange::Minted);
         Ok(MintedPeer {
             credential_id: row.id,
             token,
@@ -139,11 +143,17 @@ impl Devices {
         now_ms: i64,
     ) -> Result<(), String> {
         let peer = canonical_daemon_id(peer_daemon_id)?;
-        if self.db.set_peer_credential_rooms(&peer, allowed, now_ms)? {
-            Ok(())
+        let changed = self
+            .db
+            .set_peer_credential_rooms(&peer, allowed, now_ms)?
+            .ok_or("unknown_daemon")?;
+        let change = if allowed {
+            PeerChange::RoomsOn
         } else {
-            Err("unknown_daemon".into())
-        }
+            PeerChange::RoomsOff
+        };
+        self.announce_each(&changed, change);
+        Ok(())
     }
 
     /// Revoke the peer's credential (only `credential_id` when given) and
@@ -157,13 +167,14 @@ impl Devices {
         now_ms: i64,
     ) -> Result<(), String> {
         let peer = canonical_daemon_id(peer_daemon_id)?;
-        let ids = self
+        let outcome = self
             .db
             .revoke_peer_credentials(&peer, credential_id, now_ms)?
             .ok_or("unknown_daemon")?;
-        for id in &ids {
+        for id in &outcome.matched {
             self.peer_connections.close(id, CloseReason::Revoked);
         }
+        self.announce_each(&outcome.revoked, PeerChange::Revoked);
         Ok(())
     }
 
@@ -187,10 +198,12 @@ impl Devices {
     /// gone) and close their connections; returns how many connections this
     /// call fired.
     pub fn close_expired_peers(&self, now_ms: i64) -> Result<usize, String> {
-        let ids = self.db.revoke_orphaned_peer_credentials(now_ms)?;
-        Ok(ids
+        let peers = self.db.revoke_orphaned_peer_credentials(now_ms)?;
+        let fired = peers
             .iter()
-            .map(|id| self.peer_connections.close(id, CloseReason::Expired))
-            .sum())
+            .map(|p| self.peer_connections.close(&p.id, CloseReason::Expired))
+            .sum();
+        self.announce_each(&peers, PeerChange::Revoked);
+        Ok(fired)
     }
 }

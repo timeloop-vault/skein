@@ -11,7 +11,7 @@ use skein_proto::{Request, Response};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::client::{Client, Inner, answer, wait_blocking};
-use crate::state::{CLOSED, Completion, Sink};
+use crate::state::{CONNECTION_CLOSED, Completion, Sink};
 
 /// Sends `StreamClose` for a stream when its receiver is dropped before the
 /// daemon ended it. Ignores a stream that has ended, or whose id has been
@@ -136,7 +136,9 @@ impl Client {
         };
         match wait_blocking(&rx, timeout) {
             Err(timed_out) => (Err(timed_out.into()), None),
-            Ok(response) if matches!(&response, Err(e) if e == CLOSED) => (response, None),
+            Ok(response) if matches!(&response, Err(e) if e == CONNECTION_CLOSED) => {
+                (response, None)
+            }
             Ok(response) => (response, Some(receiver)),
         }
     }

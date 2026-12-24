@@ -45,7 +45,7 @@ async fn a_peer_hello_is_answered_with_our_daemon_id_and_registers_a_daemon() {
         contexts[0].origin,
         ConnectionOrigin::Peer {
             peer_daemon_id: PEER.to_owned(),
-            credential_id: credential.clone(),
+            credential_id: Some(credential.clone()),
         }
     );
 

@@ -17,9 +17,9 @@
 //! every device (design, "TLS, cloned data folder"); nothing here detects it.
 
 use std::fmt;
-use std::fs::{self, File};
+use std::fs;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use parking_lot::Mutex;
 use rcgen::{
@@ -29,6 +29,10 @@ use rcgen::{
 use ring::digest;
 use rustls_pki_types::{CertificateDer, pem::PemObject};
 use webpki::EndEntityCert;
+
+use crate::owner_only_file::{
+    create_private_dir, create_private_file, ensure_owner_only, fresh_temp,
+};
 
 #[cfg(test)]
 mod tests;
@@ -93,7 +97,7 @@ impl TlsIdentity {
 
         match fs::read_to_string(&key_path) {
             Ok(key_pem) => {
-                ensure_owner_only(&key_path)?;
+                ensure_owner_only(&key_path, "the private key")?;
                 let key = parse_key(&key_pem, &key_path)?;
                 let spki = key.subject_public_key_info();
                 match fs::read_to_string(&cert_path) {
@@ -217,18 +221,6 @@ fn issue_certificate(key: &KeyPair) -> io::Result<String> {
     Ok(cert.pem())
 }
 
-/// The temp file beside `path`, removed first if a crash left one behind.
-fn fresh_temp(path: &Path) -> io::Result<PathBuf> {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".tmp");
-    let tmp = path.with_file_name(name);
-    match fs::remove_file(&tmp) {
-        Ok(()) => Ok(tmp),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(tmp),
-        Err(e) => Err(e),
-    }
-}
-
 /// Writes the certificate: temp file, then rename (replacing a stale one).
 fn write_public_file(path: &Path, text: &str) -> io::Result<()> {
     let tmp = fresh_temp(path)?;
@@ -265,73 +257,4 @@ fn write_private_file(path: &Path, text: &str) -> io::Result<()> {
         ));
     }
     fs::rename(&tmp, path)
-}
-
-#[cfg(unix)]
-fn create_private_dir(dir: &Path) -> io::Result<()> {
-    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
-    if dir.exists() {
-        fs::set_permissions(dir, fs::Permissions::from_mode(0o700))
-    } else {
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)
-    }
-}
-
-#[cfg(windows)]
-fn create_private_dir(dir: &Path) -> io::Result<()> {
-    // The key FILE carries the restriction on Windows; the folder inherits.
-    fs::create_dir_all(dir)
-}
-
-#[cfg(unix)]
-fn create_private_file(path: &Path) -> io::Result<File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(path)
-}
-
-#[cfg(windows)]
-fn create_private_file(path: &Path) -> io::Result<File> {
-    skein_pipe::create_owner_only_file(path)
-}
-
-#[cfg(unix)]
-#[allow(
-    clippy::verbose_bit_mask,
-    reason = "the octal mask reads as the group and other permission bits; trailing_zeros would hide that"
-)]
-fn ensure_owner_only(path: &Path) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    let mode = fs::metadata(path)?.permissions().mode();
-    if mode & 0o077 == 0 {
-        return Ok(());
-    }
-    Err(io::Error::new(
-        io::ErrorKind::PermissionDenied,
-        format!(
-            "the private key {} is accessible to other users (mode {:o}); run `chmod 600` on it",
-            path.display(),
-            mode & 0o777
-        ),
-    ))
-}
-
-#[cfg(windows)]
-fn ensure_owner_only(path: &Path) -> io::Result<()> {
-    if skein_pipe::file_is_owner_only(path)? {
-        return Ok(());
-    }
-    Err(io::Error::new(
-        io::ErrorKind::PermissionDenied,
-        format!(
-            "the private key {} is accessible to other accounts; remove every access entry but your own (and inheritance) from its security settings",
-            path.display()
-        ),
-    ))
 }

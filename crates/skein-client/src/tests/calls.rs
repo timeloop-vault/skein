@@ -1,8 +1,11 @@
+use std::time::Duration;
+
 use serde_json::json;
 use skein_proto::Reply;
 use skein_proto::wire::{CaptureRect, ClientCall, FrameKind, decode_client_reply};
 
 use super::{Fake, plain_request, setup};
+use crate::frame_io::{FrameError, read_frame};
 
 fn agent_call() -> ClientCall {
     ClientCall::Agent {
@@ -102,6 +105,21 @@ async fn a_malformed_call_replies_and_the_connection_stays_usable() {
     let ch = fake.read().await.header.channel;
     fake.respond_ok(ch, json!(true)).await;
     assert_eq!(pending.await, Ok(Reply::Json(json!(true))));
+}
+
+#[tokio::test]
+async fn an_unanswered_call_does_not_keep_the_connection_open() {
+    let (client, mut fake) = setup();
+    let mut calls = client.take_calls().expect("receiver");
+    send_call(&mut fake, 8, &agent_call()).await;
+    let incoming = calls.recv().await.expect("call");
+    drop(client);
+    let end = tokio::time::timeout(Duration::from_secs(5), read_frame(&mut fake.r))
+        .await
+        .expect("the connection stayed open");
+    assert!(matches!(end, Err(FrameError::Io(_))), "a frame was written");
+    // A late answer goes nowhere.
+    incoming.reply(Ok(Reply::Json(json!({}))));
 }
 
 #[tokio::test]

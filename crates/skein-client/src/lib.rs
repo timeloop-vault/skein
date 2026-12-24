@@ -26,6 +26,7 @@ pub use calls::{CallReceiver, IncomingCall};
 pub use client::Client;
 pub use error::ConnectError;
 pub use pair::{PairError, PairResponse, pair};
+pub use state::CONNECTION_CLOSED;
 pub use streams::StreamReceiver;
 pub use subscribe::EventReceiver;
 pub use ws_stream::CloseReason;

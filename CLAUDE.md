@@ -469,9 +469,11 @@ will tell you:
     │                                #   #1108, the accepting side of a daemon link: db/peer_credentials.rs (hash only, left out of the snapshots),
     │                                #   devices/peer_{credentials,connections}.rs (one live connection per credential, replaced only when a newer hello is accepted; device revoke and expiry cascade),
     │                                #   dispatch/peer_scope/ (a peer sends the `peer` group only), dispatch/peers.rs (mint, list, setRooms, revoke;
-    │                                #   link/unlink/setEnabled and all of `peer` are `not_implemented`), transport/hello.rs, transport/net/admitted.rs,
-    │                                #   client_router's daemon id (`add_daemon_peer`, `daemon_peer`). Nothing dials yet.
+    │                                #   all of `peer` still `not_implemented`), transport/hello.rs, transport/net/admitted.rs,
+    │                                #   client_router's daemon id (`add_daemon_peer`, `daemon_peer`).
     │                                #   See docs/skeind-p3b-design.md, "Slice 2 as built (#1108)"
+    │                                #   #1109 added peer_link/ (the dialing side: an owner-only file and one dial task per link), owner_only_file.rs and log_filter.rs.
+    │                                #   See docs/skeind-p3b-design.md, "Slice 3 as built (#1109)"
     │                                #   See docs/skeind-crates.md
     ├── crates/skein-review/         # The review model (#211 D3/D4, #212 D6). Tauri-free, pure.
     │   └── src/{content,hunks,      #   content+hunks: classify what is on disk
@@ -551,7 +553,7 @@ will tell you:
     │                                #   answered once with `reply` (a dropped one answers an error)
     │                                #   Since #980 `Client::connect` also takes `Endpoint::Remote`: TCP, TLS pinned to one public key (tls.rs: SHA-256 of the
     │                                #   SPKI, no name/date/chain check, handshake signatures still verified, ring), the WebSocket upgrade with the bearer
-    │                                #   token (remote.rs) and the hello over a byte-stream pump (ws_stream.rs); `Client::close_reason` (`revoked`/`expired`,
+    │                                #   token (remote.rs) and the hello over a byte-stream pump (ws_stream.rs); `Client::close_reason` (`revoked`/`expired`/`replaced`,
     │                                #   readable once `closed()` resolves); `pair` (pair.rs: one pinned `POST /pair`, typed `PairError`, no retry); new
     │                                #   `ConnectError` variants (KeyMismatch, Unauthorized, RateLimited, DeviceLimit, ...; #1018: `TlsSetup` before any
     │                                #   network I/O, `Tls` = handshake only). Still MUST NOT depend on

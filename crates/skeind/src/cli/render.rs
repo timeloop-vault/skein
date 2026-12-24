@@ -95,7 +95,8 @@ pub fn peers_table(peers: &[PeerEntry]) -> String {
             direction.to_owned(),
             peer_state(p),
             on_off(p.rooms_allowed).to_owned(),
-            format_utc(p.changed_ms),
+            // 0: a dialed link whose file could not be read has no time.
+            format_opt_utc((p.changed_ms != 0).then_some(p.changed_ms)),
         ]
     }));
     aligned(&rows)
@@ -183,6 +184,17 @@ pub fn refusal_message(refusal: &str) -> String {
         ),
         _ => refusal.to_owned(),
     }
+}
+
+/// [`refusal_message`] for `peers revoke`, which only takes back a credential
+/// accepted here: a peer this daemon only dials is listed too.
+pub fn peer_revoke_refusal_message(refusal: &str) -> String {
+    if refusal.split(':').next().unwrap_or(refusal).trim() == "unknown_daemon" {
+        return "no credential for that peer is accepted here; run `skeind peers` to see the \
+                accepted and dialed ones"
+            .to_owned();
+    }
+    refusal_message(refusal)
 }
 
 /// One line for a failed connect.

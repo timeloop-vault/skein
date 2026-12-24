@@ -159,13 +159,16 @@ impl Daemon {
         }
     }
 
-    /// The clean stop: nothing starts any more, pending room writes are
+    /// The clean stop: nothing starts any more, the dialed peer links are
+    /// ended for good, pending room writes are
     /// flushed, every harness process tree and sidecar is stopped, rooms are
     /// flushed again. No stored record changes, so the next start resumes
     /// the same harnesses. Blocking; idempotent; never panics.
     pub fn shutdown(&self) -> ShutdownReport {
         self.lifecycle.mark_stopping();
         self.announce_stopping("shutdown");
+        // Early, so that no peer asks anything of a stopping daemon.
+        self.peer_links.stop();
         self.harness_runner.begin_shutdown();
         let mut flush_error = self.flush_rooms("before stopping harnesses");
         let stopped = self.harness_runner.stop_all();

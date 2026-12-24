@@ -117,6 +117,9 @@ skein-daemon = { path = "../../crates/skein-daemon", features = ["test-support"]
 # Same feature set as the workspace: local repos only, no OpenSSL/libssh2.
 # Used to build real repos in the review-baseline tests (#211).
 git2 = { version = "0.21", default-features = false }
+# Emit and bridge the `log` records the log filter test drops (#1109).
+log = "0.4"
+tracing-log = "0.2"
 
 [lints.rust]
 unsafe_code = "forbid"

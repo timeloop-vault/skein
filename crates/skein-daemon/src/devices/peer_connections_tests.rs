@@ -148,3 +148,17 @@ async fn a_revoked_pending_connection_is_fired_and_cannot_activate() {
     assert!(!b.activate());
     assert!(!d.is_peer_connected(&by_revoke.credential_id));
 }
+
+#[test]
+fn the_closing_check_stays_true_after_the_entry_is_gone() {
+    let (_dir, d) = setup();
+    let m = mint(&d, PEER, None);
+    let first = d.register_peer_connection(&m.credential_id).unwrap();
+    assert!(first.activate());
+    let closing = first.closing_check();
+    assert!(!closing());
+    let second = d.register_peer_connection(&m.credential_id).unwrap();
+    assert!(second.activate());
+    drop(first);
+    assert!(closing());
+}

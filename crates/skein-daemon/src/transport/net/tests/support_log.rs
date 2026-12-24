@@ -1,6 +1,8 @@
 //! Captures tracing events in memory without a new dependency: a minimal
-//! `Subscriber` (#978). Every level is enabled, so a log line anywhere in the
-//! stack (hyper, rustls, ours) that printed a token would show up.
+//! `Subscriber` (#978). Every level is enabled, so a `tracing` event in the
+//! stack (hyper, rustls, ours) that printed a token would show up. Records of
+//! the `log` crate (tungstenite's) are NOT captured: what keeps a token out of
+//! those is skeind's log filter, tested in `skeind/src/logging/tests.rs`.
 
 use std::fmt::Write as _;
 use std::sync::{Arc, OnceLock};
@@ -41,12 +43,12 @@ fn wanted(target: &str) -> bool {
         "skein_daemon::devices",
         "skein_daemon::dispatch",
         "skein_daemon::client_router",
+        "skein_daemon::peer_link",
+        "skein_client",
         "hyper",
         "axum",
         "rustls",
         "tokio_rustls",
-        "tungstenite",
-        "tokio_tungstenite",
         "tower",
     ]
     .iter()

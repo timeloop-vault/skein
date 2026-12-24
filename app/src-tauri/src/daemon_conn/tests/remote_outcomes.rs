@@ -212,6 +212,26 @@ async fn an_expired_close_is_refused_as_expired() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_replaced_close_is_failed_and_reconnected() {
+    let rig = Rig::remote(DAEMON_ID);
+    rig.bring_daemon_up();
+    let DaemonState::Connected { generation, .. } = rig.sup.connect_or_start().await else {
+        panic!("expected connected");
+    };
+
+    rig.sup
+        .on_closed_with(generation, Some(CloseReason::Replaced))
+        .await;
+
+    assert!(
+        rig.recorded()
+            .iter()
+            .any(|state| matches!(state, DaemonState::Failed { .. }))
+    );
+    assert!(matches!(rig.sup.state(), DaemonState::Connected { .. }));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_local_daemon_never_reads_a_close_reason_as_a_refusal() {
     let rig = Rig::running(super::fixture::APP_BUILD);
     let DaemonState::Connected { generation, .. } = rig.sup.connect_or_start().await else {

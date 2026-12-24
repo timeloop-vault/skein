@@ -71,7 +71,7 @@ pub use folder_trust::FolderTrustRow;
 pub use harness_log::{HarnessAction, HarnessEvent, LatestTurnCost, NewHarnessAction, action_kind};
 pub use mail::HarnessMessageRow;
 pub use opencode_costs::{OpencodeCostLink, OpencodeCostRow};
-pub use peer_credentials::{PeerCredentialRow, PeerStatus};
+pub use peer_credentials::{PeerCredentialRow, PeerRef, PeerStatus, RevokedPeers};
 pub use review_baselines::NewBaseline;
 pub use review_threads::{ReviewAddressedRow, ReviewCommentRow, ReviewThreadRow};
 pub use rooms::{CreatedBy, Harness, LoadOutcome, RepoIdentity, Room};

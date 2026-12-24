@@ -57,7 +57,13 @@ pub(super) fn classify_remote(
             RefusedReason::DeviceLimit,
             "This device already holds the maximum number of connections to the host.",
         ),
-        ConnectError::Closed(reason) => refused_by_close(*reason),
+        ConnectError::Closed(reason) => after_close(*reason),
+        // Codes meant for a dialling daemon; this app connects as a device.
+        // The code is the host's own text, so it is not shown.
+        ConnectError::Refused { .. } => refused(
+            RefusedReason::Unauthorized,
+            "The host refused this connection.",
+        ),
         ConnectError::VersionMismatch { client, daemon, .. } => DaemonState::Mismatch {
             kind: MismatchKind::Protocol,
             daemon: daemon.to_string(),
@@ -100,14 +106,18 @@ pub(super) fn classify_remote(
     (state, None)
 }
 
-/// The state of a remote connection the host closed on purpose.
-pub(super) fn refused_by_close(reason: CloseReason) -> DaemonState {
+/// The state of a remote connection the host closed on purpose. `Replaced` is
+/// `failed`, which is retried; the others are terminal.
+pub(super) fn after_close(reason: CloseReason) -> DaemonState {
     match reason {
         CloseReason::Revoked => refused(RefusedReason::Revoked, "The host revoked this device."),
         CloseReason::Expired => refused(
             RefusedReason::Expired,
             "This device's access to the host expired.",
         ),
+        CloseReason::Replaced => DaemonState::Failed {
+            message: "The host replaced this connection with a newer one.".to_owned(),
+        },
     }
 }
 
@@ -309,6 +319,14 @@ mod tests {
                 Some(R::Expired),
                 "refused",
             ),
+            (ConnectError::Closed(CloseReason::Replaced), None, "failed"),
+            (
+                ConnectError::Refused {
+                    code: "self_link".into(),
+                },
+                Some(R::Unauthorized),
+                "refused",
+            ),
             (
                 ConnectError::VersionMismatch {
                     client: 1,
@@ -436,6 +454,9 @@ mod tests {
             ConnectError::KeyMismatch,
             ConnectError::InvalidEndpoint("the token cannot be sent as a header".into()),
             ConnectError::TlsSetup("a detail naming the token".into()),
+            ConnectError::Refused {
+                code: "a code naming the token".into(),
+            },
         ] {
             let (DaemonState::Refused { message, .. }, _) = classify_remote(&e, "d1") else {
                 panic!("expected refused");

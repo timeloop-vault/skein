@@ -1,9 +1,12 @@
-//! The peers group (#1107, #1108): managing daemon-to-daemon links. So far
-//! the accepting side: `mint`, `list`, `setRooms` and `revoke` work on the
-//! peer credentials, on the blocking pool. The dialing side (`link`, `unlink`,
-//! `setEnabled`) is `not_implemented`, and `local_only` from any origin but
-//! the local socket. No `skein://peers-changed` event is emitted yet; it
-//! belongs to #1109. Nothing here logs a token.
+//! The peers group (#1107, #1108, #1109): managing daemon-to-daemon links, on
+//! the blocking pool. A link has two sides here: `link`, `unlink` and
+//! `setEnabled` work on the links this daemon dials (`PeerLinks`) and are
+//! `local_only` from any origin but the local socket; `mint` and `revoke` work
+//! on the credentials it accepts (`Devices`); `list` and `setRooms` cover
+//! both. `skein://peers-changed` is emitted by those two. Nothing here logs a
+//! token.
+
+use std::sync::Arc;
 
 use skein_proto::Response;
 use skein_proto::peers::{PeerDirection, PeerEntry, PeerLinkState, PeerList, PeerMinted};
@@ -11,6 +14,8 @@ use skein_proto::request::PeersRequest;
 
 use super::{ConnectionOrigin, Dispatcher, blocking, json};
 use crate::db::{PeerCredentialRow, PeerStatus};
+use crate::devices::Devices;
+use crate::peer_link::PeerLinks;
 
 pub(super) async fn dispatch(
     d: &Dispatcher,
@@ -25,6 +30,7 @@ pub(super) async fn dispatch(
         ConnectionOrigin::Peer { .. } => return Err("peer_scope".to_owned()),
     };
     let devices = d.devices.clone();
+    let links = Arc::clone(&d.peer_links);
     match request {
         PeersRequest::Mint {
             peer_daemon_id,
@@ -43,19 +49,19 @@ pub(super) async fn dispatch(
             json(&minted)
         }
         PeersRequest::List => {
-            let rows = blocking(move || devices.list_peers(now_ms())).await?;
-            json(&PeerList {
-                peers: rows
-                    .into_iter()
-                    .map(|(r, status)| {
-                        let live = d.devices.is_peer_connected(&r.id);
-                        entry(r, status, live)
-                    })
-                    .collect(),
+            let peers = blocking(move || {
+                let mut peers = links.entries();
+                for (row, status) in devices.list_peers(now_ms())? {
+                    let live = devices.is_peer_connected(&row.id);
+                    peers.push(entry(row, status, live));
+                }
+                Ok(peers)
             })
+            .await?;
+            json(&PeerList { peers })
         }
         PeersRequest::SetRooms { daemon_id, allowed } => {
-            blocking(move || devices.set_peer_rooms(&daemon_id, allowed, now_ms())).await?;
+            blocking(move || set_rooms(&links, &devices, &daemon_id, allowed)).await?;
             json(&())
         }
         PeersRequest::Revoke {
@@ -66,13 +72,50 @@ pub(super) async fn dispatch(
                 .await?;
             json(&())
         }
-        PeersRequest::Link(_) | PeersRequest::Unlink { .. } | PeersRequest::SetEnabled { .. } => {
-            Err(match device {
-                None => "not_implemented",
-                Some(_) => "local_only",
-            }
-            .to_owned())
+        PeersRequest::Link(link) => {
+            local_only(device.as_deref())?;
+            blocking(move || links.link(link, now_ms())).await?;
+            json(&())
         }
+        PeersRequest::Unlink { daemon_id } => {
+            local_only(device.as_deref())?;
+            blocking(move || links.unlink(&daemon_id)).await?;
+            json(&())
+        }
+        PeersRequest::SetEnabled { daemon_id, enabled } => {
+            local_only(device.as_deref())?;
+            blocking(move || links.set_enabled(&daemon_id, enabled, now_ms())).await?;
+            json(&())
+        }
+    }
+}
+
+/// The dialing side is the user's own: a paired device may not steer where
+/// this daemon connects.
+fn local_only(device: Option<&str>) -> Result<(), String> {
+    match device {
+        None => Ok(()),
+        Some(_) => Err("local_only".to_owned()),
+    }
+}
+
+/// The rooms switch for a peer in both directions: the dialed link and the
+/// active accepted credential, each if there is one. Both are attempted even
+/// when one fails, so that switching off reaches as much as it can.
+/// `unknown_daemon` only when there is neither.
+fn set_rooms(
+    links: &PeerLinks,
+    devices: &Devices,
+    daemon_id: &str,
+    allowed: bool,
+) -> Result<(), String> {
+    let now = now_ms();
+    let dialed = links.set_rooms(daemon_id, allowed, now);
+    let accepted = devices.set_peer_rooms(daemon_id, allowed, now);
+    match (dialed, accepted) {
+        (Err(e), _) => Err(e),
+        (Ok(true), Err(e)) if e == "unknown_daemon" => Ok(()),
+        (Ok(_), accepted) => accepted,
     }
 }
 
@@ -103,8 +146,8 @@ fn entry(row: PeerCredentialRow, status: PeerStatus, live: bool) -> PeerEntry {
 }
 
 /// Whether `request` can await anything that yields (#920). `true` for every
-/// command: they use the blocking pool (the dialing ones will). No wildcard: a
-/// new command has to decide.
+/// command: they use the blocking pool. No wildcard: a new command has to
+/// decide.
 pub(super) fn yields(request: &PeersRequest) -> bool {
     match request {
         PeersRequest::Mint { .. }

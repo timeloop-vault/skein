@@ -11,8 +11,9 @@ use skein_proto::wire::{
 use tokio::io::{AsyncRead, AsyncWrite};
 use uuid::Uuid;
 
-use super::connection::{Activate, Shared};
+use super::connection::Shared;
 use super::frame_io::{read_frame, write_frame};
+use crate::devices::PeerConnectionGuard;
 use crate::dispatch::{ConnectionOrigin, PEER_SCOPE};
 
 /// How long a new connection has to send its hello.
@@ -41,7 +42,7 @@ pub(super) async fn handshake<R, W>(
     writer: &mut W,
     shared: &Shared,
     origin: &ConnectionOrigin,
-    activate: Option<Activate<'_>>,
+    registration: Option<&PeerConnectionGuard>,
 ) -> Option<Greeted>
 where
     R: AsyncRead + Unpin,
@@ -113,7 +114,7 @@ where
             {
                 tracing::info!(
                     peer = %peer_daemon_id,
-                    credential = %credential_id,
+                    credential = credential_id.as_deref().map(tracing::field::display),
                     code,
                     "peer hello refused"
                 );
@@ -132,7 +133,7 @@ where
         }
     };
     // Before the Ok reply, so a client that sees it is live.
-    if activate.is_some_and(|activate| !activate()) {
+    if registration.is_some_and(|r| !r.activate()) {
         tracing::debug!("connection closed before it went live");
         return None;
     }

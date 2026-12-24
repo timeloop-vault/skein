@@ -28,7 +28,8 @@ use super::hello::{Greeted, handshake};
 use super::outgoing::{MAX_STREAM_BACKLOG, Outbox, fit, write_loop};
 use super::shutdown::{CloseSignal, await_writer};
 use super::streams::{self, Entry, Table};
-use crate::client_router::ClientRouter;
+use crate::client_router::{ClientRouter, Closing};
+use crate::devices::PeerConnectionGuard;
 use crate::dispatch::{ConnectionOrigin, PEER_SCOPE, RequestContext, check_peer_scope};
 use crate::event_seq::SeqEventSink;
 
@@ -92,23 +93,22 @@ where
     serve_admitted(stream, shared, origin, None).await;
 }
 
-/// Called when a peer's hello is accepted, before the Ok reply; `false`
-/// drops the connection unserved. Local and device connections have none.
-pub(super) type Activate<'a> = &'a (dyn Fn() -> bool + Send + Sync);
-
-/// [`serve_connection`] for a connection the network side must activate.
+/// [`serve_connection`] for a connection the network side registered. A peer's
+/// `registration` is activated once its hello is accepted, before the Ok reply
+/// (a refused activation drops it unserved), and tells the client router when
+/// the connection is closing. Local and device connections have none.
 pub(super) async fn serve_admitted<S>(
     stream: S,
     shared: Arc<Shared>,
     origin: ConnectionOrigin,
-    activate: Option<Activate<'_>>,
+    registration: Option<&PeerConnectionGuard>,
 ) where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     let (mut reader, mut writer) = tokio::io::split(stream);
 
     let hello = tokio::select! {
-        greeted = handshake(&mut reader, &mut writer, &shared, &origin, activate) => greeted,
+        greeted = handshake(&mut reader, &mut writer, &shared, &origin, registration) => greeted,
         () = shared.close.wait() => None,
     };
     let Some(greeted) = hello else {
@@ -143,7 +143,13 @@ pub(super) async fn serve_admitted<S>(
         let sender = Arc::new(ConnectionSender::new(Arc::clone(&outbox)));
         match greeted {
             Greeted::Client { kind, capabilities } => router.add_peer(kind, capabilities, sender),
-            Greeted::Daemon { daemon_id } => router.add_daemon_peer(daemon_id, sender),
+            Greeted::Daemon { daemon_id } => {
+                let closing: Closing = match registration {
+                    Some(r) => Arc::new(r.closing_check()),
+                    None => Arc::new(|| false),
+                };
+                router.add_daemon_peer(daemon_id, sender, closing)
+            }
         }
     });
 
@@ -290,7 +296,7 @@ impl Conn {
         {
             tracing::info!(
                 peer = %peer_daemon_id,
-                credential = %credential_id,
+                credential = credential_id.as_deref().map(tracing::field::display),
                 code = PEER_SCOPE,
                 "peer subscribe refused"
             );

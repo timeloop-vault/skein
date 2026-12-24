@@ -35,6 +35,7 @@ use crate::harness_phase::PhaseService;
 use crate::harness_runner::HarnessRunner;
 use crate::lifecycle::Lifecycle;
 use crate::opencode_sidecar::OpencodeSidecarManager;
+use crate::peer_link::PeerLinks;
 use crate::prompt_delivery::DeliveryHandle;
 use crate::pty::{PtyEvent, PtyManager};
 use crate::room_store::RoomStore;
@@ -94,6 +95,8 @@ mod harness_events_tests;
 mod now_tests;
 #[cfg(test)]
 mod peer_tests;
+#[cfg(test)]
+mod peers_dialing_tests;
 #[cfg(test)]
 mod peers_tests;
 #[cfg(test)]
@@ -183,6 +186,8 @@ pub struct Dispatcher {
     pub(crate) workspaces: crate::workspaces::Workspaces,
     /// The paired devices and the open pairing (#977; the same store).
     pub(crate) devices: crate::devices::Devices,
+    /// The links this daemon dials (the same `Arc`; #1109).
+    pub(crate) peer_links: Arc<PeerLinks>,
     /// The data dir, where the TLS identity lives (#977); loaded on first need.
     pub(crate) data_dir: std::path::PathBuf,
     /// The bound network listener address (#978); none = not listening.
@@ -221,6 +226,7 @@ impl Dispatcher {
             identity: d.identity.clone(),
             workspaces: d.workspaces.clone(),
             devices: d.devices.clone(),
+            peer_links: Arc::clone(&d.peer_links),
             data_dir: d.data_dir.clone(),
             listen: d.listen,
         }

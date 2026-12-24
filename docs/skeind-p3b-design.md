@@ -2,9 +2,11 @@
 
 Status: design, decided by Stefan on 2026-12-23 (D1 to D9 below). Details
 not asked are in "Proposed decisions not put to the user". Built so far:
-slices 1 (wire types) and 2 (the peer credential and the accepting side).
-Nothing dials yet, so no link can go live between two daemons. See "Slice 1
-as built (#1107)" and "Slice 2 as built (#1108)".
+slices 1 (wire types), 2 (the peer credential and the accepting side) and 3
+(the peer store and the dialer). A daemon can dial and hold a link, but the
+app has no switch for it yet and every `peer` command still answers
+`not_implemented`. See "Slice 1 as built (#1107)", "Slice 2 as built (#1108)"
+and "Slice 3 as built (#1109)".
 
 Epic: #575. Issue: #586. Design: [skeind-design.md](skeind-design.md)
 ("Cross-daemon routing"). P3: [skeind-p3-design.md](skeind-p3-design.md).
@@ -40,6 +42,8 @@ Non-goals:
 - Per-request approval of rooms by a person (D2).
 
 ## What #585 already delivers
+
+As found when the design was written; the slices below change it.
 
 | #586 requirement | Status | Evidence |
 | --- | --- | --- |
@@ -480,9 +484,10 @@ dependency). Backoff 1, 2, 5, 10, 30 s with `Retry-After` as the floor, the
 app's numbers (`app/src-tauri/src/daemon_conn/mod.rs:133`,
 `app/src-tauri/src/daemon_conn/remote.rs:159-166`). Revoked, expired,
 unauthorized, key mismatch and wrong daemon are terminal until the user
-links again. It runs with no app attached. The desktop daemon needs no `--listen`.
-Today `skein-client` maps every `HelloReply::Refused` to a version mismatch,
-so slice 3 must read its `code`.
+links again (the full list is under "Slice 3 as built"). It runs with no app
+attached. The desktop daemon needs no `--listen`. `skein-client` reports a
+`HelloReply::Refused` that has a `code` as its own error, not as a version
+mismatch.
 
 **Unlink.** A deletes its peer file, closes the link and fails its queued
 mail for that peer with a notice. The app then revokes the credential on B
@@ -906,8 +911,8 @@ change. Wire additions:
   `ClosedByRef`.
 
 Refusal codes are strings and are listed in the agent API doc:
-`peer_scope`, `peer_only`, `self_link`, `wrong_daemon`, `unknown_daemon`,
-`daemon_offline`,
+`peer_scope`, `peer_only`, `self_link`, `wrong_daemon`, `invalid_link`,
+`unknown_daemon`, `daemon_offline`,
 `daemon_incompatible`, `outcome_unknown`, `not_implemented`,
 `peer_rooms_disabled`, `peer_cap`, `peer_room_ceiling`, `not_found`,
 `archived`, `cannot_read_mail`, `mail_disabled`, `duplicate_id`, `invalid_id`, `inbox_full`, `rate_limited`,
@@ -1139,8 +1144,8 @@ as marked:
 ## Slice 2 as built (#1108)
 
 The accepting side only. A daemon can mint a credential and serve a peer that
-connects with it. Nothing dials, and every `peer` command answers
-`not_implemented`.
+connects with it. Every `peer` command answers `not_implemented`. The dialing
+side came with slice 3.
 
 **Credential.**
 
@@ -1203,10 +1208,9 @@ device:
   one reads `revoked`; that is accepted.
 - `setRooms` and `revoke` answer `unknown_daemon` or `invalid_id`. `revoke`
   is idempotent.
-- `link`, `unlink` and `setEnabled` are `local_only` for a device and
-  `not_implemented` over the local socket.
-- No `skein://peers-changed` event is emitted yet (#1109). Until then the
-  notice named in "Threat model" does not exist.
+- `link`, `unlink` and `setEnabled` are `local_only` for a device. Over the
+  local socket they were `not_implemented` until slice 3.
+- `skein://peers-changed` came with slice 3.
 
 **On the host.** `skeind peers`, `skeind peers rooms <daemonId> on|off` and
 `skeind peers revoke <daemonId>` (`crates/skeind/src/cli/`).
@@ -1234,15 +1238,153 @@ flowchart TD
 Renders: "Slice 2 as built (#1108)". Non-normative: the text is
 authoritative.
 
-**For slice 3:**
+**Left for slice 3, and done there:** the refused hello's `code` and the close
+reason `replaced` in `skein-client`, and a call to one peer
+(`ClientRouter::call_daemon_peer`). Still open for the app's link switch: a
+client must skip `refused` accepted entries in `peers.list` when it decides
+whether a peer is linked.
 
-- `skein-client` drops the `code` of a refused hello.
-- It does not map the close reason `replaced` (only `revoked` and `expired`).
-  A dialer that retries at once on `replaced` can make two dialers replace
-  each other for ever.
-- `ClientRouter::daemon_peer` finds the connection to call a given peer on.
-- A client must skip `refused` accepted entries in `peers.list` when it
-  decides whether a peer is linked. The app's link switch needs this.
+## Slice 3 as built (#1109)
+
+The dialing side. A daemon stores its links, dials them and answers what the
+other daemon asks over them. The app has no switch yet, and every `peer`
+command still answers `not_implemented`.
+
+**Peer file** (`peer_link/store.rs`). One file per link,
+`<data_dir>/peers/<daemonId>.json`: `daemonId`, `address`, `port`, `keyHash`,
+`token`, `label`, `roomsAllowed`, `enabled`, `changedMs`.
+
+- Owner-only from the moment it is created (`owner_only_file.rs`, shared with
+  the TLS key). A write goes to a temp file, is synced, then renamed.
+- `peers.link` refuses `invalid_id`, `self_link` and `invalid_link` (address,
+  port, key hash or token unusable). The label is cleaned like a mint's.
+- A file that is unreadable, unparseable, inconsistent or not owner-only is
+  never dialed. It is listed as `refused` (`bad_peer_file`, or `self_link`
+  when it is named after this daemon). `unlink` or a new `link` clears it.
+- Leftover temp files are deleted at load, since they can hold a token. Other
+  file names are ignored.
+
+**Operations** (`peer_link/links.rs`, `dispatch/peers.rs`):
+
+| Request | Effect on the dialed link | Announces |
+| --- | --- | --- |
+| `link` | Stores and dials, replacing an earlier link: rooms off, enabled | `linked`, with the state |
+| `unlink` | Deletes the file, ends the connection | `unlinked` |
+| `setEnabled` | Stores it; pauses or dials again. The current value does nothing | `paused` or `resumed`, with the state |
+| `setRooms` | Stores the switch, without reconnecting | `roomsOn` or `roomsOff`, when it changes |
+| `list` | Dialed links by daemon id, then the accepted credentials | nothing |
+
+`setRooms` sets both directions: the dialed link and the active accepted
+credential, each if there is one. Both are attempted even if one fails, and it
+is `unknown_daemon` only when there is neither. The accepting side now
+announces `minted`, `revoked` and its rooms switch too
+(`devices/peer_events.rs`), including a revoke that comes from a device revoke
+or expiry. A change of a dialed link's state is announced as `state`, only
+when the state or reason differs.
+
+**States and retries** (`peer_link/dial.rs`, `outcome.rs`):
+
+```mermaid
+stateDiagram-v2
+    state "enabled" as on {
+        [*] --> connecting
+        connecting --> live : 2
+        connecting --> offline : 3
+        connecting --> incompatible : 4
+        connecting --> refused : 5
+        live --> offline : 3
+        live --> refused : 5
+        offline --> live : 2
+        offline --> incompatible : 4
+        offline --> refused : 5
+        incompatible --> live : 2
+        incompatible --> offline : 3
+        incompatible --> refused : 5
+    }
+    [*] --> on : 1
+    [*] --> paused : stored paused
+    on --> paused : 6
+    paused --> on : 7
+```
+
+*Figure 4: the states of one dialed link. `unlink` removes it from any state.*
+
+1. A link starts dialing: `peers.link`, or daemon start with an enabled file.
+2. The hello is accepted and the answering daemon id is the linked one.
+3. The attempt fails or the connection is lost. Retried after 1, 2, 5, 10,
+   then 30 s, never sooner than a `Retry-After`. A connection that stayed live
+   30 s starts the table again.
+4. The other daemon speaks another protocol version. Retried every 30 s,
+   because it may be updated.
+5. A refusal that retrying cannot fix. The task ends.
+6. `setEnabled` false, also on a refused link. A link whose file is unusable
+   (`bad_peer_file`, or `self_link` for a file named after this daemon) cannot
+   be paused: the request is refused with that reason.
+7. `setEnabled` true dials again.
+
+Renders: "Slice 3 as built (#1109)". Non-normative: the text is authoritative.
+
+The reasons are our own words. Nothing the other side sent reaches a state, an
+event or a log.
+
+| Reason of `refused` (dialed link) | Meaning |
+| --- | --- |
+| `unauthorized` | The token is not accepted |
+| `revoked`, `expired` | The other daemon closed the connection for that |
+| `replaced` | A newer connection with the same credential took over |
+| `key_mismatch` | The TLS key is not the pinned one |
+| `bad_endpoint`, `tls_setup` | The stored address or key hash cannot be used, or TLS could not be set up |
+| `self_link`, `wrong_daemon` | This daemon itself, or another than the linked one, answered or was named in the hello |
+| `peer_scope` | The hello claimed more than the credential may |
+| `refused` | The hello was refused with a code this side does not know |
+| `bad_peer_file` | The peer file is unusable (see above) |
+
+`replaced` is terminal because a dialer holds one connection at a time, so
+something else holds the credential (a copied data folder or a stolen peer
+file). Retrying would make the two replace each other for ever. The user links
+again, or pauses and resumes for one more try. A refusal is not stored, so a
+daemon restart also tries a refused link once more.
+
+**What is answered.**
+
+- A to B: `PeerLinks::request` sends a `peer` request over the live connection.
+  It answers `unknown_daemon`, `daemon_offline` (paused and refused too),
+  `daemon_incompatible` or `outcome_unknown` (timed out, or the connection
+  closed under it). B's own refusal comes back as B's answer. Nothing calls it
+  yet.
+- B to A: the dialer serves `ClientCall::Peer` only, under a `Peer` origin with
+  no credential id, at most 32 at once (`rate_limited` past that). `Agent` and
+  `Capture` calls are refused `peer_scope` and reach no client.
+- On B, `ClientRouter::call_daemon_peer` sends to that daemon's connection and
+  no other. A connection told to close (replaced, revoked, expired) counts as
+  gone at once.
+
+**Startup and shutdown.** `Daemon::build` reads the peer files. `skeind` calls
+`peer_links.start` once its servers are attached, with or without `--listen`
+or an app. `Daemon::shutdown` stops the links first, before any harness, so no
+peer asks anything of a stopping daemon; the stop is final.
+
+**Not announced.** An accepted peer connecting or dropping emits no event;
+`peers.list` and `skeind peers` show it.
+
+**Known limits.**
+
+- A call that arrives in the instant between connect and the dialer taking
+  calls is refused.
+- `outcome_unknown` is also the answer for a connection that closed just
+  before the request was sent.
+- A handler still running when its link is paused, unlinked or replaced is not
+  aborted. The connection closes at once and the handler's answer goes nowhere.
+- tungstenite's trace records would print the token (the upgrade request) and
+  message payloads. `skeind`'s log filter drops them whatever `RUST_LOG` says,
+  and the desktop app has the same one, which also keeps a remote host's device
+  token out of `skein.log` (`skein-daemon/src/log_filter.rs`, used by
+  `skeind/src/logging.rs` and the app's `setup/logging.rs`).
+
+**For the next slices.** The app switch (#1110) calls `link`, `unlink` and
+`setEnabled` over the local socket and shows `skein://peers-changed`. Routed
+mail sends over `PeerLinks::request` from A and `call_daemon_peer` from B, and
+adds the `peer` handlers.
 
 ## Risks
 

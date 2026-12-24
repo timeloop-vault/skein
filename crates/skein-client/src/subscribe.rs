@@ -8,7 +8,7 @@ use skein_proto::{LoggedEvent, Replay, Reply};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::client::Client;
-use crate::state::{CLOSED, Completion, Sink};
+use crate::state::{CONNECTION_CLOSED, Completion, Sink};
 use crate::streams::CloseGuard;
 
 /// The live events of a subscription. `recv` returns `None` once the daemon
@@ -47,7 +47,9 @@ impl Client {
         let queued = self.open_subscription(instance_id, since);
         async move {
             let (orx, mut receiver) = queued?;
-            let answer = orx.await.unwrap_or_else(|_| Err(CLOSED.to_string()));
+            let answer = orx
+                .await
+                .unwrap_or_else(|_| Err(CONNECTION_CLOSED.to_string()));
             let value = match answer {
                 Ok(Reply::Json(v)) => v,
                 Ok(Reply::Bytes(_)) => return Err("subscribe answered with bytes".to_string()),

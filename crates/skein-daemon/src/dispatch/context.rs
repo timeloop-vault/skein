@@ -11,11 +11,13 @@ pub enum ConnectionOrigin {
     Local,
     /// A paired device over the network.
     Remote { device_id: String },
-    /// Another skeind, authenticated by the peer credential `credential_id`
-    /// (#1108). It may send the `peer` group only (`peer_scope`).
+    /// Another skeind (#1108). It may send the `peer` group only
+    /// (`peer_scope`). `credential_id` is the peer credential that
+    /// authenticated an accepted connection; `None` is a request over a link
+    /// this daemon dialed, where there is no credential on this side.
     Peer {
         peer_daemon_id: String,
-        credential_id: String,
+        credential_id: Option<String>,
     },
 }
 
@@ -48,10 +50,14 @@ impl RequestContext {
         }
     }
 
-    /// A request from the daemon `peer_daemon_id` over its peer credential
-    /// `credential_id`, on connection `client`.
+    /// A request from the daemon `peer_daemon_id` on connection `client`;
+    /// `credential_id` as in [`ConnectionOrigin::Peer`].
     #[must_use]
-    pub fn peer(client: Option<u64>, peer_daemon_id: String, credential_id: String) -> Self {
+    pub fn peer(
+        client: Option<u64>,
+        peer_daemon_id: String,
+        credential_id: Option<String>,
+    ) -> Self {
         Self {
             client,
             origin: ConnectionOrigin::Peer {

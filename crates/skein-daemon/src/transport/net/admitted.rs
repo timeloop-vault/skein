@@ -29,7 +29,7 @@ impl Admitted {
                 peer_daemon_id,
             } => ConnectionOrigin::Peer {
                 peer_daemon_id: peer_daemon_id.clone(),
-                credential_id: credential_id.clone(),
+                credential_id: Some(credential_id.clone()),
             },
         }
     }

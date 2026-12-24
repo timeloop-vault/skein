@@ -3,7 +3,7 @@
 
 use rusqlite::{OptionalExtension, params};
 
-use super::Database;
+use super::{Database, PeerRef};
 
 /// One row of `devices`.
 #[derive(Clone, PartialEq, Eq)]
@@ -108,9 +108,9 @@ impl Database {
 
     /// Mark a device revoked, unless it already is (the first `revoked_ms`
     /// stays), and in the same transaction every peer credential it minted
-    /// that is not revoked yet (#1108). Returns the ids of those
-    /// credentials, or `None` when the device id is unknown.
-    pub fn revoke_device(&self, id: &str, now_ms: i64) -> Result<Option<Vec<String>>, String> {
+    /// that is not revoked yet (#1108). Returns those credentials, or `None`
+    /// when the device id is unknown.
+    pub fn revoke_device(&self, id: &str, now_ms: i64) -> Result<Option<Vec<PeerRef>>, String> {
         let mut conn = self.conn.lock();
         let tx = conn.transaction().map_err(|e| e.to_string())?;
         tx.execute(

@@ -79,7 +79,7 @@ pub(crate) fn setup_tls(
 }
 
 /// Runs the pump over `ws` and the hello over its pipe. A failed hello is
-/// `Closed` when the host closed the WebSocket with a revoked/expired reason:
+/// `Closed` when the host closed the WebSocket with a [`CloseReason`](crate::CloseReason):
 /// the pump sets the reason slot before it drops its pipe ends, and the hello
 /// can only fail on the pipe (EOF or broken pipe) after that drop, so the slot
 /// is already readable here.

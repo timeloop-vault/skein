@@ -28,7 +28,7 @@ use skein_proto::wire::{Capability, ClientKind};
 pub use ask::{
     Leg, NO_WEBVIEW, all_answers, first_success, first_success_with_responder, is_unavailable,
 };
-pub use peers::{CallError, Peer, PeerHandle, PeerSender};
+pub use peers::{CallError, Closing, Peer, PeerHandle, PeerSender};
 
 use crate::agent_api::client::{ClientRequests, WebviewCapture};
 
