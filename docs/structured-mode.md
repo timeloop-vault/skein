@@ -164,8 +164,13 @@ stored record, under the same spawn gate as a PTY spawn. In order:
 8. Write the session id back. The adapter chooses the id of a new session;
    skeind records it on the harness the way a PTY spawn does, as a
    field-level edit, only over the value this start read.
-9. Attach the Claude transcript tail on that session id and send the launch
-   signal.
+9. Set the harness's saved options on the session, the model first and then
+   the effort, and only then log the first option snapshot. The record is read
+   just before this, so a pick saved while the adapter was starting is the one
+   set. The first set request with no answer ends this step (see "Saved
+   options").
+10. Attach the Claude transcript tail on that session id and send the launch
+    signal.
 
 A start that fails (adapter missing, wrong version, handshake refused) is
 logged once (`structured: the session did not start`) and the phase reads
@@ -178,7 +183,8 @@ pinned version and the install command, never a local path. A folder trust
 refusal is logged as `structured: start refused, folder trust` instead. Its
 `skein_start_failed` item also carries a `code`, `folder_untrusted` or
 `folder_trust_unreadable`, and other failures carry none. It is otherwise a
-failed start like any other.
+failed start like any other. A saved option never fails the start (see
+"Saved options").
 
 ### Folder trust
 
@@ -465,10 +471,18 @@ flowchart LR
     AD["claude-agent-acp, stdio"] -->|"session/update, load replay included"| RL["ACP read loop"]
     RL --> TR["translate"]
     RL -->|"session/load reply: end of history"| SS
-    TR -->|"update"| SS["StructuredStream: log and seq"]
-    ST["session start reply"] -->|"config_option_update snapshot"| SS
+    TR -->|"update"| OV["overlay confirmed values"]
+    OV -->|"update"| SS["StructuredStream: log and seq"]
+    ST["session start reply"] -->|"option list"| RA["set saved options again"]
+    SV["harness record: sessionOptions"] -.->|"model, effort"| RA
+    RA -.->|"session/set_config_option"| AD
+    RA -->|"config_option_update snapshot"| SS
+    RA -->|"skein_option_dropped"| SS
     SF["failed start"] -->|"skein_start_failed"| SS
     SC["setConfigOption reply"] -->|"config_option_update"| SS
+    SC -.->|"save model or effort pick"| SV
+    RA -.->|"confirmed model, effort"| OV
+    SC -.->|"confirmed model, effort"| OV
     PD["prompt delivery"] -->|"user_message_chunk"| SS
     PR["session/prompt response"] -->|"turn_ended"| SS
     PM["permissions store"] -->|"permission_request, permission_resolved"| SS
@@ -481,21 +495,27 @@ flowchart LR
 
 Caption: how one session update reaches a client. Renders this section and
 the files in "Where the code is"; non-normative, the text is authoritative.
-Dotted edges are the side paths beside the stream (the count event and the
-pull requests); the view is described in "The structured view".
+Dotted edges are the side paths beside the stream (the count event, the
+pull requests, the reads and writes of the saved options, and the confirmed
+values the overlay uses); the view is described in "The structured view".
 
 1. The adapter sends `session/update`; the ACP read loop hands each to the
    translator. A tag it does not model becomes `unknown` with the raw JSON.
    On a resume, the updates the read loop routes before the `session/load`
    reply are the replayed history and the ones after it are live. The
-   boundary is marked on the read thread, when it routes the reply.
+   boundary is marked on the read thread, when it routes the reply. In an
+   adapter's `config_option_update`, a model or effort value the adapter has
+   confirmed in this session replaces the one it sent, before the update is
+   logged or sent on. This covers the updates held during the start too (see
+   "Saved options").
 2. `StructuredStream` gives each item a `seq` and appends it to the
    harness's log, then sends it to every attached subscriber, under one lock.
 3. Six producers write beside the adapter: prompt delivery (the user's
    own prompt, see below), the `session/prompt` response (`turn_ended`), the
    permission store (`permission_request`, `permission_resolved`), the session
-   start (one `config_option_update` snapshot right after `started`, and the
-   two history markers of a resume), the reply to `setConfigOption` (the new
+   start (one `config_option_update` snapshot right after `started`, the two
+   history markers of a resume, and one `skein_option_dropped` per saved
+   option it dropped), the reply to `setConfigOption` (the new
    `config_option_update`) and a failed start (`skein_start_failed`).
 4. The app's `structured_attach` opens a socket stream (`StreamKind::
    Structured`) and forwards each item over a Tauri `Channel`;
@@ -517,7 +537,10 @@ pull requests); the view is described in "The structured view".
    shape, so no wire type changed and `PROTO_VERSION` did not move. The view
    depends on them to tell history from live items (see "The structured
    view"): without them a replayed prompt would read as a turn that never
-   ends.
+   ends. A start that dropped a saved option then logs one `unknown` with tag
+   `skein_option_dropped` for each. These come after the snapshot, after the
+   history markers when there are any, and after the updates held during the
+   start.
 3. `live`: the replay is finished, what follows is live.
 4. Every later item, live.
 
@@ -594,7 +617,7 @@ Tags passed through raw as `unknown` today: `plan_update`, `plan_removed`,
 `session_message`, `session_message_chunk`, and every other tag. A modelled
 tag whose body does not parse also becomes `unknown`.
 
-Skein makes three `unknown` updates of its own. They are not adapter tags
+Skein makes four `unknown` updates of its own. They are not adapter tags
 passed through:
 
 | `tag` | `raw` | Meaning |
@@ -602,6 +625,7 @@ passed through:
 | `skein_history_begin` | `{"truncated": bool}` | what follows is replayed history; `truncated`: the oldest of it was dropped to the cap |
 | `skein_history_end` | `{}` | the history ends; what follows is live |
 | `skein_start_failed` | `{"message": "..."}` | a session start failed, with the sentence saying why |
+| `skein_option_dropped` | `{"configId": "...", "value": "...", "current": "..."}` | a saved option was dropped at this start (#963); `current` is the value the session is on, absent when it does not have the option |
 
 ## The structured view (#938)
 
@@ -619,7 +643,9 @@ A harness whose record says `frontEnd: structured` shows
   (`ToolCallView.tsx`, `ToolBody.tsx`, `toolPayload.ts`), with diffs from
   `diffText.ts`. A subagent's calls nest under its `Agent` call by
   `parentToolCallId`; turns are separated; a permission request leaves a
-  marker where it was asked. The replayed history of a resumed session
+  marker where it was asked. A saved option the start dropped is a notice row:
+  "Saved <option> <value> is no longer available. Using <current>." ("Using
+  the default." when there is no current value). The replayed history of a resumed session
   (between the two markers) is shown as history: it never starts or ends a
   turn, has no time, and never merges with live messages. Each earlier user
   message starts a new turn line, and a divider "earlier conversation" closes
@@ -628,7 +654,8 @@ A harness whose record says `frontEnd: structured` shows
   "harness restarted · conversation resumed" when history follows it and
   "harness restarted · new session" when none does. The "replayed from
   session · N earlier turns" divider of a late attach counts the history's
-  turns as well as the ended ones. It drives nothing else: phase, deferral and action rows come
+  turns as well as the ended ones. After a resumed start with a dropped
+  option, a late attach shows one history divider, then the notice row. It drives nothing else: phase, deferral and action rows come
   from the transcript tail, attached after the start as before; permission
   dialogs come only from live ACP requests; a held message is not sent by a
   history item. A failed start shows "The session did not start.", the
@@ -764,7 +791,8 @@ Limits of the view itself:
   feeds the pickers; it has no transcript row.
 - A permission marker cannot say which option was chosen:
   `permission_resolved` carries only the `requestId`.
-- Picks are session-only; see "Limits".
+- A picked model is saved on the harness; a picked mode is not. See "Saved
+  options".
 
 ### Mode and model pickers (#947)
 
@@ -786,10 +814,56 @@ mode is the entry with id `mode`.
 5. Effort, fast and ultracode are in the list but have no control yet.
 
 At each session start, new or resumed, the daemon logs one
-`config_option_update` right after `started`, built from the start reply and
-before any other update, so a late attach gets it from the replay log. The
-start then forces mode `default` ("Manual"), which arrives as a further
-update.
+`config_option_update` right after `started`, built from the start reply and,
+for saved options, from the adapter's replies to them, before any other
+update, so a late attach gets it from the replay log. The start forces mode
+`default` ("Manual") before that, and the snapshot shows it.
+
+### Saved options (#963)
+
+A resumed session does not bring back its model or effort by itself (see "What
+was checked"), so skeind keeps them on the harness record, in
+`sessionOptions` (option id to value; absent means none). The rules
+(`harness_runner/structured_options.rs`):
+
+1. Only `model` and `effort` are saved. Fast and ultracode last for the
+   session. The permission mode is never saved, and every start still forces
+   Manual. The agent stays with the record's `agent` field.
+2. The field is daemon-owned. A harness patch that names it is refused
+   (`owned_field`), and it is cleared on a new record a client sends.
+3. A pick is saved after the adapter confirms `setConfigOption`, and the
+   confirmed value is what is written.
+4. A pick equal to the value the session started with (the start reply's,
+   before Skein set anything) removes the saved value, so the harness follows
+   the adapter's default again.
+5. Every session start, new or resumed (Restart harness, a skeind restart,
+   reopening a room), sets the saved model and then the saved effort. The record
+   is read just before this. A value the session is already on is not sent.
+6. A saved value whose option the session does not list at all (a saved effort
+   on a model with no effort option, say) is kept. Nothing is sent and there is
+   no notice. It is set again at a start where the option is listed.
+7. A saved value is dropped when the option is listed but the value is not among
+   its values, when the adapter refuses it (a JSON-RPC error), or when its
+   reply does not show it as the current value. It is removed from the record,
+   unless the record has changed since the start read it, and the stream gets a
+   `skein_option_dropped` notice.
+8. A transport error or a timeout keeps the saved value. It also ends the
+   re-apply: the remaining saved options are kept and nothing more is sent, so
+   an adapter that does not answer costs one request timeout (30 s), not one per
+   option. It is logged as a warning and the view shows nothing.
+9. None of these fails the start.
+10. Confirmed values win over the adapter's own option updates. For each running
+    session skeind keeps the model and effort values the adapter confirmed in
+    the reply to a set request made in this session: the re-apply, or a pick. A
+    later pick's reply refreshes the ones already kept. Each
+    `config_option_update` from the adapter gets them laid over it before it is
+    logged or sent on, as long as the option still lists the value. A value
+    the adapter has not confirmed in a set reply stays as it sent it. At a start, a saved
+    value the reply to an earlier set already shows counts as confirmed. A pick
+    that gets no answer forgets the confirmed value of that option.
+11. Picks on one harness run one at a time. One lock per session covers the set
+    request, the save and the publish, so the record and the stream agree.
+    Restart and stop do not wait for it.
 
 ## The `structured` requests
 
@@ -863,7 +937,10 @@ stream as a `config_option_update`. That item is the confirmation every view
 follows. The adapter sends no notification for a model change, so the reply
 is the only source. A mode change set this way also sends
 `current_mode_update`. Skein does not validate values; the adapter is the
-authority.
+authority. A confirmed pick of `model` or `effort` is also saved on the harness
+record, and the values in the reply win over later updates from the adapter
+(see "Saved options"). Requests for one harness run one at a time: the next is
+sent only after the earlier one has been saved and published.
 
 Error codes of `setConfigOption`: `unknown_harness`, `not_structured`,
 `owned_option` (the id is `agent`), `rejected: <adapter message>` (for
@@ -880,6 +957,7 @@ sequenceDiagram
     F->>D: structured setConfigOption
     D->>A: session/set_config_option
     A-->>D: reply with the full option list
+    D->>D: save a model or effort pick on the record
     D->>D: publish config_option_update, seq assigned
     D-->>F: reply null
     D-->>O: config_option_update on the stream
@@ -1033,6 +1111,39 @@ once:
 - A start made to fail after a yes showed the ordinary failure and kept the yes.
 - Not checked live: a remote host, macOS, Linux.
 
+On Windows 11, 2026-12-24, adapter 0.117.0 and Claude Code 2.1.357, the adapter
+driven directly over stdio: three sessions with one prompt each, each loaded and
+resumed in a fresh adapter process (#963).
+
+- `session/load` and `session/resume` both restored only the mode. Model, effort
+  and ultracode came back as the `session/new` defaults, although the transcript
+  rows record the model and effort that were used.
+- The list of model values was the same for new, load and resume.
+- Setting model, effort, fast or ultracode sent no notification; the reply is
+  the confirmation. Setting the mode sent `current_mode_update`.
+- An unknown value was refused with -32602 ("Invalid value for config option
+  ...") and the session kept working.
+- `fast` is listed only once a model that offers it is picked. On one model the
+  adapter accepted fast=on and the turn failed with an API 400. On another the
+  turn ran and the account turned fast off again with a `config_option_update`.
+- In the dev build, the same day: after a resumed start the adapter sent its
+  own `config_option_update` with the launch defaults a little after the start,
+  while prompts ran on the saved model and effort. Without the overlay the
+  picker showed the default, and picking the default sent nothing.
+- Built-result check, an isolated dev build, each step run once: a picked model
+  and effort were saved, and mode and ultracode picks were not. After Restart
+  harness, a daemon stop and start, and archive and reopen, every
+  `config_option_update` showed the saved values, the picker showed the saved
+  model and the mode was Manual. A prompt after a resume ran on the saved model
+  and effort. Picking the launch default removed the saved model. A saved model
+  the adapter does not know gave the notice row, a working session and a record
+  without it. A harness that never had a pick got no saved options and no notice.
+  Replies to later mode, ultracode and effort picks carried the true model and
+  effort, not the launch defaults. Re-applying two options added about 60 to
+  75 ms to a start.
+- Not checked live: macOS, Linux, a remote host, a real fast turn, two views
+  picking at once, an adapter that does not answer.
+
 ## Limits
 
 - The view's own limits are listed under "The structured view".
@@ -1075,13 +1186,25 @@ once:
 - Tool output in history comes from `rawOutput`:
   `_meta.claudeCode.toolResponse` is not replayed.
 - Thinking in replayed history was not observed.
-- Picks of mode, model and the other options are session-only (#947).
-  Nothing is stored on the harness record. Every session start (Restart
-  harness, a skeind restart, reopening a room) returns to mode Manual and to
-  the adapter's own default for the other options. Keeping a picked model
-  across restarts is #963.
-- What a resumed session restores of its options was not verified live (#963).
-  Skein forces mode `default` at each start and shows what the adapter reports.
+- Only the model and the effort are saved (see "Saved options"). Fast and
+  ultracode are not. Every session start returns to mode Manual.
+- A saved effort stays saved, without a notice, while the model in use offers
+  no effort option. Nothing is sent for it.
+- The saved options are set inside the start, one request per option. An adapter
+  that does not answer holds the start for one request timeout (30 s); the
+  remaining options are not sent.
+- A saved pick is written by the debounced room write (500 ms, at most 2 s), so
+  a daemon killed in that window loses it.
+- A model pick that gets no answer forgets only the confirmed model. If the
+  adapter did apply it and that changed the effort, its later updates still
+  show the earlier confirmed effort until the next answered pick or session
+  start.
+- After a resumed start the adapter was observed to send its own
+  `config_option_update` with the launch defaults. skeind lays the confirmed
+  model and effort over it (see "Saved options"). So if the adapter itself
+  really changes the model or effort after a set in the same session (through a
+  slash command typed as a prompt, say), the view keeps showing the confirmed
+  value until the next pick or session start.
 - Effort, fast and ultracode reach the view and can be set through
   `setConfigOption`, but the view has no control for them yet.
 - A structured start was measured on 2026-12-15 (Windows 11,
@@ -1142,14 +1265,19 @@ once:
   a folder would bring, for the card);
   `translate.rs` (ACP update to `HarnessUpdate`) and
   `stream.rs` (`StructuredStream`: log, seq, subscribers).
-  `harness_runner/structured_hooks.rs` feeds it from the session.
+  `harness_runner/structured_hooks.rs` feeds it from the session, holds the
+  confirmed values and lays them over the adapter's updates.
 - `crates/skein-daemon/src/harness_runner/structured.rs` and
   `structured_seam.rs` start, stop and restart; `dispatch/structured.rs`
   the eight requests; `harness_runner/structured_trust.rs` the folder trust
   report and accept; `db/folder_trust.rs` Skein's record;
   `dispatch/remote_scope/` the remote claim; `agent_api/mcp.rs` the refused
   trust names; `crates/skein-proto/src/folder_trust.rs` the report types;
-  `harness_runner/structured_config.rs` `setConfigOption`; `harness_phase/structured_permission.rs` the phase
+  `harness_runner/structured_config.rs` `setConfigOption` and saving a confirmed
+  pick (`remember_pick`); `harness_runner/structured_options.rs` the saved
+  options (`reapply`, `overlay_update`, `note_confirmed`, `save_change`,
+  `forget_dropped_options`); `structured/stream.rs` `session_started_overlaid`
+  and `option_dropped`; `harness_phase/structured_permission.rs` the phase
   side; `prompt_delivery/structured_port.rs` the prompt port;
   `room_store/commands.rs` the front-end command.
 - App side: `app/src-tauri/src/commands/structured.rs` (the eight commands),
@@ -1161,6 +1289,6 @@ once:
   `TrustBrings.tsx`, `trustCard.ts` and `trust.css` the trust card);
   `app/src/useSetFrontEnd.ts` and
   `paletteItems.ts` the switch.
-- Issues: #937 (this), #938 (the structured view and its stream), #939 (the normalized harness update type), #946 (history on resume), #964 (a start that did not show), #1094 (the folder trust check), #1120 (the trust card). Recon:
+- Issues: #937 (this), #938 (the structured view and its stream), #939 (the normalized harness update type), #946 (history on resume), #963 (saved session options), #964 (a start that did not show), #1094 (the folder trust check), #1120 (the trust card). Recon:
   [structured-harness-recon.md](structured-harness-recon.md). The agent API
   side: [agent-api.md](agent-api.md).

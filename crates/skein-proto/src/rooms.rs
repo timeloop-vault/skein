@@ -1,5 +1,7 @@
 //! Room and harness records: the persisted/wire shape of a room.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// Mirrors the TS Harness interface. Field renames keep the wire format
@@ -101,6 +103,12 @@ pub struct Harness {
     /// attached spawns at this size instead of 24x80.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub last_size: Option<TermSize>,
+    /// Saved structured-session options (#963), option id -> value, e.g.
+    /// `{"model": "...", "effort": "..."}`. Daemon-owned, written only when
+    /// the adapter confirms a pick. Absent means none saved. The permission
+    /// mode and the agent are never stored here.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub session_options: BTreeMap<String, String>,
 }
 
 /// A terminal size in character cells. JSON: `{"rows":30,"cols":100}`.

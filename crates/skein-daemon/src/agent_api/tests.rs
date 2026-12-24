@@ -98,6 +98,7 @@ pub(super) fn harness(id: &str, kind: &str, name: &str) -> Harness {
         restart_gen: None,
         front_end: None,
         last_size: None,
+        session_options: std::collections::BTreeMap::new(),
     }
 }
 

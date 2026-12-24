@@ -168,6 +168,7 @@ fn patch_harness_refuses_each_owned_key_and_changes_nothing() {
         "launch",
         "shellClaim",
         "lastSize",
+        "sessionOptions",
     ] {
         let f = fixture();
         let before = json_of(&f.stored_room("r1"));

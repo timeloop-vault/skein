@@ -31,6 +31,7 @@ pub(super) fn clear_daemon_owned(harness: &mut Harness) {
     harness.front_end = None;
     harness.shell_claim = None;
     harness.last_size = None;
+    harness.session_options.clear();
 }
 
 /// #745/#758: reopening a room returns every harness left in the post-exit

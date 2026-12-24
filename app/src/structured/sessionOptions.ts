@@ -1,6 +1,7 @@
 // Pure helpers over the session's config options (#947): the full list the
 // daemon streams as `config_option_update`, and the shape a picker renders.
 
+import type { OptionDropped } from "./skeinTags.ts";
 import type { ConfigOption } from "./types.ts";
 
 export const MODE_OPTION_ID = "mode";
@@ -38,6 +39,16 @@ export function modeValue(options: ConfigOption[]): string | undefined {
 
 export function optionById(options: ConfigOption[], id: string): ConfigOption | undefined {
 	return options.find((o) => o.id === id);
+}
+
+/** The notice for a saved option the adapter no longer accepts (#963), with
+ *  display names where the list has them. */
+export function droppedOptionText(notice: OptionDropped, options: ConfigOption[]): string {
+	const option = optionById(options, notice.configId);
+	const label = option?.name.toLowerCase() ?? notice.configId;
+	const name = (value: string) => option?.options.find((v) => v.value === value)?.name ?? value;
+	const using = notice.current === undefined ? "the default" : name(notice.current);
+	return `Saved ${label} ${name(notice.value)} is no longer available. Using ${using}.`;
 }
 
 /** What a picker for option `id` shows; null when absent or without values. */

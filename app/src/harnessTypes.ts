@@ -101,6 +101,8 @@ export interface WireHarness {
 	// #842, daemon-owned and read-only here (the app never sends it): the last
 	// terminal size a view set. A daemon start with no view spawns at it.
 	lastSize?: { rows: number; cols: number };
+	// #963, daemon-owned and read-only here: saved structured-session options.
+	sessionOptions?: Record<string, string>;
 	// Whether this harness has attention-worthy updates (working →
 	// idle/exited/waiting, or an API error) that happened while it was
 	// *not* the harness the user was viewing. Capped at 1 — a boolean

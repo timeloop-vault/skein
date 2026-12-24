@@ -11,7 +11,7 @@
 //! that arrives before the entry exists is parked in [`Hooks::early`] and
 //! delivered right after the insert. The callbacks are in `structured_hooks.rs`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -26,6 +26,7 @@ use super::adapters::AttachSpec;
 use super::desired::RunSpec;
 use super::gates::{EnsureError, Refusal, lookup, spawn_probe};
 use super::structured_hooks::{Hooks, reap_in_background};
+use super::structured_options::{overlay_update, reapply, start_defaults};
 use super::structured_seam::{
     FolderInspect, NoPermissionSink, RealLauncher, StructuredHandle, StructuredLauncher,
     StructuredPermissionSink, TrustCheck,
@@ -51,7 +52,7 @@ const SLOW_START_MS: u128 = 10_000;
 pub(super) struct StructuredRunning {
     /// Which start made it: an `ended` of an older session must not touch it.
     pub(super) seq: u64,
-    room_id: String,
+    pub(super) room_id: String,
     pub(super) handle: Arc<dyn StructuredHandle>,
     session_id: String,
     cwd: String,
@@ -61,8 +62,14 @@ pub(super) struct StructuredRunning {
     /// Set once the session ended by itself; the entry stays, like a PTY
     /// harness that exited.
     pub(super) ended: Option<SessionEnd>,
+    /// The saved options' values as the start reply listed them (#963).
+    pub(super) start_defaults: BTreeMap<String, String>,
+    /// Held by one option pick at a time, over its adapter call, record write
+    /// and publish. A start or stop never takes it.
+    pub(super) pick: Arc<Mutex<()>>,
     /// The session's callbacks; the stop closes them (see [`Hooks::close`]).
-    hooks: Arc<Hooks>,
+    /// They hold what the adapter confirmed (#963).
+    pub(super) hooks: Arc<Hooks>,
 }
 
 /// A structured session as the runner reports it.
@@ -430,6 +437,7 @@ impl HarnessRunner {
             seq,
             early: Mutex::new(None),
             closed: Mutex::new(false),
+            confirmed: Mutex::new(BTreeMap::new()),
         });
         // Under the spawn gate: an earlier session's background stop (the
         // reconcile's, or an adapter crash's) must be done before this one
@@ -465,13 +473,41 @@ impl HarnessRunner {
         if stored.as_deref() != Some(session_id.as_str()) {
             self.write_back_session(room_id, id, harness.session_id.as_deref(), &session_id);
         }
+        // #963: the saved options go to the new session before its first
+        // snapshot; none of it can fail the start.
+        let initial = handle.initial_config_options();
+        let defaults = start_defaults(&initial);
+        // Read now, not from the start's snapshot: a pick may have been saved
+        // while the adapter was starting.
+        let saved = self
+            .store
+            .find_harness(id)
+            .map(|(_, h)| h.session_options)
+            .unwrap_or_default();
+        let applied = reapply(initial, &saved, |config_id, value| {
+            handle.set_config_option(config_id, value)
+        });
+        if let Some((config_id, e)) = &applied.unanswered {
+            tracing::warn!(harness = %id, config_id, error = %e, "structured: a saved session option was not set");
+        }
+        self.forget_dropped_options(room_id, id, &saved, &applied.dropped);
         self.phase.spawned(id, room_id, injected);
+        // Set before the updates held by the start are flushed, which get the
+        // same overlay as the later ones.
+        hooks.confirmed.lock().clone_from(&applied.confirmed);
         // Before the insert, and so before a parked early end is delivered.
-        self.structured.stream().session_started_with(
-            id,
-            &session_id,
-            handle.initial_config_options(),
-        );
+        let stream = self.structured.stream();
+        stream.session_started_overlaid(id, &session_id, applied.options.clone(), |update| {
+            overlay_update(update, &applied.confirmed);
+        });
+        for dropped in &applied.dropped {
+            let current = applied
+                .options
+                .iter()
+                .find(|o| o.id == dropped.config_id)
+                .map(|o| o.current_value.as_str());
+            stream.option_dropped(id, dropped.config_id, &dropped.value, current);
+        }
         self.structured.entries.lock().insert(
             id.to_owned(),
             StructuredRunning {
@@ -484,6 +520,8 @@ impl HarnessRunner {
                 started_at_ms,
                 ended: None,
                 hooks: Arc::clone(&hooks),
+                start_defaults: defaults,
+                pick: Arc::default(),
             },
         );
         let attach_began = Instant::now();

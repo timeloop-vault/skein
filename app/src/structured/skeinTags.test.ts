@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { historyTruncated, startFailedCode, startFailedMessage } from "./skeinTags.ts";
+import {
+	historyTruncated,
+	optionDropped,
+	startFailedCode,
+	startFailedMessage,
+} from "./skeinTags.ts";
 import type { JsonValue } from "./types.ts";
 
 const malformed: (JsonValue | undefined)[] = [undefined, null, 7, "x", [], {}, { other: 1 }];
@@ -16,6 +21,23 @@ describe("skein tag parsers", () => {
 		expect(startFailedMessage({ message: 3 })).toBe("unknown reason");
 		expect(startFailedMessage({ message: "" })).toBe("unknown reason");
 		for (const raw of malformed) expect(startFailedMessage(raw)).toBe("unknown reason");
+	});
+
+	it("reads a dropped option, `current` optional", () => {
+		const raw = { configId: "model", value: "old", current: "opus" };
+		expect(optionDropped(raw)).toEqual(raw);
+		expect(optionDropped({ configId: "effort", value: "max" })).toEqual({
+			configId: "effort",
+			value: "max",
+		});
+	});
+
+	it("is null for a malformed dropped option", () => {
+		for (const raw of malformed) expect(optionDropped(raw)).toBeNull();
+		expect(optionDropped({ configId: "model" })).toBeNull();
+		expect(optionDropped({ value: "old" })).toBeNull();
+		expect(optionDropped({ configId: 1, value: "old" })).toBeNull();
+		expect(optionDropped({ configId: "model", value: "old", current: 2 })).toBeNull();
 	});
 
 	it("reads the two folder-trust codes, null for anything else", () => {

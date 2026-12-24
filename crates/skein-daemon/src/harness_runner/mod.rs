@@ -36,6 +36,7 @@ mod started;
 mod structured;
 mod structured_config;
 mod structured_hooks;
+mod structured_options;
 mod structured_seam;
 mod structured_trust;
 mod view_size;

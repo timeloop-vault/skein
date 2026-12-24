@@ -79,6 +79,7 @@ fn fixture() -> Fx {
         restart_gen: None,
         front_end: None,
         last_size: None,
+        session_options: std::collections::BTreeMap::new(),
     };
     let r1 = Room {
         id: "r1".into(),

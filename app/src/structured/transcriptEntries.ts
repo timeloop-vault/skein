@@ -24,6 +24,11 @@ export function stamp(s: TranscriptState, nowMs: number): { atMs?: number } {
 	return isLive(s) && s.history === null ? { atMs: nowMs } : {};
 }
 
+/** Whether anything of a conversation is in the list: Skein's own notices about
+ *  the log or the session start don't count. */
+export const hasMessages = (entries: TranscriptEntry[]): boolean =>
+	entries.some((e) => e.type !== "truncated" && e.type !== "optionDropped");
+
 /** Append `make(key)` to the top level or to a parent's child list. */
 export function push(
 	s: TranscriptState,
@@ -112,12 +117,7 @@ export function addChunk(
 		return;
 	}
 	// Each earlier message of the user's opens a history turn; no turn state changes.
-	if (
-		inHistory &&
-		type === "user" &&
-		parent === undefined &&
-		s.entries.some((e) => e.type !== "truncated")
-	) {
+	if (inHistory && type === "user" && parent === undefined && hasMessages(s.entries)) {
 		push(s, undefined, (key) => ({ key, type: "historyTurn" }));
 	}
 	const at = stamp(s, nowMs);

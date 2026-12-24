@@ -2,11 +2,13 @@
 // ToolCallView; the rest are this view's own rows (sv-row, the Live Context
 // grid at a 46px time column).
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useContext, useState } from "react";
 import { ResultPreview } from "../liveContext/ResultPreview.tsx";
 import { formatClock, formatDuration } from "../liveContext/Row.tsx";
 import { ProseView } from "./ProseView.tsx";
+import { droppedOptionText } from "./sessionOptions.ts";
 import { ToolCallView } from "./ToolCallView.tsx";
+import { TranscriptContext } from "./TranscriptContext.ts";
 import type { TranscriptEntry } from "./transcript.ts";
 
 type Of<T extends TranscriptEntry["type"]> = Extract<TranscriptEntry, { type: T }>;
@@ -100,6 +102,16 @@ const TurnSep = ({ e }: { e: Of<"turn"> }) => {
 			<span className="sv-ts-text">{parts.join(" · ")}</span>
 			<span className="sv-ts-line" />
 		</div>
+	);
+};
+
+/** Worded at render, so it uses the latest option names. */
+const OptionDroppedRow = ({ e }: { e: Of<"optionDropped"> }) => {
+	const { state } = useContext(TranscriptContext);
+	return (
+		<Plain cls="k-mode" entry={e} glyph="·">
+			{droppedOptionText(e.notice, state.configOptions)}
+		</Plain>
 	);
 };
 
@@ -216,6 +228,8 @@ export const TranscriptEntryView = ({
 					<span className="sv-target sv-mono">{entry.tag}</span>
 				</Toggle>
 			);
+		case "optionDropped":
+			return <OptionDroppedRow e={entry} />;
 		case "replayDivider":
 			return (
 				<Divider
