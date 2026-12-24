@@ -124,6 +124,7 @@ fn question_answers_with_notes_lists_and_gaps() {
             header: header.map(Into::into),
             answers: answers.iter().map(|&a| a.into()).collect(),
             notes: notes.map(Into::into),
+            preview: None,
         }
     };
     let expected = |notes| {
@@ -542,4 +543,63 @@ fn human_images_with_a_command_or_alone() {
             },
         ]
     );
+}
+
+#[test]
+fn a_no_origin_prompt_starting_with_a_tag_is_returned() {
+    for text in [
+        "<div class=\"a\">\n  <p>hi</p>\n</div>\nmake this blue",
+        "<div>only markup</div>",
+        "<system-reminder>x</system-reminder> why do I see this?",
+        "<bash-inputs>x</bash-inputs>",
+        "<bash-stdout>a</bash-stdout>\nwhy?\n<bash-stderr>b</bash-stderr>",
+    ] {
+        assert_eq!(kinds(&[prompt_row("u", text)]), [prompt(text, 0)]);
+        assert_eq!(user_prompt_text(&prompt_row("u", text)), None);
+    }
+}
+
+#[test]
+fn harness_rows_without_origin_stay_excluded() {
+    for text in [
+        "<local-command-stdout>done</local-command-stdout>",
+        "<bash-input>ls</bash-input>",
+        "<bash-stdout>out</bash-stdout><bash-stderr></bash-stderr>",
+        "\n<teammate-message teammate_id=\"a\">\nhi\n</teammate-message>\n",
+        "<command-message>x</command-message>\n<command-name>x</command-name>\n\
+         <skill-format>true</skill-format>",
+    ] {
+        assert_eq!(kinds(&[prompt_row("u", text)]), [], "{text}");
+    }
+}
+
+#[test]
+fn the_preview_of_the_picked_option_is_carried() {
+    let preview = |annotation: Value| {
+        let mut row = result_row("t1", &json!("ok"));
+        row["toolUseResult"] = json!({
+            "questions": [{"question": "Which one?"}],
+            "answers": {"Which one?": "A"},
+            "annotations": {"Which one?": annotation},
+        });
+        match kinds(&[row]).remove(0) {
+            InputKind::QuestionAnswer { mut questions, .. } => questions.remove(0).preview,
+            other => panic!("{other:?}"),
+        }
+    };
+
+    assert_eq!(
+        preview(json!({"preview": "fn a() {}"})).as_deref(),
+        Some("fn a() {}")
+    );
+    assert_eq!(preview(json!({"notes": "n"})), None);
+}
+
+#[test]
+fn an_answer_without_a_preview_field_still_deserializes() {
+    let old = json!({"question": "Why?", "header": null, "answers": [], "notes": null});
+
+    let got: AnsweredQuestion = serde_json::from_value(old).unwrap();
+
+    assert_eq!(got.preview, None);
 }

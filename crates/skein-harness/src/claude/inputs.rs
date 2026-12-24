@@ -26,6 +26,14 @@
 //!   has been saved to <path>`), none with `is_error`.
 //! - No `isCompactSummary` row and no `compact_boundary` row was found, so
 //!   both compaction shapes are **unverified**.
+//!
+//! Measured separately, over 997 main transcripts (December 2026):
+//!
+//! - 80 `user` rows without `origin` start with `<`: `command-name` (30),
+//!   `local-command-stdout` (28), `bash-input` (11) and `bash-stdout` (11,
+//!   closing with `bash-stderr`). None is a typed prompt.
+//! - 8 annotations have a `preview`, each equal to the picked option's own
+//!   `preview`. All are single-select, so multi-select is **unverified**.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -35,7 +43,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use super::prompt::full_prompt_text;
+use super::prompt::prompt_text_any_tag;
 use super::{is_queue_transcript_only, is_sidechain};
 use crate::time::parse_iso8601_ms;
 
@@ -76,7 +84,9 @@ pub enum InputKind {
     /// its `origin.kind` is `human`); a prompt of images only is included,
     /// with empty `text`, when `origin` is absent or `human`; and a row that
     /// is nothing but an interrupt marker is left out, since those are not
-    /// the user's words.
+    /// the user's words. A prompt without `origin` that starts with `<` is
+    /// returned unless it is wholly a known harness tag row, so a row with an
+    /// unknown harness tag would read as a prompt.
     Prompt {
         text: String,
         origin_kind: Option<String>,
@@ -145,6 +155,8 @@ pub struct AnsweredQuestion {
     /// Empty when the question was not answered.
     pub answers: Vec<String>,
     pub notes: Option<String>,
+    /// The picked option's preview, from `annotations[question].preview`.
+    pub preview: Option<String>,
 }
 
 /// Read every user input of the transcript at `path`.
@@ -254,8 +266,9 @@ fn typed(row: &Value) -> Option<InputKind> {
     if human && let Some(command) = slash_command(&raw, images) {
         return Some(command);
     }
-    let text = match full_prompt_text(row) {
+    let text = match prompt_text_any_tag(row) {
         Some(text) if is_interrupt_marker(&text) => return None,
+        Some(text) if row.get("origin").is_none() && is_harness_text(&text) => return None,
         Some(text) => text,
         None if human && images > 0 && raw.trim().is_empty() => String::new(),
         None => return None,
@@ -292,6 +305,56 @@ fn slash_command(text: &str, images: usize) -> Option<InputKind> {
     })
 }
 
+/// Tags of the rows Claude Code writes itself. Only `command-name`,
+/// `local-command-stdout`, `bash-input`, `bash-stdout` and `bash-stderr` were
+/// seen on rows without `origin`.
+const HARNESS_TAGS: [&str; 14] = [
+    "command-name",
+    "command-message",
+    "command-args",
+    "local-command-stdout",
+    "local-command-stderr",
+    "local-command-caveat",
+    "bash-input",
+    "bash-stdout",
+    "bash-stderr",
+    "task-notification",
+    "system-reminder",
+    "teammate-message",
+    "cross-session-message",
+    "skill-format",
+];
+
+/// Whether the whole of `text` is one or more harness elements, with only
+/// whitespace between them. A user may paste harness tags with prose around or
+/// between them, and that is a prompt.
+fn is_harness_text(text: &str) -> bool {
+    let mut rest = text.trim();
+    loop {
+        let Some(after) = after_harness_element(rest) else {
+            return false;
+        };
+        rest = after.trim_start();
+        if rest.is_empty() {
+            return true;
+        }
+    }
+}
+
+/// What follows the harness element `text` starts with, up to the first
+/// closing tag of its name.
+fn after_harness_element(text: &str) -> Option<&str> {
+    let tag = text.strip_prefix('<')?;
+    let (name, attributes) = HARNESS_TAGS.iter().find_map(|&name| {
+        let rest = tag.strip_prefix(name)?;
+        rest.starts_with(|c: char| c == '>' || c.is_whitespace())
+            .then_some((name, rest))
+    })?;
+    let (_, body) = attributes.split_once('>')?;
+    let (_, after) = body.split_once(&format!("</{name}>"))?;
+    Some(after)
+}
+
 fn is_interrupt_marker(text: &str) -> bool {
     matches!(
         text.trim(),
@@ -315,11 +378,14 @@ fn answered(question: &Value, result: &Value) -> AnsweredQuestion {
             .collect(),
         _ => Vec::new(),
     };
-    let notes = of_question("annotations").and_then(|a| owned(a, "notes"));
+    let annotation = of_question("annotations");
+    let notes = annotation.and_then(|a| owned(a, "notes"));
+    let preview = annotation.and_then(|a| owned(a, "preview"));
     AnsweredQuestion {
         header: owned(question, "header"),
         answers,
         notes,
+        preview,
         question: text,
     }
 }
