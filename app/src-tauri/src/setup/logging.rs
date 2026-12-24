@@ -2,8 +2,18 @@
 //!
 //! Stderr is best effort: a closed pipe is ignored, never an error (#908).
 
+use skein_daemon::log_filter::may_log;
 use tauri::Manager;
+use tracing::Subscriber;
+use tracing_subscriber::EnvFilter;
+use tracing_subscriber::filter::filter_fn;
+use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::fmt::writer::MakeWriterExt;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
+
+#[cfg(test)]
+mod tests;
 
 /// Hold the non-blocking tracing-appender guard for the lifetime of
 /// the app. Dropping it stops the background flush thread; pending
@@ -31,14 +41,9 @@ pub(super) fn init(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error
     std::fs::create_dir_all(&log_dir)?;
     let appender = tracing_appender::rolling::daily(&log_dir, "skein.log");
     let (non_blocking, guard) = tracing_appender::non_blocking(appender);
-    let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
-    tracing_subscriber::fmt()
-        .with_env_filter(env_filter)
-        .with_writer((|| QuietStderr).and(non_blocking))
-        // Its only report is `eprintln!`, which panics on a dead stderr (#908).
-        .log_internal_errors(false)
-        .init();
+    let env_filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    // Also forwards `log` records.
+    subscriber(env_filter, (|| QuietStderr).and(non_blocking)).init();
     app.manage(LogGuard(guard));
     let identifier = &app.config().identifier;
     tracing::info!(
@@ -49,6 +54,21 @@ pub(super) fn init(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error
         "Skein starting"
     );
     Ok(())
+}
+
+fn subscriber<W>(filter: EnvFilter, writer: W) -> impl Subscriber + Send + Sync
+where
+    W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
+{
+    tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_writer(writer)
+        // Its only report is `eprintln!`, which panics on a dead stderr (#908).
+        .log_internal_errors(false)
+        .finish()
+        // A layer of its own: no `RUST_LOG` directive can override it. It
+        // keeps a remote host's device token out of the log (#1109).
+        .with(filter_fn(may_log))
 }
 
 /// Stderr that never fails: a closed pipe must not take a log call down.

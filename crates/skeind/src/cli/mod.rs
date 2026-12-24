@@ -228,10 +228,15 @@ pub async fn run(inv: Invocation) -> Result<(), CliError> {
 }
 
 async fn send_command(client: &Client, request: Request, kind: Kind) -> Result<(), String> {
+    let refusal = if matches!(request, Request::Peers(PeersRequest::Revoke { .. })) {
+        render::peer_revoke_refusal_message
+    } else {
+        render::refusal_message
+    };
     let reply = tokio::time::timeout(REQUEST_TIMEOUT, client.request(request))
         .await
         .map_err(|_| "the daemon did not answer in time".to_owned())?
-        .map_err(|e| render::refusal_message(&e))?;
+        .map_err(|e| refusal(&e))?;
     match kind {
         Kind::Revoke(id) => out(&format!("revoked {id}"), STDOUT_FAILED)?,
         Kind::List => out(

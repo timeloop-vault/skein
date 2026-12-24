@@ -12,7 +12,7 @@ use crate::connect::{self, DaemonInfo};
 use crate::error::ConnectError;
 use crate::frame_io::{encode_frame, write_raw};
 use crate::reader::read_loop;
-use crate::state::{CLOSED, Completion, Shared, Sink};
+use crate::state::{CONNECTION_CLOSED, Completion, Shared, Sink};
 use crate::ws_stream::CloseReason;
 
 pub(crate) struct Inner {
@@ -55,7 +55,7 @@ impl Inner {
         let (id, token) = self.shared.register(completion, sink)?;
         if self.tx.send(encode_frame(kind, id, payload)).is_err() {
             self.shared.unregister(id);
-            return Err(CLOSED.to_string());
+            return Err(CONNECTION_CLOSED.to_string());
         }
         Ok((id, token))
     }
@@ -93,8 +93,8 @@ impl Client {
     }
 
     /// Why the server ended the connection on purpose, if it did: `Some`
-    /// only for a close with code 1008 and the reason text `revoked` or
-    /// `expired`. `None` for local connections, network drops and any other
+    /// only for a close with code 1008 and the reason text `revoked`,
+    /// `expired` or `replaced`. `None` for local connections, network drops and any other
     /// close. Already set when [`closed`](Self::closed) resolves.
     #[must_use]
     pub fn close_reason(&self) -> Option<CloseReason> {
@@ -270,7 +270,9 @@ impl Client {
 /// Waits for a queued request's answer.
 pub(crate) async fn answer(rx: Result<oneshot::Receiver<Response>, String>) -> Response {
     match rx {
-        Ok(rx) => rx.await.unwrap_or_else(|_| Err(CLOSED.to_string())),
+        Ok(rx) => rx
+            .await
+            .unwrap_or_else(|_| Err(CONNECTION_CLOSED.to_string())),
         Err(e) => Err(e),
     }
 }
@@ -300,6 +302,6 @@ pub(crate) fn wait_blocking(
     match rx.recv_timeout(timeout) {
         Ok(r) => Ok(r),
         Err(std_mpsc::RecvTimeoutError::Timeout) => Err(TimedOut),
-        Err(std_mpsc::RecvTimeoutError::Disconnected) => Ok(Err(CLOSED.to_string())),
+        Err(std_mpsc::RecvTimeoutError::Disconnected) => Ok(Err(CONNECTION_CLOSED.to_string())),
     }
 }

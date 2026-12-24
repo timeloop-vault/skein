@@ -36,7 +36,7 @@ use super::rate_limit::RateLimiter;
 use super::refusal::{Cause, rate_limited, refused, too_many, too_many_peer};
 use super::{MAX_WS_MESSAGE, NetLimits, ws_stream};
 use crate::devices::{Devices, RegisterRefusal, TokenCheck};
-use crate::transport::connection::{Activate, Shared, serve_admitted};
+use crate::transport::connection::{Shared, serve_admitted};
 
 /// What the handler of one connection needs. No `Debug`: keep it from ever
 /// printing anything by accident.
@@ -171,9 +171,7 @@ async fn ws_route(
             let (app_end, pump_end) = tokio::io::duplex(limits.chunk());
             let origin = admitted.origin();
             {
-                let activate = guard.peer().map(|peer| move || peer.activate());
-                let activate = activate.as_ref().map(|f| f as Activate<'_>);
-                let serve = serve_admitted(app_end, shared, origin, activate);
+                let serve = serve_admitted(app_end, shared, origin, guard.peer());
                 // The signal of a revoke, an expiry or a replacement; the
                 // pump closes on it.
                 let stop = async {

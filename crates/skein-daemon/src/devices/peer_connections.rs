@@ -161,6 +161,13 @@ impl PeerConnectionGuard {
     pub fn reason(&self) -> Option<CloseReason> {
         *self.rx.borrow()
     }
+
+    /// An owned "has this connection been told to close?", for the client
+    /// router: it stays true after a replaced entry is gone.
+    pub fn closing_check(&self) -> impl Fn() -> bool + Send + Sync + use<> {
+        let rx = self.rx.clone();
+        move || rx.borrow().is_some()
+    }
 }
 
 impl Drop for PeerConnectionGuard {

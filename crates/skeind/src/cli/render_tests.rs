@@ -151,7 +151,7 @@ fn peers_table_shows_every_column() {
             "column {col} is misaligned:\n{table}"
         );
     }
-    for cell in ["dialed", "  live  ", "  off  ", "1970-01-01 00:00"] {
+    for cell in ["dialed", "  live  ", "  off  "] {
         assert!(lines[1].contains(cell), "{cell}: {table}");
     }
     for cell in [
@@ -178,6 +178,46 @@ fn peers_table_lists_one_daemon_on_a_live_and_a_revoked_row() {
     let at = lines[0].find("ROOMS").unwrap();
     assert!(lines[1][..at].contains("live") && lines[1][at..].starts_with("on "));
     assert!(lines[2][..at].contains("refused (revoked)") && lines[2][at..].starts_with("off "));
+}
+
+#[test]
+fn peers_table_shows_dialed_links_in_every_state() {
+    let states = [
+        (PeerLinkState::Connecting, None, "connecting"),
+        (PeerLinkState::Live, None, "live"),
+        (PeerLinkState::Offline, None, "offline"),
+        (PeerLinkState::Paused, None, "paused"),
+        (PeerLinkState::Incompatible, None, "incompatible"),
+        (
+            PeerLinkState::Refused,
+            Some("key_mismatch"),
+            "refused (key_mismatch)",
+        ),
+    ];
+    for (state, reason, shown) in states {
+        let mut p = peer("d-1", PeerDirection::Dialed, state);
+        p.reason = reason.map(str::to_owned);
+        p.changed_ms = 1_709_164_800_000;
+        let table = peers_table(&[p]);
+        let row = table.lines().nth(1).unwrap();
+        let cells: Vec<&str> = row
+            .split("  ")
+            .map(str::trim)
+            .filter(|c| !c.is_empty())
+            .collect();
+        assert_eq!(
+            cells,
+            ["d-1", "box", "dialed", shown, "off", "2024-02-29 00:00"]
+        );
+    }
+}
+
+#[test]
+fn a_dialed_link_without_a_time_shows_a_dash() {
+    let mut p = peer("d-1", PeerDirection::Dialed, PeerLinkState::Refused);
+    p.reason = Some("bad_peer_file".into());
+    let table = peers_table(&[p]);
+    assert!(table.lines().nth(1).unwrap().ends_with("  -"), "{table}");
 }
 
 #[test]
@@ -220,6 +260,17 @@ fn refusal_messages() {
     assert_eq!(
         refusal_message("something_else: odd"),
         "something_else: odd"
+    );
+}
+
+#[test]
+fn a_peer_revoke_names_the_missing_credential() {
+    let unknown = peer_revoke_refusal_message("unknown_daemon");
+    assert!(unknown.contains("no credential for that peer is accepted here"));
+    assert!(unknown.contains("`skeind peers`"));
+    assert_eq!(
+        peer_revoke_refusal_message("invalid_id"),
+        refusal_message("invalid_id")
     );
 }
 

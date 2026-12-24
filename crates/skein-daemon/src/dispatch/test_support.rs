@@ -70,13 +70,22 @@ fn test_dispatcher_with(
     listening: bool,
     workspaces: Workspaces,
 ) -> Arc<Dispatcher> {
+    let daemon = test_daemon(data_dir)
+        .with_listen(listening.then(|| std::net::SocketAddr::from(([127, 0, 0, 1], 7443))))
+        .with_workspaces(workspaces);
+    Arc::new(Dispatcher::from_daemon(&daemon))
+}
+
+/// The daemon [`test_dispatcher`] is built over, for a test that needs the
+/// daemon itself.
+pub(crate) fn test_daemon(data_dir: &Path) -> Daemon {
     let paths = Paths {
         data_dir: data_dir.to_path_buf(),
         resource_dir: Err("no bundle in tests".to_owned()),
     };
     let daemon_env = Arc::new(spawn_env(&paths, Probe::Skip).unwrap());
     let client = Arc::new(NoClient);
-    let daemon = Daemon::build(
+    Daemon::build(
         &paths,
         daemon_env,
         "skein.test".to_owned(),
@@ -89,9 +98,6 @@ fn test_dispatcher_with(
         test_runtime(),
     )
     .unwrap()
-    .with_listen(listening.then(|| std::net::SocketAddr::from(([127, 0, 0, 1], 7443))))
-    .with_workspaces(workspaces);
-    Arc::new(Dispatcher::from_daemon(&daemon))
 }
 
 /// A multi-thread runtime whose blocking pool has one thread, for tests that

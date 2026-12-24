@@ -8,7 +8,7 @@ use skein_proto::wire::{
     CLIENT_DROPPED_CALL as DROPPED, CLIENT_NOT_ANSWERING as NOT_ANSWERED, ClientCall,
     encode_client_reply,
 };
-use tokio::sync::mpsc;
+use tokio::sync::mpsc::{self, WeakUnboundedSender};
 
 use crate::client::Client;
 use crate::frame_io::encode_frame;
@@ -17,21 +17,23 @@ use crate::state::Shared;
 /// Queue of frames for the writer task.
 pub type FrameTx = mpsc::UnboundedSender<Vec<u8>>;
 
-/// A call from the daemon, waiting for this client's answer.
+/// A call from the daemon, waiting for this client's answer. It does not keep
+/// the connection open: dropping the last `Client` closes it, answered or not.
 #[derive(Debug)]
 pub struct IncomingCall {
     pub call: ClientCall,
     channel: u32,
-    tx: FrameTx,
+    /// Weak, so an unanswered call does not keep the writer alive.
+    tx: WeakUnboundedSender<Vec<u8>>,
     answered: bool,
 }
 
 impl IncomingCall {
-    pub(crate) fn new(call: ClientCall, channel: u32, tx: FrameTx) -> Self {
+    pub(crate) fn new(call: ClientCall, channel: u32, tx: &FrameTx) -> Self {
         Self {
             call,
             channel,
-            tx,
+            tx: tx.downgrade(),
             answered: false,
         }
     }
@@ -46,7 +48,9 @@ impl IncomingCall {
     fn send(&mut self, response: &Response) {
         self.answered = true;
         let (kind, payload) = encode_client_reply(response);
-        let _ = self.tx.send(encode_frame(kind, self.channel, &payload));
+        if let Some(tx) = self.tx.upgrade() {
+            let _ = tx.send(encode_frame(kind, self.channel, &payload));
+        }
     }
 }
 
@@ -90,7 +94,7 @@ impl Shared {
     /// Hands a call to the receiver, or answers it with an error when there
     /// is none (never taken, dropped, or the connection ended).
     pub(crate) fn deliver_call(&self, call: ClientCall, channel: u32, writer: &FrameTx) {
-        let incoming = IncomingCall::new(call, channel, writer.clone());
+        let incoming = IncomingCall::new(call, channel, writer);
         let sender = self.lock().calls.clone();
         let undelivered = match sender {
             Some(tx) => tx.send(incoming).err().map(|e| e.0),

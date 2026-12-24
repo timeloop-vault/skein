@@ -60,6 +60,22 @@ async fn a_revoked_close_is_readable_once_closed_resolves() {
 }
 
 #[tokio::test]
+async fn a_replaced_close_is_readable_on_a_live_client() {
+    let (client, mut server) = client_over_pump().await;
+    let answer = client.request(plain_request());
+    server
+        .send(Message::Close(Some(CloseFrame {
+            code: CloseCode::Policy,
+            reason: "replaced".into(),
+        })))
+        .await
+        .unwrap();
+    closed(&client).await;
+    assert_eq!(client.close_reason(), Some(CloseReason::Replaced));
+    assert_eq!(answer.await.unwrap_err(), crate::CONNECTION_CLOSED);
+}
+
+#[tokio::test]
 async fn a_network_drop_has_no_close_reason() {
     let (client, server) = client_over_pump().await;
     drop(server);
@@ -83,6 +99,7 @@ async fn a_close_during_the_hello_is_reported_as_closed() {
     for (text, want) in [
         ("revoked", CloseReason::Revoked),
         ("expired", CloseReason::Expired),
+        ("replaced", CloseReason::Replaced),
     ] {
         let (c, s) = tokio::io::duplex(1 << 20);
         let (client, server) = tokio::join!(client_async("ws://test/ws", c), accept_async(s));

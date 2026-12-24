@@ -46,6 +46,8 @@ to a window.
 - `prompt_delivery/daemon_env.rs`: `skein://delivery-seam` and
   `skein://mail-held` (#733).
 - `agent_api/verbs/room_create/record.rs`: `skein://agent-room-created`.
+- `peer_link/links.rs`, `devices/peer_events.rs`: `skein://peers-changed`
+  (#1109).
 
 The `agent_api/` files above are in `crates/skein-daemon` since #582.
 Since #800 skeind's `run.rs` builds the sink (`DroppedEvents`, the inner

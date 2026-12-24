@@ -34,6 +34,7 @@ use crate::harness_work_hermes::{HermesWorkAttacher, HermesWorkManager};
 use crate::lifecycle::Lifecycle;
 use crate::opencode_sidecar::OpencodeSidecarManager;
 use crate::paths::Paths;
+use crate::peer_link::{PeerLinks, Timings};
 use crate::prompt_delivery::daemon_env::unread_for;
 use crate::prompt_delivery::supervisor_facts::mail_state_for;
 use crate::prompt_delivery::{DaemonEnv, DeliveryHandle, DeliveryService, RunnerPty};
@@ -221,6 +222,9 @@ pub struct Daemon {
     pub workspaces: crate::workspaces::Workspaces,
     /// The paired devices and the open pairing (#977).
     pub devices: crate::devices::Devices,
+    /// The links this daemon dials (#1109). Nothing dials until the embedder
+    /// calls `PeerLinks::start`; `shutdown` ends them.
+    pub peer_links: Arc<PeerLinks>,
     /// Where the daemon keeps its files; the TLS identity is under it.
     pub data_dir: std::path::PathBuf,
     /// The address the network listener is bound to (#978); none until
@@ -575,7 +579,7 @@ impl Daemon {
             port_picker: None,
             structured_launcher: None,
         }));
-        harness_runner.observe_store(runtime);
+        harness_runner.observe_store(runtime.clone());
         // #937: a structured session's permission dialogs feed the phase
         // machine, and clients answer them through the dispatcher.
         let structured_stream = Arc::new(crate::structured::stream::StructuredStream::new());
@@ -623,8 +627,17 @@ impl Daemon {
             })
         }));
         let devices = crate::devices::Devices::new(Arc::clone(&state.db));
+        devices.set_event_sink(Arc::clone(&state.events));
         let usage_rebuild = UsageRebuild::new(Arc::clone(&state.db), Arc::clone(&rooms));
+        let peer_links = Arc::new(PeerLinks::new(
+            &paths.data_dir,
+            &identity.daemon_id,
+            Arc::clone(&state.events),
+            runtime,
+            Timings::default(),
+        ));
         Ok(Self {
+            peer_links,
             usage_rebuild: Arc::new(usage_rebuild),
             phase,
             plan_usage,

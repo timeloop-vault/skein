@@ -1,39 +1,47 @@
-//! Dispatcher tests for the `peers` group (#1108).
+//! Dispatcher tests for the `peers` group: the accepted side (#1108). The
+//! dialed side is in `peers_dialing_tests`, which shares the helpers here.
 
 use std::sync::Arc;
 
 use serde_json::Value;
-use skein_proto::peers::{PeerDirection, PeerEntry, PeerLinkState, PeerList, PeerMinted};
-use skein_proto::request::{DevicesRequest, PeerLink, PeersRequest};
+use skein_proto::events::Replay;
+use skein_proto::peers::{
+    PEERS_CHANGED_EVENT, PeerDirection, PeerEntry, PeerLinkState, PeerList, PeerMinted,
+};
+use skein_proto::request::{DevicesRequest, PeersRequest};
 use skein_proto::{Reply, Request, Response};
 use tempfile::TempDir;
 
 use super::test_support::test_dispatcher;
 use super::{Dispatcher, RequestContext};
 
-const PEER: &str = "bbbbbbbb-2222-2222-2222-222222222222";
-const UNKNOWN: &str = "cccccccc-3333-3333-3333-333333333333";
+pub(super) const PEER: &str = "bbbbbbbb-2222-2222-2222-222222222222";
+pub(super) const UNKNOWN: &str = "cccccccc-3333-3333-3333-333333333333";
 
-fn json_of(r: Response) -> Value {
+pub(super) fn json_of(r: Response) -> Value {
     match r.unwrap() {
         Reply::Json(v) => v,
         Reply::Bytes(_) => panic!("bytes reply"),
     }
 }
 
-async fn send(d: &Arc<Dispatcher>, ctx: &RequestContext, request: PeersRequest) -> Response {
+pub(super) async fn send(
+    d: &Arc<Dispatcher>,
+    ctx: &RequestContext,
+    request: PeersRequest,
+) -> Response {
     d.dispatch_with(ctx.clone(), Request::Peers(request), None)
         .await
 }
 
-fn mint_req(peer: &str) -> PeersRequest {
+pub(super) fn mint_req(peer: &str) -> PeersRequest {
     PeersRequest::Mint {
         peer_daemon_id: peer.to_owned(),
         name: "laptop".to_owned(),
     }
 }
 
-async fn list(d: &Arc<Dispatcher>, ctx: &RequestContext) -> PeerList {
+pub(super) async fn list(d: &Arc<Dispatcher>, ctx: &RequestContext) -> PeerList {
     serde_json::from_value(json_of(send(d, ctx, PeersRequest::List).await)).unwrap()
 }
 
@@ -44,7 +52,7 @@ fn assert_refused_entry(p: &PeerEntry, reason: &str) {
 }
 
 /// A paired device's id.
-fn pair(d: &Dispatcher) -> String {
+pub(super) fn pair(d: &Dispatcher) -> String {
     let now = crate::review::now_ms();
     let opened = d.devices.open_pairing(None, None, now).unwrap();
     d.devices
@@ -53,7 +61,7 @@ fn pair(d: &Dispatcher) -> String {
         .device_id
 }
 
-fn local() -> RequestContext {
+pub(super) fn local() -> RequestContext {
     RequestContext::local(None)
 }
 
@@ -160,36 +168,6 @@ async fn bad_requests_get_their_codes() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_dialing_commands_are_local_only_and_not_built() {
-    let data = TempDir::new().unwrap();
-    let d = test_dispatcher(data.path());
-    let requests = [
-        PeersRequest::Link(PeerLink {
-            daemon_id: PEER.to_owned(),
-            address: "box".to_owned(),
-            port: 7777,
-            key_hash: "ab".to_owned(),
-            token: "t".to_owned(),
-            label: "Box".to_owned(),
-        }),
-        PeersRequest::Unlink {
-            daemon_id: PEER.to_owned(),
-        },
-        PeersRequest::SetEnabled {
-            daemon_id: PEER.to_owned(),
-            enabled: true,
-        },
-    ];
-    let remote = RequestContext::remote(None, pair(&d));
-    for request in requests {
-        let r = send(&d, &local(), request.clone()).await;
-        assert_eq!(r.unwrap_err(), "not_implemented", "{request:?}");
-        let r = send(&d, &remote, request.clone()).await;
-        assert_eq!(r.unwrap_err(), "local_only", "{request:?}");
-    }
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn revoking_the_minting_device_leaves_its_credential_listed_as_revoked() {
     let data = TempDir::new().unwrap();
     let d = test_dispatcher(data.path());
@@ -224,4 +202,25 @@ async fn an_expired_minting_device_lists_as_expired_before_the_sweep() {
     let peers = list(&d, &local()).await.peers;
     assert_eq!(peers.len(), 1);
     assert_refused_entry(&peers[0], "expired");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_built_daemon_broadcasts_peer_changes_with_a_seq() {
+    let data = TempDir::new().unwrap();
+    let d = test_dispatcher(data.path());
+    let since = d.event_seq.current();
+    let minted: PeerMinted =
+        serde_json::from_value(json_of(send(&d, &local(), mint_req(PEER)).await)).unwrap();
+    let Replay::Events { events, .. } = d.event_seq.subscribe(d.event_seq.instance_id(), since)
+    else {
+        panic!("gap");
+    };
+    let event = events
+        .iter()
+        .find(|e| e.event == PEERS_CHANGED_EVENT)
+        .expect("emitted");
+    let payload: Value = serde_json::from_str(&event.payload).unwrap();
+    assert_eq!(payload["change"], "minted");
+    assert_eq!(payload["seq"], event.seq);
+    assert!(!event.payload.contains(&minted.token));
 }

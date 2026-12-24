@@ -63,6 +63,8 @@ async fn revoking_the_peer_closes_the_link() {
     let (credential, token) = rig.net.mint_peer(OWN, PEER, None);
     let c = peer_connection(&rig.net, &token).await;
     rig.net.devices.revoke_peer(PEER, None, now()).unwrap();
+    // At once, before the connection has torn down.
+    assert!(rig.router.daemon_peer(PEER).is_none());
     is_shut_out(&rig, c, &credential, &token, "revoked").await;
 }
 

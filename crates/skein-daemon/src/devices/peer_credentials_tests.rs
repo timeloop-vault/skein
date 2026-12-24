@@ -212,10 +212,9 @@ fn an_inactive_minting_device_refuses_with_no_sweep() {
         d.set_peer_rooms(PEER, true, T0 + 1).unwrap_err(),
         "unknown_daemon"
     );
-    assert_eq!(
-        db.revoke_orphaned_peer_credentials(T0 + 1).unwrap(),
-        vec![m.credential_id.clone()]
-    );
+    let swept = db.revoke_orphaned_peer_credentials(T0 + 1).unwrap();
+    assert_eq!(swept.len(), 1);
+    assert_eq!(swept[0].id, m.credential_id);
     // Swept: an expiry reads as revoked from here on.
     assert_eq!(status(T0 + 1), PeerStatus::Revoked);
 }

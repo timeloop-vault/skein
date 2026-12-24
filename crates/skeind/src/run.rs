@@ -119,7 +119,7 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     };
     let net_server = net.map(|n| n.serve(Arc::clone(&link), info(), &d));
     let server = claimed
-        .attach(link, info(), Arc::clone(&d.event_seq))
+        .attach(Arc::clone(&link), info(), Arc::clone(&d.event_seq))
         .with_clients(Arc::clone(&d.clients));
 
     if let Some(s) = d.agent_api_server.take() {
@@ -132,6 +132,11 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     let serving = tokio::spawn(server.serve_until(async {
         let _ = socket_closing.await;
     }));
+
+    // #1109: dial the stored peer links, with or without a listener or an
+    // app. What a peer asks over one goes through the same link as the
+    // socket's requests. `Daemon::shutdown` ends them.
+    d.peer_links.start(link);
 
     let start_rooms = d.rooms_starter();
     // #343: only here, never from the daemon itself, so no test reads the

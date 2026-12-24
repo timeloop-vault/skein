@@ -12,18 +12,22 @@
 //!
 //! Peer credentials (#1108), the tokens of linked daemons, live beside them in
 //! `peer_credentials` (the store's methods) and `peer_connections` (their live
-//! connections).
+//! connections). Every change to one is announced as `skein://peers-changed`
+//! (`peer_events`, #1109).
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
+use skein_proto::peers::PeerChange;
 use subtle::ConstantTimeEq;
 
 use crate::db::{Database, DeviceRow};
+use crate::event_sink::SharedEventSink;
 
 mod connections;
 mod peer_connections;
 mod peer_credentials;
+mod peer_events;
 mod secrets;
 
 use connections::ConnectionRegistry;
@@ -129,6 +133,8 @@ pub struct Devices {
     pairing: Arc<Mutex<Option<OpenPairing>>>,
     connections: Arc<ConnectionRegistry>,
     peer_connections: Arc<PeerConnectionRegistry>,
+    /// Where peer credential changes are announced; unset announces nothing.
+    events: Arc<OnceLock<SharedEventSink>>,
 }
 
 /// Bidirectional and invisible format characters: not `is_control`, but they
@@ -157,6 +163,7 @@ impl Devices {
             pairing: Arc::new(Mutex::new(None)),
             connections: Arc::new(ConnectionRegistry::default()),
             peer_connections: Arc::new(PeerConnectionRegistry::default()),
+            events: Arc::new(OnceLock::new()),
         }
     }
 
@@ -302,9 +309,10 @@ impl Devices {
             return Err("unknown_device".into());
         };
         self.connections.revoke(device_id);
-        for id in &credentials {
-            self.peer_connections.close(id, CloseReason::Revoked);
+        for peer in &credentials {
+            self.peer_connections.close(&peer.id, CloseReason::Revoked);
         }
+        self.announce_each(&credentials, PeerChange::Revoked);
         Ok(())
     }
 
@@ -338,5 +346,7 @@ mod connections_tests;
 mod peer_connections_tests;
 #[cfg(test)]
 mod peer_credentials_tests;
+#[cfg(test)]
+mod peer_events_tests;
 #[cfg(test)]
 mod tests;

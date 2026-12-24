@@ -18,14 +18,15 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
 /// Why the server ended a live connection on purpose (WebSocket close code
-/// 1008 with this exact reason text). Not a network fault: reconnecting with
-/// the same token cannot succeed.
+/// 1008 with this exact reason text). Not a network fault.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CloseReason {
-    /// The device token was revoked.
+    /// The device token was revoked: reconnecting with it cannot succeed.
     Revoked,
-    /// The device token expired.
+    /// The device token expired: reconnecting with it cannot succeed.
     Expired,
+    /// A newer connection with the same credential took over.
+    Replaced,
 }
 
 /// The slot the pump fills before it drops its pipe end.
@@ -167,7 +168,7 @@ pub(crate) async fn pump<S>(
     }
 }
 
-/// `Some` only for code 1008 with exactly `revoked` or `expired`.
+/// `Some` only for code 1008 with exactly `revoked`, `expired` or `replaced`.
 fn close_reason(frame: Option<&CloseFrame>) -> Option<CloseReason> {
     let frame = frame?;
     if frame.code != CloseCode::Policy {
@@ -176,6 +177,7 @@ fn close_reason(frame: Option<&CloseFrame>) -> Option<CloseReason> {
     match frame.reason.as_str() {
         "revoked" => Some(CloseReason::Revoked),
         "expired" => Some(CloseReason::Expired),
+        "replaced" => Some(CloseReason::Replaced),
         _ => None,
     }
 }

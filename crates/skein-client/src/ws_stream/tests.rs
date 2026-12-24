@@ -174,9 +174,10 @@ async fn a_text_message_ends_the_pump() {
 
 #[tokio::test]
 async fn close_reasons() {
-    let cases: [(CloseCode, &str, Option<CloseReason>); 5] = [
+    let cases: [(CloseCode, &str, Option<CloseReason>); 6] = [
         (CloseCode::Policy, "revoked", Some(CloseReason::Revoked)),
         (CloseCode::Policy, "expired", Some(CloseReason::Expired)),
+        (CloseCode::Policy, "replaced", Some(CloseReason::Replaced)),
         (CloseCode::Policy, "other", None),
         (CloseCode::Normal, "revoked", None),
         (CloseCode::Policy, "Revoked", None),

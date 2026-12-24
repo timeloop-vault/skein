@@ -1,16 +1,20 @@
 //! Calls to a peer: channels, timeouts, cleanup.
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use serde_json::json;
-use skein_proto::request::Reply;
-use skein_proto::wire::{Capability, ClientKind};
+use skein_proto::request::{PeerRequest, Reply};
+use skein_proto::wire::{Capability, ClientCall, ClientKind};
 
-use super::support::{FakeLocal, peer, router};
-use crate::client_router::first_success;
+use super::support::{FakeLocal, FakePeer, peer, router};
+use crate::client_router::{CallError, ClientRouter, Closing, first_success};
+use crate::db::test_support::fresh_db;
+use crate::devices::{Devices, PeerConnectionGuard};
 
 const D: [Capability; 1] = [Capability::Design];
+const T: Duration = Duration::from_secs(5);
 
 #[tokio::test(start_paused = true)]
 async fn a_peer_that_never_replies_times_out_and_leaks_nothing() {
@@ -108,8 +112,9 @@ fn a_daemon_peer_gets_no_client_call_and_the_newest_one_is_found() {
         &crate::client_router::tests::support::FakeLocal::new(false),
     );
     let sender = || std::sync::Arc::new(crate::client_router::tests::support::FakePeer::default());
-    let older = r.add_daemon_peer("d1".to_owned(), sender());
-    let newer = r.add_daemon_peer("d1".to_owned(), sender());
+    let open: crate::client_router::Closing = std::sync::Arc::new(|| false);
+    let older = r.add_daemon_peer("d1".to_owned(), sender(), open.clone());
+    let newer = r.add_daemon_peer("d1".to_owned(), sender(), open);
     for capability in [
         skein_proto::wire::Capability::Design,
         skein_proto::wire::Capability::Capture,
@@ -131,4 +136,88 @@ fn a_daemon_peer_gets_no_client_call_and_the_newest_one_is_found() {
     assert_eq!(r.daemon_peer("d1").unwrap().id(), newer.id());
     drop(newer);
     assert!(r.daemon_peer("d1").is_none());
+}
+
+const PEER_DAEMON: &str = "22222222-2222-2222-2222-222222222222";
+
+fn peer_devices() -> (tempfile::TempDir, Devices, String) {
+    let (dir, db) = fresh_db();
+    let devices = Devices::new(Arc::new(db));
+    let minted = devices
+        .mint_peer(
+            "11111111-1111-1111-1111-111111111111",
+            PEER_DAEMON,
+            "host",
+            None,
+            1,
+        )
+        .unwrap();
+    (dir, devices, minted.credential_id)
+}
+
+/// A connection activated and registered, as the socket server does it.
+fn link(
+    r: &ClientRouter,
+    guard: &PeerConnectionGuard,
+) -> (Arc<FakePeer>, crate::client_router::PeerHandle) {
+    let sender = Arc::new(FakePeer::default());
+    let handle = r.add_daemon_peer(
+        PEER_DAEMON.to_owned(),
+        sender.clone(),
+        Arc::new(guard.closing_check()),
+    );
+    (sender, handle)
+}
+
+#[tokio::test]
+async fn a_replaced_or_revoked_connection_is_offline_and_is_sent_nothing() {
+    let r = router(&FakeLocal::new(false));
+    let (_dir, devices, credential) = peer_devices();
+    let first = devices.register_peer_connection(&credential).unwrap();
+    assert!(first.activate());
+    let (sent, _h) = link(&r, &first);
+    let held = r.daemon_peer(PEER_DAEMON).unwrap();
+
+    // Activated, but not in the router yet.
+    let second = devices.register_peer_connection(&credential).unwrap();
+    assert!(second.activate());
+    assert!(r.daemon_peer(PEER_DAEMON).is_none());
+    assert!(
+        r.call_daemon_peer(PEER_DAEMON, PeerRequest::ListRooms {}, T)
+            .await
+            .is_none()
+    );
+    let call = ClientCall::Peer {
+        request: PeerRequest::ListRooms {},
+    };
+    assert_eq!(held.call(call, T).await, Err(CallError::Disconnected));
+    assert_eq!(sent.calls(), 0);
+
+    let (_sent2, h2) = link(&r, &second);
+    assert_eq!(r.daemon_peer(PEER_DAEMON).unwrap().id(), h2.id());
+    devices.revoke_peer(PEER_DAEMON, None, 2).unwrap();
+    assert!(r.daemon_peer(PEER_DAEMON).is_none());
+}
+
+#[tokio::test]
+async fn a_daemon_call_reaches_that_daemon_and_no_app_client() {
+    let r = router(&FakeLocal::new(false));
+    let (app, _ha) = peer(&r, ClientKind::App, &D);
+    let open: Closing = Arc::new(|| false);
+    let other = Arc::new(FakePeer::default());
+    let _ho = r.add_daemon_peer("other".to_owned(), other.clone(), open.clone());
+    let target = Arc::new(FakePeer::default());
+    let h = r.add_daemon_peer(PEER_DAEMON.to_owned(), target.clone(), open);
+
+    let call = r.call_daemon_peer(PEER_DAEMON, PeerRequest::ListRooms {}, T);
+    let reply = Ok(Reply::Json(json!("rooms")));
+    let (got, ()) = tokio::join!(call, target.answer(&h, 0, reply.clone()));
+    assert_eq!(got, Some(Ok(reply)));
+    assert!(matches!(target.sent.lock()[0].1, ClientCall::Peer { .. }));
+    assert_eq!((target.calls(), other.calls(), app.calls()), (1, 0, 0));
+    assert!(
+        r.call_daemon_peer("nobody", PeerRequest::ListRooms {}, T)
+            .await
+            .is_none()
+    );
 }

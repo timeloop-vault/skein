@@ -79,7 +79,7 @@ pub(crate) fn check(origin: &ConnectionOrigin, request: &Request) -> Result<(), 
         {
             tracing::info!(
                 peer = %peer_daemon_id,
-                credential = %credential_id,
+                credential = credential_id.as_deref().map(tracing::field::display),
                 request = %name,
                 code,
                 "peer request refused"

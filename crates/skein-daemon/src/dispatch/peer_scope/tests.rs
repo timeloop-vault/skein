@@ -24,7 +24,7 @@ fn s(v: &str) -> String {
 }
 
 fn peer_ctx() -> RequestContext {
-    RequestContext::peer(Some(1), s(PEER), s("cred"))
+    RequestContext::peer(Some(1), s(PEER), Some(s("cred")))
 }
 
 fn setup() -> (TempDir, Arc<Dispatcher>) {

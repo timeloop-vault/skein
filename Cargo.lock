@@ -3236,6 +3236,7 @@ dependencies = [
  "base64 0.22.1",
  "flate2",
  "futures-util",
+ "log",
  "minisign",
  "minisign-verify",
  "reqwest",
@@ -3250,8 +3251,10 @@ dependencies = [
  "tar",
  "tempfile",
  "tokio",
+ "tokio-tungstenite",
  "tracing",
  "tracing-appender",
+ "tracing-log",
  "tracing-subscriber",
 ]
 

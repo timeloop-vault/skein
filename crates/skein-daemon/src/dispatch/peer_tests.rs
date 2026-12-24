@@ -87,7 +87,7 @@ async fn every_peer_command_is_not_implemented_for_a_peer() {
     let d = test_dispatcher(data.path());
     for request in peer_requests() {
         let what = format!("{request:?}");
-        let ctx = RequestContext::peer(Some(1), s("daemon"), s("cred"));
+        let ctx = RequestContext::peer(Some(1), s("daemon"), Some(s("cred")));
         let r = d.dispatch_with(ctx, Request::Peer(request), None).await;
         assert_eq!(r, Err(s("not_implemented")), "{what}");
     }
