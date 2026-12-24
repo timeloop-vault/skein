@@ -434,7 +434,7 @@ will tell you:
     │                                #   per-address failure limiter shared with `/ws`, the 401/429 answers, a per-device connection cap, a per-address share of the unauthenticated slots).
     │                                #   See docs/skeind-p3-design.md, "Slice 4 as built (#979)"
     │                                #   #980: transport/net/tests/{client,client_pair}.rs are the skein-client-to-daemon loopback wss tests (connect, pair;
-    │                                #   they live here because this crate dev-depends on skein-client). See "Slice 5 as built (#980)"
+    │                                #   they live here because this crate depends on skein-client, which must not depend on it). See "Slice 5 as built (#980)"
     │                                #   #982 added dispatch/remote_scope/ (`RemoteScope`: the workspace root and the stored room folders;
     │                                #   claims.rs = the exhaustive request-to-paths-and-ids table (`invalid_id` for ids that become file names; review paths go
     │                                #   through the handlers' own `relative_key`/`abs_path`; a room folder that is a filesystem root is skipped), gate.rs = the check) called once in
