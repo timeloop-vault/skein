@@ -147,6 +147,9 @@ pub(super) async fn dispatch(
             let origin = match origin {
                 ConnectionOrigin::Local => "local",
                 ConnectionOrigin::Remote { .. } => "remote",
+                // `peer_scope` has refused a peer daemon already: trusting a
+                // folder is the user's decision.
+                ConnectionOrigin::Peer { .. } => return Err("peer_scope".to_owned()),
             };
             blocking(move || {
                 runner
