@@ -28,11 +28,16 @@ const MAX_CHARS: usize = 200;
 /// with `\n`, cut to 200 chars with a trailing `…`.
 #[must_use]
 pub fn user_prompt_text(row: &Value) -> Option<String> {
-    full_prompt_text(row).map(|text| truncate(&text))
+    let text = prompt_text_any_tag(row)?;
+    if row.get("origin").is_none() && text.trim_start().starts_with('<') {
+        return None;
+    }
+    Some(truncate(&text))
 }
 
-/// [`user_prompt_text`] before the cut: the same rows, the whole text.
-pub(super) fn full_prompt_text(row: &Value) -> Option<String> {
+/// [`user_prompt_text`] before the cut and without its `<` rule: a row with no
+/// `origin` is returned whatever its text starts with.
+pub(super) fn prompt_text_any_tag(row: &Value) -> Option<String> {
     if row.get("type").and_then(Value::as_str) != Some("user")
         || is_sidechain(row)
         || is_queue_transcript_only(row)
@@ -64,17 +69,10 @@ pub(super) fn full_prompt_text(row: &Value) -> Option<String> {
     if text.trim().is_empty() {
         return None;
     }
-    match row.get("origin") {
-        Some(origin) => {
-            if origin.get("kind").and_then(Value::as_str) != Some("human") {
-                return None;
-            }
-        }
-        None => {
-            if text.trim_start().starts_with('<') {
-                return None;
-            }
-        }
+    if let Some(origin) = row.get("origin")
+        && origin.get("kind").and_then(Value::as_str) != Some("human")
+    {
+        return None;
     }
     Some(text)
 }
