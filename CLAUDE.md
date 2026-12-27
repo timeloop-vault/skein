@@ -90,6 +90,8 @@ Without a `CLAUDE.md`:
 - `scripts/local-bundle.sh`: macOS bundled-.app smoke test (release identifier, see
   "Running it"). `scripts/package-host.sh`: the skeind host tarball (#993);
   `packaging/skeind-host/` holds the systemd and launchd templates shipped in it.
+- `scripts/windows-check.sh`: the full gate on a Windows machine over ssh, for main or
+  an unpushed branch (`docs/windows-check.md`).
 - `.claude/skills/`: `git-workflow`, `pr-workflow`, `release-workflow`,
   `worktree-sweep`.
 - `.githooks/pre-commit`: the de facto gate (see Conventions).
