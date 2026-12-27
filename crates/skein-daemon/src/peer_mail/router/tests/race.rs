@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use super::super::Timings;
-use super::support::{Act, Rig, message};
+use super::support::{Act, Rig, message, roomy};
 use crate::db::OutboxState;
 use crate::peer_mail::{Attempt, SendOutcome};
 
@@ -25,6 +25,8 @@ async fn nothing_is_lost_or_reordered_while_the_link_flaps() {
         backoff: vec![Duration::from_millis(2), Duration::from_millis(5)],
         inline_timeout: Duration::from_millis(500),
         attempt_timeout: Duration::from_millis(500),
+        caps: roomy(),
+        ..Timings::default()
     }));
     router.start();
 

@@ -3,10 +3,11 @@
 Status: design, decided by Stefan on 2026-12-23 (D1 to D9 below). Details
 not asked are in "Proposed decisions not put to the user". Built so far:
 slices 1 (wire types), 2 (the peer credential and the accepting side), 3
-(the peer store and the dialer), 4 (the app's switch and link state) and 5
-(routed mail). Agents on two linked daemons can mail each other. Every other
-`peer` command still answers `not_implemented`. See the "Slice N as built"
-sections, 1 (#1107) to 5 (#1111).
+(the peer store and the dialer), 4 (the app's switch and link state), 5
+(routed mail) and 6 (expiry, delivery notices, history and caps). Agents on
+two linked daemons can mail each other. Every other `peer` command still
+answers `not_implemented`. See the "Slice N as built" sections, 1 (#1107) to
+6 (#1112).
 
 Epic: #575. Issue: #586. Design: [skeind-design.md](skeind-design.md)
 ("Cross-daemon routing"). P3: [skeind-p3-design.md](skeind-p3-design.md).
@@ -453,7 +454,7 @@ hello reply for this.
 | --- | --- | --- |
 | `mint {peerDaemonId, name}` | `Local`, `Remote` | Creates a peer credential, stores the sanitised name, records the minting device. Returns token and credential id |
 | `link {daemonId, address, port, keyHash, token, label}` | `Local` only | Writes the peer file and starts dialing |
-| `unlink {daemonId}` | `Local` only | Deletes the file, closes the link, fails queued mail for that peer |
+| `unlink {daemonId}` | `Local` only | Deletes the file, closes the link; queued mail for that peer fails if the peer is then not linked either way (slice 6) |
 | `setEnabled {daemonId, enabled}` | `Local` only | Pauses or resumes a dialed link (D8) |
 | `list` | `Local`, `Remote` | Links dialed and credentials accepted, each with a state (connecting, live, offline, paused, incompatible, refused with a reason), its rooms switch and when it last changed |
 | `setRooms {daemonId, allowed}` | `Local`, `Remote` | The D2 switch for that peer |
@@ -493,8 +494,9 @@ attached. The desktop daemon needs no `--listen`. `skein-client` reports a
 `HelloReply::Refused` that has a `code` as its own error, not as a version
 mismatch.
 
-**Unlink.** A deletes its peer file, closes the link and fails its queued
-mail for that peer with a notice. The app then revokes the credential on B
+**Unlink.** A deletes its peer file and closes the link. If B is then not
+linked in either direction, A fails its queued mail for B, with a notice for
+each message. The app then revokes the credential on B
 with `peers.revoke {daemonId, credentialId}` over its own device
 connection, with the `peerCredentialId` it stored at link time. The app does
 this and not A, because a `Peer` origin may not call `peers`. If B is
@@ -511,7 +513,7 @@ revoke. The credential stays valid on B until someone runs
 `skeind peers revoke <daemonId>` there, or revokes the minting device (D7).
 
 **Revoked by B.** When B revokes A's credential (by `peers.revoke` or D7),
-B fails its own queued mail for A with notices. A's link goes to the
+B fails its own queued mail for A with notices, unless B also dials A. A's link goes to the
 terminal state `refused` (revoked). A's queued mail for B waits and expires
 with notices as usual, unless the user links again.
 
@@ -650,29 +652,28 @@ the same pair.
 `about_message_id`. The codebase adds a column to an existing table with an
 `ADD COLUMN` guarded by a `PRAGMA table_info` check, because
 `CREATE TABLE IF NOT EXISTS` will not change an existing one
-(`db/schema.rs:9-15`, `:99-118`).
+(`db/schema.rs`).
 
 A peer room id can equal a local room id. So every query or check keyed on
 `from_room_id` or on a caller room id compares the pair (daemon, room), a
 local room having no daemon:
 
-- the rate count (`db/mail.rs:255-268`);
-- `latest_status_by_room` (`:299-318`), grouped by the pair, so a peer's
+- the rate count (`db/mail.rs`, `db/mail_caps.rs`);
+- `latest_status_by_room` (`db/mail.rs`), grouped by the pair, so a peer's
   entry is keyed by the qualified id;
-- `latest_message_from_room` (`:275-290`), used for `list_rooms`
-  `last_status` (`verbs/list_rooms.rs:287-293`);
-- `is_outbound` in `message_history` (`verbs/mail.rs:430-436`) and the
-  history SQL (`db/mail.rs:165-190`);
-- `queue_first_prompt` (`verbs/room_create.rs:418-455`), which for a peer's
+- `latest_message_from_room` (`db/mail.rs`), used for `list_rooms`
+  `last_status` (`verbs/list_rooms.rs`);
+- `is_outbound` in `message_history` (`verbs/mail_history.rs`) and the
+  history SQL (`db/mail_history.rs`);
+- `queue_first_prompt` (`verbs/room_create.rs`), which for a peer's
   `createRoom` stores the qualified sender;
-- sender names in `read_messages` (`verbs/mail.rs:379-385`) and the app's
+- sender names in `read_messages` (`verbs/mail.rs`) and the app's
   unread and status summaries.
 
 Listings served to a peer omit `last_status`.
 
 **Paging.** `message_history` over inbox plus outbox is one merged order by
-`created_ms`, then id (today `created_ms`, then `rowid`,
-`db/mail.rs:185-188`). `since` accepts an id from either table and returns the
+`created_ms`, then id (`db/mail_history.rs`). `since` accepts an id from either table and returns the
 rows strictly after it in that order.
 
 ## Store-and-forward mail
@@ -711,9 +712,8 @@ deduped, and undeliverable mail becomes a notice.*
 7. A sends the same message again.
 8. B answers `delivered` and inserts nothing.
 9. A marks the row delivered.
-10. Instead, if it was never delivered within 7 days, A marks it expired
-    (slice 6, not built).
-11. A puts a notice in the sender's inbox (slice 6, not built).
+10. Instead, if it was never delivered within 7 days, A marks it expired.
+11. A puts a notice in the sender's inbox.
 
 Renders: "Store-and-forward mail". Non-normative: the text is
 authoritative. The figure shows A sending; B sends to A the same way, over
@@ -799,7 +799,7 @@ undelivered mail but the notice. `latest_status_by_room` must also read the
 outbox, or a remote worker's `status:` mail to a desktop director would not
 show as "reported ..." on the worker's own daemon.
 
-**Caps** (proposed): 500 queued per destination daemon, 100 queued per
+**Caps** (built in slice 6): 500 queued per destination daemon, 100 queued per
 sending room, 120 inbound per 60 s per peer, 16 MiB of inbound mail bodies per
 24 h per peer. The unread cap bounds the row count only until the recipient
 reads, so the byte budget is what bounds disk growth. Over a rate or budget
@@ -1544,18 +1544,8 @@ agents see is in [agent-api.md](agent-api.md), "Mail between linked daemons".
 Picture for users:
 [explainers/mail-between-daemons.html](explainers/mail-between-daemons.html).
 
-**The line to slice 6.** What this slice records but does not act on, and what
-follows until #1112 lands:
-
-| Until #1112 | What happens |
-| --- | --- |
-| A queued message to a machine that never comes back | It stays `queued`, with no limit. `expires_ms` is stored but nothing reads it |
-| A queued message that is refused for good | The row is marked `failed`, so that it does not block the ones behind it. **The sender is not told.** Only the daemon's log says so |
-| Unlink, or a revoked credential | Queued mail stays. If the same daemon is linked again, it is delivered |
-| History and status | `message_history` shows no mail sent to a linked daemon, and its `status:` mail does not show as the room's last status |
-| Caps | The send rate (30 per minute, local and linked together) and the recipient's 100 unread hold. The outbox caps, the per-peer inbound rate and the byte budget do not exist |
-
-The columns `notice` and `about_message_id` exist and are never written.
+Expiry, delivery notices, the history of sent mail and the caps came with
+slice 6 (below).
 
 **Pieces.**
 
@@ -1578,31 +1568,7 @@ recipient as given) and has one message in flight; at most 8 lanes per daemon
 send at once. The attempt inside `send_message` waits 3 s, one from the queue
 30 s. A lane that fails waits 1, 2, 5, 10, then 30 s.
 
-```mermaid
-stateDiagram-v2
-    [*] --> queued : 1
-    queued --> sending : 2
-    sending --> queued : 3
-    sending --> delivered : 4
-    sending --> failed : 5
-    delivered --> [*]
-    failed --> [*]
-```
-
-*Figure 6: the life of one outbox row. `sending` is not a stored state: the row
-stays `queued` with its attempt counted.*
-
-1. `send_message` writes the row, or it is there from before a restart.
-2. The link is live, nothing older waits for that recipient, and any wait after
-   a failure is over. The attempt is written to the row before anything is
-   sent (`attempts` and `unanswered` go up).
-3. The other side answered "not now", or nothing was sent (`unanswered` goes
-   down again), or no answer came (`unanswered` stays up). It is tried again
-   with the same message id.
-4. The other side has it, now or from an earlier attempt.
-5. A final refusal. The next message for that recipient goes at once.
-
-Renders: "Slice 5 as built (#1111)". Non-normative: the text is authoritative.
+The life of one outbox row is Figure 6, under "Slice 6 as built".
 
 A link that becomes live, dialed or accepted, wakes the queue and ends the
 waits. While the link is down nothing is sent and a failure sets no
@@ -1613,9 +1579,10 @@ an attempt cut off there counts as unanswered.
 **Receiving.** In this order: ids and body (`invalid_id`, `invalid_body`); a
 known message id, answered from the stored row whatever has changed since, or
 `duplicate_id`; the owner's rules; one transaction that checks the id again,
-then the unread cap, and inserts. The arrival time is never set below the
-newest one from the same daemon to the same harness, so a clock that steps back
-cannot reorder its mail. A message id must be a UUID in canonical form, so one
+then the caps, and inserts. The arrival time is the receiver's clock, or
+one millisecond past the newest one from the same daemon to the same harness
+when the clock is not later than that. So these times strictly increase: a
+clock that steps back cannot reorder that mail or make `since` skip one. A message id must be a UUID in canonical form, so one
 UUID cannot be two keys. A failure of our own answers `internal`, which the
 sender retries.
 
@@ -1640,7 +1607,169 @@ sender retries.
 - An attempt that timed out may still be running on the other side. If the
   repeat is refused for good in that moment (the room was just archived), the
   first can still be stored while the row says `failed`. `unanswered` keeps
-  that possibility visible for #1112's "may have been delivered".
+  that possibility, and the notice and `reason` say "may have been
+  delivered".
+
+## Slice 6 as built (#1112)
+
+Queued mail now ends: it is delivered, refused, expired or cut off by an
+unlink. The sender is told about the last three. `message_history` shows what
+a room sent to a linked daemon, and both ends have caps. What agents see is in
+[agent-api.md](agent-api.md), "Mail between linked daemons". No wire type
+changed and no column was added.
+
+**Pieces.**
+
+- `peer_mail/notice.rs`: the words for each code, and the notice's one line.
+- `peer_mail/inbox.rs`: which harness is told, and the mail-changed signal.
+- `peer_mail/router/sweep.rs`: ends queued rows that will not be delivered,
+  and purges old rows.
+- `db/mail_undelivered.rs`: ends a row and writes its notice.
+- `db/mail_caps.rs`: the send caps, counted and inserted in one transaction.
+  Local sends go through it too.
+- `db/mail_history.rs` and `agent_api/verbs/mail_history.rs`: one history over
+  `harness_messages` and `mail_outbox`.
+- `db/schema.rs`: an index on `harness_messages` by sending daemon, for the
+  per-peer caps.
+
+**How a row ends.**
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued : 1
+    queued --> sending : 2
+    sending --> queued : 3
+    sending --> delivered : 4
+    sending --> failed : 5
+    queued --> expired : 6
+    queued --> failed : 7
+    delivered --> [*]
+    failed --> [*]
+    expired --> [*]
+```
+
+*Figure 6: the life of one outbox row. `sending` is not a stored state: the row
+stays `queued` with its attempt counted.*
+
+1. `send_message` writes the row, or it is there from before a restart.
+2. The link is live, nothing older waits for that recipient, any wait after a
+   failure is over, and the row is not expired. The attempt is written to the
+   row before anything is sent (`attempts` and `unanswered` go up).
+3. The other side answered "not now", or nothing was sent (`unanswered` goes
+   down again), or no answer came (`unanswered` stays up). It is tried again
+   with the same message id.
+4. The other side has it, now or from an earlier attempt. Nobody is told
+   beyond the history.
+5. A final refusal. The inline attempt: the tool's error, no notice. An
+   attempt from the queue: a notice with the refusal's code.
+6. 7 days passed since the send: a notice with the code `expired`.
+7. The daemon is no longer linked in either direction: a notice with the code
+   `unlinked`.
+
+Renders: "Slice 6 as built (#1112)". Non-normative: the text is authoritative.
+
+**Expiry.** `expires_ms` is 7 days after the send. An expired row is never
+sent. The queue looks for expired rows at start, every 60 s and before it
+sends more. A message behind an expired one then goes at once.
+
+**Unlink.** This covers unlink, revoke, and revoke or expiry of the device
+that minted the credential. The daemon ends its queued mail for the other one
+only if neither a dialed link (in any state, also paused or refused) nor an
+active credential is left. So a side whose credential the other daemon revoked
+keeps its queue until it expires or the two are linked again. At start, mail
+queued for a daemon that is no longer linked is ended the same way.
+
+If the folder of stored links (`peers/`), or an entry of it, could not be read
+at start, a link may be missing. Until the daemon restarts, a daemon with
+neither a link nor a credential found then reads as unknown, not as unlinked:
+its queued mail stays and expires as usual, and a send to it fails with an
+internal error.
+
+**The in-flight rule.** The sweep never ends a row whose attempt is running.
+The answer settles the row first. If it is still queued after that, it is
+ended then.
+
+**Exactly one notice.** The move from `queued` to `failed` or `expired` and
+the insert of the notice are one transaction, and the move only applies to a
+row that is still `queued`. So there is one notice per message, also across a
+crash. If the notice cannot be written, the row stays `queued` and is looked at
+again. A notice never produces a notice.
+
+**Who is told.** The sending harness, if it is still in the sending room. Else
+the room's lead harness, the same one a send to the room id would pick. Else
+nobody: the row only changes state.
+
+**The notice.** A `harness_messages` row with `notice` = `undeliverable`,
+`aboutMessageId` = the outbox id, the sending room as `fromRoomId` and no
+harness or daemon. The body is one line in Skein's own words. No text from the
+other daemon goes into it. It is one of two forms:
+
+- `Your message <id> to <address> was not delivered: <words> (<code>).`
+- `Your message <id> to <address> may have been delivered, but Skein got no
+  confirmation and has stopped trying: <words> (<code>).`
+
+The second is used when an attempt was sent and got no answer. The nudge says
+"You have 1 new delivery notice in Skein. Call read_messages." and names no
+sender. The app's unread badge lists "Skein (delivery notice)".
+
+Notices do not count as sends: the rate count, the outbound side of
+`message_history`, the room's last status and its latest message all skip
+them. They do not count towards the 100 unread, and the unread cap never
+blocks them.
+
+**Caps.**
+
+| Cap | Number | Checked | Answer |
+| --- | --- | --- | --- |
+| Sends from one room, local and linked together | 30 in 60 s | Sender, in the insert's transaction | Tool error: `rate limit: ...` (local), `rate_limited: ...` (linked) |
+| Queued for one destination daemon | 500 | Sender, same transaction | Tool error `outbox_full` |
+| Queued from one sending room | 100 | Sender, same transaction | Tool error `outbox_full` |
+| Unread in one harness's inbox | 100 | Receiver (and local sends), in the insert's transaction | Tool error (local), `inbox_full` (linked) |
+| Messages stored from one peer | 120 in 60 s | Receiver, same transaction | `rate_limited` |
+| Body bytes stored from one peer | 16 MiB in 24 h | Receiver, same transaction | `rate_limited` |
+
+`inbox_full` and `rate_limited` over the link are transient: the sender keeps
+the message and retries. `outbox_full` is a local tool refusal, not a wire
+code. A message id the receiver already has is answered before any cap.
+
+**History.** `message_history` merges both tables into one order: `createdMs`,
+then id, and `since` pages over both. An outbound row for a linked daemon
+comes from the outbox, with `to`, `delivery` (`queued`, `delivered`, `failed`,
+`expired`), `deliveredMs` and `reason`. `reason` is the last error, with "may
+have been delivered" added as above. Only a code this side knows is shown (the
+lists in `peer_mail/outcome.rs`: the final codes, the transient ones and this
+daemon's own); any other answer of the other daemon reads
+`refused`. Notices appear only as inbound mail, and
+never with `with`. A `status:` message in the outbox counts as the room's last
+status.
+
+**Purge.** A finished row (`delivered`, `failed`, `expired`) is deleted once
+it was created more than 30 days ago. A queued row is not purged.
+
+**Differences from the text above.**
+
+- Unlink and revoke fail queued mail only when the daemon is not linked in
+  either direction.
+- `expired` and `unlinked` are reason codes of this daemon, not wire codes.
+  In `message_history` an expired row's `reason` is its last error, not
+  `expired`; `delivery` says that it expired.
+
+**Limits.**
+
+- A receiver whose clock stepped back rate limits a busy peer until its clock
+  catches up.
+- Deleting a room removes its stored mail, which frees that peer's budget.
+- The 30 days of the purge count from sending, not from finishing. After the
+  purge a `status:` message sent to another daemon no longer shows as the last
+  status, and its id is no longer a valid `since`.
+- There is no notice when the sending room is gone or has no harness that can
+  read mail.
+- `with` a room on another daemon does not match mail addressed to a harness
+  id until it is delivered.
+- Two messages stored in the same millisecond are ordered by id, so a reader
+  that polls between them can miss one.
+- Once a sent `status:` mail is purged, an older local one can show as the
+  room's latest.
 
 ## Risks
 

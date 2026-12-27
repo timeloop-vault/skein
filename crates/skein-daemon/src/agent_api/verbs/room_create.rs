@@ -409,7 +409,7 @@ pub async fn create_room(
 /// both verbs.
 ///
 /// Deliberately does not go through [`send_message`] — this is not
-/// counted against [`SEND_RATE_LIMIT`], since the room that just made
+/// counted against [`SEND_RATE`](super::shared::SEND_RATE), since the room that just made
 /// the request already paid its own rate cap, and the new harness's
 /// unread count is trivially zero. Mirrors [`record_mail_actions`]'s
 /// payload shape, built by hand rather than reusing that helper: it

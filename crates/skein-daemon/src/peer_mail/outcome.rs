@@ -6,6 +6,7 @@
 use skein_proto::peer::PeerMailDelivered;
 use skein_proto::{Reply, Response};
 
+use super::notice::UNLINKED;
 use crate::client_router::CallError;
 use crate::devices::clean_label;
 use crate::peer_ids::{is_harness_id, is_room_id};
@@ -25,6 +26,32 @@ pub const FINAL_CODES: [&str; 8] = [
     "invalid_body",
     "peer_scope",
 ];
+
+/// The codes, besides [`FINAL_CODES`], that leave a message queued or end it
+/// on this side: the transient ones a peer may answer and this daemon's own.
+const OTHER_CODES: [&str; 10] = [
+    "inbox_full",
+    "rate_limited",
+    "not_implemented",
+    "internal",
+    "daemon_incompatible",
+    "unknown_daemon",
+    OFFLINE,
+    NO_REPLY,
+    BAD_REPLY,
+    UNLINKED,
+];
+
+/// What of a row's `last_error` an agent may be shown: a code this side knows.
+/// Anything else is the other daemon's own string.
+pub(crate) fn shown_code(error: &str) -> &'static str {
+    FINAL_CODES
+        .iter()
+        .chain(&OTHER_CODES)
+        .find(|code| **code == error)
+        .copied()
+        .unwrap_or("refused")
+}
 
 const MAX_REASON_CHARS: usize = 200;
 const MAX_NAME_CHARS: usize = 64;

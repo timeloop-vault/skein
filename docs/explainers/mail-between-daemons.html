@@ -232,10 +232,65 @@
     </ol>
   </section>
 
+  <h2>When a message cannot be delivered</h2>
+  <section class="scene">
+    <div>
+      <figure>
+        <svg viewBox="0 0 560 400" role="img" aria-label="A waiting message ends without arriving if 7 days pass, if the other computer refuses it for good, or if the link is removed, and in each case the sender gets one notice.">
+          <defs>
+            <marker id="h4a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 z" fill="currentColor" style="color: var(--accent-2)"/>
+            </marker>
+          </defs>
+          <rect class="box wait" x="190" y="10" width="180" height="70" rx="14"/>
+          <text class="label" x="280" y="40">Your computer</text>
+          <text class="small" x="280" y="63">message waiting</text>
+          <rect class="box" x="10" y="160" width="170" height="70" rx="14"/>
+          <text class="label" x="95" y="190">7 days passed</text>
+          <text class="small" x="95" y="213">not delivered</text>
+          <rect class="box" x="195" y="160" width="170" height="70" rx="14"/>
+          <text class="label" x="280" y="190">Refused for good</text>
+          <text class="small" x="280" y="213">room archived, …</text>
+          <rect class="box" x="380" y="160" width="170" height="70" rx="14"/>
+          <text class="label" x="465" y="190">Link removed</text>
+          <text class="small" x="465" y="213">none either way</text>
+          <rect class="box" x="150" y="310" width="260" height="70" rx="14"/>
+          <text class="label" x="280" y="340">Sender’s inbox</text>
+          <text class="small" x="280" y="363">one notice from Skein</text>
+          <line class="arrow" x1="215" y1="82" x2="108" y2="156" marker-end="url(#h4a)"/>
+          <line class="arrow" x1="280" y1="82" x2="280" y2="156" marker-end="url(#h4a)"/>
+          <line class="arrow" x1="345" y1="82" x2="452" y2="156" marker-end="url(#h4a)"/>
+          <line class="arrow" x1="95" y1="232" x2="190" y2="306" marker-end="url(#h4a)"/>
+          <line class="arrow" x1="280" y1="232" x2="280" y2="306" marker-end="url(#h4a)"/>
+          <line class="arrow" x1="465" y1="232" x2="370" y2="306" marker-end="url(#h4a)"/>
+          <circle class="badge" cx="404" cy="45" r="15"/><text class="badge-n" x="404" y="51">1</text>
+          <circle class="badge" cx="24" cy="160" r="15"/><text class="badge-n" x="24" y="166">2</text>
+          <circle class="badge" cx="209" cy="160" r="15"/><text class="badge-n" x="209" y="166">3</text>
+          <circle class="badge" cx="536" cy="160" r="15"/><text class="badge-n" x="536" y="166">4</text>
+          <circle class="badge" cx="150" cy="310" r="15"/><text class="badge-n" x="150" y="316">5</text>
+        </svg>
+        <figcaption>Waiting mail never just disappears: the sender is told.</figcaption>
+      </figure>
+      <p class="source">Source. Renders: docs/skeind-p3b-design.md, "Slice 6 as built (#1112)". Non-normative: that section is authoritative.</p>
+    </div>
+    <ol class="steps">
+      <li>A message is waiting on your computer.</li>
+      <li><strong>Expiry:</strong> 7 days after it was sent, it is given up. It is never sent after that.</li>
+      <li><strong>Final refusal:</strong> the other computer says it can never take it, for example because the room is archived. If this happens to the very first try, the agent gets an error at once, and no notice.</li>
+      <li><strong>Link removed:</strong> the link is turned off or revoked, and neither computer has a link to the other. If the other computer revoked your access, the mail keeps waiting until it expires or you link again.</li>
+      <li>The sender gets one notice: “was not delivered”, with the reason. If a try was sent and no answer came back, it says “<strong>may have been delivered</strong>” instead. The agent should then not just send it again.</li>
+    </ol>
+  </section>
+
+  <h2>Limits</h2>
+  <ul>
+    <li>A room can send 30 messages a minute. At most 100 messages from one room can be waiting, and at most 500 for any one other computer.</li>
+    <li>A computer takes at most 120 messages a minute and 16 MiB of text a day from one other computer. More than that waits and is tried again.</li>
+    <li>An agent can see in its message history whether a message is queued, delivered, failed or expired. Finished messages are removed 30 days after they were sent.</li>
+  </ul>
+
   <h2>What does not work yet</h2>
   <ul>
-    <li><strong>A sender is not told when waiting mail cannot be delivered</strong>, for example because the room was archived in the meantime. Waiting mail does not expire.</li>
-    <li>An agent's message history does not show the mail it sent to the other computer.</li>
     <li>Agents cannot list, open or close rooms on the other computer. An agent gets an address from mail it received, or from you.</li>
   </ul>
 </main>

@@ -1,6 +1,6 @@
 //! Which lane may try next, and when. Pure.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use tokio::time::Instant;
@@ -17,7 +17,8 @@ pub(super) struct LaneKey {
 
 #[derive(Debug, Default)]
 struct Lane {
-    busy: bool,
+    /// The id of the message being attempted.
+    in_flight: Option<String>,
     failures: usize,
     /// Set while the head waits out its backoff.
     retry_at: Option<Instant>,
@@ -49,21 +50,24 @@ impl Lanes {
         let busy = self
             .by_key
             .iter()
-            .filter(|(key, lane)| lane.busy && key.daemon_id == daemon_id)
+            .filter(|(key, lane)| lane.in_flight.is_some() && key.daemon_id == daemon_id)
             .count();
         MAX_IN_FLIGHT.saturating_sub(busy)
     }
 
     /// Whether the lane may start now, leaving its backoff aside.
     pub fn is_free(&self, key: &LaneKey) -> bool {
-        !self.by_key.get(key).is_some_and(|lane| lane.busy) && self.free_slots(&key.daemon_id) > 0
+        self.by_key
+            .get(key)
+            .is_none_or(|lane| lane.in_flight.is_none())
+            && self.free_slots(&key.daemon_id) > 0
     }
 
     /// The lanes to start, out of all recipients of `daemon_id` that have
     /// queued mail. Forgets the idle lanes that have none.
     pub fn pick(&mut self, daemon_id: &str, queued: &[String]) -> Vec<LaneKey> {
         self.by_key.retain(|key, lane| {
-            lane.busy || key.daemon_id != daemon_id || queued.contains(&key.to_id)
+            lane.in_flight.is_some() || key.daemon_id != daemon_id || queued.contains(&key.to_id)
         });
         let mut ready: Vec<(u64, LaneKey)> = queued
             .iter()
@@ -74,7 +78,9 @@ impl Lanes {
                 };
                 match self.by_key.get(&key) {
                     None => Some((0, key)),
-                    Some(lane) if !lane.busy && lane.retry_at.is_none() => Some((lane.turn, key)),
+                    Some(lane) if lane.in_flight.is_none() && lane.retry_at.is_none() => {
+                        Some((lane.turn, key))
+                    }
                     Some(_) => None,
                 }
             })
@@ -85,10 +91,10 @@ impl Lanes {
     }
 
     /// Takes the lane. The result goes back to [`Self::finish`].
-    pub fn start(&mut self, key: &LaneKey) -> u64 {
+    pub fn start(&mut self, key: &LaneKey, message_id: &str) -> u64 {
         self.turns += 1;
         let lane = self.by_key.entry(key.clone()).or_default();
-        lane.busy = true;
+        lane.in_flight = Some(message_id.to_owned());
         lane.retry_at = None;
         lane.turn = self.turns;
         self.signals.get(&key.daemon_id).copied().unwrap_or(0)
@@ -110,7 +116,7 @@ impl Lanes {
         let Some(lane) = self.by_key.get_mut(key) else {
             return;
         };
-        lane.busy = false;
+        lane.in_flight = None;
         if moved || signalled {
             lane.failures = 0;
         } else if live {
@@ -122,6 +128,22 @@ impl Lanes {
             lane.failures = lane.failures.saturating_add(1);
             lane.retry_at = Some(now + wait);
         }
+    }
+
+    /// The head of the lane left the queue: what is behind it starts over.
+    pub fn reset(&mut self, key: &LaneKey) {
+        if let Some(lane) = self.by_key.get_mut(key) {
+            lane.failures = 0;
+            lane.retry_at = None;
+        }
+    }
+
+    /// The messages being attempted.
+    pub fn in_flight(&self) -> HashSet<String> {
+        self.by_key
+            .values()
+            .filter_map(|lane| lane.in_flight.clone())
+            .collect()
     }
 
     /// Ends the waits that are over and names their daemons.
@@ -157,7 +179,7 @@ mod tests {
     }
 
     fn fail(lanes: &mut Lanes, now: Instant, live: bool) -> Option<Duration> {
-        let started = lanes.start(&key("a"));
+        let started = lanes.start(&key("a"), "m");
         lanes.finish(&key("a"), started, false, live, now, &BACKOFF);
         lanes.next_retry().map(|at| at - now)
     }
@@ -183,7 +205,7 @@ mod tests {
     #[test]
     fn a_signal_during_an_attempt_skips_the_wait() {
         let mut lanes = Lanes::default();
-        let started = lanes.start(&key("a"));
+        let started = lanes.start(&key("a"), "m");
         lanes.wake("d");
         lanes.finish(&key("a"), started, false, true, Instant::now(), &BACKOFF);
         assert_eq!(lanes.next_retry(), None);
@@ -196,7 +218,7 @@ mod tests {
         let queued: Vec<String> = (0..=MAX_IN_FLIGHT).map(|n| format!("l{n}")).collect();
         let first = lanes.pick("d", &queued);
         assert_eq!(first.len(), MAX_IN_FLIGHT);
-        let started: Vec<u64> = first.iter().map(|k| lanes.start(k)).collect();
+        let started: Vec<u64> = first.iter().map(|k| lanes.start(k, "m")).collect();
         assert!(!lanes.is_free(&key("other")));
         assert_eq!(lanes.pick("d", &queued), Vec::<LaneKey>::new());
         lanes.finish(&first[0], started[0], true, true, Instant::now(), &BACKOFF);

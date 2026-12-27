@@ -59,6 +59,7 @@ mod harness_control;
 mod info;
 mod list_rooms;
 mod mail;
+mod mail_history;
 mod mail_routing;
 mod mail_send;
 mod review;
@@ -78,6 +79,7 @@ pub use harness_control::*;
 pub use info::*;
 pub use list_rooms::*;
 pub use mail::*;
+pub use mail_history::*;
 pub use mail_send::*;
 pub use review::*;
 pub use room_close::*;
@@ -86,9 +88,10 @@ pub use room_listing::*;
 
 // What a linked daemon's mail shares with a local send (`peer_mail`).
 pub(crate) use mail_routing::{
-    MailParties, TargetRefusal, find_mail_target, mail_action_payload, record_and_emit,
+    MailParties, TargetRefusal, find_mail_target, mail_action_payload, mail_lead_harness,
+    record_and_emit,
 };
-pub(crate) use shared::{MAX_MESSAGE_BYTES, MAX_UNREAD_MESSAGES};
+pub(crate) use shared::{MAX_MESSAGE_BYTES, MAX_UNREAD_MESSAGES, SEND_RATE};
 
 /// Why a verb refused. The HTTP and MCP layers each map these into
 /// their own vocabulary; the verbs themselves only say what went wrong.

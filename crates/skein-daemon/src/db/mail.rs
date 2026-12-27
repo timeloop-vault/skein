@@ -1,6 +1,6 @@
 //! The per-harness mailbox (`harness_messages`). Split out of db.rs (#454).
 
-use rusqlite::{OptionalExtension, named_params, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use super::Database;
 
@@ -60,33 +60,36 @@ pub(super) fn row_to_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<Harnes
     })
 }
 
+pub(super) fn insert_message(conn: &Connection, m: &HarnessMessageRow) -> Result<(), String> {
+    conn.execute(
+        &format!(
+            "INSERT INTO harness_messages ({COLUMNS}) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"
+        ),
+        params![
+            m.id,
+            m.room_id,
+            m.harness_id,
+            m.from_room_id,
+            m.from_harness_id,
+            m.body,
+            m.created_ms,
+            m.read_ms,
+            m.from_daemon_id,
+            m.sent_ms,
+            m.from_room_name,
+            m.from_harness_name,
+            m.notice,
+            m.about_message_id,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 impl Database {
     pub fn insert_harness_message(&self, m: &HarnessMessageRow) -> Result<(), String> {
-        let conn = self.conn.lock();
-        conn.execute(
-            &format!(
-                "INSERT INTO harness_messages ({COLUMNS}) \
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"
-            ),
-            params![
-                m.id,
-                m.room_id,
-                m.harness_id,
-                m.from_room_id,
-                m.from_harness_id,
-                m.body,
-                m.created_ms,
-                m.read_ms,
-                m.from_daemon_id,
-                m.sent_ms,
-                m.from_room_name,
-                m.from_harness_name,
-                m.notice,
-                m.about_message_id,
-            ],
-        )
-        .map_err(|e| e.to_string())?;
-        Ok(())
+        insert_message(&self.conn.lock(), m)
     }
 
     /// A harness's unread mail, oldest first.
@@ -148,98 +151,6 @@ impl Database {
         .map_err(|e| e.to_string())
     }
 
-    /// `message_history`'s (#364) rows: bounded, filtered by counterpart,
-    /// in one or both directions, oldest first, never touching
-    /// `read_ms`.
-    ///
-    /// Inbound is the caller harness's own inbox — the same
-    /// `room_id`/`harness_id` scope `unread_harness_messages`/
-    /// `all_harness_messages` read. Outbound is the caller ROOM's
-    /// outbox (`from_room_id`), deliberately not narrowed to the
-    /// caller's own harness — the brief is explicit that any harness in
-    /// the room counts. That is also why a sibling harness's message
-    /// *to* the caller matches both branches: the `NOT (room_id = :room
-    /// AND harness_id = :harness)` on the outbound branch is what keeps
-    /// such a row classified inbound instead of returned twice. The
-    /// `:harness IS NOT NULL` guards on every `room_id = :room AND
-    /// harness_id = :harness` comparison exist because SQL's `NOT NULL`
-    /// is `NULL`, not `TRUE`: with no caller harness (a headless
-    /// `direction: "out"` caller), `harness_id = :harness` alone would
-    /// make the whole outbound branch's `NOT (...)` evaluate to `NULL`
-    /// and silently drop every row rather than including all of them.
-    ///
-    /// `with` is a bare id on the daemon `with_daemon` (`None` = this
-    /// one). The outbound branch holds local senders' mail to local
-    /// recipients, so a foreign `with` matches nothing there.
-    ///
-    /// `since_ms`/`since_message_id` are mutually exclusive and already
-    /// resolved by the caller (`message_history` validates a message id
-    /// sits in scope before it gets here) — this method just ANDs both
-    /// conditions in, so passing both narrows to their intersection
-    /// rather than picking one; the verb layer never does.
-    #[allow(clippy::too_many_arguments)]
-    pub fn harness_message_history(
-        &self,
-        caller_room_id: &str,
-        caller_harness_id: Option<&str>,
-        include_inbound: bool,
-        include_outbound: bool,
-        with: Option<&str>,
-        with_daemon: Option<&str>,
-        since_ms: Option<i64>,
-        since_message_id: Option<&str>,
-        fetch_limit: u32,
-    ) -> Result<Vec<HarnessMessageRow>, String> {
-        let conn = self.conn.lock();
-        let mut stmt = conn
-            .prepare(&format!(
-                "SELECT {COLUMNS} \
-                 FROM harness_messages \
-                 WHERE ( \
-                     (:inbound AND :harness IS NOT NULL \
-                      AND room_id = :room AND harness_id = :harness) \
-                     OR (:outbound AND from_daemon_id IS NULL AND from_room_id = :room \
-                         AND NOT (:harness IS NOT NULL \
-                                  AND room_id = :room AND harness_id = :harness)) \
-                 ) \
-                 AND (:with IS NULL OR ( \
-                     (:harness IS NOT NULL AND room_id = :room AND harness_id = :harness \
-                      AND from_daemon_id IS :with_daemon \
-                      AND (from_room_id = :with OR from_harness_id = :with)) \
-                     OR (:with_daemon IS NULL AND from_daemon_id IS NULL \
-                         AND from_room_id = :room \
-                         AND NOT (:harness IS NOT NULL \
-                                  AND room_id = :room AND harness_id = :harness) \
-                         AND (room_id = :with OR harness_id = :with)) \
-                 )) \
-                 AND (:since_ms IS NULL OR created_ms > :since_ms) \
-                 AND (:since_id IS NULL OR (created_ms, rowid) > ( \
-                     SELECT created_ms, rowid FROM harness_messages WHERE id = :since_id \
-                 )) \
-                 ORDER BY created_ms, rowid \
-                 LIMIT :limit"
-            ))
-            .map_err(|e| e.to_string())?;
-        let rows = stmt
-            .query_map(
-                named_params! {
-                    ":inbound": include_inbound,
-                    ":outbound": include_outbound,
-                    ":room": caller_room_id,
-                    ":harness": caller_harness_id,
-                    ":with": with,
-                    ":with_daemon": with_daemon,
-                    ":since_ms": since_ms,
-                    ":since_id": since_message_id,
-                    ":limit": fetch_limit,
-                },
-                row_to_message,
-            )
-            .map_err(|e| e.to_string())?;
-        rows.collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())
-    }
-
     /// Mark a batch of messages read. Only ever called with ids this
     /// same call just read as unread, so there is nothing to reconcile
     /// against a concurrent read.
@@ -265,7 +176,7 @@ impl Database {
     }
 
     /// How many messages are sitting unread for a harness — the #327
-    /// inbox cap.
+    /// inbox cap. Delivery notices do not count.
     pub fn unread_harness_message_count(
         &self,
         room_id: &str,
@@ -274,7 +185,7 @@ impl Database {
         let conn = self.conn.lock();
         conn.query_row(
             "SELECT COUNT(*) FROM harness_messages \
-             WHERE room_id = ?1 AND harness_id = ?2 AND read_ms IS NULL",
+             WHERE room_id = ?1 AND harness_id = ?2 AND read_ms IS NULL AND notice IS NULL",
             params![room_id, harness_id],
             |row| row.get(0),
         )
@@ -292,7 +203,8 @@ impl Database {
         let conn = self.conn.lock();
         conn.query_row(
             "SELECT COUNT(*) FROM harness_messages \
-             WHERE from_daemon_id IS NULL AND from_room_id = ?1 AND created_ms >= ?2",
+             WHERE from_daemon_id IS NULL AND notice IS NULL AND from_room_id = ?1 \
+             AND created_ms >= ?2",
             params![from_room_id, since_ms],
             |row| row.get(0),
         )
@@ -313,7 +225,8 @@ impl Database {
         conn.query_row(
             &format!(
                 "SELECT {COLUMNS} FROM harness_messages \
-                 WHERE from_daemon_id IS NULL AND from_room_id = ?1 AND room_id = ?2 \
+                 WHERE from_daemon_id IS NULL AND notice IS NULL \
+                       AND from_room_id = ?1 AND room_id = ?2 \
                  ORDER BY created_ms DESC, rowid DESC LIMIT 1"
             ),
             params![from_room_id, to_room_id],
@@ -326,21 +239,27 @@ impl Database {
     /// For every room that has sent one, its newest message whose body
     /// starts with `status:` (the match is case-sensitive lowercase — the
     /// mail protocol is lowercase — with leading spaces allowed) as
-    /// `(from_room_id, body, created_ms)` — #492's Control Center. A
-    /// peer's room is keyed `<daemonId>/<roomId>`. One
-    /// query; ties on `created_ms` go to the later insert (rowid).
+    /// `(from_room_id, body, created_ms)` — #492's Control Center. Mail a
+    /// local room sent to a linked daemon counts in any state; delivery
+    /// notices never do. A peer's room is keyed `<daemonId>/<roomId>`. One
+    /// query; ties on `created_ms` go to the outbox, then to the later insert.
     pub fn latest_status_by_room(&self) -> Result<Vec<(String, String, i64)>, String> {
         let conn = self.conn.lock();
         let mut stmt = conn
             .prepare(
                 "SELECT sender, body, created_ms FROM ( \
-                     SELECT CASE WHEN from_daemon_id IS NULL THEN from_room_id \
-                                 ELSE from_daemon_id || '/' || from_room_id END AS sender, \
+                     SELECT CASE WHEN daemon IS NULL THEN room \
+                                 ELSE daemon || '/' || room END AS sender, \
                             body, created_ms, \
                             ROW_NUMBER() OVER ( \
-                                PARTITION BY from_daemon_id, from_room_id \
-                                ORDER BY created_ms DESC, rowid DESC) AS rn \
-                     FROM harness_messages \
+                                PARTITION BY daemon, room \
+                                ORDER BY created_ms DESC, source DESC, position DESC) AS rn \
+                     FROM ( \
+                         SELECT from_daemon_id AS daemon, from_room_id AS room, body, \
+                                created_ms, 0 AS source, rowid AS position \
+                         FROM harness_messages WHERE notice IS NULL \
+                         UNION ALL \
+                         SELECT NULL, from_room_id, body, created_ms, 1, seq FROM mail_outbox) \
                      WHERE substr(ltrim(body), 1, 7) = 'status:') \
                  WHERE rn = 1 \
                  ORDER BY sender",

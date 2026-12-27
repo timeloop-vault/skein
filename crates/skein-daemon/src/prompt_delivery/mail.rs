@@ -361,7 +361,7 @@ impl Mail {
             );
         };
         let count = unread.count;
-        let body = mail_nudge_text(count, &unread.from);
+        let body = mail_nudge_text(count, &unread.from, unread.notices);
         // #388: a settlement still pending refuses outright, before even
         // consulting the gate or the draft.
         let gate: Result<(), Refusal> = if settling {

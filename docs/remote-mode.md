@@ -173,18 +173,18 @@ What works:
   order, later: the other machine cannot be reached or does not answer within
   3 s, the recipient's inbox is full, or older mail for that address is still
   waiting. It waits through a restart and while the link is paused.
+- Waiting mail expires 7 days after it was sent. The sending agent gets a
+  delivery notice when its mail expires, is refused for good, or is cut off by
+  removing the link.
+- An agent's message history shows what it sent to the other machine, and
+  whether it arrived. A `status:` message sent there shows as the room's last
+  status.
 
 What does not work yet:
 
 - Agents cannot list the other machine's rooms. An agent gets an address from
   mail it received, or from you.
 - Agents cannot open or close rooms on the other machine.
-- **The sender is not told when queued mail cannot be delivered**, for example
-  because the room was archived in the meantime. Queued mail does not expire.
-- An agent's message history does not show the mail it sent to the other
-  machine.
-- A `status:` message sent to the other machine does not show as the room's
-  last status on the sending machine.
 
 More about the link:
 
@@ -199,6 +199,10 @@ More about the link:
 - **Off** removes the link and revokes the token on the host. If the host is
   not connected, the revoke is sent when it next connects. Pairing the host
   again also drops the link, so turn it on again.
+- **Mail that is waiting.** Turning the link off (or revoking the device that
+  made it) ends the mail still waiting on that side, with a notice, if the
+  other machine then has no link back. A machine whose token the other one
+  revoked keeps its waiting mail until it expires or the two are linked again.
 - **Remove while offline.** If you remove a host that cannot be reached, the
   token stays valid there. Run
   `skeind peers revoke <this computer's daemon id>` on the host

@@ -24,6 +24,8 @@ mod peer_dial_support;
 mod peer_hello;
 mod peer_lifecycle;
 mod peer_mail;
+mod peer_mail_ending;
+mod peer_mail_outbox;
 mod peer_mail_routing;
 mod peer_mail_send;
 mod peer_mail_support;

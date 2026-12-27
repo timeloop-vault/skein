@@ -18,9 +18,9 @@
 use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
-use skein_proto::peers::PeerChange;
 use subtle::ConstantTimeEq;
 
+use crate::client_router::LiveHook;
 use crate::db::{Database, DeviceRow};
 use crate::event_sink::SharedEventSink;
 
@@ -135,6 +135,8 @@ pub struct Devices {
     peer_connections: Arc<PeerConnectionRegistry>,
     /// Where peer credential changes are announced; unset announces nothing.
     events: Arc<OnceLock<SharedEventSink>>,
+    /// Told the peer daemon of each credential revoked; unset tells nobody.
+    unlinked: Arc<OnceLock<LiveHook>>,
 }
 
 /// Bidirectional and invisible format characters: not `is_control`, but they
@@ -164,6 +166,7 @@ impl Devices {
             connections: Arc::new(ConnectionRegistry::default()),
             peer_connections: Arc::new(PeerConnectionRegistry::default()),
             events: Arc::new(OnceLock::new()),
+            unlinked: Arc::new(OnceLock::new()),
         }
     }
 
@@ -312,7 +315,7 @@ impl Devices {
         for peer in &credentials {
             self.peer_connections.close(&peer.id, CloseReason::Revoked);
         }
-        self.announce_each(&credentials, PeerChange::Revoked);
+        self.revoked(&credentials);
         Ok(())
     }
 

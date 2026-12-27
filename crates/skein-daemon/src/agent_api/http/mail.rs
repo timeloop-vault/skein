@@ -44,9 +44,17 @@ pub(super) async fn api_send_message(
     .await;
     match out {
         Ok(v) => {
-            // A linked daemon's harness has no mailbox here.
-            if let SendReply::Local(sent) = &v {
-                state.notify_mail_changed(&sent.to_room_id, &sent.to_harness_id);
+            match &v {
+                SendReply::Local(sent) => {
+                    state.notify_mail_changed(&sent.to_room_id, &sent.to_harness_id);
+                }
+                // No mailbox here for the recipient, but what the caller's room
+                // last reported may have changed.
+                SendReply::Foreign(_) => {
+                    if let Some(harness_id) = caller.harness_id.as_deref() {
+                        state.notify_mail_changed(&caller.room_id, harness_id);
+                    }
+                }
             }
             match json_of(v) {
                 Ok(json) => (StatusCode::OK, axum::Json(json)).into_response(),

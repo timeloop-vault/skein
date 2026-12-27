@@ -85,20 +85,40 @@ fn transition_check_predicate() {
 #[test]
 fn nudge_text_matches_the_ts_wording() {
     assert_eq!(
-        mail_nudge_text(1, &[]),
+        mail_nudge_text(1, &[], 0),
         "You have 1 new message in Skein. Call read_messages."
     );
     assert_eq!(
-        mail_nudge_text(3, &[]),
+        mail_nudge_text(3, &[], 0),
         "You have 3 new messages in Skein. Call read_messages."
     );
     assert_eq!(
-        mail_nudge_text(2, &["Alpha".into()]),
+        mail_nudge_text(2, &["Alpha".into()], 0),
         "You have 2 new messages in Skein from Alpha. Call read_messages."
     );
     assert_eq!(
-        mail_nudge_text(2, &["Alpha".into(), "Beta".into()]),
+        mail_nudge_text(2, &["Alpha".into(), "Beta".into()], 0),
         "You have 2 new messages in Skein from Alpha, Beta. Call read_messages."
+    );
+}
+
+#[test]
+fn delivery_notices_are_worded_apart_and_name_nobody() {
+    assert_eq!(
+        mail_nudge_text(1, &[], 1),
+        "You have 1 new delivery notice in Skein. Call read_messages."
+    );
+    assert_eq!(
+        mail_nudge_text(3, &[], 3),
+        "You have 3 new delivery notices in Skein. Call read_messages."
+    );
+    assert_eq!(
+        mail_nudge_text(3, &["Alpha".into()], 1),
+        "You have 2 new messages in Skein from Alpha and 1 delivery notice. Call read_messages."
+    );
+    assert_eq!(
+        mail_nudge_text(3, &["Alpha".into()], 2),
+        "You have 1 new message in Skein from Alpha and 2 delivery notices. Call read_messages."
     );
 }
 

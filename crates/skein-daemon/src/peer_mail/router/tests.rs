@@ -6,6 +6,8 @@ use super::{MailRouter, SendError, SendOutcome, Timings};
 use crate::db::OutboxState;
 use crate::peer_mail::Attempt;
 
+mod caps;
+mod ending;
 mod failures;
 mod race;
 mod support;
@@ -347,6 +349,7 @@ fn a_signal_needs_no_runtime_of_the_caller() {
     let router = MailRouter::new(
         rig.db.clone(),
         rig.wire.clone(),
+        rig.inbox.clone(),
         runtime.handle().clone(),
         Timings::default(),
     );

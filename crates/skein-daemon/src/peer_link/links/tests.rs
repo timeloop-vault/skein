@@ -145,7 +145,7 @@ impl Rig {
     }
 
     fn stored(&self) -> Option<PeerRecord> {
-        match PeerStore::new(self.dir.path()).load_all(OWN).pop()? {
+        match PeerStore::new(self.dir.path()).load_all(OWN).0.pop()? {
             Loaded::Record(r) => Some(r),
             Loaded::Bad { .. } => None,
         }

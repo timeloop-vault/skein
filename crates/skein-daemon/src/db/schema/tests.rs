@@ -140,3 +140,61 @@ fn mail_columns_are_added_to_a_legacy_messages_table() {
         }]
     );
 }
+
+#[test]
+fn a_mailbox_from_before_linked_daemons_gets_the_peer_index_and_works() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("legacy.db");
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE harness_messages (
+                id TEXT PRIMARY KEY,
+                room_id TEXT NOT NULL,
+                harness_id TEXT NOT NULL,
+                from_room_id TEXT NOT NULL,
+                from_harness_id TEXT,
+                body TEXT NOT NULL,
+                created_ms INTEGER NOT NULL,
+                read_ms INTEGER
+            );
+            INSERT INTO harness_messages VALUES
+                ('old', 'r2', 'h2', 'r1', NULL, 'kept', 1, NULL);",
+        )
+        .unwrap();
+
+    let db = Database::open(&path).unwrap();
+    let indexed: i64 = db
+        .conn
+        .lock()
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master \
+             WHERE type = 'index' AND name = 'idx_harness_messages_peer'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(indexed, 1);
+    let from_peer = crate::db::HarnessMessageRow {
+        id: "new".into(),
+        room_id: "r2".into(),
+        harness_id: "h2".into(),
+        from_room_id: "r1".into(),
+        body: "over a link".into(),
+        from_daemon_id: Some("d1".into()),
+        ..Default::default()
+    };
+    let caps = crate::db::PeerMailCaps {
+        unread: 50,
+        per_minute: 120,
+        bytes_per_day: 1 << 20,
+    };
+    db.store_peer_message(&from_peer, caps, 2).unwrap();
+    let ids: Vec<_> = db
+        .unread_harness_messages("r2", "h2")
+        .unwrap()
+        .into_iter()
+        .map(|m| m.id)
+        .collect();
+    assert_eq!(ids, ["old", "new"]);
+}

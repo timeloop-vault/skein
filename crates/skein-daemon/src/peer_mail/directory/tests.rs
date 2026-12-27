@@ -89,6 +89,24 @@ fn a_dialed_link_counts_also_paused_and_names_first() {
 }
 
 #[test]
+fn unreadable_peer_files_do_not_read_as_unlinked() {
+    let dir = tempfile::tempdir().unwrap();
+    let peers = dir.path().join("peers");
+    std::fs::write(&peers, "not a directory").unwrap();
+    let d = directory(dir.path());
+    assert!(d.is_linked(PEER).is_err());
+
+    mint(&d, "credential", 1);
+    assert!(d.is_linked(PEER).unwrap());
+    d.devices.revoke_peer(PEER, None, 2).unwrap();
+    assert!(d.is_linked(PEER).is_err());
+
+    std::fs::remove_file(&peers).unwrap();
+    link(&d, "dialed");
+    assert!(d.is_linked(PEER).unwrap());
+}
+
+#[test]
 fn the_badge_is_named_when_the_label_lookup_fails() {
     let dir = tempfile::tempdir().unwrap();
     let d = directory(dir.path());

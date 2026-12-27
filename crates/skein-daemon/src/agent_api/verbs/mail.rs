@@ -1,5 +1,5 @@
-//! The mailbox verbs (#327): send, read and page back through messages
-//! between harnesses.
+//! The mailbox verbs (#327): send and read messages between harnesses, and the
+//! unread and status summaries. History is in `mail_history`.
 
 use std::collections::HashMap;
 
@@ -7,27 +7,13 @@ use serde::{Deserialize, Serialize};
 
 use super::mail_routing::{find_room, record_mail_actions, resolve_mail_target};
 use super::mail_send::LinkedDaemon;
-use super::shared::{MAX_MESSAGE_BYTES, MAX_UNREAD_MESSAGES};
+use super::shared::{MAX_MESSAGE_BYTES, MAX_UNREAD_MESSAGES, SEND_RATE};
 use super::{VerbError, VerbResult, internal};
 use crate::agent_api::auth::Caller;
-use crate::db::{Database, HarnessMessageRow, Room};
-use crate::peer_ids::{Target, qualify};
+use crate::db::{Database, HarnessMessageRow, LocalInsert, Room};
+use crate::peer_ids::qualify;
 use crate::peer_mail::PeerDirectory;
 use crate::review::now_ms;
-
-/// How many messages one room may send in a rolling minute (#327), and
-/// the window it is measured over — a runaway loop has to hit a wall
-/// before it can flood a sibling harness.
-const SEND_RATE_LIMIT: i64 = 30;
-const SEND_RATE_WINDOW_MS: i64 = 60_000;
-
-/// `message_history`'s (#364) default and cap on how many rows one call
-/// returns. A director paging back through a thread after a compaction
-/// reads pages, not a firehose; `limit: 0` is treated as "use the
-/// default" rather than refused — an agent-supplied 0 almost always
-/// means "no opinion", not "give me nothing".
-const DEFAULT_HISTORY_LIMIT: u32 = 100;
-const MAX_HISTORY_LIMIT: u32 = 500;
 
 /// Whether the named agent, run as `kind` in `cwd`, would see Skein's
 /// review MCP tools at all — and, by extension, this mailbox's own
@@ -172,6 +158,12 @@ pub struct AgentMessage {
     /// When it was sent, by the sender's clock.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sent_ms: Option<i64>,
+    /// Set on a delivery notice Skein wrote about this room's own mail.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notice: Option<String>,
+    /// The message the notice is about.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub about_message_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -184,95 +176,6 @@ pub struct ReadMessagesOut {
     /// list (a message already read before `include_read` asked for
     /// history must not count again).
     pub newly_marked_read: usize,
-}
-
-/// `message_history`'s (#364) paging cursor: a JSON number is a
-/// millisecond `created_ms` (exclusive), a JSON string is a message id
-/// (strictly after that message in `(created_ms, rowid)` order — see
-/// [`Database::harness_message_history`]). Never ambiguous: message ids
-/// are UUIDs, never numeric, so `untagged` always picks the right arm.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(untagged)]
-pub enum HistorySince {
-    Ms(i64),
-    MessageId(String),
-}
-
-/// `message_history`'s (#364) `direction` argument. Defaults to `In` —
-/// the same scope `read_messages` has always had — so a caller that
-/// never heard of this argument still gets the inbox it expects.
-#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum HistoryDirection {
-    #[default]
-    In,
-    Out,
-    Both,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub struct MessageHistoryArgs {
-    /// A room id or harness id — only messages exchanged with that
-    /// counterpart; `<daemonId>/<id>` is one on a linked daemon. Optional —
-    /// default: no filter.
-    #[serde(default)]
-    pub with: Option<String>,
-    #[serde(default)]
-    pub since: Option<HistorySince>,
-    /// Optional — default and cap: [`DEFAULT_HISTORY_LIMIT`] /
-    /// [`MAX_HISTORY_LIMIT`].
-    #[serde(default)]
-    pub limit: Option<u32>,
-    #[serde(default)]
-    pub direction: Option<HistoryDirection>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct HistoryMessage {
-    pub id: String,
-    /// `"inbound"` or `"outbound"` — never both, even for the one row
-    /// shape that could read as either (a sibling harness in the
-    /// caller's own room mailing the caller): see
-    /// [`Database::harness_message_history`] for how that is resolved.
-    pub direction: &'static str,
-    pub from_room_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub from_room_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub from_harness_id: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub from_harness_name: Option<String>,
-    pub to_room_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub to_room_name: Option<String>,
-    pub to_harness_id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub to_harness_name: Option<String>,
-    pub body: String,
-    pub created_ms: i64,
-    /// When the recipient read this message — for an outbound row, the
-    /// signal that the counterpart has seen it; for an inbound row,
-    /// whatever an earlier `read_messages` call already left behind.
-    /// This call never sets it: `message_history` never marks anything
-    /// read.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub read_ms: Option<i64>,
-    /// As on [`AgentMessage`].
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub daemon: Option<LinkedDaemon>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sent_ms: Option<i64>,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct MessageHistoryOut {
-    pub messages: Vec<HistoryMessage>,
-    /// Whether more rows exist after the last one returned here — the
-    /// signal for forward paging with `since` set to that row's id.
-    pub has_more: bool,
 }
 
 /// What every send checks, wherever it goes: the Mail group and the body.
@@ -294,24 +197,12 @@ pub(super) fn check_message(policy: MailPolicy, body: &str) -> VerbResult<()> {
     Ok(())
 }
 
-/// What the local room `room_id` sent in the rate window before `now`, to
-/// this daemon and to linked ones together.
-pub(super) fn messages_sent_lately(db: &Database, room_id: &str, now: i64) -> VerbResult<i64> {
-    let since = now - SEND_RATE_WINDOW_MS;
-    let local = db
-        .harness_messages_sent_since(room_id, since)
-        .map_err(internal)?;
-    let queued = db
-        .outbox_messages_sent_since(room_id, since)
-        .map_err(internal)?;
-    Ok(local + queued)
-}
-
-/// Why `sent` messages in the window allow no more; `None` while they do.
-pub(super) fn rate_refusal(sent: i64) -> Option<String> {
-    (sent >= SEND_RATE_LIMIT).then(|| {
-        format!("this room has sent {sent} messages in the last minute (cap {SEND_RATE_LIMIT})")
-    })
+/// Why `sent` messages in the window allow no more.
+pub(super) fn rate_words(sent: i64) -> String {
+    format!(
+        "this room has sent {sent} messages in the last minute (cap {})",
+        SEND_RATE.limit
+    )
 }
 
 /// Send a message to another harness's mailbox.
@@ -349,26 +240,6 @@ pub fn send_message(
     let rooms = db.all_rooms().map_err(internal)?;
     let (room, harness) = resolve_mail_target(&rooms, to, policy, agent_sees_mcp)?;
 
-    // The rate check, the unread check and the insert below are three
-    // separate lock acquisitions, so concurrent sends can push a count
-    // slightly past its cap. Accepted: these are anti-runaway caps, not
-    // a security boundary.
-    let now = now_ms();
-    let sent = messages_sent_lately(db, &caller.room_id, now)?;
-    if let Some(refusal) = rate_refusal(sent) {
-        return Err(VerbError::Refused(format!("rate limit: {refusal}")));
-    }
-    let unread = db
-        .unread_harness_message_count(&room.id, &harness.id)
-        .map_err(internal)?;
-    if unread >= MAX_UNREAD_MESSAGES {
-        return Err(VerbError::Refused(format!(
-            "{} already has {unread} unread messages (cap {MAX_UNREAD_MESSAGES}); \
-             it needs to read before it can receive more",
-            harness.name
-        )));
-    }
-
     let row = HarnessMessageRow {
         id: uuid::Uuid::new_v4().to_string(),
         room_id: room.id.clone(),
@@ -376,10 +247,28 @@ pub fn send_message(
         from_room_id: caller.room_id.clone(),
         from_harness_id: caller.harness_id.clone(),
         body: args.body.clone(),
-        created_ms: now,
+        created_ms: now_ms(),
         ..Default::default()
     };
-    db.insert_harness_message(&row).map_err(internal)?;
+    match db
+        .insert_local_message_capped(&row, SEND_RATE, MAX_UNREAD_MESSAGES)
+        .map_err(internal)?
+    {
+        LocalInsert::Stored => {}
+        LocalInsert::RateLimited(sent) => {
+            return Err(VerbError::Refused(format!(
+                "rate limit: {}",
+                rate_words(sent)
+            )));
+        }
+        LocalInsert::InboxFull(unread) => {
+            return Err(VerbError::Refused(format!(
+                "{} already has {unread} unread messages (cap {MAX_UNREAD_MESSAGES}); \
+                 it needs to read before it can receive more",
+                harness.name
+            )));
+        }
+    }
 
     record_mail_actions(db, events, &rooms, caller, &room, &harness, &row);
 
@@ -444,6 +333,8 @@ pub fn read_messages(
                 read_ms,
                 daemon: from.daemon,
                 sent_ms: from.sent_ms,
+                notice: m.notice,
+                about_message_id: m.about_message_id,
             }
         })
         .collect();
@@ -465,8 +356,17 @@ fn sender_names(m: &HarnessMessageRow, rooms: &[Room]) -> (Option<String>, Optio
     if m.from_daemon_id.is_some() {
         return (m.from_room_name.clone(), m.from_harness_name.clone());
     }
-    let room = find_room(rooms, &m.from_room_id);
-    let harness_name = m.from_harness_id.as_deref().and_then(|hid| {
+    local_names(rooms, &m.from_room_id, m.from_harness_id.as_deref())
+}
+
+/// The live `(room name, harness label)` of a local room and harness.
+pub(super) fn local_names(
+    rooms: &[Room],
+    room_id: &str,
+    harness_id: Option<&str>,
+) -> (Option<String>, Option<String>) {
+    let room = find_room(rooms, room_id);
+    let harness_name = harness_id.and_then(|hid| {
         room.and_then(|r| r.harnesses.iter().find(|h| h.id == hid))
             .map(|h| format!("{} · {}", h.kind, h.name))
     });
@@ -474,25 +374,25 @@ fn sender_names(m: &HarnessMessageRow, rooms: &[Room]) -> (Option<String>, Optio
 }
 
 /// The sender of one row, as an agent is shown it.
-struct Sender {
-    room_id: String,
-    room_name: Option<String>,
-    harness_id: Option<String>,
-    harness_name: Option<String>,
-    daemon: Option<LinkedDaemon>,
-    sent_ms: Option<i64>,
+pub(super) struct Sender {
+    pub room_id: String,
+    pub room_name: Option<String>,
+    pub harness_id: Option<String>,
+    pub harness_name: Option<String>,
+    pub daemon: Option<LinkedDaemon>,
+    pub sent_ms: Option<i64>,
 }
 
 /// [`Sender`]s for a page of rows. A linked daemon's ids are qualified and
 /// never looked up here; its stored name is read once per page.
-struct Senders<'a> {
-    rooms: &'a [Room],
+pub(super) struct Senders<'a> {
+    pub rooms: &'a [Room],
     reader: MailReader<'a>,
     host_names: HashMap<String, Option<String>>,
 }
 
 impl<'a> Senders<'a> {
-    fn new(rooms: &'a [Room], reader: MailReader<'a>) -> Self {
+    pub(super) fn new(rooms: &'a [Room], reader: MailReader<'a>) -> Self {
         Self {
             rooms,
             reader,
@@ -500,7 +400,21 @@ impl<'a> Senders<'a> {
         }
     }
 
-    fn of(&mut self, m: &HarnessMessageRow) -> Sender {
+    /// A linked daemon with its stored name.
+    pub(super) fn daemon(&mut self, daemon_id: &str) -> LinkedDaemon {
+        let directory = self.reader.directory;
+        let host_name = self
+            .host_names
+            .entry(daemon_id.to_owned())
+            .or_insert_with(|| directory.and_then(|d| d.host_name(daemon_id)))
+            .clone();
+        LinkedDaemon {
+            id: daemon_id.to_owned(),
+            host_name,
+        }
+    }
+
+    pub(super) fn of(&mut self, m: &HarnessMessageRow) -> Sender {
         let (room_name, harness_name) = sender_names(m, self.rooms);
         let Some(daemon_id) = m.from_daemon_id.as_deref() else {
             return Sender {
@@ -512,196 +426,15 @@ impl<'a> Senders<'a> {
                 sent_ms: None,
             };
         };
-        let directory = self.reader.directory;
-        let host_name = self
-            .host_names
-            .entry(daemon_id.to_owned())
-            .or_insert_with(|| directory.and_then(|d| d.host_name(daemon_id)))
-            .clone();
         Sender {
             room_id: qualify(daemon_id, &m.from_room_id),
             room_name,
             harness_id: m.from_harness_id.as_deref().map(|h| qualify(daemon_id, h)),
             harness_name,
-            daemon: Some(LinkedDaemon {
-                id: daemon_id.to_owned(),
-                host_name,
-            }),
+            daemon: Some(self.daemon(daemon_id)),
             sent_ms: m.sent_ms,
         }
     }
-}
-
-/// Whether `m` sits in the caller's own inbox — the same scope
-/// `read_messages` reads (`room_id`/`harness_id`, the recipient
-/// columns). `false` with no harness on the caller, same as
-/// `read_messages`'s outright refusal in that case, but this function
-/// itself never refuses — [`message_history`] decides what to do with
-/// that.
-fn is_inbound(
-    m: &HarnessMessageRow,
-    caller_room_id: &str,
-    caller_harness_id: Option<&str>,
-) -> bool {
-    caller_harness_id.is_some_and(|h| m.room_id == caller_room_id && m.harness_id == h)
-}
-
-/// Whether `m` sits in the caller's ROOM's outbox (`from_room_id`, not
-/// `from_harness_id` — #364's brief is explicit that outbound scope is
-/// per room, covering every harness in it, not only the caller's own).
-/// Excludes anything [`is_inbound`] already claims, which is what keeps
-/// a sibling harness's message to the caller classified inbound rather
-/// than counted twice.
-fn is_outbound(
-    m: &HarnessMessageRow,
-    caller_room_id: &str,
-    caller_harness_id: Option<&str>,
-) -> bool {
-    m.from_daemon_id.is_none()
-        && m.from_room_id == caller_room_id
-        && !is_inbound(m, caller_room_id, caller_harness_id)
-}
-
-/// [`HarnessMessageRow`] → [`HistoryMessage`], enriching both ends the
-/// way [`read_messages`] already enriches the sender — `senders` holds one
-/// `all_rooms` read shared across a whole page, not refetched per row.
-fn render_history_message(
-    m: &HarnessMessageRow,
-    senders: &mut Senders<'_>,
-    caller_room_id: &str,
-    caller_harness_id: Option<&str>,
-) -> HistoryMessage {
-    let direction = if is_inbound(m, caller_room_id, caller_harness_id) {
-        "inbound"
-    } else {
-        "outbound"
-    };
-
-    let from = senders.of(m);
-
-    let recipient_room = find_room(senders.rooms, &m.room_id);
-    let to_room_name = recipient_room.map(|r| r.name.clone());
-    let to_harness_name = recipient_room
-        .and_then(|r| r.harnesses.iter().find(|h| h.id == m.harness_id))
-        .map(|h| format!("{} · {}", h.kind, h.name));
-
-    HistoryMessage {
-        id: m.id.clone(),
-        direction,
-        from_room_id: from.room_id,
-        from_room_name: from.room_name,
-        from_harness_id: from.harness_id,
-        from_harness_name: from.harness_name,
-        to_room_id: m.room_id.clone(),
-        to_room_name,
-        to_harness_id: m.harness_id.clone(),
-        to_harness_name,
-        body: m.body.clone(),
-        created_ms: m.created_ms,
-        read_ms: m.read_ms,
-        daemon: from.daemon,
-        sent_ms: from.sent_ms,
-    }
-}
-
-/// A harness's (or, with `direction: "out"`/`"both"`, its whole room's)
-/// mail history — filtered by counterpart, bounded by `since`/`limit`,
-/// oldest first (#364). Unlike [`read_messages`], this **never** marks
-/// anything read: it exists so a director recovering after its own
-/// context is compacted can page back through exactly the thread it
-/// needs without touching the unread badge that call maintains.
-pub fn message_history(
-    db: &Database,
-    caller: &Caller,
-    args: &MessageHistoryArgs,
-    policy: MailPolicy,
-    reader: MailReader<'_>,
-) -> VerbResult<MessageHistoryOut> {
-    if !policy.messaging_enabled {
-        return Err(VerbError::Refused(
-            "the Mail tools are turned off in Skein's Settings".into(),
-        ));
-    }
-    let direction = args.direction.unwrap_or_default();
-    let include_inbound = matches!(direction, HistoryDirection::In | HistoryDirection::Both);
-    let include_outbound = matches!(direction, HistoryDirection::Out | HistoryDirection::Both);
-
-    if include_inbound && caller.harness_id.is_none() {
-        return Err(VerbError::Refused(
-            "message_history needs X-Skein-Harness to say which harness's inbox to \
-             read — pass direction: \"out\" for the room's own outbox without one"
-                .into(),
-        ));
-    }
-
-    let limit = match args.limit {
-        None | Some(0) => DEFAULT_HISTORY_LIMIT,
-        Some(n) => n.min(MAX_HISTORY_LIMIT),
-    };
-
-    let (since_ms, since_message_id) = match &args.since {
-        None => (None, None),
-        Some(HistorySince::Ms(ms)) => (Some(*ms), None),
-        Some(HistorySince::MessageId(id)) => {
-            let row = db.harness_message_by_id(id).map_err(internal)?;
-            let visible = row.is_some_and(|m| {
-                is_inbound(&m, &caller.room_id, caller.harness_id.as_deref())
-                    || is_outbound(&m, &caller.room_id, caller.harness_id.as_deref())
-            });
-            if !visible {
-                return Err(VerbError::Refused(
-                    "since does not name a message in this room's own mail history".into(),
-                ));
-            }
-            (None, Some(id.as_str()))
-        }
-    };
-
-    let (with, with_daemon) = match args.with.as_deref() {
-        None => (None, None),
-        Some(with) => match Target::parse(with.trim(), reader.daemon_id) {
-            Ok(Target::Local(id)) => (Some(id), None),
-            Ok(Target::Foreign { daemon_id, id }) => (Some(id), Some(daemon_id)),
-            Err(code) => {
-                return Err(VerbError::Refused(format!(
-                    "{code}: `with` is a room or harness id, or <daemonId>/<id> for one on \
-                     a linked machine"
-                )));
-            }
-        },
-    };
-
-    let rows = db
-        .harness_message_history(
-            &caller.room_id,
-            caller.harness_id.as_deref(),
-            include_inbound,
-            include_outbound,
-            with.as_deref(),
-            with_daemon.as_deref(),
-            since_ms,
-            since_message_id,
-            limit + 1,
-        )
-        .map_err(internal)?;
-
-    let has_more = rows.len() > limit as usize;
-    let rooms = db.all_rooms().map_err(internal)?;
-    let mut senders = Senders::new(&rooms, reader);
-    let messages = rows
-        .into_iter()
-        .take(limit as usize)
-        .map(|m| {
-            render_history_message(
-                &m,
-                &mut senders,
-                &caller.room_id,
-                caller.harness_id.as_deref(),
-            )
-        })
-        .collect();
-
-    Ok(MessageHistoryOut { messages, has_more })
 }
 
 /// A harness's unread-mail summary (#329) — how many, and which rooms
@@ -718,6 +451,28 @@ pub struct MailUnread {
     /// stored label. A local room that no longer exists falls back to its id rather than being dropped — the
     /// same "over-report rather than hide" call review baselines make (#221).
     pub from_room_names: Vec<String>,
+    /// How many of `count` are delivery notices, which name no sender.
+    #[serde(skip)]
+    pub notices: i64,
+}
+
+impl MailUnread {
+    /// The badge's form: notices get one entry at the end of the names, so
+    /// the client needs no new field. Never for the nudge, which words them
+    /// itself.
+    #[must_use]
+    pub fn for_badge(mut self) -> Self {
+        match self.notices {
+            0 => {}
+            1 => self
+                .from_room_names
+                .push("Skein (delivery notice)".to_owned()),
+            _ => self
+                .from_room_names
+                .push("Skein (delivery notices)".to_owned()),
+        }
+        self
+    }
 }
 
 /// Pure derivation over already-fetched rows, so it's testable with no
@@ -732,7 +487,12 @@ pub fn unread_mail(
 ) -> MailUnread {
     let mut from_room_names = Vec::new();
     let mut named_peers = Vec::new();
+    let mut notices = 0;
     for m in messages {
+        if m.notice.is_some() {
+            notices += 1;
+            continue;
+        }
         let name = if let Some(daemon_id) = m.from_daemon_id.as_deref() {
             if named_peers.contains(&daemon_id) {
                 continue;
@@ -751,6 +511,7 @@ pub fn unread_mail(
     MailUnread {
         count: i64::try_from(messages.len()).unwrap_or(i64::MAX),
         from_room_names,
+        notices,
     }
 }
 

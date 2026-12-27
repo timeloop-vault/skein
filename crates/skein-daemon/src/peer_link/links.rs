@@ -139,11 +139,14 @@ pub(super) struct Shared {
     pub(super) timings: Timings,
     pub(super) connect: Connect,
     store: PeerStore,
+    /// The peer files were not all read at start.
+    load_incomplete: bool,
     sink: SharedEventSink,
     runtime: tokio::runtime::Handle,
     ops: Mutex<()>,
     state: Mutex<State>,
     live_hook: OnceLock<LiveHook>,
+    unlinked_hook: OnceLock<LiveHook>,
 }
 
 impl Shared {
@@ -287,7 +290,8 @@ impl PeerLinks {
             canonical_daemon_id(own_daemon_id).unwrap_or_else(|_| own_daemon_id.to_owned());
         let store = PeerStore::new(data_dir);
         let mut state = State::default();
-        for loaded in store.load_all(&own_id) {
+        let (found, complete) = store.load_all(&own_id);
+        for loaded in found {
             let daemon_id = loaded.daemon_id().to_owned();
             let (link, status) = match loaded {
                 Loaded::Record(r) => {
@@ -311,11 +315,13 @@ impl PeerLinks {
                 timings,
                 connect,
                 store,
+                load_incomplete: !complete,
                 sink,
                 runtime,
                 ops: Mutex::new(()),
                 state: Mutex::new(state),
                 live_hook: OnceLock::new(),
+                unlinked_hook: OnceLock::new(),
             }),
         }
     }
@@ -393,7 +399,7 @@ impl PeerLinks {
     pub fn unlink(&self, daemon_id: &str) -> Result<(), String> {
         let id = canonical_daemon_id(daemon_id)?;
         let shared = &self.shared;
-        let _ops = shared.ops.lock();
+        let ops = shared.ops.lock();
         if shared.record(&id).is_none() {
             return Err(UNKNOWN_DAEMON.into());
         }
@@ -404,6 +410,11 @@ impl PeerLinks {
         let mut state = shared.state.lock();
         if let Some(entry) = state.links.remove(&id) {
             shared.announce(&id, entry.label(), PeerChange::Unlinked, None);
+        }
+        drop(state);
+        drop(ops);
+        if let Some(hook) = shared.unlinked_hook.get() {
+            hook(&id);
         }
         Ok(())
     }
@@ -482,6 +493,12 @@ impl PeerLinks {
         let _ = self.shared.live_hook.set(hook);
     }
 
+    /// Sets the hook told of each link that was unlinked, with no lock
+    /// held. Only the first call counts.
+    pub fn set_unlinked_hook(&self, hook: LiveHook) {
+        let _ = self.shared.unlinked_hook.set(hook);
+    }
+
     /// Whether there is a live connection to `daemon_id`.
     #[must_use]
     pub fn is_live(&self, daemon_id: &str) -> bool {
@@ -496,6 +513,13 @@ impl PeerLinks {
     #[must_use]
     pub fn has_link(&self, daemon_id: &str) -> bool {
         self.shared.state.lock().links.contains_key(daemon_id)
+    }
+
+    /// Whether the peer files could not all be read at start, so that no link
+    /// here does not mean that none is stored.
+    #[must_use]
+    pub fn load_incomplete(&self) -> bool {
+        self.shared.load_incomplete
     }
 
     /// The label of the usable link to `daemon_id`.

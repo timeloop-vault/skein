@@ -99,7 +99,8 @@ pub enum Way {
 
 pub const WAYS: [Way; 2] = [Way::AToB, Way::BToA];
 
-fn rooms(daemon: &Daemon) {
+/// Rooms `s1` (`h1`) and `s2` (`h2`).
+pub fn rooms(daemon: &Daemon) {
     let claude = |id| harness(id, "claude", "main");
     save(
         &daemon.db,

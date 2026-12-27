@@ -33,6 +33,9 @@ Who may connect to this daemon, and which daemons it connects to. Also covers
   link. `Daemon::build` makes `PeerLinks`, `skeind` starts it once serving,
   shutdown stops it. A daemon refuses to link itself (`self_link`).
 - Changes are announced as `skein://peers-changed`.
+- The unlinked hooks (`PeerLinks` and `Devices`) tell the mail router of each link removed
+  and each credential revoked, after the write and with no lock held. A mint that replaces
+  a credential does not fire. A new way to end either must fire them.
 - Design: `docs/skeind-p3b-design.md`, "Slice 2 as built (#1108)", "Slice 3 as built
   (#1109)".
 

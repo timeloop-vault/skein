@@ -9,7 +9,7 @@ use crate::agent_api::verbs::{
     MAX_MESSAGE_BYTES, MAX_UNREAD_MESSAGES, MailContext, MailParties, TargetRefusal,
     find_mail_target, mail_action_payload, record_and_emit,
 };
-use crate::db::{Database, HarnessMessageRow, PeerMailInsert, Room, action_kind};
+use crate::db::{Database, HarnessMessageRow, PeerMailCaps, PeerMailInsert, Room, action_kind};
 use crate::devices::clean_label;
 use crate::peer_ids::{is_harness_id, is_message_id, is_room_id, qualify};
 use crate::review::now_ms;
@@ -18,6 +18,12 @@ use crate::review::now_ms;
 mod tests;
 
 const MAX_NAME_CHARS: usize = 64;
+
+const CAPS: PeerMailCaps = PeerMailCaps {
+    unread: MAX_UNREAD_MESSAGES,
+    per_minute: 120,
+    bytes_per_day: 16 * 1024 * 1024,
+};
 
 /// The linked daemon a delivery came from, as this daemon knows it.
 #[derive(Clone, Copy)]
@@ -118,13 +124,14 @@ pub(crate) fn receive(
         ..Default::default()
     };
     let inserted = db
-        .store_peer_message(&row, MAX_UNREAD_MESSAGES, now_ms())
+        .store_peer_message(&row, CAPS, now_ms())
         .map_err(|e: String| internal(&e))?;
     let row = match inserted {
         PeerMailInsert::Stored(row) => row,
         PeerMailInsert::AlreadyStored(row) => return Ok(delivered(&rooms, &row)),
         PeerMailInsert::Duplicate => return Err("duplicate_id"),
         PeerMailInsert::InboxFull => return Err("inbox_full"),
+        PeerMailInsert::RateLimited => return Err("rate_limited"),
     };
 
     let sender_room = row.from_room_name.as_deref().unwrap_or(&row.from_room_id);

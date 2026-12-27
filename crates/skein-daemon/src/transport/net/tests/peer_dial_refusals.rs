@@ -125,7 +125,7 @@ async fn a_second_dialer_takes_over_and_the_first_stays_out() {
     let older = b.peer_of(A_ID).unwrap();
     let dir = tempfile::tempdir().unwrap();
     let store = PeerStore::new(dir.path());
-    for loaded in PeerStore::new(first.dir.path()).load_all(A_ID) {
+    for loaded in PeerStore::new(first.dir.path()).load_all(A_ID).0 {
         let Loaded::Record(record) = loaded else {
             panic!("the first dialer's file is unusable");
         };

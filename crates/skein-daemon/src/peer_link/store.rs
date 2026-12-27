@@ -252,26 +252,30 @@ impl PeerStore {
 
     /// Every peer file, ordered by daemon id. Leftover temp files are deleted
     /// (they can hold a token); other names are ignored. Never fails: a bad
-    /// file is a [`Loaded::Bad`], an unreadable directory is logged and empty.
+    /// file is a [`Loaded::Bad`]. The flag is `false` when the directory or an
+    /// entry of it could not be read (logged), so links may be missing.
     #[must_use]
-    pub fn load_all(&self, own_daemon_id: &str) -> Vec<Loaded> {
+    pub fn load_all(&self, own_daemon_id: &str) -> (Vec<Loaded>, bool) {
         let _guard = STORE_LOCK.lock();
         let entries = match fs::read_dir(&self.dir) {
             Ok(entries) => entries,
             Err(e) => {
-                if e.kind() != io::ErrorKind::NotFound {
+                let absent = e.kind() == io::ErrorKind::NotFound;
+                if !absent {
                     tracing::warn!("peers: cannot read {}: {e}", self.dir.display());
                 }
-                return Vec::new();
+                return (Vec::new(), absent);
             }
         };
         let own = canonical_daemon_id(own_daemon_id).ok();
         let mut found = Vec::new();
+        let mut complete = true;
         for entry in entries {
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(e) => {
                     tracing::warn!("peers: cannot list an entry: {e}");
+                    complete = false;
                     continue;
                 }
             };
@@ -304,7 +308,7 @@ impl PeerStore {
             ));
         }
         found.sort_by(|a, b| a.daemon_id().cmp(b.daemon_id()));
-        found
+        (found, complete)
     }
 }
 

@@ -22,16 +22,17 @@ const MAIL: &str = "Mail: send_message sends a short message to another harness 
      lead harness. A room on a linked machine is addressed as \
      `<daemonId>/<id>`; the reply then has `state`: delivered, or queued \
      when it could not be delivered right away. Queued mail is delivered \
-     later, in order per address, so do not send it again; for now Skein \
-     does not tell you if a queued message could not be delivered. \
+     later, in order per address, so do not send it again. If it cannot be \
+     delivered, a delivery notice arrives in your inbox; do not reply to \
+     it, and do not just resend a message that may have been delivered. \
      read_messages returns your unread messages oldest first and marks \
      them read; pass include_read for the whole history. When Skein tells you that you have new messages, call \
      read_messages. message_history is the read-only counterpart: \
      filtered by counterpart, paged with since/limit, and — with \
      direction — able to show what you sent as well, all without \
      marking anything read; reach for it to rebuild a thread after \
-     your own context is compacted. It does not show mail you sent to \
-     a linked machine yet.";
+     your own context is compacted. Mail you sent to a linked machine \
+     has `delivery`, which says where it stands.";
 
 const ROOMS: &str = "Rooms: create_room opens a real Skein room and spawns a real agent \
      in it, in the background — not a simulation. Give it a prompt and \

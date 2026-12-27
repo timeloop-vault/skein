@@ -24,6 +24,7 @@ pub(super) async fn dispatch(d: &Dispatcher, request: AgentApiRequest) -> Respon
                     verbs::unread_mail_impl(&db, &room_id, &harness_id, &|daemon_id| {
                         peers.badge_name(daemon_id)
                     })
+                    .map(verbs::MailUnread::for_badge)
                 })
                 .await?,
             )

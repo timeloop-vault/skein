@@ -361,6 +361,7 @@ fn a_call_that_expired_before_the_worker_reached_it_is_skipped() {
     inner.unread = Some(UnreadMail {
         count: 1,
         from: Vec::new(),
+        notices: 0,
     });
     // A held draft: the automatic check holds, a release would paste.
     inner.draft = held("typing");

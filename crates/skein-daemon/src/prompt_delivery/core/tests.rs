@@ -16,13 +16,14 @@ use skein_proto::harness_kind::HarnessKind;
 const ID: &str = "h1";
 
 fn nudge(n: u32) -> Vec<u8> {
-    mail_nudge_text(n, &[]).into_bytes()
+    mail_nudge_text(n, &[], 0).into_bytes()
 }
 
 fn mail(e: &mut Fake, n: u32) {
     e.unread = Some(UnreadMail {
         count: n,
         from: Vec::new(),
+        notices: 0,
     });
 }
 

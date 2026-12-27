@@ -134,6 +134,7 @@ fn mail_setup() -> (Mail, Sender, Fake) {
     e.unread = Some(UnreadMail {
         count: 1,
         from: Vec::new(),
+        notices: 0,
     });
     (Mail::new(), Sender::new(), e)
 }

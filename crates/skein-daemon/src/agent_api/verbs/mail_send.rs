@@ -8,8 +8,7 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use super::mail::{
-    MailContext, SendMessageArgs, SendMessageOut, check_message, messages_sent_lately,
-    rate_refusal, send_message,
+    MailContext, SendMessageArgs, SendMessageOut, check_message, rate_words, send_message,
 };
 use super::mail_routing::{ForeignRecipient, record_foreign_send};
 use super::{VerbError, VerbResult, internal};
@@ -18,7 +17,7 @@ use crate::agent_api::state::AgentApiState;
 use crate::db::Database;
 use crate::event_sink::SharedEventSink;
 use crate::peer_ids::{Target, is_harness_id, is_room_id, qualify};
-use crate::peer_mail::{MailRouter, NewSend, SendError, SendOutcome};
+use crate::peer_mail::{MailRouter, NewSend, SendError, SendOutcome, reason};
 use crate::review::now_ms;
 use skein_proto::rooms::Room;
 
@@ -125,9 +124,7 @@ async fn send_foreign(
         .is_linked(&daemon_id)
         .map_err(internal)?
     {
-        return Err(VerbError::NotFound(format!(
-            "unknown_daemon: no link to daemon {daemon_id}; nothing was sent or queued"
-        )));
+        return Err(unknown_daemon(&daemon_id));
     }
     if !is_room_id(&caller.room_id)
         || caller
@@ -140,14 +137,6 @@ async fn send_foreign(
              not accept, so mail from here cannot be sent there; nothing was sent or queued"
                 .into(),
         ));
-    }
-    // As for a local send, the check and the insert are not one step.
-    let now = now_ms();
-    let sent = messages_sent_lately(&state.db, &caller.room_id, now)?;
-    if let Some(refusal) = rate_refusal(sent) {
-        return Err(VerbError::Refused(format!(
-            "rate_limited: {refusal}; nothing was sent or queued"
-        )));
     }
     let host_name = peer_mail.directory.label(&daemon_id).map_err(internal)?;
     let rooms = state.db.all_rooms().map_err(internal)?;
@@ -174,7 +163,7 @@ async fn send_foreign(
         caller: caller.clone(),
         rooms,
         host_name,
-        now,
+        now: now_ms(),
     };
     // Its own task: a caller that hangs up must not leave a message that was
     // sent or queued without its feed row.
@@ -210,12 +199,10 @@ impl ForeignJob {
         } = self;
         let daemon_id = send.to_daemon_id.clone();
         let id = send.to_id.clone();
-        let outcome = router.send(send).await.map_err(|e| match e {
-            SendError::Db(e) => internal(e),
-            SendError::Stopped => {
-                VerbError::Refused("this Skein is stopping; nothing was sent or queued".to_owned())
-            }
-        })?;
+        let outcome = router
+            .send(send)
+            .await
+            .map_err(|e| send_refusal(e, &daemon_id))?;
         let (message_id, send_state, delivered) = match outcome {
             SendOutcome::Delivered {
                 message_id,
@@ -275,20 +262,35 @@ impl ForeignJob {
     }
 }
 
+fn unknown_daemon(daemon_id: &str) -> VerbError {
+    VerbError::NotFound(format!(
+        "unknown_daemon: no link to daemon {daemon_id}; nothing was sent or queued"
+    ))
+}
+
+/// Why the router queued nothing.
+fn send_refusal(error: SendError, daemon_id: &str) -> VerbError {
+    let why = match error {
+        SendError::Db(e) => return internal(e),
+        SendError::NotLinked => return unknown_daemon(daemon_id),
+        SendError::Stopped => "this Skein is stopping".to_owned(),
+        SendError::RateLimited(sent) => format!("rate_limited: {}", rate_words(sent)),
+        SendError::DaemonQueueFull(n) => {
+            format!("outbox_full: the queue for daemon {daemon_id} is full ({n} messages waiting)")
+        }
+        SendError::RoomQueueFull(n) => {
+            format!("outbox_full: the queue of this room is full ({n} messages waiting)")
+        }
+    };
+    VerbError::Refused(format!("{why}; nothing was sent or queued"))
+}
+
 /// A final refusal of the attempt the sender waited for, in our own words.
 fn final_refusal(code: &str) -> VerbError {
-    let words = match code {
-        "not_found" => "the linked machine has no room or harness with that id",
-        "archived" => "the recipient's room is archived",
-        "cannot_read_mail" => "nothing at that address can read mail",
-        "mail_disabled" => "the Mail tools are turned off on the linked machine",
-        "duplicate_id" => "the linked machine already holds another message with this id",
-        "invalid_id" => "the linked machine does not accept one of the ids in this message",
-        "invalid_body" => "the linked machine does not accept this message body",
-        "peer_scope" => "the linked machine does not allow this machine to send it mail",
-        _ => "the linked machine refused it",
-    };
-    let message = format!("{code}: {words}; it was not delivered and is not queued");
+    let message = format!(
+        "{code}: {}; it was not delivered and is not queued",
+        reason(code)
+    );
     if code == "not_found" {
         VerbError::NotFound(message)
     } else {

@@ -472,6 +472,16 @@ impl Database {
         )
         .map_err(|e| e.to_string())?;
 
+        // #1112: the per-peer caps count by sender. After the ADD COLUMN
+        // step, which gives an old database the column.
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_harness_messages_peer \
+             ON harness_messages(from_daemon_id, created_ms) \
+             WHERE from_daemon_id IS NOT NULL",
+            [],
+        )
+        .map_err(|e| e.to_string())?;
+
         super::mail_outbox::init_schema(conn)?;
 
         // Issue #977: paired remote devices. Only the SHA-256 of a device

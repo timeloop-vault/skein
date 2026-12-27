@@ -168,7 +168,7 @@ impl Devices {
         for id in &outcome.matched {
             self.peer_connections.close(id, CloseReason::Revoked);
         }
-        self.announce_each(&outcome.revoked, PeerChange::Revoked);
+        self.revoked(&outcome.revoked);
         Ok(())
     }
 
@@ -197,7 +197,7 @@ impl Devices {
             .iter()
             .map(|p| self.peer_connections.close(&p.id, CloseReason::Expired))
             .sum();
-        self.announce_each(&peers, PeerChange::Revoked);
+        self.revoked(&peers);
         Ok(fired)
     }
 }

@@ -17,6 +17,48 @@ pub enum PeerMailInsert {
     /// The id belongs to another sender's message. Says nothing about it.
     Duplicate,
     InboxFull,
+    RateLimited,
+}
+
+/// What one linked daemon may have stored here.
+#[derive(Debug, Clone, Copy)]
+pub struct PeerMailCaps {
+    /// Unread messages of the receiving harness, whoever sent them.
+    pub unread: i64,
+    /// Messages of this daemon in the last 60 s.
+    pub per_minute: i64,
+    /// Bytes of this daemon's bodies in the last 24 h.
+    pub bytes_per_day: i64,
+}
+
+const MINUTE_MS: i64 = 60_000;
+const DAY_MS: i64 = 24 * 60 * MINUTE_MS;
+
+const RECENT_COUNT_SQL: &str = "SELECT COUNT(*) FROM harness_messages \
+     WHERE from_daemon_id = ?1 AND created_ms > ?2";
+const RECENT_BYTES_SQL: &str = "SELECT COALESCE(SUM(octet_length(body)), 0) \
+     FROM harness_messages WHERE from_daemon_id = ?1 AND created_ms > ?2";
+
+fn over_peer_caps(
+    conn: &Connection,
+    from_daemon_id: &str,
+    body: &str,
+    caps: PeerMailCaps,
+    now_ms: i64,
+) -> Result<bool, String> {
+    let since = |sql: &str, window_ms: i64| -> Result<i64, String> {
+        conn.query_row(
+            sql,
+            params![from_daemon_id, now_ms.saturating_sub(window_ms)],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())
+    };
+    if since(RECENT_COUNT_SQL, MINUTE_MS)? >= caps.per_minute {
+        return Ok(true);
+    }
+    let bytes = i64::try_from(body.len()).unwrap_or(i64::MAX);
+    Ok(since(RECENT_BYTES_SQL, DAY_MS)?.saturating_add(bytes) > caps.bytes_per_day)
 }
 
 fn read_by_id(conn: &Connection, id: &str) -> Result<Option<HarnessMessageRow>, String> {
@@ -39,15 +81,16 @@ fn seen(stored: HarnessMessageRow, from_daemon_id: &str) -> PeerMailInsert {
 
 impl Database {
     /// Store a peer's message in one transaction. A known id is answered
-    /// before the unread cap, so a resend succeeds against a full inbox.
+    /// before any cap, so a resend succeeds against a full inbox.
     /// `m.created_ms`, `read_ms`, `notice` and `about_message_id` are not
-    /// taken from `m`: `created_ms` is `now_ms`, held at or above the newest
-    /// from that daemon to that harness, so a clock step back cannot reorder
-    /// its mail.
+    /// taken from `m`: `created_ms` is `now_ms`, or one past the newest from
+    /// that daemon to that harness when that is not earlier. Its arrival times
+    /// strictly increase, so a clock step back cannot reorder its mail or make
+    /// `since` paging skip one.
     pub fn store_peer_message(
         &self,
         m: &HarnessMessageRow,
-        unread_cap: i64,
+        caps: PeerMailCaps,
         now_ms: i64,
     ) -> Result<PeerMailInsert, String> {
         let Some(from_daemon_id) = m.from_daemon_id.as_deref() else {
@@ -61,13 +104,16 @@ impl Database {
         let unread: i64 = tx
             .query_row(
                 "SELECT COUNT(*) FROM harness_messages \
-                 WHERE room_id = ?1 AND harness_id = ?2 AND read_ms IS NULL",
+                 WHERE room_id = ?1 AND harness_id = ?2 AND read_ms IS NULL AND notice IS NULL",
                 params![m.room_id, m.harness_id],
                 |row| row.get(0),
             )
             .map_err(|e| e.to_string())?;
-        if unread >= unread_cap {
+        if unread >= caps.unread {
             return Ok(PeerMailInsert::InboxFull);
+        }
+        if over_peer_caps(&tx, from_daemon_id, &m.body, caps, now_ms)? {
+            return Ok(PeerMailInsert::RateLimited);
         }
         let newest: Option<i64> = tx
             .query_row(
@@ -77,7 +123,7 @@ impl Database {
                 |row| row.get(0),
             )
             .map_err(|e| e.to_string())?;
-        let created_ms = newest.map_or(now_ms, |n| n.max(now_ms));
+        let created_ms = newest.map_or(now_ms, |n| now_ms.max(n.saturating_add(1)));
         let inserted = tx
             .execute(
                 "INSERT INTO harness_messages \

@@ -70,13 +70,13 @@ fn a_saved_record_loads_back_owner_only_also_after_overwriting() {
     let mut r = record(PEER);
     store.save(&r).unwrap();
     assert_owner_only(&file_of(dir.path(), PEER));
-    assert_eq!(store.load_all(OWN), [Loaded::Record(r.clone())]);
+    assert_eq!(store.load_all(OWN).0, [Loaded::Record(r.clone())]);
 
     r.rooms_allowed = true;
     r.enabled = false;
     store.save(&r).unwrap();
     assert_owner_only(&file_of(dir.path(), PEER));
-    assert_eq!(store.load_all(OWN), [Loaded::Record(r)]);
+    assert_eq!(store.load_all(OWN).0, [Loaded::Record(r)]);
     let json = fs::read_to_string(file_of(dir.path(), PEER)).unwrap();
     assert!(json.contains("\"daemonId\"") && json.contains("\"roomsAllowed\""));
 }
@@ -93,7 +93,7 @@ fn missing_switches_default_to_rooms_off_and_enabled() {
     object.remove("enabled");
     // Writing in place keeps the file's permissions.
     fs::write(&path, json.to_string()).unwrap();
-    let Loaded::Record(r) = store.load_all(OWN).remove(0) else {
+    let Loaded::Record(r) = store.load_all(OWN).0.remove(0) else {
         panic!("not loaded");
     };
     assert!(!r.rooms_allowed && r.enabled);
@@ -184,14 +184,14 @@ fn each_bad_file_is_reported_and_hides_no_other() {
     let mut expected = vec![bad(OWN, SELF_LINK), Loaded::Record(good)];
     expected.extend(ids.iter().map(|id| bad(id, BAD_PEER_FILE)));
     expected.sort_by(|a, b| a.daemon_id().cmp(b.daemon_id()));
-    assert_eq!(store.load_all(OWN), expected);
+    assert_eq!(store.load_all(OWN).0, expected);
 }
 
 #[test]
 fn temp_files_are_deleted_and_other_names_ignored() {
     let dir = tempfile::tempdir().unwrap();
     let store = PeerStore::new(dir.path());
-    assert_eq!(store.load_all(OWN), []);
+    assert_eq!(store.load_all(OWN).0, []);
     assert!(!dir.path().join(PEERS_DIR).exists());
 
     store.save(&record(PEER)).unwrap();
@@ -206,7 +206,7 @@ fn temp_files_are_deleted_and_other_names_ignored() {
     for name in &ignored {
         fs::write(peers.join(name), "{}").unwrap();
     }
-    assert_eq!(store.load_all(OWN), [Loaded::Record(record(PEER))]);
+    assert_eq!(store.load_all(OWN).0, [Loaded::Record(record(PEER))]);
     assert!(!leftover.exists());
     assert!(ignored.iter().all(|n| peers.join(n).exists()));
 }
@@ -252,7 +252,7 @@ fn the_token_is_in_no_debug_output_and_no_error() {
     store.save(&record(PEER)).unwrap();
     let path = file_of(dir.path(), PEER);
     fs::write(&path, format!("{{\"port\": \"{TOKEN}\"}}")).unwrap();
-    let loaded = store.load_all(OWN);
+    let (loaded, _) = store.load_all(OWN);
     assert_eq!(loaded, [bad(PEER, BAD_PEER_FILE)]);
     assert!(!format!("{loaded:?}").contains(TOKEN));
 }

@@ -87,16 +87,26 @@ pub fn should_check_on_transition(to: ActivityPhase, at_stopping_point_now: bool
     to == ActivityPhase::Waiting || at_stopping_point_now
 }
 
-/// One-line nudge text, never the message bodies.
+/// One-line nudge text, never the message bodies. `count` includes the
+/// `notices`, which are worded apart and name no sender.
 #[must_use]
-pub fn mail_nudge_text(count: u32, from: &[String]) -> String {
-    let noun = if count == 1 { "message" } else { "messages" };
+pub fn mail_nudge_text(count: u32, from: &[String], notices: u32) -> String {
+    let messages = count.saturating_sub(notices);
+    let noun = if messages == 1 { "message" } else { "messages" };
     let from = if from.is_empty() {
         String::new()
     } else {
         format!(" from {}", from.join(", "))
     };
-    format!("You have {count} new {noun} in Skein{from}. Call read_messages.")
+    let notice_noun = if notices == 1 { "notice" } else { "notices" };
+    let what = if notices == 0 {
+        format!("{messages} new {noun} in Skein{from}")
+    } else if messages == 0 {
+        format!("{notices} new delivery {notice_noun} in Skein")
+    } else {
+        format!("{messages} new {noun} in Skein{from} and {notices} delivery {notice_noun}")
+    };
+    format!("You have {what}. Call read_messages.")
 }
 
 /// `mailPending`: `unread` has grown past `last_nudged`.

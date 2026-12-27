@@ -133,7 +133,7 @@ pub(super) fn mail_refusal_for(
 
 /// The first harness in room order that can read mail — "lead" in the
 /// sense that resolving a room id has to name someone concrete.
-pub(super) fn mail_lead_harness(
+pub(crate) fn mail_lead_harness(
     room: &Room,
     policy: MailPolicy,
     agent_sees_mcp: AgentSeesMcp,

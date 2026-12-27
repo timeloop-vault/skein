@@ -387,8 +387,9 @@ Refused, with the exact reason as text:
 - `"<room> has no harness that can read messages"` — `to` was a room id
   and no harness in it qualifies
 - `"rate limit: this room has sent N messages in the last minute (cap 30)"`
+  — local and linked sends count together; notices are not sends
 - `"<harness> already has N unread messages (cap 100); it needs to read
-  before it can receive more"`
+  before it can receive more"` — delivery notices do not count
 
 A successful send emits `skein://mail-changed { roomId, harnessId }`
 naming the **recipient's** room and harness. It also records two
@@ -424,8 +425,9 @@ marked it. A `?` key is left out rather than sent as `null`:
 `fromRoomName` is missing when the sending room no longer exists;
 `fromHarnessId` when the sender's own request carried no
 `X-Skein-Harness`; `fromHarnessName` in that case too, or when that
-harness or its room is gone since. Refused the same way as `send_message` when
-messaging is off in Settings.
+harness or its room is gone since. A delivery notice also has `notice` and
+`aboutMessageId` (see "Mail between linked daemons"). Refused the same way as
+`send_message` when messaging is off in Settings.
 
 A call that actually marks something read emits `skein://mail-changed
 { roomId, harnessId }` for the **caller's own** mailbox; a poll that
@@ -459,12 +461,13 @@ harness in the same room addressed to the caller counts once, as
 inbound, never twice.
 
 Returns `{ messages, hasMore }`, oldest first, the first `limit`
-messages after `since` — page forward by passing the last message's
-`id` as the next call's `since`. Each message: `id`, `direction`
+messages after `since`, ordered by `createdMs` and then `id` — page forward by
+passing the last message's `id` as the next call's `since`. Each message: `id`, `direction`
 (`"inbound"` | `"outbound"`), `fromRoomId`, `fromRoomName?`,
 `fromHarnessId?`, `fromHarnessName?`, `toRoomId`,
 `toRoomName?`, `toHarnessId`, `toHarnessName?`, `body`,
-`createdMs`, and `readMs?` (a `?` key is left out, not `null`) — on an
+`createdMs`, and `readMs?` (a `?` key is left out, not `null`; mail to a
+linked daemon differs, see "What you sent" below) — on an
 **outbound** row, `readMs` says whether the recipient has read it yet.
 
 Refused the same way as `read_messages` when messaging is off in
@@ -501,21 +504,56 @@ recipient, one attempt is made within 3 s; otherwise the answer is
 `queued`. Queued mail survives a restart and is delivered once, in order
 per recipient (as addressed), when it can be. It stays queued
 while the link is paused. A room id is resolved to its lead harness by
-the receiving daemon when it delivers, not at send time.
+the receiving daemon when it delivers, not at send time. It waits at most 7
+days from the send.
+
+**States.** A message to a linked daemon is `queued`, then ends as one of:
+
+- `delivered`: the other daemon has it.
+- `failed`: refused for good, or the link was removed (`unlinked`).
+- `expired`: not delivered within 7 days. An expired message is never sent.
+
+Removing the link (unlink, revoke, or revoke or expiry of the device that
+made it) fails the queued mail on the daemon where it happens, but only if the
+other daemon is then not linked in either direction. A side whose credential
+the other daemon revoked keeps its queue until it expires or the two are
+linked again.
 
 **Refusals.**
 
 - Nothing is queued for `unknown_daemon` (that daemon is not linked),
   `invalid_id` (a malformed id, or a sending room whose own id has a
-  hand-made form) or the usual mail refusals. The cap of 30 sends per
-  minute counts local and linked mail together.
+  hand-made form) or the usual mail refusals.
+- Nothing is queued over a cap either. `rate_limited`: this room sent 30
+  messages in the last minute, local and linked together. `outbox_full`: 500
+  messages already wait for that daemon, or 100 from this room.
 - A final refusal of the first attempt is the tool's error, and nothing
   is left queued: `not_found`, `archived`, `cannot_read_mail`,
   `mail_disabled`, `duplicate_id`, `invalid_id`, `invalid_body`,
-  `peer_scope`.
+  `peer_scope`. A final refusal of a later attempt sends a delivery notice.
 - Everything else is retried: `inbox_full`, `rate_limited`,
   `not_implemented`, `daemon_incompatible`, an offline link, no answer
-  and any other error.
+  and any other error. The receiving daemon answers `inbox_full` at 100
+  unread, and `rate_limited` over 120 messages in 60 s or 16 MiB of bodies in
+  24 h from one daemon.
+
+**Delivery notices.** When a queued message will not be delivered, Skein puts
+one notice in the sender's inbox: the sending harness, else the room's lead
+harness, else nobody (only the state changes). A final refusal of the first
+attempt writes none, since the tool already returned the error. A notice has:
+
+- `notice: "undeliverable"` and `aboutMessageId`, the `messageId` of the send.
+- `fromRoomId`, the caller's own room. There is nobody to reply to.
+- `body`, one line in Skein's words, in one of two forms:
+  `Your message <id> to <address> was not delivered: <words> (<code>).` or
+  `Your message <id> to <address> may have been delivered, but Skein got no
+  confirmation and has stopped trying: <words> (<code>).` `<code>` is a final
+  refusal above, `expired` or `unlinked`.
+
+Do not resend a message that may have been delivered without checking first.
+The nudge says "You have 1 new delivery notice in Skein. Call read_messages."
+There is one notice per message. Notices do not count towards the unread cap
+or the send cap.
 
 **Reading it.** In `read_messages` and `message_history`, mail from a
 linked daemon differs from local mail:
@@ -532,14 +570,32 @@ linked daemon differs from local mail:
 only local mail. The nudge for such mail says only that it is from another
 machine: no name, and no text from the sender.
 
-**Not yet** (#1112):
+**What you sent.** `message_history` (`direction` `out` or `both`) holds
+the room's mail to linked daemons too, in one order with the local mail.
+Such a row has:
 
-- Queued mail does not expire, and the queue has no caps.
-- The sender is not told when a queued message is refused for good or
-  cannot be delivered.
-- `message_history` does not show mail sent to a linked daemon.
-- A `status:` message sent to another daemon does not show as the room's
-  last status on its own daemon.
+- `to`, the qualified address as given, and `daemon`, the recipient's.
+- `toRoomId` and `toHarnessId`, qualified. Until the other daemon has
+  resolved the address, only the one the address itself fits is there.
+- `delivery`: `queued`, `delivered`, `failed` or `expired`, with
+  `deliveredMs` when delivered.
+- `reason` while not delivered, if there is one: the code of the last error,
+  or `unlinked`. It is always a code Skein knows; any other answer of the other
+  daemon reads `refused`. `may have been delivered` is added to a failed or expired message
+  that had an attempt with no answer.
+
+A qualified `with` matches it by the address as given, or by the resolved room
+or harness once delivered. So a room id does not match mail addressed to a
+harness id until it is delivered. A `status:` message sent this way counts as
+the room's last status, in any state.
+
+Finished rows are removed 30 days after the send. After that the message is
+gone from the history, its id is refused as `since`, and a `status:` message
+sent to another daemon no longer counts as the last status.
+
+A delivery notice (`notice`, `aboutMessageId`) is mail Skein wrote to the
+sending room. It shows in `read_messages` and in inbound history (not with
+`with`), never as something the room sent.
 
 Rooms cannot be opened or closed on the other daemon either (#1114).
 

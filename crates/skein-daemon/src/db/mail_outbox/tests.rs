@@ -57,6 +57,20 @@ fn queued_daemons_recipients_and_sent_count() {
 }
 
 #[test]
+fn an_attempt_never_sent_leaves_no_trace_but_its_count() {
+    let (_dir, db) = fresh_db();
+    queue(&db, "a", "d1", "r2", 10);
+    assert!(db.begin_outbox_attempt("a").unwrap());
+    assert!(db.outbox_attempt_unanswered("a", "deadline").unwrap());
+
+    assert!(db.begin_outbox_attempt("a").unwrap());
+    assert!(db.outbox_attempt_unsent("a").unwrap());
+    assert_eq!(counts(&db, "a"), (2, 1));
+    let row = db.outbox_message("a").unwrap().unwrap();
+    assert_eq!(row.last_error.as_deref(), Some("deadline"));
+}
+
+#[test]
 fn unanswered_keeps_the_trace_of_an_attempt_with_no_answer() {
     let (_dir, db) = fresh_db();
     queue(&db, "a", "d1", "r2", 10);

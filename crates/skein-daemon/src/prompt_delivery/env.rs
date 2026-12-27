@@ -25,6 +25,8 @@ pub struct UnreadMail {
     pub count: u32,
     /// Distinct sender room names, first-seen order (`from_room_names`).
     pub from: Vec<String>,
+    /// How many of `count` are delivery notices.
+    pub notices: u32,
 }
 
 /// The context-limit settings that apply to one harness (#689, #843),

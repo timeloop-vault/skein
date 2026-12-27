@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
@@ -14,8 +15,10 @@ use tokio::sync::Semaphore;
 use tokio::time::Instant;
 
 use crate::db::test_support::fresh_db;
-use crate::db::{Database, MailOutboxRow};
-use crate::peer_mail::{Attempt, MailRouter, NewSend, PeerMailTransport, SendOutcome, Timings};
+use crate::db::{Database, MailOutboxRow, OutboxCaps, SendRate};
+use crate::peer_mail::{
+    Attempt, MailRouter, Mailbox, NewSend, PeerMailTransport, SendOutcome, SenderInbox, Timings,
+};
 
 /// One call of the transport.
 #[derive(Debug, Clone)]
@@ -46,6 +49,10 @@ type Script = Box<dyn Fn(&Seen, usize) -> Act + Send>;
 #[derive(Default)]
 struct State {
     live: HashSet<String>,
+    unlinked: HashSet<String>,
+    lookup_broken: bool,
+    /// Calls of `is_linked`.
+    lookups: usize,
     seen: Vec<Seen>,
     /// Ids answered `Delivered`, in the order of the answers.
     delivered: Vec<String>,
@@ -80,6 +87,25 @@ impl Wire {
         } else {
             state.live.remove(daemon);
         }
+    }
+
+    /// Every daemon is linked until this says otherwise.
+    pub fn set_linked(&self, daemon: &str, linked: bool) {
+        let mut state = self.state.lock();
+        if linked {
+            state.unlinked.remove(daemon);
+        } else {
+            state.unlinked.insert(daemon.to_owned());
+        }
+    }
+
+    /// `is_linked` fails while set.
+    pub fn break_lookup(&self, broken: bool) {
+        self.state.lock().lookup_broken = broken;
+    }
+
+    pub fn lookups(&self) -> usize {
+        self.state.lock().lookups
     }
 
     /// The `usize` is how many calls came before.
@@ -120,6 +146,15 @@ pub fn delivered(to: &str) -> PeerMailDelivered {
 impl PeerMailTransport for Wire {
     fn is_live(&self, daemon_id: &str) -> bool {
         self.state.lock().live.contains(daemon_id)
+    }
+
+    fn is_linked(&self, daemon_id: &str) -> Result<bool, String> {
+        let mut state = self.state.lock();
+        state.lookups += 1;
+        if state.lookup_broken {
+            return Err("links not read".to_owned());
+        }
+        Ok(!state.unlinked.contains(daemon_id))
     }
 
     fn deliver(
@@ -190,10 +225,59 @@ impl PeerMailTransport for Wire {
     }
 }
 
+/// The sending harness is told, else the room's `lead`.
+#[derive(Default)]
+pub struct Inbox {
+    /// Lookups fail while set.
+    pub broken: AtomicBool,
+    pub recipient_calls: AtomicUsize,
+    changed: Mutex<Vec<Mailbox>>,
+}
+
+impl Inbox {
+    pub fn changed_log(&self) -> Vec<Mailbox> {
+        self.changed.lock().clone()
+    }
+}
+
+impl SenderInbox for Inbox {
+    fn recipient(
+        &self,
+        from_room_id: &str,
+        from_harness_id: Option<&str>,
+    ) -> Result<Option<Mailbox>, String> {
+        self.recipient_calls.fetch_add(1, Ordering::SeqCst);
+        if self.broken.load(Ordering::SeqCst) {
+            return Err("no rooms".to_owned());
+        }
+        Ok(Some(Mailbox {
+            room_id: from_room_id.to_owned(),
+            harness_id: from_harness_id.unwrap_or("lead").to_owned(),
+        }))
+    }
+
+    fn changed(&self, mailbox: &Mailbox) {
+        self.changed.lock().push(mailbox.clone());
+    }
+}
+
+/// Caps no test reaches.
+pub fn roomy() -> OutboxCaps {
+    OutboxCaps {
+        rate: SendRate {
+            limit: 10_000,
+            window_ms: 60_000,
+        },
+        queued_per_daemon: 10_000,
+        queued_per_room: 10_000,
+    }
+}
+
 pub struct Rig {
     dir: TempDir,
     pub db: Arc<Database>,
     pub wire: Arc<Wire>,
+    pub inbox: Arc<Inbox>,
 }
 
 impl Rig {
@@ -206,6 +290,7 @@ impl Rig {
                 state: Arc::default(),
                 gate: Arc::new(Semaphore::new(0)),
             }),
+            inbox: Arc::default(),
         }
     }
 
@@ -223,6 +308,7 @@ impl Rig {
         MailRouter::new(
             Arc::clone(&self.db),
             self.wire.clone(),
+            self.inbox.clone(),
             Handle::current(),
             timings,
         )
@@ -235,6 +321,24 @@ impl Rig {
             .unwrap()
             .execute_batch(sql)
             .unwrap();
+    }
+
+    /// Moves a message's expiry into the past.
+    pub fn expire(&self, id: &str) {
+        self.sql(&format!(
+            "UPDATE mail_outbox SET expires_ms = 1 WHERE id = '{id}'"
+        ));
+    }
+
+    /// The bodies of the notices in one mailbox of room `s0`.
+    pub fn notices(&self, harness: &str) -> Vec<String> {
+        self.db
+            .all_harness_messages("s0", harness)
+            .unwrap()
+            .into_iter()
+            .filter(|m| m.notice.is_some())
+            .map(|m| m.body)
+            .collect()
     }
 
     pub fn row(&self, id: &str) -> MailOutboxRow {
