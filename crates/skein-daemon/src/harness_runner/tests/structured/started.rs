@@ -123,13 +123,48 @@ fn a_missing_stored_session_is_fresh_and_dropped() {
 }
 
 #[test]
-fn an_unknown_probe_is_fresh_and_not_dropped() {
+fn an_unknown_probe_loads_the_stored_session_and_keeps_its_id() {
     let (fx, state) = with_session("kept", None);
     fx.runner().reconcile_now();
-    assert_eq!(state.attempts.lock()[0].resume, None, "no load unproven");
+    assert_eq!(state.attempts.lock()[0].resume.as_deref(), Some("kept"));
+    assert_eq!(stored(&fx).session_id.as_deref(), Some("kept"));
     let events = started(&fx);
     assert_eq!(events.len(), 1, "{events:?}");
-    assert_event(&events[0], "fresh", "reconcile", Some("adapter-1"), false);
+    assert_event(&events[0], "resumed", "reconcile", Some("kept"), false);
+}
+
+#[test]
+fn an_unknown_probe_whose_load_is_refused_fails_the_start_and_keeps_the_id() {
+    let (fx, state) = with_session("kept", None);
+    *state.fail.lock() = Some(SessionError::Acp(
+        "session/load",
+        AcpError::Rpc {
+            code: -32002,
+            message: "Resource not found".to_owned(),
+        },
+    ));
+    fx.runner().reconcile_now();
+    fx.runner().reconcile_now();
+
+    // One attempt, the load: no new session is opened in its place.
+    assert_eq!(state.starts(), 1);
+    assert_eq!(state.attempts.lock()[0].resume.as_deref(), Some("kept"));
+    assert_eq!(stored(&fx).session_id.as_deref(), Some("kept"));
+    assert!(started(&fx).is_empty(), "{:?}", started(&fx));
+    assert_eq!(phase(&fx), Some(ActivityPhase::Exited));
+    assert!(fx.runner().structured_start_error("h1").is_some());
+
+    // A later start whose check answers missing opens a new one.
+    *state.fail.lock() = None;
+    fx.runner().set_session_probe(Arc::new(|_| Ok(false)));
+    restart(&fx);
+    fx.runner().reconcile_now();
+    assert_eq!(state.starts(), 2);
+    assert_eq!(state.attempts.lock()[1].resume, None);
+    assert_eq!(stored(&fx).session_id.as_deref(), Some("adapter-1"));
+    let events = started(&fx);
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_event(&events[0], "fresh", "reconcile", Some("adapter-1"), true);
 }
 
 #[test]
@@ -251,6 +286,7 @@ fn the_start_kind_and_the_drop_follow_the_load_and_the_probe() {
         (true, Some("old"), "new", Some(Exists), (Fresh, false)),
         (false, Some("old"), "new", Some(Missing), (Fresh, true)),
         (false, Some("old"), "new", Some(Unknown), (Fresh, false)),
+        (true, Some("old"), "old", Some(Unknown), (Resumed, false)),
         // Not asked to load: the same id coming back is no resume.
         (false, Some("old"), "old", Some(Unknown), (Fresh, false)),
     ];

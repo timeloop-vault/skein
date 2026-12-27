@@ -37,7 +37,8 @@ work is in `../pty/`, argv derivation in `../harness_argv/`.
   session: it has no PTY entry.
 - A dead Claude Code under a live adapter is detected below the launcher seam
   (`../structured/`, `Core` and `Handler`); the runner's fakes do not exercise the detection.
-  What follows is here and tested with fakes: closing the open turns (`structured_hooks.rs`),
+  What follows is here and tested with fakes: closing the open turns (every end but a stop,
+  `structured_hooks.rs`),
   the not-running answer (`structured_config.rs`), keeping saved options
   (`structured_options.rs`). Stop and restart close the hooks first, so a late end or a
   failed send reports nothing.
@@ -64,8 +65,10 @@ work is in `../pty/`, argv derivation in `../harness_argv/`.
 - opencode v1 port is picked at spawn (#754, `gates.rs`, `PortPicker`), reported in
   the spawn result (`opencodePort`) and kept in the running entry. A failed pick
   spawns without `--port`. A v2 spawn runs a sidecar and drops the picked port.
-- A failed session probe reads as unknown, never "exists" (#846), so no resume flag
-  without proof.
+- A failed session probe reads as unknown, never "exists" (#846): a PTY spawn emits no
+  resume flag without proof. A structured start still loads the stored id (#1156), since
+  a new session's id would overwrite it; only `Missing` opens one, and a refused load
+  fails the start.
 - Refusal `code` strings are a wire contract.
 - `lastSize` (`view_size.rs`, #842): only the size owner's applied size is noted; the
   worker writes it, at most once per 2 s per harness; the last size always lands.

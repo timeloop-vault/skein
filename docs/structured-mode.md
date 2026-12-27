@@ -133,8 +133,12 @@ stored record, under the same spawn gate as a PTY spawn. In order:
 1. Refuse early when the harness is set to stay stopped, the folder is
    missing or the repo identity does not match, as for a PTY.
 2. Probe whether the stored Claude session exists, the same probe a PTY
-   `--resume` uses. If it does, the session is resumed; if not, a new one
-   is made.
+   `--resume` uses. If the answer is missing, a new session is made. If it
+   exists, or the probe cannot tell (unknown), the stored session is loaded.
+   Unknown covers a Claude projects folder that cannot be read; a folder
+   that does not exist is missing. A refused load fails the start, keeps the
+   stored id and opens no new session in its place; Restart harness probes
+   again.
 3. Build the environment: what a PTY Claude harness gets (PATH merge, the
    user's extra env, the room identity variables), minus the terminal-only
    variables and the inherited `CLAUDE_CODE_CHILD_SESSION`.
@@ -195,7 +199,8 @@ same code as a PTY start (`harness_runner/started.rs`,
 `structured_start_kind`).
 
 - `start` is `resumed` when skeind asked the adapter to load the stored
-  session id and the load succeeded; a failed load fails the whole start.
+  session id (the probe answered exists or unknown) and the load succeeded;
+  a failed load fails the whole start.
   Otherwise it is `fresh`. `shell` never applies. The code also compares the
   ids, a defensive guard that cannot differ today: the adapter's reply carries
   none.
@@ -528,10 +533,15 @@ non-normative, the text is authoritative.
    10 s for the life of the session. Only `open` is healthy. Any other status,
    or an agent-gone error, ends the session with reason `exited`.
 
+**The rule for a client:** every end that is not a stop is preceded by exactly
+one `turn_ended` for each open turn: `error` when skeind closes it, or the
+prompt's own result if that came first. A `stopped` end closes the open turns
+by itself, with no `turn_ended`. A turn gets at most one `turn_ended`, and none
+after `ended`, so a client must still treat `ended` as closing the turn. The
+structured view does (`app/src/structured/transcript.ts`, `SESSION_ENDED`).
+
 What the user sees for 3 and 4: phase `exited` and one `ended` on the stream
-with reason `exited`. That `ended` never follows an open turn: whichever signal
-found the death, every turn still open gets `turn_ended` with `error` before it,
-and each turn gets exactly one `turn_ended`. A request to set an option that
+with reason `exited`. A request to set an option that
 finds Claude Code gone answers `not_running`, not `rejected` with the adapter's
 message. The adapter is reaped in the background. The session is
 not started again. Restart harness resumes the same conversation. Stop and
@@ -656,11 +666,12 @@ under the same lock, so it misses and repeats nothing.
   Updates that arrived while the session was still starting, the replayed
   history among them, are held and come after it and after the snapshot.
 - `update` (`seq`, `update`): one `HarnessUpdate`.
-- `ended` (`seq`, `reason`): the session ended. The reason is `exited` (the
-  adapter process ended by itself, or skeind found Claude Code gone, see "When
-  the agent is gone", which also says that no turn is left open then),
-  `disconnected` (its connection dropped) or
-  `stopped` (the daemon stopped it). Of `exited` and
+- `ended` (`seq`, `reason`): the session ended. It closes every turn still
+  open, and no `turn_ended` follows it; unless the reason is `stopped`, each
+  open turn gets its `turn_ended` just before it (see "When the agent is
+  gone"). The reason is `exited` (the adapter process ended by
+  itself, or skeind found Claude Code gone), `disconnected` (its connection
+  dropped) or `stopped` (the daemon stopped it). Of `exited` and
   `disconnected`, a running session reports the one noticed first, so an adapter
   that was killed can read `disconnected`. The stream stays open and the log stays,
   so a view can still show a finished session; the next successful start
@@ -711,7 +722,7 @@ prompt comes from the adapter.
 | `current_mode_update` | ACP | the permission mode changed |
 | `config_option_update` | ACP, and Skein at each session start | the session's options, always the full list: select options as `{id, name, description?, category?, currentValue, options: [{value, name, description?}]}`; `agent` is dropped, the record owns it (#947) |
 | `usage_update` | ACP | context used and size, with cost when reported |
-| `turn_ended` | Skein | the turn ended; `stopReason` from the `session/prompt` response, or `error` when it failed |
+| `turn_ended` | Skein | the turn ended; `stopReason` from the `session/prompt` response, or `error` when it failed. A turn still open at a `stopped` end gets none |
 | `permission_request` | Skein | a permission dialog opened (a `PendingDialog`) |
 | `permission_resolved` | Skein | the dialog with that `requestId` is gone |
 | `unknown` | either | `{tag, raw}`: an update not modelled, kept raw so nothing is dropped |
@@ -790,9 +801,11 @@ A harness whose record says `frontEnd: structured` shows
   not interrupt it: the message is held and sent when the turn ends. Cancel
   or Esc (while a turn runs and no completion list is open) asks the session
   to stop the turn (`cancelTurn`). A held message goes back to the draft,
-  with a notice, when its turn was cancelled or the session ended
-  ("session ended"). A send the view cannot make yet (no session) keeps the
-  text as a draft with a notice.
+  with a notice, when its turn was cancelled or the session was stopped
+  ("session ended"). When the session died, its turn ends with `error` first:
+  the view then tries to send the held message, is refused, keeps it queued and
+  may send it after a restart (#1163, read from the code). A send the view
+  cannot make yet (no session) keeps the text as a draft with a notice.
 
 ```mermaid
 flowchart LR
@@ -1347,6 +1360,16 @@ sessions. Most steps were run once:
   Tauri commands), a remote host, macOS, a Claude Code that hangs, a
   subagent's dialog, a background task, mail as a prompt.
 
+On Linux, 2026-12-27, adapter 0.117.0, Claude Code 2.1.358:
+
+- An adapter killed mid-tool, 10 times with SIGKILL and 5 times with SIGTERM,
+  gave one `turn_ended` (`error` / `cancelled`) and then `ended`
+  `disconnected` within 20 ms, with none of its child processes left. Restart
+  harness resumed the same session.
+- With the Claude projects folder unreadable, the start loaded the stored
+  session and kept its id. A stored id that exists nowhere failed the start
+  with -32002 and was kept.
+
 ## Limits
 
 - The view's own limits are listed under "The structured view".
@@ -1439,10 +1462,8 @@ sessions. Most steps were run once:
 - The structured start was run live on Windows and Linux, not on macOS. On Linux
   the view was run in headless Chrome only, not in the desktop app.
 - A Claude Code that hangs without dying is not detected.
-- When the adapter process itself exits (reason `exited` from the waiter), the
-  session can end with a turn left open on the stream.
-- An unknown answer from the session check still replaces the stored session id
-  on a structured start (#1156).
+- While the session check stays unknown, a conversation that is really gone
+  keeps failing the start: the stored id is loaded and refused each time.
 - Read from the adapter's source and not run: a Claude Code stream that ends
   without the adapter classing it as a process death still answers `open`, and
   is caught only at the next prompt.

@@ -131,8 +131,8 @@ pub(super) fn wanted(rooms: &[Room], harness_id: &str) -> bool {
 pub type PortPicker = std::sync::Arc<dyn Fn() -> Result<u16, String> + Send + Sync>;
 
 /// The spawn's reading of the session probe (#846): a failed probe is
-/// `Unknown`, never "exists", so a spawn can't emit a resume flag it has no
-/// proof for.
+/// `Unknown`, never "exists", so a PTY spawn can't emit a resume flag it has no
+/// proof for. A structured start tries to load the stored id on `Unknown`.
 pub(super) fn spawn_probe(
     h: &Harness,
     probe: &dyn Fn(&Harness) -> Result<bool, String>,
@@ -145,7 +145,7 @@ pub(super) fn spawn_probe(
                 harness = %h.id,
                 kind = %h.kind,
                 error = %e,
-                "harness spawn: session probe failed; will not resume"
+                "harness start: session probe failed, treated as unknown"
             );
             ProbeAnswer::Unknown
         }

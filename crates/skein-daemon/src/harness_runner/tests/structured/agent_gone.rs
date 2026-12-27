@@ -1,6 +1,7 @@
 //! What the runner does with a session that ended because its agent is gone
-//! (#1150). Over the parent module's fake launcher; the classifying and the
-//! ending itself are below it, in `structured/agent_gone_tests.rs`.
+//! (#1150), and with the turns any end finds open. Over the parent module's
+//! fake launcher; the classifying and the ending itself are below it, in
+//! `structured/agent_gone_tests.rs`.
 
 use skein_proto::harness_update::ConfigOption;
 
@@ -218,31 +219,77 @@ fn a_finished_turn_is_not_closed_again_by_an_agent_gone_end() {
     );
 }
 
-/// Only an agent-gone end closes the open turns: another end publishes itself
-/// alone, and the prompt's late result is dropped, so the turn gets no
-/// `turn_ended`.
+/// Every end that is not a stop closes the open turns before it, and a
+/// prompt's result that comes after it adds nothing.
 #[test]
-fn another_end_with_a_prompt_in_flight_publishes_no_turn_end() {
+fn another_end_closes_every_turn_in_flight_before_it_ends() {
+    for (reason, label) in [
+        (EndReason::Exited, "ended exited"),
+        (EndReason::Disconnected, "ended disconnected"),
+    ] {
+        for prompts in [&["one"][..], &["one", "two"]] {
+            let (_fx, state, seen) = prompting(prompts);
+            state.events(0).ended(SessionEnd {
+                exit_code: None,
+                reason,
+            });
+            let mut expected = vec!["started adapter-1".to_owned()];
+            expected.extend(prompts.iter().map(|p| format!("user {p}")));
+            expected.extend(prompts.iter().map(|_| "turn error".to_owned()));
+            expected.push(label.to_owned());
+            assert_eq!(labels(&seen), expected);
+
+            state.events(0).prompt_finished(1, Err(AcpError::Closed));
+            state
+                .events(0)
+                .prompt_finished(2, Ok("end_turn".to_owned()));
+            assert_eq!(labels(&seen), expected);
+        }
+
+        let (_fx, state, seen) = prompting(&[]);
+        state.events(0).ended(SessionEnd {
+            exit_code: None,
+            reason,
+        });
+        assert_eq!(labels(&seen), ["started adapter-1", label]);
+    }
+}
+
+#[test]
+fn a_stop_with_a_prompt_in_flight_publishes_only_the_end() {
+    let late: [Result<String, AcpError>; 2] = [Err(AcpError::Closed), Ok("end_turn".to_owned())];
+    for result in late {
+        let (fx, state, seen) = prompting(&["fix it"]);
+        assert!(fx.runner().stop_harness("h1"));
+        let expected = ["started adapter-1", "user fix it", "ended stopped"];
+        assert_eq!(labels(&seen), expected);
+
+        state.events(0).prompt_finished(1, result);
+        assert_eq!(labels(&seen), expected);
+    }
+}
+
+/// The other order of that race: the prompt's result is reported first.
+#[test]
+fn a_result_before_another_end_gives_one_turn_end_then_the_end() {
     for (reason, label) in [
         (EndReason::Exited, "ended exited"),
         (EndReason::Disconnected, "ended disconnected"),
     ] {
         let (_fx, state, seen) = prompting(&["fix it"]);
-        state.events(0).ended(SessionEnd {
+        let end = SessionEnd {
             exit_code: None,
             reason,
-        });
+        };
         state.events(0).prompt_finished(1, Err(AcpError::Closed));
-        assert_eq!(labels(&seen), ["started adapter-1", "user fix it", label]);
-    }
+        state.events(0).ended(end);
+        let expected = ["started adapter-1", "user fix it", "turn error", label];
+        assert_eq!(labels(&seen), expected);
 
-    let (fx, state, seen) = prompting(&["fix it"]);
-    assert!(fx.runner().stop_harness("h1"));
-    state.events(0).prompt_finished(1, Err(AcpError::Closed));
-    assert_eq!(
-        labels(&seen),
-        ["started adapter-1", "user fix it", "ended stopped"]
-    );
+        state.events(0).prompt_finished(1, Err(AcpError::Closed));
+        state.events(0).ended(end);
+        assert_eq!(labels(&seen), expected);
+    }
 }
 
 #[test]
