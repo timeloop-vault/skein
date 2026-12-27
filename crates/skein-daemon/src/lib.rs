@@ -43,6 +43,7 @@ pub mod paths;
 pub mod peer_ids;
 pub mod peer_link;
 pub mod peer_mail;
+pub(crate) mod peer_rooms;
 pub mod perf_hist;
 pub mod perf_spans;
 pub mod plan_usage;

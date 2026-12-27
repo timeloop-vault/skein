@@ -204,8 +204,10 @@ Revoked and expired credentials are `refused` too, after the active ones; they
 are not links. `peers rooms` sets the switch for both directions;
 `peers revoke` acts on accepted credentials only.
 
-The app has no switch to create a link yet, so `skeind peers` prints "no
-linked peers" for now.
+Links are made in the app: **Link daemons** in the host's card under Settings,
+Hosts (see [remote-mode.md](remote-mode.md), "Link the two daemons"). The host
+then lists the linked computer. With no link and no credential, `skeind peers`
+prints "no linked peers".
 
 ## 7. Start with systemd (Linux)
 

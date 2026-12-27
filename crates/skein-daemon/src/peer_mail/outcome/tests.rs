@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use serde_json::{Value, json};
 
 use super::*;
@@ -106,18 +104,5 @@ fn only_a_request_that_was_not_sent_is_not_now() {
     assert_eq!(
         Attempt::from_link_error(PeerCallError::OutcomeUnknown),
         unknown
-    );
-
-    assert_eq!(Attempt::from_call(None), not_now("daemon_offline"));
-    for error in [
-        CallError::Disconnected,
-        CallError::TimedOut(Duration::from_secs(1)),
-        CallError::Send("closing".to_owned()),
-    ] {
-        assert_eq!(Attempt::from_call(Some(Err(error))), unknown);
-    }
-    assert_eq!(
-        Attempt::from_call(Some(Ok(Err("archived".to_owned())))),
-        Attempt::Refused("archived")
     );
 }

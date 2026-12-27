@@ -117,6 +117,7 @@ async fn pausing_with_a_hung_handler_closes_the_link_at_once() {
     const HANG: Duration = Duration::from_secs(3);
     let handler = RemoteLink::new(FakeLink::new(|_| (HANG, Ok(Reply::Json(Value::Null)))));
     let b = SideB::start().await;
+    b.no_listing();
     let mut a = SideA::start(A_ID, handler.clone());
     let token = b.mint(A_ID, None);
     a.links

@@ -160,7 +160,7 @@ async fn fields_summary_drops_the_bulky_fields_and_bad_values_are_refused() {
     assert!(row.lead_harness_id.is_none() && row.base_sha.is_none());
     assert!(row.prompt_first_line.is_none());
     assert_eq!(row.branch.as_deref(), Some("feat"));
-    assert_eq!(row.harness_count, 1);
+    assert_eq!(row.harness_count, Some(1));
 
     let err = call(&f, &state, fields("tiny")).await.unwrap_err();
     assert!(

@@ -4,13 +4,16 @@
 //! bound, so these handles cannot be constructor arguments of
 //! [`AgentApiState`]: `Daemon::build` sets them once, after both exist.
 
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
+use std::time::Duration;
 
 use super::state::AgentApiState;
 use super::verbs::MailReader;
 use crate::harness_config::HarnessConfig;
 use crate::harness_runner::HarnessRunner;
+use crate::peer_link::PeerRoute;
 use crate::peer_mail::{MailRouter, PeerDirectory};
+use crate::peer_rooms::refresh::Refresher;
 use crate::room_store::RoomStore;
 
 /// The authoritative room records and, outside a unit test, the runner that
@@ -34,12 +37,25 @@ pub struct DaemonHandles {
     pub verb_lock: tokio::sync::Mutex<()>,
     /// Mail to and from linked daemons (#1111). `None` in a unit test.
     pub peer_mail: Option<PeerMail>,
+    /// The room listings of linked daemons (#1113). `None` in a unit test.
+    pub peer_rooms: Option<PeerRooms>,
 }
 
 /// What a mail verb needs to reach a linked daemon.
 pub struct PeerMail {
     pub router: Arc<MailRouter>,
     pub directory: PeerDirectory,
+}
+
+/// What a listing verb needs to ask linked daemons for their rooms.
+pub struct PeerRooms {
+    pub route: PeerRoute,
+    pub directory: PeerDirectory,
+    pub own_daemon_id: String,
+    /// How long one call waits for one peer; tests shrink it.
+    pub deadline: Duration,
+    /// Told when a peer no longer shares its rooms. Weak: the daemon owns it.
+    pub(crate) refresher: Weak<Refresher>,
 }
 
 impl AgentApiState {
@@ -77,6 +93,15 @@ impl AgentApiState {
     #[must_use]
     pub fn peer_mail(&self) -> Option<&PeerMail> {
         self.daemon_handles.get().and_then(|h| h.peer_mail.as_ref())
+    }
+
+    /// The way to the linked daemons' rooms; `None` before the handles are
+    /// set and in a unit test.
+    #[must_use]
+    pub fn peer_rooms(&self) -> Option<&PeerRooms> {
+        self.daemon_handles
+            .get()
+            .and_then(|h| h.peer_rooms.as_ref())
     }
 
     /// What reading mail needs of the linked daemons.

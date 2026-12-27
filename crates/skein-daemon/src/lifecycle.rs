@@ -171,6 +171,7 @@ impl Daemon {
         // router first: its attempts must not be recorded as failed because
         // we ended the links under them.
         self.mail_router.stop();
+        self.peer_refresher.stop();
         self.peer_links.stop();
         self.harness_runner.begin_shutdown();
         let mut flush_error = self.flush_rooms("before stopping harnesses");

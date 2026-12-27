@@ -39,6 +39,7 @@
 //! | `verbs/design_changes.rs` | `show_changes`: outline the elements a diff scope touches (#547). |
 //! | `verbs/design_screenshot.rs` | `get_design_screenshot` and `show_design_pane`: see the preview, make it visible (#552). |
 //! | `verbs/list_rooms.rs` | `list_rooms`: filtered, ordered, paged room listing (#356, #612). |
+//! | `verbs/peer_listing.rs` | What the listings share about linked daemons (#1113). |
 //! | `verbs/room_listing.rs` | The cross-room reads: one room, a room's harnesses, the phase round trip (#356). |
 //! | `verbs/context_status.rs` | `context_status`: the caller's own context size against the user's limit (#689). |
 //! | `verbs/info.rs` | Which Skein build the agent runs under (#535). |
@@ -62,6 +63,7 @@ mod mail;
 mod mail_history;
 mod mail_routing;
 mod mail_send;
+mod peer_listing;
 mod review;
 mod review_ctx;
 mod room_close;
@@ -81,10 +83,18 @@ pub use list_rooms::*;
 pub use mail::*;
 pub use mail_history::*;
 pub use mail_send::*;
+pub(crate) use peer_listing::PEER_DEADLINE;
+pub use peer_listing::{DaemonRef, DaemonState, DaemonStatus};
 pub use review::*;
 pub use room_close::*;
 pub use room_create::*;
 pub use room_listing::*;
+
+// What the listings a linked daemon asks for share with the local ones
+// (`peer_rooms`).
+pub(crate) use find_rooms::match_rooms;
+pub(crate) use list_rooms::{lead_ids, lifecycle_of, visible_ordered};
+pub(crate) use room_listing::{KNOWN_PHASES, RoomMiss, harness_snapshots, open_room};
 
 // What a linked daemon's mail shares with a local send (`peer_mail`).
 pub(crate) use mail_routing::{

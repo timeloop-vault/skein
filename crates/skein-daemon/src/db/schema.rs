@@ -483,6 +483,7 @@ impl Database {
         .map_err(|e| e.to_string())?;
 
         super::mail_outbox::init_schema(conn)?;
+        super::peer_rooms::init_schema(conn)?;
 
         // Issue #977: paired remote devices. Only the SHA-256 of a device
         // token is stored (lowercase hex), never the token. The table has

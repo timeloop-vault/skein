@@ -5,11 +5,16 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+use skein_proto::peer::PeerAttribution;
 
+use super::peer_listing::{DaemonRef, DaemonStatus, room_target};
 use super::review::{StatusOut, signoff_block};
 use super::{VerbError, VerbResult, internal};
 use crate::agent_api::state::AgentApiState;
 use crate::db::Room;
+use crate::peer_ids::{Target, qualify};
+
+mod peers;
 
 // Three read-only verbs, all deliberately **not** scoped to the
 // caller's own room — the same considered exception `find_rooms_for_path`
@@ -23,7 +28,7 @@ use crate::db::Room;
 /// report (`app/src/harnessActivity.ts`). Anything else a webview
 /// answer names is untrusted and becomes `"unknown"` rather than passed
 /// through — this backend has no independent way to check it.
-pub(super) const KNOWN_PHASES: &[&str] = &[
+pub(crate) const KNOWN_PHASES: &[&str] = &[
     "spawning",
     "running",
     "idle",
@@ -41,7 +46,7 @@ pub(super) const KNOWN_PHASES: &[&str] = &[
 ///
 /// The outstanding-work counts (#448) are `Some` exactly when the
 /// service knows the harness, `None` otherwise.
-pub(super) fn harness_snapshots(
+pub(crate) fn harness_snapshots(
     state: &AgentApiState,
     harness_ids: &[String],
 ) -> BTreeMap<String, HarnessSnapshot> {
@@ -73,10 +78,10 @@ pub(super) fn harness_snapshots(
 /// One harness as the phase service reports it: its phase (`"unknown"`
 /// when it has no record) and the outstanding work (#448) the
 /// end-of-turn deferral counts, `None` when unknown.
-pub(super) struct HarnessSnapshot {
-    pub(super) phase: String,
-    pub(super) subagents: Option<u32>,
-    pub(super) background_tasks: Option<u32>,
+pub(crate) struct HarnessSnapshot {
+    pub(crate) phase: String,
+    pub(crate) subagents: Option<u32>,
+    pub(crate) background_tasks: Option<u32>,
 }
 
 impl Default for HarnessSnapshot {
@@ -89,23 +94,37 @@ impl Default for HarnessSnapshot {
     }
 }
 
-/// The room named `room_id`, refusing the way every #356 single-room
-/// verb needs to: an id nobody recognises names itself in the refusal
-/// (this trio is cross-room by design, so there is no "wrong room"
-/// ambiguity to protect the way thread lookups do), and one that
-/// resolves to an archived room says so explicitly — never a bare
-/// `None` two very different failures could hide behind.
-fn require_open_room<'a>(rooms: &'a [Room], room_id: &str) -> VerbResult<&'a Room> {
+/// Why a room id names no room whose harnesses can be read.
+pub(crate) enum RoomMiss {
+    Unknown,
+    Archived,
+}
+
+/// The open room named `room_id`.
+pub(crate) fn open_room<'a>(rooms: &'a [Room], room_id: &str) -> Result<&'a Room, RoomMiss> {
     let room = rooms
         .iter()
         .find(|r| r.id == room_id)
-        .ok_or_else(|| VerbError::NotFound(format!("no such room: {room_id:?}")))?;
+        .ok_or(RoomMiss::Unknown)?;
     if room.archived.is_some() {
-        return Err(VerbError::Refused(format!(
-            "room {room_id:?} is archived; its harnesses are no longer live"
-        )));
+        return Err(RoomMiss::Archived);
     }
     Ok(room)
+}
+
+/// [`open_room`], refusing the way every #356 single-room verb needs to:
+/// an id nobody recognises names itself in the refusal (this trio is
+/// cross-room by design, so there is no "wrong room" ambiguity to protect
+/// the way thread lookups do), and one that resolves to an archived room
+/// says so explicitly — never a bare `None` two very different failures
+/// could hide behind.
+fn require_open_room<'a>(rooms: &'a [Room], room_id: &str) -> VerbResult<&'a Room> {
+    open_room(rooms, room_id).map_err(|miss| match miss {
+        RoomMiss::Unknown => VerbError::NotFound(format!("no such room: {room_id:?}")),
+        RoomMiss::Archived => VerbError::Refused(format!(
+            "room {room_id:?} is archived; its harnesses are no longer live"
+        )),
+    })
 }
 
 /// `CreatedBy`, as an agent reads it — never the extra fields
@@ -117,15 +136,32 @@ fn require_open_room<'a>(rooms: &'a [Room], room_id: &str) -> VerbResult<&'a Roo
 #[serde(rename_all = "snake_case")]
 pub struct AgentCreatedBy {
     pub room_id: String,
-    pub harness_id: String,
+    /// A linked daemon's attribution may name no harness.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub harness_id: Option<String>,
+}
+
+impl AgentCreatedBy {
+    /// Both ids qualified when the creator is on another daemon.
+    fn new(daemon_id: Option<&str>, room_id: &str, harness_id: Option<&str>) -> Self {
+        let id = |id: &str| daemon_id.map_or_else(|| id.to_owned(), |d| qualify(d, id));
+        Self {
+            room_id: id(room_id),
+            harness_id: harness_id.map(id),
+        }
+    }
 }
 
 impl From<&crate::db::CreatedBy> for AgentCreatedBy {
     fn from(c: &crate::db::CreatedBy) -> Self {
-        Self {
-            room_id: c.room_id.clone(),
-            harness_id: c.harness_id.clone(),
-        }
+        Self::new(c.daemon_id.as_deref(), &c.room_id, Some(&c.harness_id))
+    }
+}
+
+/// Of an attribution as this daemon sees it (`peer_rooms::clean::seen_here`).
+impl From<&PeerAttribution> for AgentCreatedBy {
+    fn from(c: &PeerAttribution) -> Self {
+        Self::new(c.daemon_id.as_deref(), &c.room_id, c.harness_id.as_deref())
     }
 }
 
@@ -194,24 +230,28 @@ pub struct GetRoomOut {
     pub signoff: Option<StatusOut>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signoff_unavailable: Option<String>,
+    /// Set for a linked daemon's room.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub daemon: Option<DaemonRef>,
 }
 
 /// One room, by id — archived or unknown ids are refused loudly (never
 /// a bare `None`) since #356's whole point is a director inspecting a
 /// room it does not own. Not scoped to the caller's own room, the same
 /// considered exception as [`find_rooms_for_path`] and [`list_rooms`].
-#[allow(
-    clippy::unused_async,
-    reason = "kept async for its many callers; it once awaited the webview"
-)]
+/// A `<daemonId>/<id>` is asked of that daemon, live only (#1113).
 pub async fn get_room(state: &AgentApiState, args: &GetRoomArgs) -> VerbResult<GetRoomOut> {
     let db = &state.db;
     let room_id = args.room.trim();
     if room_id.is_empty() {
         return Err(VerbError::Refused("get_room needs a room id".into()));
     }
+    let room_id = match room_target(room_id, &state.daemon_id)? {
+        Target::Local(id) => id,
+        Target::Foreign { daemon_id, id } => return peers::room(state, &daemon_id, &id).await,
+    };
     let rooms = db.all_rooms().map_err(internal)?;
-    let room = require_open_room(&rooms, room_id)?;
+    let room = require_open_room(&rooms, &room_id)?;
 
     let harness_ids: Vec<String> = room.harnesses.iter().map(|h| h.id.clone()).collect();
     let snapshots = harness_snapshots(state, &harness_ids);
@@ -258,6 +298,7 @@ pub async fn get_room(state: &AgentApiState, args: &GetRoomArgs) -> VerbResult<G
         harnesses,
         signoff,
         signoff_unavailable,
+        daemon: None,
     })
 }
 
@@ -290,12 +331,18 @@ pub struct HarnessListing {
     pub outstanding_subagents: Option<u32>,
     /// See [`HarnessSummary::outstanding_background_tasks`].
     pub outstanding_background_tasks: Option<u32>,
+    /// Set for a linked daemon's harness.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub daemon: Option<DaemonRef>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub struct ListHarnessesOut {
     pub harnesses: Vec<HarnessListing>,
+    /// One per linked daemon asked.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub daemons: Vec<DaemonStatus>,
 }
 
 /// Every harness in every open room — archived rooms are skipped
@@ -304,24 +351,30 @@ pub struct ListHarnessesOut {
 /// to one room, with the same unknown/archived refusals as
 /// [`get_room`]. Not scoped to the caller's own room, the same
 /// considered exception as [`find_rooms_for_path`], [`list_rooms`] and
-/// [`get_room`].
-#[allow(
-    clippy::unused_async,
-    reason = "kept async for its many callers; it once awaited the webview"
-)]
+/// [`get_room`]. With no `room`, the linked daemons' harnesses follow, each
+/// asked live; `<daemonId>/<id>` asks that daemon alone (#1113).
 pub async fn list_harnesses(
     state: &AgentApiState,
     args: &ListHarnessesArgs,
 ) -> VerbResult<ListHarnessesOut> {
-    let db = &state.db;
-    let rooms = db.all_rooms().map_err(internal)?;
-
-    let selected: Vec<&Room> = match args
+    let asked = args
         .room
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
-    {
+        .map(|room| room_target(room, &state.daemon_id))
+        .transpose()?;
+    let room_id = match asked {
+        Some(Target::Foreign { daemon_id, id }) => {
+            return peers::room_harnesses(state, &daemon_id, &id).await;
+        }
+        Some(Target::Local(id)) => Some(id),
+        None => None,
+    };
+    let db = &state.db;
+    let rooms = db.all_rooms().map_err(internal)?;
+
+    let selected: Vec<&Room> = match room_id.as_deref() {
         Some(room_id) => vec![require_open_room(&rooms, room_id)?],
         None => rooms.iter().filter(|r| r.archived.is_none()).collect(),
     };
@@ -348,8 +401,18 @@ pub async fn list_harnesses(
                 phase: snap.map_or_else(|| "unknown".to_owned(), |s| s.phase.clone()),
                 outstanding_subagents: snap.and_then(|s| s.subagents),
                 outstanding_background_tasks: snap.and_then(|s| s.background_tasks),
+                daemon: None,
             });
         }
     }
-    Ok(ListHarnessesOut { harnesses: out })
+    let mut daemons = Vec::new();
+    if room_id.is_none() {
+        let (theirs, statuses) = peers::all_harnesses(state).await?;
+        out.extend(theirs);
+        daemons = statuses;
+    }
+    Ok(ListHarnessesOut {
+        harnesses: out,
+        daemons,
+    })
 }

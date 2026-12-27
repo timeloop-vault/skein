@@ -117,3 +117,25 @@ fn the_badge_is_named_when_the_label_lookup_fails() {
     assert!(d.label(PEER).is_err());
     assert_eq!(d.badge_name(PEER), "another machine");
 }
+
+#[test]
+fn linked_lists_each_daemon_once_dialed_ones_first() {
+    const OTHER: &str = "0aaaaaaa-0000-4000-8000-000000000003";
+    let dir = tempfile::tempdir().unwrap();
+    let d = directory(dir.path());
+    let listed = || d.linked().unwrap();
+    let pair = |id: &str, label: &str| (id.to_owned(), label.to_owned());
+    assert_eq!(listed(), []);
+
+    mint(&d, "credential", 1);
+    d.devices.mint_peer(OWN, OTHER, "other", None, 2).unwrap();
+    assert_eq!(listed(), [pair(PEER, "credential"), pair(OTHER, "other")]);
+
+    link(&d, "dialed");
+    d.links.set_enabled(PEER, false, 3).unwrap();
+    assert_eq!(listed(), [pair(PEER, "dialed"), pair(OTHER, "other")]);
+
+    d.devices.revoke_peer(OTHER, None, 4).unwrap();
+    d.links.unlink(PEER).unwrap();
+    assert_eq!(listed(), [pair(PEER, "credential")]);
+}

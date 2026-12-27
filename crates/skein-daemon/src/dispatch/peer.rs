@@ -1,7 +1,7 @@
 //! The peer group (#1107): what a peer daemon asks over a link. Only a
 //! `ConnectionOrigin::Peer` request reaches it (`peer_scope` refuses the rest
-//! with `peer_only`). `mailDeliver` is handled; every other command is
-//! refused `not_implemented`.
+//! with `peer_only`). `mailDeliver` and the four listing commands are handled;
+//! every other command is refused `not_implemented`.
 
 use std::sync::Arc;
 
@@ -13,6 +13,7 @@ use super::{Dispatcher, blocking};
 use crate::agent_api::AgentApiState;
 use crate::agent_api::http::mail_context;
 use crate::peer_mail::{Delivery, Origin, PeerDirectory, receive};
+use crate::peer_rooms::serve;
 
 fn failed(error: &str) -> String {
     tracing::warn!(%error, "peer mail: delivery failed");
@@ -85,11 +86,20 @@ pub(super) async fn dispatch(
             .await
             .unwrap_or_else(|error| Err(failed(&error)))
         }
-        PeerRequest::ListRooms {}
+        request @ (PeerRequest::ListRooms {}
         | PeerRequest::GetRoom { .. }
         | PeerRequest::ListHarnesses { .. }
-        | PeerRequest::FindRoomsForPath { .. }
-        | PeerRequest::CreateRoom { .. }
+        | PeerRequest::FindRoomsForPath { .. }) => {
+            let state = d.agent_api.clone().ok_or_else(|| "internal".to_owned())?;
+            let daemon_id = peer_daemon_id.clone();
+            blocking(move || Ok(serve::answer(&state, &daemon_id, &request)))
+                .await
+                .unwrap_or_else(|error| {
+                    tracing::warn!(%error, "peer listing: task failed");
+                    Err("internal".to_owned())
+                })
+        }
+        PeerRequest::CreateRoom { .. }
         | PeerRequest::CloseRoom { .. }
         | PeerRequest::OpenHarness { .. }
         | PeerRequest::CloseHarness { .. } => Err("not_implemented".to_owned()),

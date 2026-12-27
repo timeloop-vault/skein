@@ -52,6 +52,7 @@
 //! no webview round trip.
 
 mod design_specs;
+mod directory_specs;
 mod instructions;
 mod specs;
 
@@ -457,7 +458,9 @@ pub async fn call_tool(
         // Not scoped to `caller`'s room — see the doc comment on
         // `find_rooms_for_path` for why this verb alone answers across
         // every room.
-        "find_rooms_for_path" => to_value(verbs::find_rooms_for_path(db, &parse(args)?)?),
+        "find_rooms_for_path" => {
+            to_value(verbs::find_rooms_for_path_routed(state, &parse(args)?).await?)
+        }
         // #356: the same considered cross-room exception, extended to a
         // director listing and inspecting the rooms it opened.
         "list_rooms" => to_value(verbs::list_rooms(state, caller, &parse(args)?, mail).await?),

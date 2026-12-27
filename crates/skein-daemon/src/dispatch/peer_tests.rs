@@ -1,5 +1,6 @@
 //! The `peer` group (#1107): `peer_only` for everyone but a peer daemon, and
-//! only `mailDeliver` implemented for one (#1111).
+//! `mailDeliver` (#1111) and the listings (#1113,
+//! `peer_rooms/tests.rs`) implemented for one.
 
 use skein_proto::Request;
 use skein_proto::peer::PeerCaller;
@@ -82,10 +83,10 @@ async fn every_peer_command_is_peer_only_for_local_and_remote() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn every_peer_command_but_mail_is_not_implemented_for_a_peer() {
+async fn the_room_and_harness_commands_are_not_implemented_for_a_peer() {
     let data = TempDir::new().unwrap();
     let d = test_dispatcher(data.path());
-    for request in peer_requests().split_off(1) {
+    for request in peer_requests().split_off(5) {
         let what = format!("{request:?}");
         let ctx = RequestContext::peer(Some(1), s("daemon"), Some(s("cred")));
         let r = d.dispatch_with(ctx, Request::Peer(request), None).await;

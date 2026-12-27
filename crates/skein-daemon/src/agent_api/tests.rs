@@ -245,6 +245,7 @@ fn attach(state: &AgentApiState, store: &Arc<RoomStore>) {
                 harness_config: None,
                 verb_lock: tokio::sync::Mutex::new(()),
                 peer_mail: None,
+                peer_rooms: None,
             })
             .is_ok()
     );

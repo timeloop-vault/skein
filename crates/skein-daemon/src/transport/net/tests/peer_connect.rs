@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use serde_json::json;
 use skein_proto::PROTO_VERSION;
+use skein_proto::Reply;
 use skein_proto::wire::{Capability, ClientKind};
 
 use super::peer_support::{
@@ -86,7 +87,9 @@ async fn a_peer_request_reaches_the_real_dispatcher() {
     let (mut c, reply) = say(&net, &token, good_hello()).await;
     assert_eq!(reply["status"], json!("ok"));
     c.send(request_bytes(1, &peer_request())).await;
-    assert_eq!(c.response().await, (1, Err("not_implemented".to_owned())));
+    let (id, answer) = c.response().await;
+    assert!(matches!(answer, Ok(Reply::Json(_))), "{answer:?}");
+    assert_eq!(id, 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

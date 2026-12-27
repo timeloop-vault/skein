@@ -1,13 +1,16 @@
 //! `list_rooms` (#356, filtering and paging #612): every room Skein
-//! holds, newest first, archived and retired ones hidden by default.
+//! holds, newest first, archived and retired ones hidden by default. Then
+//! those of each linked daemon (#1113, `list_rooms/peers.rs`).
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
+use futures_util::future::join_all;
 use serde::{Deserialize, Serialize};
 
 use super::mail::MailContext;
 use super::mail_routing::mail_lead_harness;
+use super::peer_listing::{DaemonRef, DaemonStatus, find_peer, linked_peers};
 use super::room_listing::{
     AgentCreatedBy, HarnessSnapshot, KNOWN_PHASES, LastStatus, harness_snapshots,
 };
@@ -16,6 +19,9 @@ use super::{VerbError, VerbResult, internal};
 use crate::agent_api::auth::Caller;
 use crate::agent_api::state::AgentApiState;
 use crate::db::Room;
+use crate::peer_ids::{Target, qualify};
+
+mod peers;
 
 /// `list_rooms`'s default and cap on how many rooms one call returns,
 /// the same shape as `message_history`'s: `limit: 0` means "no opinion"
@@ -48,7 +54,8 @@ pub struct ListRoomsArgs {
     /// Rooms per page: `None` or 0 → 50, clamped to 500.
     #[serde(default)]
     pub limit: Option<u32>,
-    /// A room id cursor, exclusive: the page starts after it.
+    /// A room id cursor, exclusive: the page starts after it. A linked
+    /// daemon's `<daemonId>/<id>` pages that daemon alone.
     #[serde(default)]
     pub since: Option<String>,
     /// `"full"` (default) or `"summary"` (drops the bulky fields).
@@ -72,7 +79,9 @@ pub struct RoomSummary {
     pub branch: Option<String>,
     pub archived: bool,
     pub retired: bool,
-    pub harness_count: usize,
+    /// Absent for a cached row of a linked daemon.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub harness_count: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub created_by: Option<AgentCreatedBy>,
     /// The harness `send_message` would actually reach if addressed to
@@ -89,19 +98,65 @@ pub struct RoomSummary {
     pub lifecycle: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_status: Option<LastStatus>,
+    /// Set for a linked daemon's room.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub daemon: Option<DaemonRef>,
+    /// The row comes from the cache of an earlier answer.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub stale: bool,
+}
+
+impl RoomSummary {
+    /// `fields: "summary"`.
+    fn summarise(&mut self) {
+        self.cwd = None;
+        self.repo_root = None;
+        self.created_by = None;
+        self.lead_harness_id = None;
+        self.base_sha = None;
+        self.prompt_first_line = None;
+    }
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub struct ListRoomsOut {
     pub rooms: Vec<RoomSummary>,
-    /// More rooms follow this page; pass the last `room_id` as `since`.
+    /// More rooms of this daemon follow this page; pass its last `room_id`
+    /// as `since`. A linked daemon has its own in `daemons`.
     pub has_more: bool,
     /// The count of rooms Skein holds but could not parse (see
     /// `FindRoomsForPathOut::unreadable_rooms`), so a director reading a
     /// short list here knows whether it might be short for that reason
     /// rather than because it truly created no more.
     pub unreadable_rooms: u32,
+    /// One per linked daemon.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub daemons: Vec<DaemonStatus>,
+}
+
+/// Which daemon a call pages.
+enum Cursor {
+    /// This one's rooms; with no id, also every peer's.
+    Local(Option<String>),
+    /// That peer's rooms alone, after this qualified id.
+    Peer { daemon_id: String, since: String },
+}
+
+fn cursor(since: Option<&str>, own_daemon_id: &str) -> VerbResult<Cursor> {
+    let Some(since) = since else {
+        return Ok(Cursor::Local(None));
+    };
+    match Target::parse(since, own_daemon_id) {
+        Ok(Target::Local(id)) => Ok(Cursor::Local(Some(id))),
+        Ok(Target::Foreign { daemon_id, id }) => Ok(Cursor::Peer {
+            since: qualify(&daemon_id, &id),
+            daemon_id,
+        }),
+        Err(code) => Err(VerbError::Refused(format!(
+            "{code}: `since` is a room id, or <daemonId>/<id> for one on a linked machine"
+        ))),
+    }
 }
 
 /// The rooms a call may show, in the stable newest-first order: open
@@ -110,7 +165,11 @@ pub struct ListRoomsOut {
 /// descending, ties by id ascending. Archived-not-retired rooms need
 /// `include_archived` or `include_retired`; retired ones need
 /// `include_retired`. `rooms` must be in persisted order.
-fn visible_ordered(rooms: &[Room], include_archived: bool, include_retired: bool) -> Vec<&Room> {
+pub(crate) fn visible_ordered(
+    rooms: &[Room],
+    include_archived: bool,
+    include_retired: bool,
+) -> Vec<&Room> {
     let mut out: Vec<&Room> = rooms
         .iter()
         .rev()
@@ -187,7 +246,7 @@ fn validate_lifecycle(values: &[String]) -> VerbResult<()> {
     Ok(())
 }
 
-fn lifecycle_of(
+pub(crate) fn lifecycle_of(
     r: &Room,
     mail: &MailContext,
     phases: &BTreeMap<String, HarnessSnapshot>,
@@ -200,7 +259,7 @@ fn lifecycle_of(
         .map_or_else(|| "unknown".to_owned(), |s| s.phase.clone())
 }
 
-fn lead_ids(rooms: &[&Room], mail: &MailContext) -> Vec<String> {
+pub(crate) fn lead_ids(rooms: &[&Room], mail: &MailContext) -> Vec<String> {
     rooms
         .iter()
         .filter(|r| r.archived.is_none())
@@ -219,10 +278,9 @@ fn lead_ids(rooms: &[&Room], mail: &MailContext) -> Vec<String> {
 /// keeps only rooms in the named states; `limit`/`since` page (a page
 /// reports `has_more`, its last `room_id` is the next `since`);
 /// `fields: "summary"` drops the bulky per-room fields.
-#[allow(
-    clippy::unused_async,
-    reason = "kept async for its many callers; it once awaited the webview"
-)]
+///
+/// The rooms of linked daemons follow the local ones, with qualified ids;
+/// the filters and `limit` apply to each daemon on its own.
 pub async fn list_rooms(
     state: &AgentApiState,
     caller: &Caller,
@@ -251,16 +309,81 @@ pub async fn list_rooms(
         }
     };
     let limit = effective_limit(args.limit);
+    let cursor = cursor(args.since.as_deref(), &state.daemon_id)?;
+    let peers = state.peer_rooms();
+    // A foreign cursor is checked before anything is read or asked.
+    if let Cursor::Peer { daemon_id, .. } = &cursor {
+        find_peer(peers, daemon_id)?;
+    }
+    let linked = peers.map_or_else(|| Ok(Vec::new()), linked_peers)?;
 
-    let rooms = db.all_rooms().map_err(internal)?;
     let unreadable_rooms = db.unreadable_room_count().map_err(internal)?;
+    let query = peers::Query {
+        include_archived: args.include_archived,
+        include_retired: args.include_retired,
+        mine: args.created_by.as_ref().map(|_| caller.room_id.as_str()),
+        lifecycle: lifecycle_filter,
+        limit,
+        summary,
+    };
+    let (mut out, has_more) = match &cursor {
+        Cursor::Local(since) => local_rooms(state, caller, mail, &query, since.as_deref())?,
+        Cursor::Peer { .. } => (Vec::new(), false),
+    };
 
-    let mut visible = visible_ordered(&rooms, args.include_archived, args.include_retired);
-    if args.created_by.is_some() {
+    let mut daemons = Vec::with_capacity(linked.len());
+    if let Some(peers) = peers {
+        let asks = linked.into_iter().map(|peer| {
+            let query = &query;
+            let cursor = &cursor;
+            async move {
+                let since = match cursor {
+                    Cursor::Local(None) => None,
+                    Cursor::Peer { daemon_id, since } if *daemon_id == peer.id => {
+                        Some(since.as_str())
+                    }
+                    _ => {
+                        let status = peers::unasked(state, peers, peer)?;
+                        return Ok((Vec::new(), status));
+                    }
+                };
+                peers::listing(state, peers, peer, query, since).await
+            }
+        });
+        for answer in join_all(asks).await {
+            let (rooms, status) = answer?;
+            out.extend(rooms);
+            daemons.push(status);
+        }
+    }
+
+    Ok(ListRoomsOut {
+        rooms: out,
+        has_more,
+        unreadable_rooms,
+        daemons,
+    })
+}
+
+/// This daemon's page.
+fn local_rooms(
+    state: &AgentApiState,
+    caller: &Caller,
+    mail: &MailContext,
+    query: &peers::Query<'_>,
+    since: Option<&str>,
+) -> VerbResult<(Vec<RoomSummary>, bool)> {
+    let db = &state.db;
+    let lifecycle_filter = query.lifecycle;
+    let rooms = db.all_rooms().map_err(internal)?;
+
+    let mut visible = visible_ordered(&rooms, query.include_archived, query.include_retired);
+    if let Some(mine) = query.mine {
+        // A peer's room may have the caller's bare id.
         visible.retain(|r| {
             r.created_by
                 .as_ref()
-                .is_some_and(|c| c.room_id == caller.room_id)
+                .is_some_and(|c| c.daemon_id.is_none() && c.room_id == mine)
         });
     }
 
@@ -273,9 +396,9 @@ pub async fn list_rooms(
     let (page, has_more) = page_after(
         visible,
         |r| r.id.as_str(),
-        args.since.as_deref(),
+        since,
         |r| lifecycle_filter.is_none_or(|w| w.contains(&lifecycle_of(r, mail, &phases))),
-        limit,
+        query.limit,
     )?;
     if lifecycle_filter.is_none() {
         phases = harness_snapshots(state, &lead_ids(&page, mail));
@@ -300,7 +423,7 @@ pub async fn list_rooms(
             branch: r.branch.clone(),
             archived: r.archived.is_some(),
             retired: r.retired.is_some(),
-            harness_count: r.harnesses.len(),
+            harness_count: Some(r.harnesses.len()),
             created_by: r.created_by.as_ref().map(AgentCreatedBy::from),
             lead_harness_id: lead.map(|h| h.id.clone()),
             base_sha: r.created_by.as_ref().and_then(|c| c.base_sha.clone()),
@@ -310,21 +433,14 @@ pub async fn list_rooms(
                 .and_then(|c| c.prompt_first_line.clone()),
             lifecycle: lifecycle_of(r, mail, &phases),
             last_status,
+            daemon: None,
+            stale: false,
         };
-        if summary {
-            row.cwd = None;
-            row.repo_root = None;
-            row.created_by = None;
-            row.lead_harness_id = None;
-            row.base_sha = None;
-            row.prompt_first_line = None;
+        if query.summary {
+            row.summarise();
         }
         out.push(row);
     }
 
-    Ok(ListRoomsOut {
-        rooms: out,
-        has_more,
-        unreadable_rooms,
-    })
+    Ok((out, has_more))
 }

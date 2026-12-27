@@ -20,6 +20,7 @@ fn find_paths(db: &Database, path: &str) -> Result<verbs::FindRoomsForPathOut, V
         db,
         &FindRoomsForPathArgs {
             path: path.to_owned(),
+            daemon: None,
         },
     )
 }
@@ -277,4 +278,20 @@ async fn find_rooms_for_path_call_through_mcp() {
     assert_eq!(result["rooms"][0]["room_id"], "r1");
     assert_eq!(result["rooms"][0]["match"], "cwd");
     assert_eq!(result["rooms"][0]["safe_to_remove"], false);
+}
+
+/// A misspelt `daemon` must not be answered about this machine.
+#[tokio::test]
+async fn find_rooms_for_path_refuses_an_unknown_argument() {
+    let f = fixture();
+    save(&f.db, &[room("r1", vec![harness("h1", "claude", "main")])]);
+    let caller = caller_for(&f.db, "r1", Some("h1"));
+    let state = agent_api_state(&f);
+    for key in ["daemonId", "daemon_id"] {
+        let args = json!({ "path": "C:/repo", key: "00000000-0000-4000-8000-000000000001" });
+        let mail = MailContext::permissive();
+        let answer = mcp::call_tool(&state, &caller, "find_rooms_for_path", &args, &mail).await;
+        let error = answer.unwrap_err();
+        assert!(error.message().contains(key), "{}", error.message());
+    }
 }

@@ -62,6 +62,9 @@ pub(super) const SNAPSHOT_EXCLUDED: &[&str] = &[
     // A restored snapshot must not bring back a trust decision; the user is
     // asked again (#1120).
     "folder_trust",
+    // A cache of linked daemons' rooms (#1113), fetched again when they are
+    // live. A restored one could show a link removed since.
+    "peer_rooms",
 ];
 
 /// `rename` that also replaces an existing `to` on Windows, where
