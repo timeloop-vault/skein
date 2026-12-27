@@ -65,7 +65,8 @@ pub struct EnvVar {
 
 /// Everything the user can configure about a harness's environment.
 ///
-/// **Field policy** (mirrors the Room blob rule in CLAUDE.md): the
+/// **Field policy** (mirrors the Room blob rule in
+/// `crates/skein-proto/CLAUDE.md`): the
 /// container carries `#[serde(default)]`, so every field is
 /// individually optional and a settings file written by an older Skein
 /// — or hand-edited down to `{}` — still parses. A required field here

@@ -73,7 +73,7 @@ use std::process::{Command, Stdio};
 /// Neither CLI reads them today, but both shell out to git, and the
 /// consequence when it bites is that a child silently operates on *this
 /// repository* instead of the one it was pointed at — which is how a
-/// `.git` folder appears to vanish (see Conventions in `CLAUDE.md`, and
+/// `.git` folder appears to vanish (see Traps in the root `CLAUDE.md`, and
 /// `2bcae5a` on `feat/214-land-actions`). Stripping them costs nothing.
 ///
 /// On Windows this also hides the console window the child would

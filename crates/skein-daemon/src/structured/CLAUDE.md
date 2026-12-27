@@ -1,0 +1,46 @@
+# structured
+
+Structured mode for Claude (#937, experimental, opt-in): no PTY. skeind runs the adapter
+`claude-agent-acp` over stdio and speaks ACP to it (`../acp/`, process-free and harness-blind).
+Read `docs/structured-mode.md` before changing behaviour: start order, folder trust, update stream,
+saved options, requests, limits, refreshing the pin.
+
+Start/stop, saved options and `setConfigOption` are in `../harness_runner/structured*.rs`; the
+requests in `../dispatch/structured.rs`.
+
+## Front end
+
+- `Harness.frontEnd` (absent = PTY) is daemon-owned: only the `SetHarnessFrontEnd` room command
+  writes it, only for kind `claude` (else `invalid_front_end`). Switching to structured clears
+  `launch` and `shellClaim`.
+
+## Traps
+
+- The adapter pin is **exact** (`PINNED_ADAPTER_VERSION`, with `INSTALL_HINT`, in `adapter.rs`).
+  Skein never installs it. After moving the pin run the ignored `transcript_probe` test
+  (`docs/structured-mode.md`, "Refreshing the pin").
+- **The adapter shows no folder-trust question**, so a folder's hooks, env and MCP servers would run
+  unasked. Every start, new or resumed, must be refused unless Claude Code's record (`trust.rs`,
+  read only, #1094) or Skein's `folder_trust` table (#1120) covers the folder. Skein never writes
+  Claude's record. **No agent can answer the question.**
+- A folder-trust yes is bound to the report's `token`: if what the folder brings changed, it is
+  refused `changed` (#1120, `../harness_runner/structured_trust.rs`). Never accept without that
+  compare.
+- `brings/` (the trust card's inspection) is read-only, follows no links, never returns env values
+  and never logs file content.
+- Permission opens from the ACP request only; the plugin's hook ping is ignored. Dialogs are
+  answered through the `structured` requests, **never the agent API**.
+- A permission request no live session can take is answered `cancelled`, and a failed start ends
+  the session at the permission sink, so no dialog outlives it (#1087).
+- The permission mode is set to `default` at every start; left alone, a new session asks nothing.
+- The ACP client does not replace the transcript tail: phase, deferral, background tasks,
+  subagents and action rows still come from the transcript.
+- `translate.rs` is the only place that knows `_meta.claudeCode`. It never fails: what it cannot
+  parse becomes `unknown`, so nothing is dropped. `stream.rs` owns `seq` and the replay log.
+- The adapter chooses a new session's id; it is written back field-level. A resume is
+  `session/load`, whose replayed history is bracketed by `skein_history_begin` / `_end` (#946):
+  history starts no turn.
+- The record's agent goes in `_meta.claudeCode.options.agent`; an unknown name is silent on the
+  adapter side, so the start fails unless the reply confirms it.
+- Prompts go out as `session/prompt` through the one deliverer
+  (`../prompt_delivery/structured_port.rs`). A terminal attach is refused with code `structured`.

@@ -66,7 +66,8 @@ fn log_close_room_outcome(caller_room: &str, target_room: &str, outcome: &str) {
 
 /// Archive a room this room created, once it is signed off on its
 /// current HEAD (#411) — the narrow amendment to D9 recorded in
-/// `CLAUDE.md`: closing a room is archiving it, and archiving is
+/// `crates/skein-daemon/src/agent_api/CLAUDE.md`: closing a room is
+/// archiving it, and archiving is
 /// reversible (the worktree, the branch and the room record all stay;
 /// Reopen restores it, #153), so it no longer needs the blanket refusal
 /// `archive_room`/`remove_worktree`/`delete_room` still carry.

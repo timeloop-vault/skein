@@ -246,7 +246,9 @@ files exist, with no status or meta file.
 ## Q2. Can the live set be re-derived from disk, as #276 does?
 
 Yes, with two inputs #276 does not need. See CLAUDE.md "Subagent
-awareness (#276)" for the existing model: the adapter re-derives the set
+awareness (#276)" (now
+`crates/skein-daemon/src/harness_events_claude/CLAUDE.md`) for the existing
+model: the adapter re-derives the set
 from transcripts on every attach, so `record` is idempotent.
 
 There is no explicit "running" state in a transcript. The live set is:
@@ -284,7 +286,8 @@ Analysis (the author's reasoning, not measured).
 
 - **Extra inputs.** `TaskStop` results and Monitor deadlines. Without
   the first, 47 tasks would read as running forever.
-- **Restart.** PTYs die with Skein (CLAUDE.md "PTYs"), so after a Skein
+- **Restart.** PTYs die with Skein (CLAUDE.md "PTYs", now
+  `crates/skein-daemon/src/pty/CLAUDE.md`), so after a Skein
   restart every task outstanding at attach belongs to a dead process. It
   is an orphan by construction. That is exactly the #277
   `SubagentStart.initial` / `fromAttach` situation. Reuse the trick:
@@ -344,7 +347,8 @@ max 29.
 
 ### Contrast with #277
 
-From CLAUDE.md "End-of-turn deferral (#277)": subagents affected 94% of
+From CLAUDE.md "End-of-turn deferral (#277)" (now
+`crates/skein-daemon/src/harness_phase/CLAUDE.md`): subagents affected 94% of
 sessions, and the wake-up followed a subagent's terminal row every time
 (1009 delegations, 27 ms median, 54.1 s max). Background tasks affect 111
 of 663 sessions (17%), and 5.6% of turns. And "the agent will be back" is much less certain. 28% of
@@ -475,7 +479,8 @@ No, as of v1.18.33 (2026-09-28). The repo is now `anomalyco/opencode`.
 
 The fix is Claude-only today. Keep the registry kind-agnostic so an
 opencode source could feed it later. opencode registers no subagents
-today either (CLAUDE.md #277), and the mechanism keys only on a count.
+today either (CLAUDE.md #277, now
+`crates/skein-daemon/src/harness_phase/CLAUDE.md`), and the mechanism keys only on a count.
 
 Sources:
 
