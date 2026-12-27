@@ -82,9 +82,7 @@ fn check_paths(
     root: Option<&Path>,
     paths: &[Claim],
 ) -> Result<(), String> {
-    // Fail closed: no room list, no scope.
-    let cwds = db.room_cwds()?;
-    let scope = RemoteScope::new(root, &cwds);
+    let scope = RemoteScope::load(db, root)?;
     for claim in paths {
         match claim {
             Claim::Scoped(p) => scope.check_scoped(p),

@@ -48,6 +48,7 @@ mod trust_tests;
 
 use std::path::{Component, Path, PathBuf};
 
+use crate::db::Database;
 use crate::review::{abs_path, relative_key};
 use crate::workspaces::scope::{canonical_absolute, io_code};
 
@@ -93,6 +94,14 @@ impl RemoteScope {
                 .filter(|p| p.file_name().is_some())
                 .collect(),
         }
+    }
+
+    /// The scope as stored now: `root` and every stored room's folder.
+    ///
+    /// # Errors
+    /// The database's message. Fail closed: no room list, no scope.
+    pub(crate) fn load(db: &Database, root: Option<&Path>) -> Result<Self, String> {
+        Ok(Self::new(root, &db.room_cwds()?))
     }
 
     /// Rule 1: `path` must resolve under a room folder or the root.

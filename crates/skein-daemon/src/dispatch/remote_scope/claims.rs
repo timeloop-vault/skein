@@ -201,13 +201,18 @@ fn structured(r: &StructuredRequest) -> Vec<Claim> {
         | StructuredRequest::FolderTrustAccept { harness_id, .. } => {
             vec![Claim::HarnessFolder(harness_id.clone())]
         }
-        // A running session: harness ids, option ids and values.
+        // A running session: harness ids, option ids and values. And the list
+        // of trusted folders and its removal (#1134), which claim no path: the
+        // client names none (a `key` is never read as one), and the handler
+        // filters the stored rows by the scope.
         StructuredRequest::Attach { .. }
         | StructuredRequest::Detach { .. }
         | StructuredRequest::Permissions { .. }
         | StructuredRequest::PermissionAnswer { .. }
         | StructuredRequest::CancelTurn { .. }
-        | StructuredRequest::SetConfigOption { .. } => vec![],
+        | StructuredRequest::SetConfigOption { .. }
+        | StructuredRequest::TrustedFolders
+        | StructuredRequest::TrustedFolderRemove { .. } => vec![],
     }
 }
 

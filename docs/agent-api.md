@@ -1595,8 +1595,11 @@ see [structured-mode.md](structured-mode.md).
 Nor can an agent trust a folder for a structured session (#1120).
 Trusting a folder lets its hooks, environment settings and MCP servers
 run, so the user answers it in the structured view of the harness.
-`trust_folder`, `accept_folder_trust`, `grant_folder_trust` and the
-other obvious names are refused **by name** in `tools/call`.
+Seeing and removing the trusted folders is the user's too (#1134).
+`trust_folder`, `accept_folder_trust`, `folder_trust_accept`, `grant_folder_trust`,
+`set_folder_trust`, `answer_folder_trust`, `list_trusted_folders`,
+`trusted_folders`, `remove_trusted_folder`, `revoke_folder_trust` and
+`untrust_folder` are refused **by name** in `tools/call`.
 
 **Creating a room is allowed; only the room that opened it may close
 it, and only once it is done.** `create_room` (#330) was deliberately

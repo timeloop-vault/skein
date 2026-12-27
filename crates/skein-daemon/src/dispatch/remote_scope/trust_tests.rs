@@ -168,6 +168,8 @@ fn only_the_trust_requests_claim_anything() {
             harness_id: h(),
             token: "t".to_owned(),
         },
+        StructuredRequest::TrustedFolders,
+        StructuredRequest::TrustedFolderRemove { key: h() },
     ];
     for request in all {
         // No wildcard: a new variant has to be added to the table.
@@ -180,7 +182,9 @@ fn only_the_trust_requests_claim_anything() {
             | StructuredRequest::CancelTurn { .. }
             | StructuredRequest::SetConfigOption { .. }
             | StructuredRequest::Attach { .. }
-            | StructuredRequest::Detach { .. } => vec![],
+            | StructuredRequest::Detach { .. }
+            | StructuredRequest::TrustedFolders
+            | StructuredRequest::TrustedFolderRemove { .. } => vec![],
         };
         let name = request.name();
         assert_eq!(

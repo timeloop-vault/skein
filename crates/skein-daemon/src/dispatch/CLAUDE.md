@@ -33,6 +33,10 @@ scope, then the remote gate, then the handler.
   - a worktree is made only under the workspace root, from a repo under it;
   - a folder-trust "yes" also needs its target folder (repo root or main checkout)
     in scope (#1120);
+  - `trustedFolders` / `trustedFolderRemove` claim nothing; the handler filters the
+    rows by the scope (`trusted_folders.rs`, #1134). A row outside it is only
+    counted, and removing it answers the same `unknown_folder` as a missing key,
+    so it cannot be probed for;
   - `daemon.stop` is refused `local_only`;
   - the resolve-to-use gap (TOCTOU) is accepted.
 - `defaultCwd` answers a Remote origin with the workspace root, else

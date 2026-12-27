@@ -230,8 +230,8 @@ the folder's pre-approved tool rules (`permissions.allow`) in structured mode.
 A yes on the card is stored for one folder: the repository root, the main
 checkout for a linked worktree that passes the check below (for a bare
 repository, the bare directory), or the folder itself outside a repository.
-It covers the folders the rule below lets a Claude record cover. It holds for
-good, and the first answer wins. The row records whether a local or a remote
+It covers the folders the rule below lets a Claude record cover. It holds until
+it is removed in Settings, and the first answer wins. The row records whether a local or a remote
 client answered. The table is left out of the database's `.bak` snapshots, so
 a restored snapshot asks again. Skein refuses to store a yes that would cover
 too much (`not_storable`): the session's home directory, a folder above it, or
@@ -379,6 +379,24 @@ Caption: how a refused start is answered from the card. Renders "Folder trust"
 and "The `structured` requests"; non-normative, the text is authoritative. The
 first three arrows are the refused start. The diagram shows only the accepted
 and the `changed` outcomes of an answer.
+
+#### Seeing and removing trusted folders
+
+Settings > Trusted folders, in the Daemon group, lists Skein's own record
+(#1134). Each host has its own record, and the page follows the host selector.
+A host that is offline or runs another protocol version cannot be selected;
+the page names it. A connected skeind that does not know the requests is told
+to update.
+
+Removing a folder removes only Skein's row. A folder that Claude Code trusts
+stays trusted. The next structured start asks again, unless another row or
+Claude's record still covers the folder. A running session is not stopped.
+
+A paired desktop client sees and removes only the entries whose stored folder
+is in the remote scope, because that is all it may reach on the host. The
+others are only counted, never named. Removing one of them answers
+`unknown_folder`, exactly as for an entry that does not exist, so the client
+cannot probe for them. A peer daemon and the agent API get neither request.
 
 ### Agent selection
 
@@ -878,10 +896,11 @@ was checked"), so skeind keeps them on the harness record, in
 
 ## The `structured` requests
 
-Eight requests in the group `structured`. The two folder trust requests are
+Ten requests in the group `structured`. The four folder trust requests are
 part of `PROTO_VERSION` 17, the other six of 11. They are not agent verbs: an
-agent cannot answer its own dialog or trust a folder, and the agent API has no
-route for either. Errors read `<code>: <sentence>`.
+agent cannot answer its own dialog, trust a folder or edit the trusted
+folders, and the agent API has no route for any of these. Errors read
+`<code>: <sentence>`.
 
 `attach` opens the harness's update stream (a streaming request,
 `StreamKind::Structured`) and replies `{"attachId":n}`; the items are
@@ -1031,6 +1050,41 @@ For a remote origin both requests also pass the remote scope gate on the
 harness's start folder (`Claim::HarnessFolder`), which can refuse them with its
 codes, among them `outside_remote_scope` and `trust_out_of_scope`. The other
 `structured` requests claim no folder.
+
+`trustedFolders` lists Skein's own trust record (#1134, see "Seeing and
+removing trusted folders"). It takes no harness id:
+
+```json
+{"group":"structured","request":{"type":"trustedFolders"}}
+```
+
+The reply is `TrustedFolders`, oldest first:
+
+```json
+{"folders":[{"key":"<key>","folder":"<folder>","trustedAtMs":0,"origin":"local"}],"hidden":0}
+```
+
+- `key`: names the entry in a removal. Opaque to the client.
+- `folder`: the folder, cleaned for display.
+- `origin`: `local` or `remote`, the kind of client that answered.
+- `hidden`: entries left out because they are outside a remote client's scope.
+  Always 0 for a local client.
+
+`trustedFolderRemove` removes one entry. It takes the `key` from the list and
+no harness id. The reply is null:
+
+```json
+{"group":"structured","request":{"type":"trustedFolderRemove","key":"<key>"}}
+```
+
+Error codes:
+
+- Both: `store_failed`.
+- `trustedFolderRemove` only: `unknown_folder` (no such entry, or one outside a
+  remote client's scope).
+
+Neither claims a path at the remote gate. The handler filters the entries by
+the scope (`dispatch/trusted_folders.rs`).
 
 ## Refreshing the pin
 
@@ -1206,8 +1260,6 @@ sessions. Most steps were run once:
   would trust is the home directory or above, such as a repository rooted
   there. "Home directory" means both the session's and the daemon user's (see
   "Folder trust").
-- A yes given in Skein cannot be withdrawn from the app. The row can only be
-  removed from the database by hand (#1134).
 - The card offers a yes or nothing. Starting a session without the folder's
   own settings (the adapter's `settingSources` option), as a third choice, is a
   possible follow-up.
@@ -1333,10 +1385,11 @@ sessions. Most steps were run once:
   confirmed values and lays them over the adapter's updates.
 - `crates/skein-daemon/src/harness_runner/structured.rs` and
   `structured_seam.rs` start, stop and restart; `dispatch/structured.rs`
-  the eight requests; `harness_runner/structured_trust.rs` the folder trust
-  report and accept; `db/folder_trust.rs` Skein's record;
+  the ten requests; `harness_runner/structured_trust.rs` the folder trust
+  report and accept; `dispatch/trusted_folders.rs` the list and removal;
+  `db/folder_trust.rs` Skein's record;
   `dispatch/remote_scope/` the remote claim; `agent_api/mcp.rs` the refused
-  trust names; `crates/skein-proto/src/folder_trust.rs` the report types;
+  trust names; `crates/skein-proto/src/folder_trust.rs` the report and list types;
   `harness_runner/structured_config.rs` `setConfigOption` and saving a confirmed
   pick (`remember_pick`); `harness_runner/structured_options.rs` the saved
   options (`reapply`, `overlay_update`, `note_confirmed`, `save_change`,
@@ -1344,13 +1397,14 @@ sessions. Most steps were run once:
   and `option_dropped`; `harness_phase/structured_permission.rs` the phase
   side; `prompt_delivery/structured_port.rs` the prompt port;
   `room_store/commands.rs` the front-end command.
-- App side: `app/src-tauri/src/commands/structured.rs` (the eight commands),
+- App side: `app/src-tauri/src/commands/structured.rs` (the ten commands),
   `socket_link/forward.rs` (the stream arm), `app/src/structured/`
   (`types.ts`, `api.ts`: `subscribeStructured` and the request wrappers;
   `StructuredView.tsx` and the files named in "The structured view";
   `transcript.ts` the reducer, `transcriptEntries.ts` its entry-list
   operations, `skeinTags.ts` Skein's own tags; `TrustCard.tsx`,
   `TrustBrings.tsx`, `trustCard.ts` and `trust.css` the trust card);
+  `app/src/settings/pages/TrustedFoldersPage.tsx` (the Settings page);
   `app/src/useSetFrontEnd.ts` and
   `paletteItems.ts` the switch.
 - Issues: #937 (this), #938 (the structured view and its stream), #939 (the normalized harness update type), #946 (history on resume), #963 (saved session options), #964 (a start that did not show), #1094 (the folder trust check), #1120 (the trust card). Recon:

@@ -59,7 +59,7 @@ and no server behaviour (defaulting, validation and storage stay in skein-daemon
 | 14 | `devices` group: openPairing, list, revoke; pairing string `skeinpair1.<code>.<key hash>` (#977) |
 | 15 | `fs` resolvePaths and pathInRoom (#991) |
 | 16 | `design` fetch: meta + 1 MiB chunk as bytes (#992) |
-| 17 | `telemetry` rollup (#344); daemon links: `peer`/`peers` groups, `ClientKind::Daemon`, `Capability::Peer`, `Hello.daemonId`, `Refused.code`, `daemonId` on createdBy/closedBy (#1107); folderTrust, folderTrustAccept (#1120); `Harness.sessionOptions` (#963) |
+| 17 | `telemetry` rollup (#344); daemon links: `peer`/`peers` groups, `ClientKind::Daemon`, `Capability::Peer`, `Hello.daemonId`, `Refused.code`, `daemonId` on createdBy/closedBy (#1107); folderTrust, folderTrustAccept (#1120); `Harness.sessionOptions` (#963); trustedFolders, trustedFolderRemove (#1134) |
 
 No bump: `PairRequest`/`PairResponse`, the bodies of `POST /pair` (#979), and
 `Endpoint::Remote` (#980).

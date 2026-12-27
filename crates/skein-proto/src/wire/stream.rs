@@ -79,7 +79,9 @@ impl Request {
                 | StructuredRequest::SetConfigOption { .. }
                 | StructuredRequest::Detach { .. }
                 | StructuredRequest::FolderTrust { .. }
-                | StructuredRequest::FolderTrustAccept { .. } => None,
+                | StructuredRequest::FolderTrustAccept { .. }
+                | StructuredRequest::TrustedFolders
+                | StructuredRequest::TrustedFolderRemove { .. } => None,
             },
             Self::Rooms(_)
             | Self::Fs(_)

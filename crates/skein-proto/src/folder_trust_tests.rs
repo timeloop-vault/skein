@@ -107,3 +107,24 @@ fn pins(report: &FolderTrustReport, wire: serde_json::Value) {
         report
     );
 }
+
+#[test]
+fn the_trusted_folders_reply_pins_its_wire_form() {
+    let reply = TrustedFolders {
+        folders: vec![TrustedFolder {
+            key: "k".into(),
+            folder: "/w/p".into(),
+            trusted_at_ms: 7,
+            origin: "remote".into(),
+        }],
+        hidden: 2,
+    };
+    let wire = json!({"folders": [
+        {"key": "k", "folder": "/w/p", "trustedAtMs": 7, "origin": "remote"}
+    ], "hidden": 2});
+    assert_eq!(serde_json::to_value(&reply).unwrap(), wire);
+    assert_eq!(
+        serde_json::from_value::<TrustedFolders>(wire).unwrap(),
+        reply
+    );
+}

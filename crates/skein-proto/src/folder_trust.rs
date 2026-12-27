@@ -74,6 +74,29 @@ pub struct FolderTrustReport {
     pub token: String,
 }
 
+/// One folder of Skein's own trust record (#1134).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrustedFolder {
+    /// Names the row in a removal; opaque to the client.
+    pub key: String,
+    /// The folder, cleaned for display.
+    pub folder: String,
+    pub trusted_at_ms: i64,
+    /// `"local"` or `"remote"`: which kind of client answered.
+    pub origin: String,
+}
+
+/// The reply of `trustedFolders` (#1134).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrustedFolders {
+    /// Oldest first.
+    pub folders: Vec<TrustedFolder>,
+    /// Folders left out because they are outside what the client may reach.
+    pub hidden: u32,
+}
+
 #[cfg(test)]
 #[path = "folder_trust_tests.rs"]
 mod tests;

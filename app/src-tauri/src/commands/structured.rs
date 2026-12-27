@@ -133,6 +133,28 @@ pub(crate) async fn structured_folder_trust_accept(
     .await
 }
 
+/// The folders in Skein's own trust record (#1134); replies the daemon's
+/// `TrustedFolders`.
+#[tauri::command]
+pub(crate) async fn structured_trusted_folders(
+    daemon: DaemonArg,
+) -> Result<serde_json::Value, String> {
+    call_json(&daemon, structured(StructuredRequest::TrustedFolders)).await
+}
+
+/// Forget one trusted folder; `key` is the list's. Replies null.
+#[tauri::command]
+pub(crate) async fn structured_trusted_folder_remove(
+    key: String,
+    daemon: DaemonArg,
+) -> Result<serde_json::Value, String> {
+    call_json(
+        &daemon,
+        structured(StructuredRequest::TrustedFolderRemove { key }),
+    )
+    .await
+}
+
 /// Ask the session to stop the current turn.
 #[tauri::command]
 pub(crate) async fn structured_cancel_turn(
