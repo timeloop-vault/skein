@@ -289,32 +289,33 @@ pub fn claude_transcript_anywhere(session_id: &str) -> Option<bool> {
 }
 
 fn claude_transcript_anywhere_in(home: &std::path::Path, session_id: &str) -> Option<bool> {
-    use std::io::ErrorKind::{NotADirectory, NotFound};
     if session_id.is_empty() || session_id.contains(['/', '\\']) {
         return None;
     }
-    let file = format!("{session_id}.jsonl");
-    let projects = match std::fs::read_dir(claude::projects_dir(home)) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == NotFound => return Some(false),
-        Err(_) => return None,
-    };
-    for project in projects {
-        match std::fs::metadata(project.ok()?.path().join(&file)) {
-            Ok(m) if m.is_file() => return Some(true),
-            Ok(_) => {}
-            // No such file, or a stray plain file among the project dirs.
-            Err(e) if matches!(e.kind(), NotFound | NotADirectory) => {}
-            Err(_) => return None,
-        }
-    }
-    Some(false)
+    claude::check_session(home, session_id).ok()
+}
+
+/// [`claude_session_exists`] for [`probe_session`], which must tell "no such
+/// session" from "cannot tell".
+async fn claude_session_check(id: String) -> Result<bool, String> {
+    tokio::task::spawn_blocking(move || {
+        claude_session_check_in(skein_harness::home_dir().as_deref(), &id)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The error holds no path.
+fn claude_session_check_in(home: Option<&std::path::Path>, id: &str) -> Result<bool, String> {
+    let home = home.ok_or("no home directory")?;
+    claude::check_session(home, id)
+        .map_err(|e| format!("Claude projects folder unreadable: {}", e.kind()))
 }
 
 /// The real "does this harness's session still exist" probe, used by the
 /// runner's spawn-time derivation (#752). Runs on a blocking thread, so the
 /// async probes are driven with the ambient runtime handle; with none, the
-/// probe errors (the spawn treats it as unknown and never resumes, #846).
+/// probe errors (the spawn treats that as unknown, #846).
 /// Hermes without a `spawn_env` reads as "can't tell" (`Ok(true)`).
 ///
 /// # Errors
@@ -328,7 +329,7 @@ pub fn probe_session(
     let sid = h.session_id.clone().unwrap_or_default();
     let handle = tokio::runtime::Handle::try_current().map_err(|e| e.to_string())?;
     match HarnessKind::from_name(&h.kind) {
-        Some(HarnessKind::Claude) => handle.block_on(claude_session_exists(sid)),
+        Some(HarnessKind::Claude) => handle.block_on(claude_session_check(sid)),
         // Either table: the stored `opencode_version` is only the last spawn's
         // result, so the version-exact check is the spawn's (#679).
         Some(HarnessKind::Opencode) => handle
@@ -525,5 +526,62 @@ mod tests {
         std::fs::create_dir_all(root.parent().unwrap()).unwrap();
         std::fs::write(&root, "not a directory").unwrap();
         assert_eq!(claude_transcript_anywhere_in(home.path(), "sid"), None);
+    }
+
+    #[test]
+    fn claude_session_check_tells_missing_from_cannot_tell() {
+        let home = tempfile::tempdir().unwrap();
+        assert_eq!(claude_session_check_in(Some(home.path()), "sid"), Ok(false));
+        assert!(claude_session_check_in(None, "sid").is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn claude_session_check_of_an_unreadable_projects_dir_errs_without_a_path() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        let root = claude::projects_dir(home.path());
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let got = claude_session_check_in(Some(home.path()), "sid");
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let error = got.unwrap_err();
+        assert!(!error.contains(['/', '\\']), "{error}");
+    }
+
+    /// The home comes from the environment, so the test runs itself again in a
+    /// child process with its own.
+    #[test]
+    fn probe_session_cannot_tell_for_a_claude_projects_dir_it_cannot_read() {
+        const CHILD: &str = "SKEIN_TEST_PROBE_CHILD";
+        const NAME: &str =
+            "resume::tests::probe_session_cannot_tell_for_a_claude_projects_dir_it_cannot_read";
+        if std::env::var_os(CHILD).is_some() {
+            let harness = serde_json::from_value(serde_json::json!({
+                "id": "h1", "kind": "claude", "name": "h1", "status": "idle",
+                "model": "", "tokens": "0", "sessionId": "sid",
+            }))
+            .unwrap();
+            let runtime = tokio::runtime::Runtime::new().unwrap();
+            let _entered = runtime.enter();
+            let got = probe_session(None, &harness);
+            assert!(got.is_err(), "{got:?}");
+            return;
+        }
+        // A plain file where the projects dir belongs.
+        let home = tempfile::tempdir().unwrap();
+        let root = claude::projects_dir(home.path());
+        std::fs::create_dir_all(root.parent().unwrap()).unwrap();
+        std::fs::write(&root, "not a directory").unwrap();
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAME])
+            .env(CHILD, "1")
+            .env("HOME", home.path())
+            .env("USERPROFILE", home.path())
+            .output()
+            .unwrap();
+        let out = String::from_utf8_lossy(&child.stdout);
+        assert!(child.status.success(), "{out}");
+        assert!(out.contains("1 passed"), "{out}");
     }
 }

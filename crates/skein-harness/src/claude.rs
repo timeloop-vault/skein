@@ -166,6 +166,33 @@ pub fn session_exists(home: &Path, session_id: &str) -> bool {
     find_session_jsonl(home, session_id).is_some()
 }
 
+/// [`session_exists`] that says when it cannot tell. A projects directory
+/// that does not exist holds no session (`false`).
+///
+/// # Errors
+/// The session was found nowhere and something could not be read: the
+/// projects directory, one of its entries, or `<entry>/<id>.jsonl`.
+pub fn check_session(home: &Path, session_id: &str) -> io::Result<bool> {
+    use io::ErrorKind::{NotADirectory, NotFound};
+    let filename = format!("{session_id}.jsonl");
+    let projects = match fs::read_dir(projects_dir(home)) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == NotFound => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    let mut unread = None;
+    for project in projects {
+        match project.and_then(|p| fs::metadata(p.path().join(&filename))) {
+            Ok(m) if m.is_file() => return Ok(true),
+            Ok(_) => {}
+            // No such file, or a stray plain file among the project dirs.
+            Err(e) if matches!(e.kind(), NotFound | NotADirectory) => {}
+            Err(e) => unread = Some(e),
+        }
+    }
+    unread.map_or(Ok(false), Err)
+}
+
 /// One session transcript on disk.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionFile {

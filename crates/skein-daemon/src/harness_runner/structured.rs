@@ -382,8 +382,11 @@ impl HarnessRunner {
         {
             return Err(refused(Refusal::RepoMismatch));
         }
-        // The same probe a PTY claude spawn resolves `--resume` with. A new
-        // session gets no id of ours: the adapter picks it.
+        // The same probe a PTY claude spawn resolves `--resume` with, but only
+        // `Missing` opens a new session here: its id is written over the
+        // stored one, so on `Unknown` the stored id is loaded, and a refused
+        // load fails the start. A new session gets no id of ours: the adapter
+        // picks it.
         let probe_began = Instant::now();
         let stored = harness.session_id.clone().filter(|s| !blank(s));
         let probed = stored.as_ref().map(|_| {
@@ -392,7 +395,7 @@ impl HarnessRunner {
         });
         let resume = stored
             .clone()
-            .filter(|_| probed == Some(ProbeAnswer::Exists));
+            .filter(|_| probed != Some(ProbeAnswer::Missing));
         let resume_asked = resume.is_some();
         phases.push(("resume_probe", probe_began.elapsed().as_millis()));
 

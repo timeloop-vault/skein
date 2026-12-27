@@ -102,6 +102,80 @@ fn session_exists_scans_every_project_dir() {
 }
 
 #[test]
+fn check_session_tells_exists_from_missing() {
+    let home = tempfile::TempDir::new().unwrap();
+    let dir = projects_dir(home.path()).join("C--git-x");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("s1.jsonl"), "").unwrap();
+    assert!(check_session(home.path(), "s1").unwrap());
+    assert!(!check_session(home.path(), "s2").unwrap());
+}
+
+#[test]
+fn check_session_with_no_projects_dir_is_missing() {
+    let home = tempfile::TempDir::new().unwrap();
+    assert!(!check_session(home.path(), "s1").unwrap());
+}
+
+#[test]
+fn check_session_passes_over_a_stray_file_among_the_projects() {
+    let home = tempfile::TempDir::new().unwrap();
+    let projects = projects_dir(home.path());
+    fs::create_dir_all(&projects).unwrap();
+    fs::write(projects.join("stray"), "").unwrap();
+    assert!(!check_session(home.path(), "s1").unwrap());
+    let dir = projects.join("C--git-x");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("s1.jsonl"), "").unwrap();
+    assert!(check_session(home.path(), "s1").unwrap());
+}
+
+/// Runs `check` with `dir` unreadable, and restores it before returning.
+#[cfg(unix)]
+fn while_unreadable<T>(dir: &Path, check: impl FnOnce() -> T) -> T {
+    use std::os::unix::fs::PermissionsExt;
+    let before = fs::metadata(dir).unwrap().permissions();
+    fs::set_permissions(dir, fs::Permissions::from_mode(0o000)).unwrap();
+    let out = check();
+    fs::set_permissions(dir, before).unwrap();
+    out
+}
+
+#[cfg(unix)]
+#[test]
+fn check_session_with_an_unreadable_projects_dir_cannot_tell() {
+    let home = tempfile::TempDir::new().unwrap();
+    let projects = projects_dir(home.path());
+    let dir = projects.join("C--git-x");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("s1.jsonl"), "").unwrap();
+    let got = while_unreadable(&projects, || check_session(home.path(), "s1"));
+    assert_eq!(got.unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+}
+
+#[cfg(unix)]
+#[test]
+fn check_session_with_an_unreadable_project_still_finds_it_elsewhere() {
+    let home = tempfile::TempDir::new().unwrap();
+    let locked = projects_dir(home.path()).join("C--git-locked");
+    let dir = projects_dir(home.path()).join("C--git-x");
+    fs::create_dir_all(&locked).unwrap();
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("s1.jsonl"), "").unwrap();
+    let (found, not_found) = while_unreadable(&locked, || {
+        (
+            check_session(home.path(), "s1"),
+            check_session(home.path(), "s2"),
+        )
+    });
+    assert!(found.unwrap());
+    assert_eq!(
+        not_found.unwrap_err().kind(),
+        io::ErrorKind::PermissionDenied
+    );
+}
+
+#[test]
 fn list_sessions_finds_transcripts_and_their_subagents() {
     let home = tempfile::TempDir::new().unwrap();
     let dir = projects_dir(home.path()).join("C--git-x");

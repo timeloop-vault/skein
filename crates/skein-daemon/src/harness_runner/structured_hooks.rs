@@ -33,9 +33,10 @@ pub(super) struct Hooks {
     /// sink call to one session generation: after `close`, nothing of an old
     /// session can reach the sink, the phase or a restarted session.
     pub(super) closed: Mutex<bool>,
-    /// Prompts whose turn has no `turn_ended` yet (#1150). Locked only while
-    /// `closed` is held. Not the connection's pending prompts: the reader
-    /// takes a prompt out of those before it reports it here.
+    /// Prompts whose turn has no `turn_ended` yet (#1150); an end that is not
+    /// a stop publishes theirs. Locked only while `closed` is held. Not the
+    /// connection's pending prompts: the reader takes a prompt out of those
+    /// before it reports it here.
     pub(super) open_turns: Mutex<usize>,
     /// The saved options' values the adapter confirmed in this session
     /// (#963), laid over its updates. An update is published while this is
@@ -44,7 +45,8 @@ pub(super) struct Hooks {
 }
 
 impl Hooks {
-    /// The turns still open go unreported: the stream's end covers them.
+    /// For the runner's own stop (and a failed start): the turns still open get
+    /// no `turn_ended`, the stream's `ended` `stopped` closes them.
     pub(super) fn close(&self) {
         let mut closed = self.closed.lock();
         *closed = true;
@@ -142,6 +144,10 @@ impl SessionEvents for Hooks {
         }
     }
 
+    /// Every end that is not a stop publishes `turn_ended` with `error` for
+    /// each turn still open, then `ended`. A `stopped` end closes them by
+    /// itself. A turn gets at most one `turn_ended`, and none after `ended`: a
+    /// prompt result that comes late is dropped.
     fn ended(&self, end: SessionEnd) {
         // Held to the end: a stop or restart of this harness closes the hooks
         // first, so an `ended` of an old session never marks the exit of a
@@ -185,9 +191,10 @@ impl SessionEvents for Hooks {
         }
         self.phase.exited(&self.harness_id, end.exit_code);
         self.state.sink().session_ended(&self.harness_id);
-        // The probe or a set-option can see the agent gone before the adapter
-        // fails the prompt, and that failure is dropped once `closed` is set.
-        if end.reason == EndReason::AgentGone {
+        // The end can be seen before the prompt's failure (by the process
+        // waiter, the probe or a set-option), and that failure is dropped once
+        // `closed` is set.
+        if end.reason != EndReason::Stopped {
             for _ in 0..std::mem::take(&mut *self.open_turns.lock()) {
                 self.publish_turn_ended("error".to_owned());
             }
