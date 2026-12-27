@@ -30,12 +30,12 @@ pub(crate) mod support;
 #[cfg(test)]
 mod tests;
 
-pub use connection::{AcpError, AcpHandler, CloseReason, Connection};
+pub use connection::{AcpError, AcpHandler, CloseReason, Connection, Reply};
 pub use session::{
     ExistingSession, InitializeReply, NewSession, SessionStarted, initialize, load_session,
-    new_session, resume_session, set_config_option, set_mode,
+    new_session, resume_session, session_status, set_config_option, set_mode,
 };
 pub use wire::{
-    PROTOCOL_VERSION, PermissionOption, PermissionOutcome, PermissionRequest, ToolCall,
-    update_parent_tool_use_id,
+    METHOD_NOT_FOUND, PROTOCOL_VERSION, PermissionOption, PermissionOutcome, PermissionRequest,
+    ToolCall, update_parent_tool_use_id,
 };

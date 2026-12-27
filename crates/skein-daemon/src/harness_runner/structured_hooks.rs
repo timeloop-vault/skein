@@ -14,6 +14,7 @@ use super::structured_options::overlay_update;
 use super::structured_seam::StructuredHandle;
 use crate::acp::AcpError;
 use crate::harness_phase::PhaseService;
+use crate::structured::agent_gone::{is_agent_gone, log_fields};
 use crate::structured::events::{EndReason, PendingPermission, SessionEnd, SessionEvents};
 use crate::structured::translate::translate;
 /// What one session reports to, bound to the start that made it.
@@ -32,6 +33,10 @@ pub(super) struct Hooks {
     /// sink call to one session generation: after `close`, nothing of an old
     /// session can reach the sink, the phase or a restarted session.
     pub(super) closed: Mutex<bool>,
+    /// Prompts whose turn has no `turn_ended` yet (#1150). Locked only while
+    /// `closed` is held. Not the connection's pending prompts: the reader
+    /// takes a prompt out of those before it reports it here.
+    pub(super) open_turns: Mutex<usize>,
     /// The saved options' values the adapter confirmed in this session
     /// (#963), laid over its updates. An update is published while this is
     /// held: once a writer has it, every earlier update is in the stream.
@@ -39,8 +44,44 @@ pub(super) struct Hooks {
 }
 
 impl Hooks {
+    /// The turns still open go unreported: the stream's end covers them.
     pub(super) fn close(&self) {
-        *self.closed.lock() = true;
+        let mut closed = self.closed.lock();
+        *closed = true;
+        *self.open_turns.lock() = 0;
+    }
+
+    /// Publish a prompt's `echo` and count its turn, before the prompt is
+    /// sent (its end can be reported before the send returns). False, with
+    /// nothing published, once the session is over.
+    pub(super) fn open_turn(&self, echo: HarnessUpdate) -> bool {
+        let closed = self.closed.lock();
+        if *closed {
+            return false;
+        }
+        *self.open_turns.lock() += 1;
+        self.state.stream().publish(&self.harness_id, echo);
+        true
+    }
+
+    /// The prompt of an [`open_turn`](Self::open_turn) could not be sent: end
+    /// its turn, unless the session is over (its end then comes last).
+    pub(super) fn turn_unsent(&self) {
+        let closed = self.closed.lock();
+        if *closed {
+            return;
+        }
+        let mut open = self.open_turns.lock();
+        if *open > 0 {
+            *open -= 1;
+            self.publish_turn_ended("error".to_owned());
+        }
+    }
+
+    fn publish_turn_ended(&self, stop_reason: String) {
+        self.state
+            .stream()
+            .publish(&self.harness_id, HarnessUpdate::TurnEnded { stop_reason });
     }
 }
 
@@ -64,12 +105,22 @@ impl SessionEvents for Hooks {
             ok = result.is_ok(),
             "structured: prompt finished"
         );
+        if let Err(e) = &result {
+            let (error, code) = log_fields(e);
+            tracing::warn!(
+                harness = %self.harness_id,
+                prompt_id,
+                error,
+                code,
+                agent_gone = is_agent_gone(e),
+                "structured: prompt failed"
+            );
+        }
         let closed = self.closed.lock();
         if !*closed {
-            let stop_reason = result.unwrap_or_else(|_| "error".to_owned());
-            self.state
-                .stream()
-                .publish(&self.harness_id, HarnessUpdate::TurnEnded { stop_reason });
+            let mut open = self.open_turns.lock();
+            *open = open.saturating_sub(1);
+            self.publish_turn_ended(result.unwrap_or_else(|_| "error".to_owned()));
         }
     }
 
@@ -119,16 +170,30 @@ impl SessionEvents for Hooks {
             }
         };
         *closed = true;
-        tracing::info!(
-            harness = %self.harness_id,
-            code = ?end.exit_code,
-            reason = ?end.reason,
-            "structured: session ended"
-        );
+        if end.reason == EndReason::AgentGone {
+            tracing::warn!(
+                harness = %self.harness_id,
+                "structured: session ended, Claude Code is gone"
+            );
+        } else {
+            tracing::info!(
+                harness = %self.harness_id,
+                code = ?end.exit_code,
+                reason = ?end.reason,
+                "structured: session ended"
+            );
+        }
         self.phase.exited(&self.harness_id, end.exit_code);
         self.state.sink().session_ended(&self.harness_id);
+        // The probe or a set-option can see the agent gone before the adapter
+        // fails the prompt, and that failure is dropped once `closed` is set.
+        if end.reason == EndReason::AgentGone {
+            for _ in 0..std::mem::take(&mut *self.open_turns.lock()) {
+                self.publish_turn_ended("error".to_owned());
+            }
+        }
         let reason = match end.reason {
-            EndReason::Exited => "exited",
+            EndReason::Exited | EndReason::AgentGone => "exited",
             EndReason::Disconnected => "disconnected",
             EndReason::Stopped => "stopped",
         };

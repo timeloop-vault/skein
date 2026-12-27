@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -86,8 +86,11 @@ pub trait AcpHandler: Send {
 /// handled, none that came after the reply has.
 type OnReply = Box<dyn FnOnce() + Send>;
 
+/// What a waiting caller gets.
+pub type Reply = Result<Value, AcpError>;
+
 enum Pending {
-    Blocking(Sender<Result<Value, AcpError>>, Option<OnReply>),
+    Blocking(Sender<Reply>, Option<OnReply>),
     Prompt,
 }
 
@@ -129,8 +132,10 @@ impl Shared {
         Ok(id)
     }
 
-    fn unregister(&self, id: u64) {
-        lock(&self.state).pending.remove(&id);
+    /// Whether the entry was still there: false once the reader took it,
+    /// and so reports it.
+    fn unregister(&self, id: u64) -> bool {
+        lock(&self.state).pending.remove(&id).is_some()
     }
 }
 
@@ -209,6 +214,21 @@ impl Connection {
         on_reply: Option<OnReply>,
     ) -> Result<Value, AcpError> {
         let (tx, rx) = mpsc::channel();
+        self.request_on(method, params, timeout, tx, &rx, on_reply)
+    }
+
+    /// The same over the caller's own channel, so that the caller can end the
+    /// wait by sending on it. A reply that loses the race with the timeout
+    /// stays in the channel.
+    pub(super) fn request_on(
+        &self,
+        method: &str,
+        params: Value,
+        timeout: Duration,
+        tx: Sender<Reply>,
+        rx: &Receiver<Reply>,
+        on_reply: Option<OnReply>,
+    ) -> Result<Value, AcpError> {
         let id = self.shared.register(Pending::Blocking(tx, on_reply))?;
         if let Err(e) = self.shared.write(&request_msg(id, method, params)) {
             self.shared.unregister(id);
@@ -225,7 +245,9 @@ impl Connection {
     }
 
     /// Sends a `session/prompt` and returns its request id at once; the
-    /// result arrives through [`AcpHandler::prompt_finished`].
+    /// result arrives through [`AcpHandler::prompt_finished`]. An error means
+    /// nothing will be reported there: a failed write whose prompt the reader
+    /// already took (the agent exited) is `Ok`, the reader's report standing.
     pub fn send_prompt(&self, session_id: &str, text: &str) -> Result<u64, AcpError> {
         let id = self.shared.register(Pending::Prompt)?;
         let params = json!({
@@ -235,8 +257,8 @@ impl Connection {
         if let Err(e) = self
             .shared
             .write(&request_msg(id, "session/prompt", params))
+            && self.shared.unregister(id)
         {
-            self.shared.unregister(id);
             return Err(e);
         }
         Ok(id)

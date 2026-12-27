@@ -16,6 +16,7 @@ use super::HarnessRunner;
 use super::structured_options::{note_confirmed, save_change};
 use super::structured_seam::StructuredHandle;
 use crate::acp::AcpError;
+use crate::structured::agent_gone::is_agent_gone;
 
 /// The option the harness record owns, not the session.
 pub const OWNED_OPTION: &str = "agent";
@@ -84,6 +85,8 @@ impl HarnessRunner {
                 );
                 Ok(())
             }
+            // The session ended on this answer, so there is none to speak of.
+            Err(e) if is_agent_gone(&e) => Err(SetConfigError::NoSession),
             Err(AcpError::Rpc { message, .. }) => Err(SetConfigError::Rejected(message)),
             Err(other) => {
                 // No answer: what the session runs on for this id is unknown.

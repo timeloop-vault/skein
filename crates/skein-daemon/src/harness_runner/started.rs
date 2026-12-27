@@ -1,5 +1,6 @@
-//! The `harness-started` event (#842): one per NEW PTY process the runner
-//! starts, saying whether it resumed a stored conversation, and who asked.
+//! The `harness-started` event (#842): one per NEW PTY process or structured
+//! session (#974) the runner starts, saying whether it resumed a stored
+//! conversation, and who asked.
 
 use skein_proto::harness_started::{
     HARNESS_STARTED_EVENT, HarnessStarted, StartInitiator, StartKind,
@@ -8,7 +9,29 @@ use skein_proto::harness_started::{
 use super::gates::SpawnPlan;
 use super::{EnsureRequest, HarnessRunner};
 use crate::event_sink;
+use crate::harness_argv::ProbeAnswer;
 use crate::pty::command::PtySpawnResult;
+
+/// What a structured start did with the stored conversation (#974): its kind,
+/// and whether the stored id was dropped. `Resumed` only when the adapter was
+/// asked to load the stored id and the session runs under it. Dropped only on
+/// a `Missing` probe; `probe` is `None` when nothing was stored to probe.
+pub(super) fn structured_start_kind(
+    resume_asked: bool,
+    stored: Option<&str>,
+    returned: &str,
+    probe: Option<ProbeAnswer>,
+) -> (StartKind, bool) {
+    // A defensive guard: the ids cannot differ today, because `load_session`
+    // returns the id it was asked to load (the adapter's reply carries none).
+    let start = if resume_asked && stored == Some(returned) {
+        StartKind::Resumed
+    } else {
+        StartKind::Fresh
+    };
+    let dropped = stored.is_some() && probe == Some(ProbeAnswer::Missing);
+    (start, dropped)
+}
 
 /// What the spawn did, as the event reports it.
 pub(super) struct StartFacts<'a> {

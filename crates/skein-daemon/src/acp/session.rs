@@ -1,17 +1,20 @@
 //! Typed wrappers over [`Connection::request`] for the ACP v1 session setup
 //! methods.
 
+use std::sync::mpsc::{Receiver, Sender};
 use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::connection::{AcpError, Connection};
+use super::connection::{AcpError, Connection, Reply};
 use super::wire::PROTOCOL_VERSION;
 
 const INITIALIZE_TIMEOUT: Duration = Duration::from_secs(30);
 const SESSION_TIMEOUT: Duration = Duration::from_secs(60);
 /// `session/load` replays the whole history before it answers.
 const LOAD_TIMEOUT: Duration = Duration::from_secs(180);
+/// `session/status` answers in about a millisecond, mid-turn too.
+const STATUS_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct InitializeReply {
@@ -158,4 +161,33 @@ pub fn set_mode(conn: &Connection, session_id: &str, mode_id: &str) -> Result<Va
         json!({"sessionId": session_id, "modeId": mode_id}),
         INITIALIZE_TIMEOUT,
     )
+}
+
+/// `session/status`: the session's status string (`open` while its Claude Code
+/// lives). Waits on the caller's channel: an `Err` sent on `tx` ends the wait
+/// and is returned.
+///
+/// # Errors
+/// The agent's error, a timeout, a reply without a status or a closed
+/// connection.
+pub fn session_status(
+    conn: &Connection,
+    session_id: &str,
+    tx: &Sender<Reply>,
+    rx: &Receiver<Reply>,
+) -> Result<String, AcpError> {
+    let params = json!({"sessionId": session_id});
+    let reply = conn.request_on(
+        "session/status",
+        params,
+        STATUS_TIMEOUT,
+        tx.clone(),
+        rx,
+        None,
+    )?;
+    reply
+        .get("status")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .ok_or_else(|| AcpError::Protocol("session/status reply has no status".into()))
 }

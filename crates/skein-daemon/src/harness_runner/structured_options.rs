@@ -16,6 +16,7 @@ use skein_proto::harness_update::{ConfigOption, HarnessUpdate};
 
 use super::{HarnessRunner, RUNNER_ORIGIN};
 use crate::acp::AcpError;
+use crate::structured::agent_gone::is_agent_gone;
 
 #[cfg(test)]
 mod tests;
@@ -83,7 +84,8 @@ pub(super) fn judge_reply(
             judged.list = Some(list);
         }
         Ok(_) => {}
-        Err(AcpError::Rpc { .. }) => judged.drop = true,
+        // A gone agent (#1150) said nothing about the value.
+        Err(e @ AcpError::Rpc { .. }) if !is_agent_gone(&e) => judged.drop = true,
         Err(other) => judged.unanswered = Some(other),
     }
     judged

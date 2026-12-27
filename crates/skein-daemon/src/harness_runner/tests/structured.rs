@@ -22,6 +22,7 @@ use crate::structured::session::{SessionError, SessionSpec};
 use crate::structured::trust::FolderTrust;
 
 mod agent;
+mod agent_gone;
 mod early_prompt;
 mod folder_trust;
 mod folder_trust_removal;
@@ -31,6 +32,7 @@ mod lifecycle;
 mod options;
 mod options_overlay;
 mod requests;
+mod started;
 mod stream;
 mod trust;
 
@@ -41,6 +43,9 @@ struct FakeHandle {
     stops: AtomicUsize,
     cancels: AtomicUsize,
     prompts: Mutex<Vec<String>>,
+    /// When set, `send_prompt` signals on the sender, waits for the receiver,
+    /// then fails.
+    prompt_gate: Mutex<Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>>,
     answers: Mutex<Vec<(Value, PermissionOutcome)>>,
     config: Vec<ConfigOption>,
     /// Every `set_config_option` that reached the handle.
@@ -81,6 +86,11 @@ impl StructuredHandle for Arc<FakeHandle> {
     }
     fn send_prompt(&self, text: &str) -> Result<u64, AcpError> {
         self.prompts.lock().push(text.to_owned());
+        if let Some((started, release)) = self.prompt_gate.lock().take() {
+            started.send(()).unwrap();
+            release.recv().unwrap();
+            return Err(AcpError::Closed);
+        }
         Ok(1)
     }
     fn answer_permission(&self, id: &Value, outcome: &PermissionOutcome) -> Result<(), AcpError> {

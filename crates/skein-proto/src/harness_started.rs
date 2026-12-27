@@ -1,5 +1,5 @@
-//! The event the daemon emits when it starts a PTY harness (#842): whether the
-//! process resumed a stored conversation or started fresh, and who asked.
+//! The event the daemon emits when it starts a harness, as a PTY process (#842)
+//! or a structured session (#974): whether it resumed a stored conversation or started fresh, and who asked.
 //! Pure data; the daemon's runner builds and emits it.
 
 use serde::{Deserialize, Serialize};
@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 /// Name of the event [`HarnessStarted`] is broadcast on.
 pub const HARNESS_STARTED_EVENT: &str = "skein://harness-started";
 
-/// What the spawned argv does with the harness's conversation.
+/// What the start did with the harness's conversation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum StartKind {
@@ -15,7 +15,7 @@ pub enum StartKind {
     /// could not vouch for, or a tool with no sessions.
     Fresh,
     /// The argv resumes a stored session (Claude `--resume`, opencode
-    /// `--session`, Hermes `--resume`).
+    /// `--session`, Hermes `--resume`), or the structured session loaded it.
     Resumed,
     /// The post-exit shell, not the tool.
     Shell,
@@ -35,8 +35,9 @@ pub enum StartInitiator {
     Agent,
 }
 
-/// One new PTY process was started for a harness. Not emitted when a request
-/// only attached to a running process, nor for a refused or failed spawn.
+/// One new PTY process or structured session was started for a harness. Not
+/// emitted when a request found one already running, nor for a refused or
+/// failed start.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HarnessStarted {
@@ -44,9 +45,10 @@ pub struct HarnessStarted {
     pub harness_id: String,
     pub start: StartKind,
     pub initiator: StartInitiator,
-    /// The session id the process runs under, when the record has one.
+    /// The session id the harness runs under, when the record has one.
     pub session_id: Option<String>,
-    /// A stored id the running tool could not see was dropped (#679).
+    /// A stored id did not carry over: the tool could not see it (#679), or
+    /// the probe did not find the session.
     pub session_dropped: bool,
 }
 

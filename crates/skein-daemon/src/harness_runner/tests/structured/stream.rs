@@ -105,7 +105,7 @@ impl StructuredHandle for PromptFails {
     }
 }
 
-struct PromptFailsLauncher(FakeLauncher);
+pub(super) struct PromptFailsLauncher(pub(super) FakeLauncher);
 
 impl StructuredLauncher for PromptFailsLauncher {
     fn resolve(&self, s: &SpawnSettings, e: &[(OsString, OsString)]) -> Result<Programs, String> {

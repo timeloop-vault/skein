@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 /// The only ACP protocol version this client speaks.
 pub const PROTOCOL_VERSION: u64 = 1;
 
-pub(super) const METHOD_NOT_FOUND: i64 = -32601;
+pub const METHOD_NOT_FOUND: i64 = -32601;
 pub(super) const INVALID_PARAMS: i64 = -32602;
 
 /// An agent's `session/request_permission` params.
