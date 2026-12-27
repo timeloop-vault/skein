@@ -317,6 +317,8 @@ fn replayed_patch_rows_capture_no_baseline_but_live_ones_do() {
     assert!(env.db.review_baseline("r-1", "old.txt").unwrap().is_none());
 
     write_file_turn(&env.state(), "w2", "new.txt");
+    // Two writes this close can leave size and mtime unchanged (#1138).
+    t.inner.lock().last_stat = None;
     t.poll(); // Discovered after attach: live.
     assert_eq!(env.kinds(), ["patch", "patch"]);
     assert!(env.db.review_baseline("r-1", "new.txt").unwrap().is_some());
