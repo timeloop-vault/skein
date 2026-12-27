@@ -32,6 +32,19 @@ requests in `../dispatch/structured.rs`.
   answered through the `structured` requests, **never the agent API**.
 - A permission request no live session can take is answered `cancelled`, and a failed start ends
   the session at the permission sink, so no dialog outlives it (#1087).
+- The adapter stays alive when its Claude Code child dies and starts no other, so
+  `probe.rs` and `agent_gone.rs` end the session (`docs/structured-mode.md`, "When the
+  agent is gone").
+- The probe interval is an argument of `StructuredSession::start`. The real launcher
+  passes the default; pipe tests get no probe unless they ask.
+- `stop()` must never wait on the probe's sleep or reply: a stop or an end wakes it
+  through its reply channel.
+- `agent_gone.rs` matches message strings read from adapter 0.117.0. Check them again
+  when the pin moves.
+- A log line about a failed prompt, probe or set-option carries `log_fields` (kind and
+  code), never the ACP error's message: it is outside text.
+- Do not advertise `clientCapabilities._meta.jetbrains.air`: it turns a killed turn into
+  a success and strips tool names and raw input.
 - The permission mode is set to `default` at every start; left alone, a new session asks nothing.
 - The ACP client does not replace the transcript tail: phase, deferral, background tasks,
   subagents and action rows still come from the transcript.

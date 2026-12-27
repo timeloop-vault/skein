@@ -12,7 +12,7 @@ use crate::acp::support::{Agent, WAIT};
 use crate::acp::{AcpError, PermissionOutcome};
 
 #[derive(Debug)]
-enum Ev {
+pub(super) enum Ev {
     Permission(PendingPermission),
     Cancelled(Value),
     Prompt(u64, Result<String, AcpError>),
@@ -52,6 +52,13 @@ impl Rec {
     }
 }
 
+/// A core that records what it reports, and takes every permission request.
+pub(super) fn recorder() -> (Arc<Core>, Receiver<Ev>) {
+    let (tx, rx) = mpsc::channel();
+    let core = Core::new(Arc::new(Rec(std::sync::Mutex::new(tx), true)));
+    (core, rx)
+}
+
 type Started = JoinHandle<Result<StructuredSession, SessionError>>;
 
 fn begin(
@@ -81,7 +88,7 @@ fn begin_taking(
     (agent, handle, rx)
 }
 
-fn reply(agent: &mut Agent, req: &Value, result: &Value) {
+pub(super) fn reply(agent: &mut Agent, req: &Value, result: &Value) {
     agent.send(&json!({"jsonrpc": "2.0", "id": req["id"], "result": result}));
 }
 
@@ -103,7 +110,7 @@ fn expect_set_mode(agent: &mut Agent, session_id: &str) {
 }
 
 /// A started new session, ready for events.
-fn live(agent_session: &str) -> (Agent, StructuredSession, Receiver<Ev>) {
+pub(super) fn live(agent_session: &str) -> (Agent, StructuredSession, Receiver<Ev>) {
     let (mut agent, handle, rx) = begin(None, None);
     expect_initialize(&mut agent);
     let req = agent.read();
@@ -113,7 +120,7 @@ fn live(agent_session: &str) -> (Agent, StructuredSession, Receiver<Ev>) {
     (agent, session, rx)
 }
 
-fn next(rx: &Receiver<Ev>) -> Ev {
+pub(super) fn next(rx: &Receiver<Ev>) -> Ev {
     rx.recv_timeout(WAIT).expect("an event")
 }
 
@@ -564,20 +571,22 @@ fn stop_returns_and_ends_once_while_a_write_is_stuck_on_a_full_pipe() {
     drop(agent);
     returned.expect("stop returned although a write holds the writer");
     stop_thread.join().unwrap();
-    assert!(sender.join().unwrap().is_err(), "the stuck prompt failed");
+    let sent = sender.join().unwrap();
 
     let Ev::Ended(end) = next(&rx) else {
         panic!("ended expected")
     };
     assert_eq!(end.reason, EndReason::Stopped);
-    // The stuck prompt resolves as failed (`Prompt`); nothing else may end.
+    // The stuck prompt fails once: by the send's error, or by one failed
+    // `Prompt` when the reader saw the agent go first. Nothing else may end.
     let mut later = Vec::new();
     while let Ok(ev) = rx.recv_timeout(Duration::from_millis(300)) {
         later.push(ev);
     }
-    assert!(
-        later.iter().all(|ev| matches!(ev, Ev::Prompt(_, Err(_)))),
-        "ended once, then: {later:?}"
-    );
+    match (sent, later.as_slice()) {
+        (Err(_), []) => {}
+        (Ok(id), [Ev::Prompt(reported, Err(_))]) => assert_eq!(*reported, id),
+        (sent, later) => panic!("sent {sent:?}, then: {later:?}"),
+    }
     assert!(!session.is_live());
 }

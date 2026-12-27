@@ -166,7 +166,7 @@ pub(super) fn updates(seen: &Seen) -> Vec<HarnessUpdate> {
 }
 
 /// The raw payload of every drop notice.
-fn notices(seen: &Seen) -> Vec<Value> {
+pub(super) fn notices(seen: &Seen) -> Vec<Value> {
     updates(seen)
         .into_iter()
         .filter_map(|u| match u {

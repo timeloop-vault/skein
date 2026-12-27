@@ -26,6 +26,14 @@ pub(crate) enum Event {
 /// The flag is what `permission_requested` answers: whether it takes them.
 pub(crate) struct Recorder(Sender<Event>, bool);
 
+impl Recorder {
+    /// A recorder for a test that brings its own pipes.
+    pub fn channel() -> (Box<Recorder>, Receiver<Event>) {
+        let (tx, events) = mpsc::channel();
+        (Box::new(Recorder(tx, true)), events)
+    }
+}
+
 impl AcpHandler for Recorder {
     fn session_update(&mut self, session_id: &str, tag: &str, update: &Value) {
         let _ = self.0.send(Event::Update {

@@ -35,6 +35,12 @@ work is in `../pty/`, argv derivation in `../harness_argv/`.
   A saved option never fails a start.
 - A view's Claude-events detach (`release_events`) keeps the adapters of a running structured
   session: it has no PTY entry.
+- A dead Claude Code under a live adapter is detected below the launcher seam
+  (`../structured/`, `Core` and `Handler`); the runner's fakes do not exercise the detection.
+  What follows is here and tested with fakes: closing the open turns (`structured_hooks.rs`),
+  the not-running answer (`structured_config.rs`), keeping saved options
+  (`structured_options.rs`). Stop and restart close the hooks first, so a late end or a
+  failed send reports nothing.
 - A stored agent that the CLI no longer lists is refused on the reconcile's **first** start only;
   the daemon does not check a view's ensure (the app does). A degraded listing never blocks.
 
@@ -44,6 +50,8 @@ work is in `../pty/`, argv derivation in `../harness_argv/`.
   `release_events`, so a stop cannot slip between a spawn and its entry.
 - `entries`: held only for map reads and writes, never across a kill, spawn or store
   call.
+- A structured session's hooks: `closed` -> `open_turns` -> stream lock, in that order.
+  `entries` is released before `closed` is taken (`ended` takes `entries` under `closed`).
 - `reconcile` runs from the room store's observer and takes only `entries`, never a
   gate: a spawn's own record write-back re-enters the observer on the gate-holding
   thread. What it misses, `ensure_running` repairs by re-checking records after the
@@ -61,10 +69,12 @@ work is in `../pty/`, argv derivation in `../harness_argv/`.
 - Refusal `code` strings are a wire contract.
 - `lastSize` (`view_size.rs`, #842): only the size owner's applied size is noted; the
   worker writes it, at most once per 2 s per harness; the last size always lands.
-- `skein://harness-started` (#842, `started.rs`): once per NEW PTY process
-  (`roomId`, `harnessId`, `start` fresh | resumed | shell, `initiator` view |
-  reconcile | agent, `sessionId`, `sessionDropped`). `resumed` only when the argv
-  resumes. None for an attach, a refusal or a structured start. No consumer yet.
+- `skein://harness-started` (#842, #974, `started.rs`): once per NEW PTY process or
+  structured session (`roomId`, `harnessId`, `start` fresh | resumed | shell,
+  `initiator` view | reconcile | agent, `sessionId`, `sessionDropped`). `resumed`
+  only when the argv resumes, or the adapter loaded the stored session id as asked.
+  None for an attach, a refused or failed start, or an ensure of a running session.
+  No consumer yet.
 - `client_input.rs` validates the two phase inputs that name a harness
   (`StartFailed`, `RestartRequested`): stored harness only, under the STORED room id.
 - `set_output_tap` feeds prompt delivery.

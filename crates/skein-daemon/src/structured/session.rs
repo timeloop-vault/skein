@@ -21,6 +21,7 @@ use crate::spawn_settings::ChildPriority;
 use super::adapter::AdapterError;
 use super::config_options::parse_config_options;
 use super::events::{Core, EndReason, Handler, SessionEvents};
+use super::probe::{Probe, ProbeSpec};
 use super::process::AdapterProcess;
 
 /// The permission mode every structured session runs in, set explicitly
@@ -228,6 +229,7 @@ pub struct StructuredSession {
     process: Mutex<Option<AdapterProcess>>,
     pid: Option<u32>,
     stopped: AtomicBool,
+    probe: Option<Probe>,
 }
 
 impl StructuredSession {
@@ -239,9 +241,17 @@ impl StructuredSession {
     /// just before it returns `Ok`, when the adapter died in the last moment
     /// of the start; it is never called when `start` returns `Err`.
     ///
+    /// With `probe_interval` the live session is probed for a dead Claude
+    /// Code that often (`probe.rs`), from a thread that may also be the one
+    /// calling `events.ended`.
+    ///
     /// # Errors
     /// [`SessionError`], with a `user_message`.
-    pub fn start(spec: &SessionSpec, events: Arc<dyn SessionEvents>) -> Result<Self, SessionError> {
+    pub fn start(
+        spec: &SessionSpec,
+        events: Arc<dyn SessionEvents>,
+        probe_interval: Option<Duration>,
+    ) -> Result<Self, SessionError> {
         let core = Core::new(events);
         let exit_core = Arc::clone(&core);
         let spawn_began = std::time::Instant::now();
@@ -274,17 +284,38 @@ impl StructuredSession {
             plugin_dir: spec.plugin_dir.as_deref(),
             agent: spec.agent.as_deref(),
         };
-        Self::start_over(&core, Some(process), stdout, stdin, &open)
+        let probe = probe_interval.map(|interval| ProbeSpec {
+            interval,
+            harness_id: spec.harness_id.clone(),
+        });
+        Self::start_over_probing(&core, Some(process), stdout, stdin, &open, probe)
+    }
+
+    /// [`start`](Self::start) over any pipes, without a probe.
+    #[cfg(test)]
+    pub(super) fn start_over<R, W>(
+        core: &Arc<Core>,
+        process: Option<AdapterProcess>,
+        reader: R,
+        writer: W,
+        open: &Open<'_>,
+    ) -> Result<Self, SessionError>
+    where
+        R: Read + Send + 'static,
+        W: Write + Send + 'static,
+    {
+        Self::start_over_probing(core, process, reader, writer, open, None)
     }
 
     /// [`start`](Self::start) over any pipes; `process` is what to stop when
     /// the session ends (`None` in tests).
-    pub(super) fn start_over<R, W>(
+    pub(super) fn start_over_probing<R, W>(
         core: &Arc<Core>,
         mut process: Option<AdapterProcess>,
         reader: R,
         writer: W,
         open: &Open<'_>,
+        probe: Option<ProbeSpec>,
     ) -> Result<Self, SessionError>
     where
         R: Read + Send + 'static,
@@ -295,7 +326,7 @@ impl StructuredSession {
         match handshake(&conn, core, open) {
             Ok((session_id, config_options)) => {
                 let pid = process.as_ref().map(AdapterProcess::pid);
-                let session = Self {
+                let mut session = Self {
                     session_id,
                     config_options,
                     conn,
@@ -304,8 +335,13 @@ impl StructuredSession {
                     process: Mutex::new(process),
                     pid,
                     stopped: AtomicBool::new(false),
+                    probe: None,
                 };
                 core.arm();
+                session.probe = probe.and_then(|spec| {
+                    let id = session.session_id.clone();
+                    Probe::start(spec, session.conn.clone(), core, id)
+                });
                 Ok(session)
             }
             Err(e) => {
@@ -378,11 +414,20 @@ impl StructuredSession {
         self.conn.cancel(&self.session_id)
     }
 
+    /// End the session when `error`, an answer of this session's adapter,
+    /// says Claude Code is gone (#1150); returns whether it says so. `ended`
+    /// then runs on the calling thread, so hold no lock it takes. The adapter
+    /// is left to `stop`.
+    pub(super) fn end_if_agent_gone(&self, error: &AcpError) -> bool {
+        self.core.end_if_agent_gone(error)
+    }
+
     /// Set one session option; the adapter's updated list when the reply has
     /// one (the reply is the only confirmation for `model`).
     ///
     /// # Errors
-    /// The adapter's error reply or a closed connection.
+    /// The adapter's error reply or a closed connection. An error that says
+    /// Claude Code is gone also ends the session.
     pub fn set_config_option(
         &self,
         config_id: &str,
@@ -390,6 +435,9 @@ impl StructuredSession {
     ) -> Result<Option<Vec<ConfigOption>>, AcpError> {
         crate::acp::set_config_option(&self.conn, &self.session_id, config_id, value)
             .map(|reply| parse_config_options(&reply))
+            .inspect_err(|e| {
+                self.end_if_agent_gone(e);
+            })
     }
 
     /// End the session: close the adapter's stdin, give it two seconds to
@@ -418,6 +466,10 @@ impl StructuredSession {
             }
         }
         self.core.end(None, EndReason::Stopped);
+        // After the kill, which frees a probe blocked writing to the adapter.
+        if let Some(probe) = &self.probe {
+            probe.join();
+        }
     }
 }
 

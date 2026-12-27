@@ -2,11 +2,14 @@
 //! that turns the ACP connection's callbacks and the process exit into it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::Value;
 
-use crate::acp::{AcpError, AcpHandler, CloseReason, PermissionRequest};
+use crate::acp::{AcpError, AcpHandler, CloseReason, PermissionRequest, Reply};
+
+use super::agent_gone::is_agent_gone;
 
 /// A permission dialog the agent is waiting on, answered with
 /// `StructuredSession::answer_permission(request_id, ..)`.
@@ -33,6 +36,9 @@ pub enum EndReason {
     Disconnected,
     /// `StructuredSession::stop` was called.
     Stopped,
+    /// An error or the liveness probe said Claude Code is gone, while the
+    /// adapter lives on (#1150).
+    AgentGone,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,6 +92,8 @@ pub(super) struct Core {
     events: Arc<dyn SessionEvents>,
     gate: Mutex<Gate>,
     stopping: AtomicBool,
+    /// Wakes the liveness probe (`probe.rs`) to exit.
+    probe: Mutex<Option<Sender<Reply>>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -98,12 +106,37 @@ impl Core {
             events,
             gate: Mutex::new(Gate::Starting(None)),
             stopping: AtomicBool::new(false),
+            probe: Mutex::new(None),
         })
     }
 
     /// Mark that `stop` began: any end from here on is reported as stopped.
     pub(super) fn begin_stop(&self) {
         self.stopping.store(true, Ordering::SeqCst);
+        self.wake_probe();
+    }
+
+    /// Have `probe` told when the session stops or ends; false when it
+    /// already has.
+    pub(super) fn watch(&self, probe: Sender<Reply>) -> bool {
+        // Under the gate lock: an end either is seen here or wakes `probe`.
+        let gate = lock(&self.gate);
+        let live = matches!(*gate, Gate::Live) && !self.stopping.load(Ordering::SeqCst);
+        if live {
+            *lock(&self.probe) = Some(probe);
+        }
+        live
+    }
+
+    pub(super) fn wake_probe(&self) {
+        if let Some(probe) = lock(&self.probe).take() {
+            let _ = probe.send(Err(AcpError::Closed));
+        }
+    }
+
+    /// The session is stopping or has ended.
+    pub(super) fn is_over(&self) -> bool {
+        self.stopping.load(Ordering::SeqCst) || self.is_done()
     }
 
     pub(super) fn history_replayed(&self) {
@@ -128,10 +161,22 @@ impl Core {
             Gate::Live => {
                 *gate = Gate::Done;
                 drop(gate);
+                self.wake_probe();
                 self.events.ended(end);
             }
             Gate::Done => {}
         }
+    }
+
+    /// End the session when `error` says the agent behind it is gone; returns
+    /// whether it says so. Like any end, at most once, and not under a lock
+    /// an `ended` takes.
+    pub(super) fn end_if_agent_gone(&self, error: &AcpError) -> bool {
+        let gone = is_agent_gone(error);
+        if gone {
+            self.end(None, EndReason::AgentGone);
+        }
+        gone
     }
 
     /// `start` succeeded: deliver an end that happened meanwhile, on the
@@ -190,7 +235,12 @@ impl AcpHandler for Handler {
     }
 
     fn prompt_finished(&mut self, id: u64, result: Result<String, AcpError>) {
+        let error = result.as_ref().err().cloned();
+        // The prompt's end is reported first, then the session's.
         self.0.events.prompt_finished(id, result);
+        if let Some(error) = error {
+            self.0.end_if_agent_gone(&error);
+        }
     }
 
     fn closed(&mut self, _reason: CloseReason) {

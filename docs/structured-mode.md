@@ -188,6 +188,23 @@ refusal is logged as `structured: start refused, folder trust` instead. Its
 failed start like any other. A saved option never fails the start (see
 "Saved options").
 
+### The harness-started event
+
+A successful structured start emits one `skein://harness-started`, through the
+same code as a PTY start (`harness_runner/started.rs`,
+`structured_start_kind`).
+
+- `start` is `resumed` when skeind asked the adapter to load the stored
+  session id and the load succeeded; a failed load fails the whole start.
+  Otherwise it is `fresh`. `shell` never applies. The code also compares the
+  ids, a defensive guard that cannot differ today: the adapter's reply carries
+  none.
+- `sessionDropped` is true only when a stored id existed and the probe of the
+  session store answered missing.
+- `initiator` is the one of the request.
+- A refused or failed start emits nothing, and so does an ensure that finds
+  the session running.
+
 ### Folder trust
 
 A session started through the adapter never shows Claude Code's "trust this
@@ -468,13 +485,77 @@ refused: there is no terminal to insert into.
   group, since its id may have been reused.
 - Restart harness starts a new session that resumes the same Claude
   session. The adapter ending by itself reads as an exit, like a PTY that
-  exited.
+  exited. So does Claude Code dying under a live adapter (see "When the agent
+  is gone").
 - A view that asks for a terminal on a structured harness is refused with
   the code `structured` ("this harness runs in structured mode
   (experimental); it has no terminal"); a client shows that sentence in the
   pane.
 - Switching back to `pty` stops the adapter and starts the PTY, which
   resumes the same session.
+
+### When the agent is gone
+
+The adapter is its own process and runs Claude Code as its child. It stays
+alive when Claude Code dies, and it never starts Claude Code again by itself.
+So the end of the adapter is not the only end skeind has to see.
+
+```mermaid
+flowchart LR
+    subgraph AD["adapter process: claude-agent-acp"]
+        CC["child process: Claude Code"]
+    end
+    AD -->|"1 process exits"| END["Core::end"]
+    AD -->|"2 stdout closes"| END
+    AD -->|"3 agent-gone error to a prompt or set option"| END
+    AD -->|"4 session/status probe, every 10 s"| END
+    END --> HK["Hooks::ended"]
+    HK --> UI["phase exited, ended on the stream, adapter reaped"]
+```
+
+Caption: the four ways a session ends without being stopped, and the one path
+they share. Renders this section, `structured/events.rs`,
+`structured/probe.rs` and `harness_runner/structured_hooks.rs`;
+non-normative, the text is authoritative.
+
+1. The adapter process exits. The reason is `exited`.
+2. The adapter's stdout closes. The reason is `disconnected`.
+3. A prompt or a set-option request fails with an agent-gone error
+   (`structured/agent_gone.rs`): `-32002`, or `-32603` with the adapter's
+   "process exited unexpectedly" or "session has ended" wording. The reason is
+   `exited`.
+4. The liveness probe (`structured/probe.rs`) sends `session/status` every
+   10 s for the life of the session. Only `open` is healthy. Any other status,
+   or an agent-gone error, ends the session with reason `exited`.
+
+What the user sees for 3 and 4: phase `exited` and one `ended` on the stream
+with reason `exited`. That `ended` never follows an open turn: whichever signal
+found the death, every turn still open gets `turn_ended` with `error` before it,
+and each turn gets exactly one `turn_ended`. A request to set an option that
+finds Claude Code gone answers `not_running`, not `rejected` with the adapter's
+message. The adapter is reaped in the background. The session is
+not started again. Restart harness resumes the same conversation. Stop and
+restart are unchanged: they close the hooks first, and the stream says
+`stopped`.
+
+- A prompt error that is not agent-gone leaves the session alive. Every failed
+  prompt, one whose send fails at once included, logs a warning with the error
+  kind and code, never the adapter's message text, which is outside text.
+- A probe that times out or fails another way does not end the session. An
+  adapter without `session/status` logs one warning and is not probed.
+
+Measured on Linux with adapter 0.117.0 and Claude Code 2.1.358, with SIGKILL
+on the Claude Code child only: mid-turn the prompt failed with `-32603` within
+about 10 to 30 ms. Idle, the adapter said nothing, and `session/status` then
+answered `saved`, or `-32002` for a session that never had a prompt. Not tried
+on Windows or macOS.
+
+**Decision: skeind does not advertise the adapter's "session failure"
+capability** (`clientCapabilities._meta.jetbrains.air`). Advertising it
+switches the adapter into JetBrains AIR mode. Measured: a killed turn then
+comes back as a successful `end_turn` with the failure only in `_meta`, and
+tool updates lose `_meta.claudeCode.toolName` and the first tool call its raw
+input. skeind and the structured view read both.
 
 ## Session updates stream
 
@@ -576,7 +657,9 @@ under the same lock, so it misses and repeats nothing.
   history among them, are held and come after it and after the snapshot.
 - `update` (`seq`, `update`): one `HarnessUpdate`.
 - `ended` (`seq`, `reason`): the session ended. The reason is `exited` (the
-  adapter process ended by itself), `disconnected` (its connection dropped) or
+  adapter process ended by itself, or skeind found Claude Code gone, see "When
+  the agent is gone", which also says that no turn is left open then),
+  `disconnected` (its connection dropped) or
   `stopped` (the daemon stopped it). Of `exited` and
   `disconnected`, a running session reports the one noticed first, so an adapter
   that was killed can read `disconnected`. The stream stays open and the log stays,
@@ -985,7 +1068,8 @@ sent only after the earlier one has been saved and published.
 
 Error codes of `setConfigOption`: `unknown_harness`, `not_structured`,
 `owned_option` (the id is `agent`), `rejected: <adapter message>` (for
-example an unknown value), `not_running`, `send_failed`.
+example an unknown value), `not_running` (also when the request finds Claude
+Code gone, which ends the session), `send_failed`.
 
 ```mermaid
 sequenceDiagram
@@ -1251,7 +1335,8 @@ sessions. Most steps were run once:
   name failed the start with the message in "Agent selection".
 - A `structuredAdapterPath` naming a file that does not exist gave the
   failure message with the install command, and phase `exited`.
-- SIGKILL on Claude Code alone: skeind did not notice (see "Limits", #1150).
+- SIGKILL on Claude Code alone: the build of that commit did not notice. For
+  how skeind notices it, see "When the agent is gone".
 - The real `StructuredView` of the same commit (so before #1152) in headless
   Chrome 159, on a test page that stood in for the app shell and the Tauri
   commands: pickers, a prompt with its streamed
@@ -1353,12 +1438,22 @@ sessions. Most steps were run once:
   expected to fail. PTY harnesses resolve `claude` as before.
 - The structured start was run live on Windows and Linux, not on macOS. On Linux
   the view was run in headless Chrome only, not in the desktop app.
-- If Claude Code dies while its adapter lives on, skeind does not end the session
-  (#1150). An idle harness keeps reading `waiting` and each prompt ends with
-  `error` and no reply. One that was running a command stays `running`, refuses
-  prompts and ignores a cancel; Restart harness gets it out, with the same
-  session. The command itself keeps running, also after Restart harness, as it
-  does in PTY mode. Seen on Linux; not tried on Windows or macOS.
+- A Claude Code that hangs without dying is not detected.
+- When the adapter process itself exits (reason `exited` from the waiter), the
+  session can end with a turn left open on the stream.
+- An unknown answer from the session check still replaces the stored session id
+  on a structured start (#1156).
+- Read from the adapter's source and not run: a Claude Code stream that ends
+  without the adapter classing it as a process death still answers `open`, and
+  is caught only at the next prompt.
+- The agent-gone wording is upstream's and may change with an adapter version.
+  The `-32002` code and the probe do not depend on it.
+- A death while idle is seen up to one probe interval late.
+- Bash commands that Claude Code started survive its death and a Restart
+  harness, because it runs them in a session of their own. PTY mode is the
+  same.
+- Detection of a dead Claude Code was measured on Linux only, not on Windows or
+  macOS.
 - The "delegating" display for a background subagent was not exercised live;
   the deferral itself was, with a background task.
 - The plan-usage status line is not applied in structured mode.
@@ -1383,7 +1478,8 @@ sessions. Most steps were run once:
   `connection.rs` can run a hook on the read thread when a reply is routed
   (the end of the replayed history).
 - `crates/skein-daemon/src/structured/` the adapter (`adapter.rs`), its
-  process, the session and its events, and the dialog store
+  process, the session and its events, how a dead Claude Code is told
+  (`agent_gone.rs`, `probe.rs`), and the dialog store
   (`permissions.rs`); `trust.rs` (the folder trust check) and `brings/` (what
   a folder would bring, for the card);
   `translate.rs` (ACP update to `HarnessUpdate`) and
@@ -1391,7 +1487,8 @@ sessions. Most steps were run once:
   `harness_runner/structured_hooks.rs` feeds it from the session, holds the
   confirmed values and lays them over the adapter's updates.
 - `crates/skein-daemon/src/harness_runner/structured.rs` and
-  `structured_seam.rs` start, stop and restart; `dispatch/structured.rs`
+  `structured_seam.rs` start, stop and restart; `harness_runner/started.rs` the
+  `harness-started` event; `dispatch/structured.rs`
   the ten requests; `harness_runner/structured_trust.rs` the folder trust
   report and accept; `dispatch/trusted_folders.rs` the list and removal;
   `db/folder_trust.rs` Skein's record;
@@ -1414,6 +1511,6 @@ sessions. Most steps were run once:
   `app/src/settings/pages/TrustedFoldersPage.tsx` (the Settings page);
   `app/src/useSetFrontEnd.ts` and
   `paletteItems.ts` the switch.
-- Issues: #937 (this), #938 (the structured view and its stream), #939 (the normalized harness update type), #946 (history on resume), #963 (saved session options), #964 (a start that did not show), #1094 (the folder trust check), #1120 (the trust card). Recon:
+- Issues: #937 (this), #938 (the structured view and its stream), #939 (the normalized harness update type), #946 (history on resume), #963 (saved session options), #964 (a start that did not show), #974 (the start event), #1150 (a dead Claude Code), #1094 (the folder trust check), #1120 (the trust card). Recon:
   [structured-harness-recon.md](structured-harness-recon.md). The agent API
   side: [agent-api.md](agent-api.md).

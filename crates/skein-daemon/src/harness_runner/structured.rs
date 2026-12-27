@@ -25,6 +25,7 @@ use skein_proto::rooms::{Harness, Room};
 use super::adapters::AttachSpec;
 use super::desired::RunSpec;
 use super::gates::{EnsureError, Refusal, lookup, spawn_probe};
+use super::started::{StartFacts, structured_start_kind};
 use super::structured_hooks::{Hooks, reap_in_background};
 use super::structured_options::{overlay_update, reapply, start_defaults};
 use super::structured_seam::{
@@ -38,6 +39,7 @@ use crate::git::{IdentityCheck, check_identity};
 use crate::harness_argv::ProbeAnswer;
 use crate::harness_kind::HarnessKind;
 use crate::harness_phase::ClientPhaseInput;
+use crate::structured::agent_gone::{is_agent_gone, log_fields};
 use crate::structured::brings::inspect_folder;
 use crate::structured::events::{SessionEnd, SessionEvents};
 use crate::structured::permission_seams::AnswerError;
@@ -307,7 +309,7 @@ impl HarnessRunner {
         }
         // The attempt counts whether it starts, is refused or fails.
         self.applied.lock().insert(id.clone(), spec);
-        match self.start_structured(room, harness, req.env_profile.as_deref()) {
+        match self.start_structured(room, harness, req) {
             Ok(()) => EnsureError::Refused(Refusal::Structured),
             Err(e) => e,
         }
@@ -319,7 +321,7 @@ impl HarnessRunner {
         &self,
         room: &Room,
         harness: &Harness,
-        request_profile: Option<&str>,
+        req: &EnsureRequest,
     ) -> Result<(), EnsureError> {
         let id = harness.id.as_str();
         // Spans of the steps this function owns; the resolve, adapter spawn and
@@ -327,7 +329,7 @@ impl HarnessRunner {
         let _span = tracing::info_span!("structured_start", harness = %id).entered();
         let began = Instant::now();
         let mut phases: Vec<(&'static str, u128)> = Vec::new();
-        let result = self.start_structured_timed(room, harness, request_profile, &mut phases);
+        let result = self.start_structured_timed(room, harness, req, &mut phases);
         let total_ms = began.elapsed().as_millis();
         let summary = phases
             .iter()
@@ -361,7 +363,7 @@ impl HarnessRunner {
         &self,
         room: &Room,
         harness: &Harness,
-        request_profile: Option<&str>,
+        req: &EnsureRequest,
         phases: &mut Vec<(&'static str, u128)>,
     ) -> Result<(), EnsureError> {
         let id = harness.id.as_str();
@@ -384,14 +386,19 @@ impl HarnessRunner {
         // session gets no id of ours: the adapter picks it.
         let probe_began = Instant::now();
         let stored = harness.session_id.clone().filter(|s| !blank(s));
-        let resume = stored.clone().filter(|_| {
+        let probed = stored.as_ref().map(|_| {
             let probe = Arc::clone(&self.session_probe.lock());
-            spawn_probe(harness, &*probe) == ProbeAnswer::Exists
+            spawn_probe(harness, &*probe)
         });
+        let resume = stored
+            .clone()
+            .filter(|_| probed == Some(ProbeAnswer::Exists));
+        let resume_asked = resume.is_some();
         phases.push(("resume_probe", probe_began.elapsed().as_millis()));
 
         let settings = self.spawn_env.snapshot();
-        let env = self.structured_spawn_env(&settings, room_id, harness, request_profile);
+        let env =
+            self.structured_spawn_env(&settings, room_id, harness, req.env_profile.as_deref());
         // #1094: a session opened this way shows no trust dialog, yet runs
         // the folder's hooks, env and MCP servers. Before anything runs the
         // adapter (`resolve` already does), new session and resume alike.
@@ -437,6 +444,7 @@ impl HarnessRunner {
             seq,
             early: Mutex::new(None),
             closed: Mutex::new(false),
+            open_turns: Mutex::new(0),
             confirmed: Mutex::new(BTreeMap::new()),
         });
         // Under the spawn gate: an earlier session's background stop (the
@@ -488,7 +496,8 @@ impl HarnessRunner {
             handle.set_config_option(config_id, value)
         });
         if let Some((config_id, e)) = &applied.unanswered {
-            tracing::warn!(harness = %id, config_id, error = %e, "structured: a saved session option was not set");
+            let (error, code) = log_fields(e);
+            tracing::warn!(harness = %id, config_id, error, code, "structured: a saved session option was not set");
         }
         self.forget_dropped_options(room_id, id, &saved, &applied.dropped);
         self.phase.spawned(id, room_id, injected);
@@ -549,6 +558,18 @@ impl HarnessRunner {
             self.applied.lock().remove(id);
             return Err(EnsureError::Refused(refusal));
         }
+        let (start, dropped) =
+            structured_start_kind(resume_asked, stored.as_deref(), &session_id, probed);
+        self.announce_start(&StartFacts {
+            room_id,
+            harness_id: id,
+            start,
+            initiator: req.initiator,
+            session_before: stored.as_deref(),
+            session_planned: (!dropped).then_some(session_id.as_str()),
+            session_now: Some(&session_id),
+            spawn_dropped: false,
+        });
         Ok(())
     }
 
@@ -702,29 +723,38 @@ impl crate::prompt_delivery::StructuredPort for HarnessRunner {
         if !self.structured_live(harness_id) {
             return false;
         }
-        let Some(handle) = self.structured.handle_of(harness_id) else {
+        // Both of the same start.
+        let Some((handle, hooks)) = self
+            .structured
+            .entries
+            .lock()
+            .get(harness_id)
+            .map(|r| (Arc::clone(&r.handle), Arc::clone(&r.hooks)))
+        else {
             return false;
         };
         // The adapter does not echo a prompt back as an update; published
         // first, so the agent's first update can never precede it.
-        let stream = self.structured.stream();
-        stream.publish(
-            harness_id,
-            HarnessUpdate::UserMessageChunk(MessageChunk {
-                content: ContentBlock::Text {
-                    text: text.to_owned(),
-                },
-                message_id: None,
-                parent_tool_call_id: None,
-            }),
-        );
-        if handle.send_prompt(text).is_err() {
-            stream.publish(
-                harness_id,
-                HarnessUpdate::TurnEnded {
-                    stop_reason: "error".to_owned(),
-                },
+        let echo = HarnessUpdate::UserMessageChunk(MessageChunk {
+            content: ContentBlock::Text {
+                text: text.to_owned(),
+            },
+            message_id: None,
+            parent_tool_call_id: None,
+        });
+        if !hooks.open_turn(echo) {
+            return false;
+        }
+        if let Err(e) = handle.send_prompt(text) {
+            let (error, code) = log_fields(&e);
+            tracing::warn!(
+                harness = %harness_id,
+                error,
+                code,
+                agent_gone = is_agent_gone(&e),
+                "structured: prompt failed"
             );
+            hooks.turn_unsent();
             return false;
         }
         true

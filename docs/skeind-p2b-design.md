@@ -2136,7 +2136,7 @@ raised to the engine minimum, else 24x80.
 
 `skein://harness-started` (`crates/skein-proto/src/harness_started.rs`) is
 emitted by `harness_runner/started.rs` at the end of the new-spawn path of
-`ensure_running`, through the seq-stamping event sink, so it carries `seq`
+`ensure_running` and after a successful structured start, through the seq-stamping event sink, so it carries `seq`
 and is in the replay log. The payload is `{roomId, harnessId, start,
 initiator, sessionId, sessionDropped, seq}`. `start` is `fresh`, `resumed` or
 `shell`; `initiator` is `view`, `reconcile` or `agent`. `resumed` means
@@ -2144,7 +2144,9 @@ exactly that the argv resumes: Claude `--resume`, opencode `--session`, Hermes
 resume, and only when the session probe answered Exists. Missing, Unknown, no
 stored id and Claude `--session-id` are `fresh`. A spawn that dropped the
 stored id (#679) reports `fresh` and `sessionDropped: true`. Nothing is
-emitted for an attach, a refused or failed spawn, or a structured start.
+emitted for an attach, a refused or failed spawn, or an ensure that finds a
+structured session running. What `resumed` and `sessionDropped` mean for a
+structured start is in `structured-mode.md`, "The harness-started event".
 There is no `harness_events` row, because that table logs phase
 transitions. No client consumes the event yet.
 
@@ -2273,8 +2275,7 @@ before the card appears. The daemon refuses the spawn either way.
 - An ownership change of a terminal by keystroke is not recorded until the
   next owner resize.
 - A size still pending when skeind shuts down or the harness stops is lost.
-- A structured harness has no terminal, so it has no size. It emits no
-  start event yet; that is #974.
+- A structured harness has no terminal, so it has no size.
 
 ### Live checks
 

@@ -14,6 +14,7 @@ use crate::spawn_settings::SpawnSettings;
 use crate::structured::adapter::{check_version, locate_for_settings, resolve_claude};
 use crate::structured::brings::Inspection;
 use crate::structured::events::{PendingPermission, SessionEvents};
+use crate::structured::probe;
 use crate::structured::session::{SessionError, SessionSpec, StructuredSession};
 use crate::structured::trust::FolderTrust;
 
@@ -48,7 +49,8 @@ pub trait StructuredLauncher: Send + Sync {
         env: &[(OsString, OsString)],
     ) -> Result<Programs, String>;
 
-    /// [`StructuredSession::start`]. Blocking (the handshake).
+    /// [`StructuredSession::start`]. Blocking (the handshake). The real
+    /// launcher turns the liveness probe on.
     ///
     /// # Errors
     /// [`SessionError`], with a `user_message`.
@@ -178,7 +180,8 @@ impl StructuredLauncher for RealLauncher {
         spec: &SessionSpec,
         events: Arc<dyn SessionEvents>,
     ) -> Result<Box<dyn StructuredHandle>, SessionError> {
-        StructuredSession::start(spec, events).map(|s| Box::new(s) as Box<dyn StructuredHandle>)
+        StructuredSession::start(spec, events, Some(probe::INTERVAL))
+            .map(|s| Box::new(s) as Box<dyn StructuredHandle>)
     }
 }
 

@@ -1,12 +1,14 @@
 //! Connection tests against a fake agent.
 
+use std::io::{ErrorKind, PipeWriter, Write, pipe};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use super::support::{Event, Fake, WAIT};
-use super::{AcpError, CloseReason, PermissionOutcome, update_parent_tool_use_id};
+use super::support::{Event, Fake, Recorder, WAIT};
+use super::{AcpError, CloseReason, Connection, PermissionOutcome, update_parent_tool_use_id};
 
 fn perm_params(tool_call_id: &str) -> Value {
     json!({
@@ -323,6 +325,46 @@ fn eof_fails_blocked_request_finishes_prompts_and_closes_once() {
         Err(AcpError::Closed)
     );
     assert_eq!(fake.conn.send_prompt("s1", "x"), Err(AcpError::Closed));
+}
+
+/// A writer whose agent exits during the write: it closes the agent's output,
+/// waits until the reader has reported the prompt, then fails.
+struct DiesOnWrite {
+    agent_out: Option<PipeWriter>,
+    events: Receiver<Event>,
+    reported: Sender<Event>,
+}
+
+impl Write for DiesOnWrite {
+    fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+        self.agent_out = None;
+        let event = self.events.recv_timeout(WAIT).expect("a report");
+        let _ = self.reported.send(event);
+        Err(ErrorKind::BrokenPipe.into())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn a_failed_prompt_write_the_reader_already_reported_is_not_an_error_too() {
+    let (client_in, agent_out) = pipe().expect("pipe");
+    let (handler, events) = Recorder::channel();
+    let (reported, report) = mpsc::channel();
+    let writer = DiesOnWrite {
+        agent_out: Some(agent_out),
+        events,
+        reported,
+    };
+    let conn = Connection::start(client_in, writer, handler);
+
+    let id = conn.send_prompt("s1", "a").expect("reported by the reader");
+    assert_eq!(
+        report.try_recv(),
+        Ok(Event::Prompt(id, Err(AcpError::Closed)))
+    );
 }
 
 #[test]
