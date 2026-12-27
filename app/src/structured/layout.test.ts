@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { bodyParts, groupWindow, hasBody, isAway, isGroupOpen, turnsBefore } from "./layout.ts";
+import {
+	bodyParts,
+	followsAfterScroll,
+	groupWindow,
+	hasBody,
+	isAway,
+	isGroupOpen,
+	turnsBefore,
+} from "./layout.ts";
 import type { TranscriptEntry } from "./transcript.ts";
 import type { ToolCall } from "./types.ts";
 
@@ -30,6 +38,16 @@ describe("groupWindow", () => {
 	});
 });
 
+describe("bodyParts of a cancelled call", () => {
+	it("leaves out the text for the model", () => {
+		const text = "The user doesn't want to proceed with this tool use. STOP what you are doing";
+		const content = [{ type: "content" as const, content: { type: "text" as const, text } }];
+		const c = call({ kind: "execute", status: "failed", content, rawOutput: text });
+		expect(hasBody(bodyParts(c, "Bash"))).toBe(false);
+		expect(bodyParts({ ...c, rawOutput: "Exit code 1" }, "Bash").texts).toEqual([text]);
+	});
+});
+
 describe("isGroupOpen", () => {
 	it("follows the status until the user toggles", () => {
 		expect(isGroupOpen(null, "in_progress")).toBe(true);
@@ -38,6 +56,31 @@ describe("isGroupOpen", () => {
 		expect(isGroupOpen(null, "failed")).toBe(false);
 		expect(isGroupOpen(false, "in_progress")).toBe(false);
 		expect(isGroupOpen(true, "completed")).toBe(true);
+	});
+});
+
+describe("followsAfterScroll", () => {
+	const at = (scrollTop: number, scrollHeight: number) => ({
+		scrollTop,
+		scrollHeight,
+		clientHeight: 500,
+	});
+	it("keeps following when content grew after our own scroll", () => {
+		expect(followsAfterScroll(true, 1290, at(1290, 3459))).toBe(true);
+	});
+	it("stops when the user scrolls up, also while content grows", () => {
+		expect(followsAfterScroll(true, 1290, at(1100, 1790))).toBe(false);
+		expect(followsAfterScroll(true, 1290, at(1200, 3459))).toBe(false);
+	});
+	it("stops when the user scrolls down partway through content that grew", () => {
+		expect(followsAfterScroll(true, 1290, at(1500, 3459))).toBe(false);
+	});
+	it("does not resume on a move down that stops short of the bottom", () => {
+		expect(followsAfterScroll(false, 200, at(400, 3459))).toBe(false);
+	});
+	it("resumes at the bottom, and stays there when content shrinks", () => {
+		expect(followsAfterScroll(false, 200, at(2940, 3459))).toBe(true);
+		expect(followsAfterScroll(true, 1290, at(700, 1200))).toBe(true);
 	});
 });
 

@@ -6,7 +6,7 @@
 // are not hydrated: this view has no file opener and no image cache.
 
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { useContext, useEffect, useRef } from "react";
+import { useContext, useLayoutEffect, useRef } from "react";
 import { decideLinkAction } from "../mdPreview/mdActions.ts";
 import { markLinksFocusable, paintMarkdown } from "../mdPreview/mdSafe.ts";
 import "../mdPreview/MarkdownPreview.css";
@@ -22,7 +22,9 @@ export const ProseView = ({ text }: { text: string }) => {
 	// against the room (and a file link stays inert).
 	const virtualPath = `${cwd.replace(/[\\/]+$/, "")}/message.md`;
 
-	useEffect(() => {
+	// A layout effect, so the text has its height before the transcript scrolls to
+	// the bottom (a child's layout effects run before its parent's, #1151).
+	useLayoutEffect(() => {
 		const root = rootRef.current;
 		if (!root) return;
 		try {

@@ -3,6 +3,7 @@
 // from the latest content, and what a tool call's expanded body holds.
 
 import { PREVIEW_MIN } from "../liveContext/toolShared.ts";
+import { stoppedByUser } from "./claudeRows.ts";
 import { isDone, isShellCall, resultText, stripFence } from "./toolPayload.ts";
 import type { TranscriptEntry } from "./transcript.ts";
 import type { JsonValue, ToolCall, ToolCallContent, ToolCallStatus } from "./types.ts";
@@ -45,6 +46,18 @@ export function isAway(
 	return scrollHeight - scrollTop - clientHeight > threshold;
 }
 
+/** Whether the view keeps following the latest content after a scroll event.
+ *  Only a move by the user stops it: content that grew since our own scroll also
+ *  leaves the view short of the bottom, but does not change `scrollTop` (#1151). */
+export function followsAfterScroll(
+	following: boolean,
+	lastTop: number,
+	el: { scrollHeight: number; scrollTop: number; clientHeight: number },
+): boolean {
+	if (!isAway(el.scrollHeight, el.scrollTop, el.clientHeight)) return true;
+	return following && el.scrollTop === lastTop;
+}
+
 /** Number of turns begun strictly before each entry's index: live turn
  *  separators, the history's first user message and its turn boundaries. */
 export function turnsBefore(entries: TranscriptEntry[]): number[] {
@@ -52,7 +65,7 @@ export function turnsBefore(entries: TranscriptEntry[]): number[] {
 	let historyUser = false;
 	return entries.map((e) => {
 		const before = n;
-		if (e.type === "turn" || e.type === "historyTurn") n++;
+		if (e.type === "turn" || e.type === "historyTurn" || e.type === "interrupted") n++;
 		else if (!historyUser && e.type === "user" && e.history === true) {
 			historyUser = true;
 			n++;
@@ -78,11 +91,13 @@ export interface BodyParts {
 export function bodyParts(call: ToolCall, tool: string): BodyParts {
 	const parts: BodyParts = { diffs: [], terminals: [], texts: [], unknown: [] };
 	const shell = isShellCall(call, tool);
+	const stopped = stoppedByUser(call) !== null;
 	for (const c of call.content) {
 		if (c.type === "diff") parts.diffs.push(c);
 		else if (c.type === "terminal") parts.terminals.push(c.terminalId);
 		else if (c.type === "unknown") parts.unknown.push(c.raw);
 		else if (c.content.type === "text") {
+			if (stopped) continue; // told to the model, not output
 			if (shell && !isDone(call)) continue; // the description, not output
 			const text = shell ? stripFence(c.content.text) : c.content.text;
 			if (text === "") continue;

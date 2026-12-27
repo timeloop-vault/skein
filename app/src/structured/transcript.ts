@@ -83,6 +83,8 @@ export type TranscriptEntry =
 	| (EntryBase & { type: "replayDivider" })
 	/** Boundary between two turns of the replayed history. */
 	| (EntryBase & { type: "historyTurn" })
+	/** The user cancelled this turn of the replayed history. */
+	| (EntryBase & { type: "interrupted" })
 	/** End of the replayed history; `truncated` when older messages were left out. */
 	| (EntryBase & { type: "historyDivider"; truncated: boolean })
 	| (EntryBase & { type: "truncated" });
