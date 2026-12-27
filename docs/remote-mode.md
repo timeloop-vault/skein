@@ -126,9 +126,9 @@ Pairing opens only from a shell on the host (D11), never over the network.
    host's address (a name or IP, no port, no scheme), the port and the
    pairing string.
 3. The app checks the keychain, then redeems the code over the pinned TLS
-   connection, stores the token in the keychain and a seven-field entry in
-   `hosts.json` (daemon id, name, address, port, key hash, device id,
-   enabled; no token), and connects.
+   connection, stores the token in the keychain and an entry in `hosts.json`
+   (daemon id, name, address, port, key hash, device id, enabled, and the
+   link's credential ids once linked; no token), and connects.
 
 If the pairing fails after the code was sent, the form clears the string,
 because the code is spent. Run `skeind pair` again. If the app could not
@@ -139,10 +139,11 @@ that turns out to be this computer's own skeind is refused ("wrong daemon").
 A host row in Settings, Hosts has these controls:
 
 - **Connect to this host** off hides the host's rooms and closes its
-  connection. The token and the cached room list are kept. On connects
-  again.
-- **Remove** deletes the entry, the token and the cache. The device stays
-  on the host until someone revokes it there.
+  connection. The token and the cached room list are kept, and the daemon
+  link is paused. On connects again.
+- **Remove** removes the daemon link, then deletes the entry, the token and
+  the cache. It is refused while this computer's skeind is unreachable. The
+  device stays on the host until someone revokes it there.
 - **Retry** and **Pair again** appear for the states in section 7. Pair
   again opens the form with the address and port filled in.
 
@@ -151,6 +152,33 @@ Context and Environment) get a host selector at the head of that group:
 "This computer" or a connected host. The pages then read and write that
 daemon's settings. The branch template and other UI prefs stay on this
 computer.
+
+### Link the two daemons
+
+**Link daemons** in a host's card lets the skeind on your computer keep its
+own connection to the host's skeind, also when Skein's window is closed. It is
+off until you turn it on, and the host must be connected. You need no second
+code. Agents cannot use the link yet: mail and room listings between the two
+machines come in a later version.
+[explainers/hosts-pairing.html](explainers/hosts-pairing.html) shows how it
+works and what each link state means.
+
+- **The secret.** The link has its own token, kept in a file that only your
+  user can read, in the local daemon's data folder
+  (`peers/<host id>.json`). `hosts.json` holds only its id.
+- **Rooms switches.** Once linked there are two, one for each direction, both
+  off. They also show if only the host dials your computer. A switch gives
+  the other machine full control of the account: it may start agents there,
+  and an agent can run any command as that user. A host allowed to open rooms
+  on your computer can also reach your other paired hosts.
+- **Off** removes the link and revokes the token on the host. If the host is
+  not connected, the revoke is sent when it next connects. Pairing the host
+  again also drops the link, so turn it on again.
+- **Remove while offline.** If you remove a host that cannot be reached, the
+  token stays valid there. Run
+  `skeind peers revoke <this computer's daemon id>` on the host
+  (`skeind peers` lists the ids).
+- Revoking a device also revokes the link tokens it created.
 
 ## 5. Create a room on a host
 
@@ -364,6 +392,10 @@ the app does not reconnect.
   opened from the app.
 - A failed pairing can leave a device on the host with no token here;
   revoke it there.
+- Agents cannot use a daemon link yet, and hosts cannot be linked to each
+  other.
+- A link that fails while being made can show as refused until you link again
+  or turn it off.
 - The host rate-limits failed requests per address. Devices behind one
   shared address (a NAT, a subnet router) share a lockout, and a revoked
   device that keeps retrying sees 401 and then 429.
@@ -375,6 +407,7 @@ the app does not reconnect.
 - [skeind-host.md](skeind-host.md): install, service units, login, update.
 - [skeind-p3-design.md](skeind-p3-design.md): decisions D1 to D20 and each
   slice as built, with its known limits.
+- [skeind-p3b-design.md](skeind-p3b-design.md): the daemon link.
 - [explainers/skeind-remote-mode.html](explainers/skeind-remote-mode.html):
   the design as a picture.
 - [explainers/hosts-pairing.html](explainers/hosts-pairing.html): pairing

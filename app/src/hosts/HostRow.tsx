@@ -1,14 +1,17 @@
 // One host in Settings > Hosts (#987): a Settings card, heading = name, state at the right.
 
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { daemonStateStore } from "../daemonStateMirror.ts";
 import { SettingsCard, SettingsRow } from "../settings/SettingsRows.tsx";
 import { SettingsSwitch } from "../settings/SettingsSwitch.tsx";
+import { peerLinksStore } from "./appPeerLinksStore.ts";
 import { showDevices } from "./devicesModel.ts";
 import { HostDevices } from "./HostDevices.tsx";
+import { HostLink } from "./HostLink.tsx";
 import { hostErrorText } from "./hostErrorText.ts";
 import { hostStatus } from "./hostsModel.ts";
 import { buildOf, hostVersionRow } from "./hostVersion.ts";
+import { linkInputFor, removeConfirmText } from "./linkModel.ts";
 import type { HostView } from "./types.ts";
 import { useCopy } from "./useCopy.ts";
 import "./HostPairForm.css";
@@ -28,19 +31,24 @@ export const HostRow = ({
 }) => {
 	const [confirming, setConfirming] = useState(false);
 	const [busy, setBusy] = useState(false);
+	// `busy` is stale until the next render; two clicks can land before it.
+	const running = useRef(false);
 	const [error, setError] = useState<string | null>(null);
 	const [devicesOpen, setDevicesOpen] = useState(false);
 	const status = hostStatus(host);
 	const local = useSyncExternalStore(daemonStateStore.subscribe, daemonStateStore.getSnapshot);
 	const version = hostVersionRow(host, buildOf(local.state));
 	const { copied, copy } = useCopy();
+	const links = useSyncExternalStore(peerLinksStore.subscribe, peerLinksStore.getSnapshot);
+	const linked = linkInputFor(host, links).localEntry !== undefined;
 	const devices = showDevices(host);
 	// Collapse when devices stop being shown, so the list does not reopen by itself.
 	if (!devices && devicesOpen) setDevicesOpen(false);
 	const switchId = `host-enabled-${host.daemonId}`;
 
 	const run = async (f: () => Promise<void>): Promise<void> => {
-		if (busy) return;
+		if (running.current) return;
+		running.current = true;
 		setBusy(true);
 		setError(null);
 		try {
@@ -48,10 +56,13 @@ export const HostRow = ({
 		} catch (e) {
 			setError(hostErrorText(e));
 		} finally {
+			running.current = false;
 			setBusy(false);
 			setConfirming(false);
 		}
 	};
+
+	const removal = removeConfirmText(host, linked, links.localId);
 
 	const heading = (
 		<span className="sk-host-heading">
@@ -98,7 +109,11 @@ export const HostRow = ({
 			)}
 			{confirming ? (
 				<>
-					<span className="sk-help">Remove this host and its keychain token?</span>
+					<span className="sk-confirm-question">
+						{removal.before}
+						{removal.command !== null && <code className="set-mono">{removal.command}</code>}
+						{removal.after}
+					</span>
 					<button
 						type="button"
 						className="sk-btn primary"
@@ -165,6 +180,7 @@ export const HostRow = ({
 					control={<span className="set-mono">{version.version}</span>}
 				/>
 			)}
+			<HostLink host={host} busy={busy} run={run} />
 			<SettingsRow
 				label="Connection"
 				help={status.detail}

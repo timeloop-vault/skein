@@ -46,6 +46,16 @@ pub(crate) async fn hosts_set_enabled(
     service.set_enabled(&daemon_id, enabled).await
 }
 
+/// Turns the "Link daemons" switch of a host on or off.
+#[tauri::command]
+pub(crate) async fn hosts_set_linked(
+    service: Service<'_>,
+    daemon_id: String,
+    linked: bool,
+) -> Result<HostView, HostError> {
+    service.set_linked(&daemon_id, linked).await
+}
+
 /// Forgets a host and deletes its token.
 #[tauri::command]
 pub(crate) async fn hosts_remove(service: Service<'_>, daemon_id: String) -> Result<(), HostError> {

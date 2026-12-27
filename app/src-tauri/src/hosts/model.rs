@@ -5,8 +5,9 @@ use std::net::Ipv6Addr;
 
 use serde::{Deserialize, Serialize};
 
-/// One paired remote host. The seven fields are the whole file format: no
-/// token, ever (that is the keychain's).
+/// One paired remote host. These fields are the whole file format: no token,
+/// ever (the device token is the keychain's, the peer token the local
+/// daemon's). A credential id is a name, not a secret.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct HostEntry {
@@ -19,6 +20,12 @@ pub(crate) struct HostEntry {
     pub(crate) key_hash: String,
     pub(crate) device_id: String,
     pub(crate) enabled: bool,
+    /// The peer credential this host minted for the local daemon's link.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) peer_credential_id: Option<String>,
+    /// A peer credential on this host that is still to be revoked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) pending_revoke: Option<String>,
 }
 
 impl HostEntry {
@@ -70,6 +77,10 @@ impl HostList {
 
     pub(crate) fn get(&self, daemon_id: &str) -> Option<&HostEntry> {
         self.hosts.iter().find(|h| h.daemon_id == daemon_id)
+    }
+
+    pub(crate) fn get_mut(&mut self, daemon_id: &str) -> Option<&mut HostEntry> {
+        self.hosts.iter_mut().find(|h| h.daemon_id == daemon_id)
     }
 
     pub(crate) fn iter(&self) -> impl Iterator<Item = &HostEntry> {

@@ -4,17 +4,26 @@
    harness, × to dismiss. */
 .sk-toast-stack {
 	position: fixed;
-	bottom: 16px;
-	right: 16px;
+	/* The padding is the 16px gap to the window, inside the box so scrolling
+	   does not cut the shadows. */
+	bottom: 0;
+	right: 0;
+	padding: 16px;
+	box-sizing: border-box;
+	max-height: 100%;
+	overflow-x: hidden;
+	overflow-y: auto;
+	scroll-padding: 16px;
 	display: flex;
 	flex-direction: column-reverse;
 	gap: 8px;
 	z-index: 2000;
 	pointer-events: none;
-	max-width: calc(100% - 32px);
+	max-width: 100%;
 }
 .sk-toast {
 	pointer-events: auto;
+	flex-shrink: 0;
 	display: flex;
 	align-items: center;
 	gap: 10px;
@@ -84,6 +93,10 @@
 	white-space: nowrap;
 }
 .sk-toast-x {
+	background: none;
+	border: 1px solid transparent;
+	border-radius: 4px;
+	font-family: inherit;
 	color: var(--fg-3);
 	font-size: calc(var(--cfs) * 1.3333);
 	line-height: 1;
@@ -93,6 +106,29 @@
 }
 .sk-toast-x:hover {
 	color: var(--fg-0);
+}
+.sk-toast-x:focus-visible {
+	outline: 2px solid var(--accent);
+}
+/* #1110: stays until closed, so the whole text shows and the close button is
+   drawn as one. */
+.sk-toast.sticky {
+	border-left: 3px solid var(--st-permission);
+	cursor: default;
+}
+.sk-toast.sticky:hover {
+	background: var(--bg-2);
+	border-color: var(--line-strong);
+	border-left-color: var(--st-permission);
+}
+.sk-toast.sticky .sk-toast-sub {
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+.sk-toast.sticky .sk-toast-x {
+	border-color: var(--line-strong);
+	color: var(--fg-0);
+	padding: 2px 7px;
 }
 @keyframes sk-toast-slide {
 	from {

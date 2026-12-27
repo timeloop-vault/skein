@@ -16,6 +16,10 @@ Rust side is the authority; these are pure models plus thin hooks.
   `HostCardView.tsx`, `HostsStatusSeg.tsx`, `HostUiContext.tsx`.
 - Remote settings: `settingsTarget.ts`, `useRemoteSettings.ts`,
   `settingsDaemon.ts`, `remoteSettingsModel.ts`, `SettingsHostSelect.tsx`.
+- Daemon links (#1110): `peerLinksStore.ts` + `appPeerLinksStore.ts` (this
+  computer's `peers.list` plus each connected host's), `linkModel.ts` (the row
+  and its controls), `HostLink.tsx` + `RoomsRow.tsx` (the card's rows; turning a rooms
+  switch on is always confirmed, off is immediate), `peersChanged.ts` + `usePeersChangedNotices.ts` (notices).
 - `workspaces.ts`, `useHostWorkspaceRoot.ts` (#990): the `workspaces_*`
   wrappers.
 
@@ -50,6 +54,11 @@ Rust side is the authority; these are pure models plus thin hooks.
   cannot be listed. The local active room's folder is never sent.
 
 ## Smaller rules
+- Daemon links: this computer is linked to a host iff its own list has a
+  `dialed` entry. An `accepted` entry with state `refused` is a dead
+  credential, not a link. A rooms switch reads every other entry for the
+  peer, dialed or accepted (`setRooms` sets both), so it can show without a
+  dialed link. A change to a peer's label or reason is plain text.
 - Pairing form: the code is single-use. Keep it only for errors raised before it
   left this device; clear it on any other error.
 - `hostVersion.ts` (#1079): "this app's version" is the local daemon's build

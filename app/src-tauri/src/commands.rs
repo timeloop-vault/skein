@@ -58,6 +58,7 @@ pub(crate) mod harness_phase;
 pub(crate) mod harness_runner;
 pub(crate) mod hosts;
 pub(crate) mod link;
+pub(crate) mod peers;
 pub(crate) mod plan_usage;
 pub(crate) mod pty;
 pub(crate) mod rooms;

@@ -7,8 +7,10 @@
 
 pub(crate) mod app;
 pub(crate) mod keychain;
+mod link;
 pub(crate) mod model;
 pub(crate) mod pair_error;
+pub(crate) mod peers;
 pub(crate) mod service;
 pub(crate) mod store;
 
