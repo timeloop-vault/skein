@@ -37,6 +37,7 @@ pub(super) fn sender(daemon: &Daemon) -> (Arc<AgentApiState>, Notified) {
             router: Arc::clone(&daemon.mail_router),
             directory: PeerDirectory::new(Arc::clone(&daemon.peer_links), daemon.devices.clone()),
         }),
+        peer_rooms: None,
     };
     assert!(state.set_daemon_handles(handles).is_ok());
     let notified = Notified::default();

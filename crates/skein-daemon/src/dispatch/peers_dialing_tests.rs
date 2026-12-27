@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use serde_json::Value;
+use skein_proto::Reply;
 use skein_proto::events::Replay;
 use skein_proto::peers::{PEERS_CHANGED_EVENT, PeerDirection, PeerLinkState, PeerMinted};
 use skein_proto::request::{DaemonRequest, PeerLink, PeerRequest, PeersRequest};
@@ -222,7 +223,7 @@ async fn a_request_over_a_dialed_link_reaches_the_peer_group_only() {
     let ctx = RequestContext::peer(None, PEER.to_owned(), None);
     let ask = Request::Peer(PeerRequest::ListRooms {});
     let r = d.dispatch_with(ctx.clone(), ask, None).await;
-    assert_eq!(r.unwrap_err(), "not_implemented");
+    assert!(matches!(r, Ok(Reply::Json(_))), "{r:?}");
     let others = [
         Request::Daemon(DaemonRequest::Status),
         Request::Peers(PeersRequest::List),

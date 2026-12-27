@@ -489,9 +489,9 @@ shows the flow.
 
 **Addresses.** `to` is `<daemonId>/<roomId or harnessId>`. A bare id
 always means this daemon, and this daemon's own id in front also means
-local. There is no listing of the other daemon's rooms yet (#1113), so
-an agent gets such an id from mail it received (`fromRoomId` is already
-in this form, so it can reply) or from the user.
+local. An agent gets such an id from the listings (see "Listings across
+linked daemons"), from mail it received (`fromRoomId` is already in this
+form, so it can reply) or from the user.
 
 **Reply.** For a linked daemon `send_message` returns `messageId`,
 `state`, `daemon: { id, hostName }` and `to`. `state` is `delivered` or
@@ -1142,7 +1142,9 @@ relying on it from anywhere that assumed every verb was room-local.
 
 `{ path }` — every room, open or archived, whose worktree touches
 `path`. HTTP mirror: `GET /api/rooms/find?path=<p>`, same bearer token
-as every other route.
+as every other route. This verb refuses an argument or query parameter it
+does not know (HTTP 400), so that a misspelt `daemon` is never answered about
+this machine.
 
 ```json
 {
@@ -1203,6 +1205,24 @@ as every other route.
   room table has damage; a healthy install always reports 0. When it
   is non-zero, `rooms` may be missing an entry: do not read a path's
   absence from `rooms` as permission to remove that folder.
+
+**Asking a linked daemon (#1113).** `{ path, daemon? }`. Without `daemon`, or
+with this daemon's own id, the answer is about this machine only. A linked
+daemon is never asked unless it is named. With its id as `daemon`, only that
+daemon is asked, live, about `path` on its disk:
+
+- Its rooms have a qualified `room_id`, `daemon` and a `url`. The reply also
+  has `daemon` at the top, and `has_more`: true means rooms may be missing from
+  `rooms`.
+- `safe_to_remove` is `true` only when that daemon says so and the room is
+  archived or retired.
+- When it cannot answer, the call is refused (see "Listings across linked
+  daemons" for the codes). The answer is never an empty list, and the cache is
+  never used. **No answer is not permission to remove a folder.** Treat the
+  folder as in use.
+- An empty `rooms` with `has_more: true` or a non-zero `unreadable_rooms` is
+  not permission either.
+- A blank path, or one over 4096 bytes, is not accepted.
 
 ### Scope note
 
@@ -1388,6 +1408,94 @@ when `room` is omitted: none of their harnesses have a live process to
 ask a phase of. Each entry names its `room_id`/`room_name` alongside
 the same per-harness fields `get_room` reports, including `url`, the
 link to that harness (see "Room and harness links").
+
+### Listings across linked daemons (#1113)
+
+`list_rooms`, `get_room` and `list_harnesses` reach the daemons this one is
+linked with (see [remote-mode.md](remote-mode.md)), in either direction. With
+no linked daemon nothing changes: the replies are the same and have no
+`daemons`. How a merged list is built is drawn in
+[skeind-p3b-design.md](skeind-p3b-design.md), Figure 7.
+
+**Ids and entries.** A foreign `room_id`, `harness_id` or `lead_harness_id` is
+`<daemonId>/<id>`; local ids stay bare. A foreign room or harness also has
+`daemon: { id, host_name }` and a `url` that carries that daemon's id.
+`host_name` is the name this machine stores for the link. `created_by` is bare
+when the creator is on this machine and qualified when it is not. There is no
+`session_id`, `last_status` or sign-off for a foreign entry.
+
+**`daemons`.** One entry per linked daemon: `daemon_id`, `host_name`, `state`,
+and when they apply `as_of_ms`, `has_more`, `unreadable_rooms` and `reason`.
+
+| `state` | Meaning |
+| :-- | :-- |
+| `live` | It answered this call, or it was not asked and the link is up |
+| `stale` | What is known of it comes from the cache, as of `as_of_ms` |
+| `offline` | No answer, and nothing of it is shown |
+
+| `reason` | Meaning |
+| :-- | :-- |
+| `daemon_offline` | It cannot be reached, or the link is paused |
+| `daemon_incompatible` | It runs a version this one cannot talk to |
+| `outcome_unknown` | It did not answer within 3 s |
+| `peer_cap` | Too many listing requests; try again in a minute |
+| `listing_disabled` | Its Directory tool group is off |
+| `internal` | It failed to answer |
+| `bad_reply` | Its answer could not be read |
+| `refused` | It refused for another reason |
+
+A `live` entry has no `reason`. No text from the other daemon is shown.
+
+**`list_rooms`.** Local rooms come first, then each linked daemon's. All the
+daemons are asked at the same time, with a 3 s deadline each.
+
+- A daemon that does not answer shows its cached rooms, each with
+  `stale: true`. The cache is refreshed every 60 s, so a room created just
+  before the daemon went offline can be missing. A cached room has no `cwd`,
+  `harness_count`, `lead_harness_id`, `base_sha` or `prompt_first_line`, and
+  its `lifecycle` is `archived` or `unknown`.
+- With `listing_disabled` none of its rooms are shown, cached ones included,
+  and it is `offline`. Any call that gets that answer also has the cache
+  deleted.
+- The filters and `limit` apply to each daemon on its own.
+- The top-level `has_more` is about local rooms only. Each daemon has its own
+  in `daemons`.
+- `since` as a bare id, or with this daemon's own id in front, pages local
+  rooms only. `since` as `<daemonId>/<id>` pages that daemon only, and the
+  top-level `has_more` is `false`. A daemon whose rooms a page leaves out is
+  not asked, and its entry has no `has_more`.
+- `created_by: "me"` finds the rooms this room created, on this daemon and on
+  linked ones. It compares the daemon id and the room id together.
+- A room whose id has a hand-made form is left out, and that daemon's
+  `has_more` is `true`. `has_more` can also stay `true` on the last page, when
+  the daemon left out rows over its cap.
+
+**`get_room`** with `<daemonId>/<id>` asks that daemon, live only. The reply
+has `daemon`. `signoff` is absent and `signoff_unavailable` says that a sign-off is not
+shared between linked daemons.
+
+**`list_harnesses`** with no `room` lists the local harnesses, then those of
+every linked daemon, live only. A daemon that does not answer adds none and is
+`offline` in `daemons`. A daemon's `has_more` says that harnesses of it were
+left out. With `<daemonId>/<id>` it lists that room only,
+`daemons` has that one entry, and no answer is a refusal. A bare `room` gives
+the reply for local rooms.
+
+**Refusals.** `get_room`, `list_harnesses` with a foreign `room`,
+`find_rooms_for_path` with `daemon` and a foreign `since` are refused with
+`<code>: <words>`:
+
+- `unknown_daemon`: this daemon has no link to it.
+- `invalid_id`: the id does not have the right form.
+- `not_found`: no such room there. `archived`: the room is archived.
+- `invalid_path`: the other daemon does not accept the path.
+- The `reason` codes above, when there is no answer to use.
+- A foreign `since` is refused `daemon_offline` when there is neither an answer
+  nor a cache, and like a local one when its id is not in the listing.
+
+**Limits.** One reply carries at most 500 rows and 1 MiB. A daemon answers 30
+listing requests in 60 s from one linked daemon. Every agent listing that asks
+it counts, and so does the refresh.
 
 ### `context_status`
 

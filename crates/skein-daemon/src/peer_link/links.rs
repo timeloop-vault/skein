@@ -509,6 +509,12 @@ impl PeerLinks {
             .is_some_and(|e| e.client.is_some())
     }
 
+    /// This daemon's own id.
+    #[must_use]
+    pub fn own_id(&self) -> &str {
+        &self.shared.own_id
+    }
+
     /// Whether `daemon_id` is dialed, in any state.
     #[must_use]
     pub fn has_link(&self, daemon_id: &str) -> bool {

@@ -50,6 +50,25 @@ impl AgentApiState {
             .map(|s| room_url(s, &self.daemon_id, room_id))
     }
 
+    /// The link to a linked daemon's room, by its bare id.
+    pub fn peer_room_link(&self, daemon_id: &str, room_id: &str) -> Option<String> {
+        self.link_scheme
+            .as_deref()
+            .map(|s| room_url(s, daemon_id, room_id))
+    }
+
+    /// The link to a harness of a linked daemon, by its bare ids.
+    pub fn peer_harness_link(
+        &self,
+        daemon_id: &str,
+        room_id: &str,
+        harness_id: &str,
+    ) -> Option<String> {
+        self.link_scheme
+            .as_deref()
+            .map(|s| harness_url(s, daemon_id, room_id, harness_id))
+    }
+
     /// The harness's link, or `None` when no scheme is configured.
     pub fn harness_link(&self, room_id: &str, harness_id: &str) -> Option<String> {
         self.link_scheme

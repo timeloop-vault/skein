@@ -159,7 +159,8 @@ template and other UI prefs stay on this computer.
 **Link daemons** in a host's card lets the skeind on your computer keep its
 own connection to the host's skeind, also when Skein's window is closed. It is
 off until you turn it on, and the host must be connected. You need no second
-code. Agents on the two machines can then send each other mail.
+code. Agents on the two machines can then send each other mail and list each
+other's rooms.
 [explainers/hosts-pairing.html](explainers/hosts-pairing.html) shows how the
 link works and what each link state means, and
 [explainers/mail-between-daemons.html](explainers/mail-between-daemons.html)
@@ -179,11 +180,13 @@ What works:
 - An agent's message history shows what it sent to the other machine, and
   whether it arrived. A `status:` message sent there shows as the room's last
   status.
+- Agents can list the other machine's rooms and harnesses. The other machine
+  shares room names, folder paths, branches and the first line of prompts,
+  unless its Directory tool group is off. While it cannot be reached, a list of
+  its rooms kept from before is shown, marked stale.
 
 What does not work yet:
 
-- Agents cannot list the other machine's rooms. An agent gets an address from
-  mail it received, or from you.
 - Agents cannot open or close rooms on the other machine.
 
 More about the link:
@@ -421,8 +424,8 @@ the app does not reconnect.
   opened from the app.
 - A failed pairing can leave a device on the host with no token here;
   revoke it there.
-- Over a daemon link agents can only send mail (see "Link the two daemons"),
-  and hosts cannot be linked to each other.
+- Over a daemon link agents can send mail and list rooms, but not open or close
+  rooms (see "Link the two daemons"), and hosts cannot be linked to each other.
 - A link that fails while being made can show as refused until you link again
   or turn it off.
 - The host rate-limits failed requests per address. Devices behind one

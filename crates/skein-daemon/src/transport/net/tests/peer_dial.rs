@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use skein_proto::Reply;
 use skein_proto::peers::PeerLinkState;
 use skein_proto::request::PeerRequest;
 
@@ -42,20 +43,20 @@ async fn a_request_is_carried_both_ways_to_the_peer_handler() {
     a.live().await;
     b.has_peer(&id, true).await;
 
-    // `not_implemented` is the peer handler; `peer_scope` and `peer_only`
+    // A JSON reply is the peer handler's; `peer_scope` and `peer_only`
     // would mean the request was stopped before it.
     let answer = within(
         "a to b",
         a.links.request(&b.id, PeerRequest::ListRooms {}, SPAN),
     )
     .await;
-    assert_eq!(answer, Ok(Err("not_implemented".to_owned())));
+    assert!(matches!(answer, Ok(Ok(Reply::Json(_)))), "{answer:?}");
     let answer = b
         .daemon
         .clients
         .call_daemon_peer(&id, PeerRequest::ListRooms {}, SPAN)
         .await;
-    assert_eq!(answer, Some(Ok(Err("not_implemented".to_owned()))));
+    assert!(matches!(answer, Some(Ok(Ok(Reply::Json(_))))), "{answer:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

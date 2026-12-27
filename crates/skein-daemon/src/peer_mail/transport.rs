@@ -1,6 +1,5 @@
-//! Carries one request to a linked daemon. Both ends may link each other, so
-//! there may be a connection this daemon dialed, one it accepted, or both:
-//! the dialed one is used while it is live.
+//! What the mail router needs of the linked daemons: the way to one, over
+//! [`PeerRoute`], and whether it is still linked.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -10,7 +9,7 @@ use skein_proto::peer::PeerRequest;
 
 use super::{Attempt, PeerDirectory};
 use crate::client_router::ClientRouter;
-use crate::peer_link::{PeerCallError, PeerLinks};
+use crate::peer_link::{PeerLinks, PeerRoute};
 
 /// The way to a peer, replaceable in tests.
 pub trait PeerMailTransport: Send + Sync {
@@ -35,8 +34,7 @@ pub trait PeerMailTransport: Send + Sync {
 
 /// The transport over the real links.
 pub struct LinkedTransport {
-    links: Arc<PeerLinks>,
-    clients: Arc<ClientRouter>,
+    route: PeerRoute,
     directory: PeerDirectory,
 }
 
@@ -48,8 +46,7 @@ impl LinkedTransport {
         directory: PeerDirectory,
     ) -> Self {
         Self {
-            links,
-            clients,
+            route: PeerRoute::new(links, clients),
             directory,
         }
     }
@@ -57,7 +54,7 @@ impl LinkedTransport {
 
 impl PeerMailTransport for LinkedTransport {
     fn is_live(&self, daemon_id: &str) -> bool {
-        self.links.is_live(daemon_id) || self.clients.daemon_peer(daemon_id).is_some()
+        self.route.is_live(daemon_id)
     }
 
     fn is_linked(&self, daemon_id: &str) -> Result<bool, String> {
@@ -70,19 +67,12 @@ impl PeerMailTransport for LinkedTransport {
         request: PeerRequest,
         timeout: Duration,
     ) -> BoxFuture<'static, Attempt> {
-        let links = Arc::clone(&self.links);
-        let clients = Arc::clone(&self.clients);
+        let route = self.route.clone();
         let daemon_id = daemon_id.to_owned();
         Box::pin(async move {
-            // Every error but `OutcomeUnknown` means nothing was sent, so the
-            // accepted connection may still carry it.
-            match links.request(&daemon_id, request.clone(), timeout).await {
+            match route.request(&daemon_id, request, timeout).await {
                 Ok(response) => Attempt::from_reply(response),
-                Err(e @ PeerCallError::OutcomeUnknown) => Attempt::from_link_error(e),
-                Err(e) => match clients.call_daemon_peer(&daemon_id, request, timeout).await {
-                    None if e == PeerCallError::Incompatible => Attempt::from_link_error(e),
-                    outcome => Attempt::from_call(outcome),
-                },
+                Err(error) => Attempt::from_link_error(error),
             }
         })
     }

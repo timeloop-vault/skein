@@ -21,7 +21,7 @@ tracing = "0.1"
 dunce = "1.0.5"
 notify-debouncer-mini = "0.7"
 tokio = { version = "1", features = ["rt", "fs", "net", "time", "sync", "macros", "io-util"] }
-futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+futures-util = { version = "0.3", default-features = false, features = ["alloc", "sink"] }
 # The design preview server (#433, moved here by #581); `ws` is the network
 # listener's WebSocket upgrade (#978).
 axum = { version = "0.8", features = ["ws"] }

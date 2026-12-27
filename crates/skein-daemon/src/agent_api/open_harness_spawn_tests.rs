@@ -97,6 +97,7 @@ pub(super) fn clientless_state(daemon: &Daemon) -> AgentApiState {
                 harness_config: None,
                 verb_lock: tokio::sync::Mutex::new(()),
                 peer_mail: None,
+                peer_rooms: None,
             })
             .is_ok()
     );

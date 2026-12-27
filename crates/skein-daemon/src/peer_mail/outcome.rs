@@ -7,7 +7,6 @@ use skein_proto::peer::PeerMailDelivered;
 use skein_proto::{Reply, Response};
 
 use super::notice::UNLINKED;
-use crate::client_router::CallError;
 use crate::devices::clean_label;
 use crate::peer_ids::{is_harness_id, is_room_id};
 use crate::peer_link::PeerCallError;
@@ -87,22 +86,13 @@ impl Attempt {
         }
     }
 
-    /// From a request over the dialed link that got no answer.
+    /// From a request that got no answer.
     pub(super) fn from_link_error(error: PeerCallError) -> Self {
         match error {
             PeerCallError::Offline | PeerCallError::Incompatible | PeerCallError::UnknownDaemon => {
                 Self::NotNow(error.to_string())
             }
             PeerCallError::OutcomeUnknown => Self::NoAnswer(NO_REPLY),
-        }
-    }
-
-    /// From a call over the accepted connection; `None`: there is none.
-    pub(super) fn from_call(outcome: Option<Result<Response, CallError>>) -> Self {
-        match outcome {
-            None => Self::NotNow(OFFLINE.to_owned()),
-            Some(Err(_)) => Self::NoAnswer(NO_REPLY),
-            Some(Ok(response)) => Self::from_reply(response),
         }
     }
 }

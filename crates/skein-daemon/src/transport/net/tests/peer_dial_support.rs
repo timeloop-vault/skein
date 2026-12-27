@@ -164,6 +164,12 @@ impl SideB {
         self.listen().await;
     }
 
+    /// Stops the daemon asking its peers for their rooms, for a test that
+    /// counts what reaches a peer's handler.
+    pub fn no_listing(&self) {
+        self.daemon.peer_refresher.stop();
+    }
+
     /// A credential for the daemon `peer`; returns its token.
     pub fn mint(&self, peer: &str, minted_by: Option<&str>) -> String {
         self.daemon
@@ -358,6 +364,7 @@ impl Drop for Proxy {
 /// B, a proxy to it, and an A linked to it and live.
 pub async fn linked() -> (SideB, Proxy, SideA, Arc<RemoteLink>) {
     let b = SideB::start().await;
+    b.no_listing();
     let proxy = Proxy::to(b.addr).await;
     let got = recorder();
     let a = SideA::start(A_ID, got.clone());

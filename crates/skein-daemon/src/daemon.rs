@@ -14,7 +14,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Weak};
 
 use crate::agent_api::AgentApiState;
-use crate::agent_api::daemon_handles::PeerMail;
+use crate::agent_api::daemon_handles::{PeerMail, PeerRooms};
 use crate::agent_api::phase_tap::PhaseTap;
 use crate::agent_api::state::{AgentApiEndpoint, AgentApiStateArgs};
 use crate::client_router::ClientRouter;
@@ -35,8 +35,9 @@ use crate::harness_work_hermes::{HermesWorkAttacher, HermesWorkManager};
 use crate::lifecycle::Lifecycle;
 use crate::opencode_sidecar::OpencodeSidecarManager;
 use crate::paths::Paths;
-use crate::peer_link::{PeerLinks, Timings};
+use crate::peer_link::{PeerLinks, PeerRoute, Timings};
 use crate::peer_mail::MailRouter;
+use crate::peer_rooms::refresh::Refresher;
 use crate::prompt_delivery::daemon_env::unread_for;
 use crate::prompt_delivery::supervisor_facts::mail_state_for;
 use crate::prompt_delivery::{DaemonEnv, DeliveryHandle, DeliveryService, RunnerPty};
@@ -230,6 +231,8 @@ pub struct Daemon {
     /// Queues and delivers mail for linked daemons (#1111); `shutdown`
     /// stops it.
     pub mail_router: Arc<MailRouter>,
+    /// Keeps the room lists of linked daemons (#1113).
+    pub(crate) peer_refresher: Arc<Refresher>,
     /// Where the daemon keeps its files; the TLS identity is under it.
     pub data_dir: std::path::PathBuf,
     /// The address the network listener is bound to (#978); none until
@@ -621,7 +624,7 @@ impl Daemon {
         ));
         // #1111: after the delivery worker, whose mailbox hook incoming mail
         // fires, and before the handles, which carry the mail pieces.
-        let (peer_directory, mail_router) = crate::peer_mail::wire(
+        let (peer_directory, mail_router, peer_refresher) = crate::peer_mail::wire(
             Arc::clone(&state.db),
             &peer_links,
             &clients,
@@ -639,7 +642,14 @@ impl Daemon {
                 verb_lock: tokio::sync::Mutex::new(()),
                 peer_mail: Some(PeerMail {
                     router: Arc::clone(&mail_router),
+                    directory: peer_directory.clone(),
+                }),
+                peer_rooms: Some(PeerRooms {
+                    route: PeerRoute::new(Arc::clone(&peer_links), Arc::clone(&clients)),
                     directory: peer_directory,
+                    own_daemon_id: identity.daemon_id.clone(),
+                    deadline: crate::agent_api::verbs::PEER_DEADLINE,
+                    refresher: Arc::downgrade(&peer_refresher),
                 }),
             };
             if api.set_daemon_handles(handles).is_err() {
@@ -659,6 +669,7 @@ impl Daemon {
         Ok(Self {
             peer_links,
             mail_router,
+            peer_refresher,
             usage_rebuild: Arc::new(usage_rebuild),
             phase,
             plan_usage,

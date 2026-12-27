@@ -140,7 +140,7 @@ fn find_rooms_for_path_tool_schema_matches_the_wire_args() {
         .as_object()
         .expect("inputSchema.properties must be an object");
     let keys: Vec<&str> = props.keys().map(String::as_str).collect();
-    assert_eq!(keys, vec!["path"]);
+    assert_eq!(keys, vec!["daemon", "path"]);
     assert_eq!(tool["inputSchema"]["required"], json!(["path"]));
 
     let parsed: Result<verbs::FindRoomsForPathArgs, _> =

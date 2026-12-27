@@ -43,6 +43,34 @@ impl PeerDirectory {
         Ok(linked)
     }
 
+    /// `(daemon_id, label)` of every linked daemon, each once: the dialed
+    /// ones (in any state) by daemon id, then those only accepted, in the
+    /// order of `list_peers`. Never this daemon.
+    ///
+    /// # Errors
+    /// The db's message.
+    pub fn linked(&self) -> Result<Vec<(String, String)>, String> {
+        let active: Vec<PeerCredentialRow> = self
+            .devices
+            .list_peers(now_ms())?
+            .into_iter()
+            .filter(|(_, status)| *status == PeerStatus::Active)
+            .map(|(row, _)| row)
+            .collect();
+        let mut linked: Vec<(String, String)> = Vec::new();
+        for entry in self.links.entries() {
+            let label = self.links.label(&entry.daemon_id).unwrap_or(entry.label);
+            linked.push((entry.daemon_id, label));
+        }
+        for row in active {
+            if linked.iter().all(|(id, _)| *id != row.peer_daemon_id) {
+                linked.push((row.peer_daemon_id, row.name));
+            }
+        }
+        linked.retain(|(id, _)| id != self.links.own_id());
+        Ok(linked)
+    }
+
     /// The dialed link's label, else the active credential's name, else the
     /// newest inactive one's; `None` when the daemon was never known.
     ///

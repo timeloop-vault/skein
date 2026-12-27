@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use axum::extract::rejection::QueryRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -12,7 +13,7 @@ use super::super::state::AgentApiState;
 use super::super::verbs::{
     self, CloseRoomArgs, CreateRoomArgs, FindRoomsForPathArgs, GetRoomArgs, ListRoomsArgs,
 };
-use super::{Notify, authenticate, error_body, json_of, mail_context, refuse, with_caller};
+use super::{authenticate, error_body, json_of, mail_context, refuse};
 
 /// `POST /api/rooms` — the plain-JSON mirror of the MCP `create_room`
 /// tool (#330). Takes `CreateRoomArgs` directly as the request body: it
@@ -75,30 +76,41 @@ pub(super) async fn api_close_room(
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct FindRoomsQuery {
     path: Option<String>,
+    daemon: Option<String>,
 }
 
-/// `GET /api/rooms/find?path=<p>` — the plain-JSON mirror of the MCP
+/// `GET /api/rooms/find?path=<p>&daemon=<id>` — the plain-JSON mirror of the MCP
 /// `find_rooms_for_path` tool (#354). Unlike every route above it, the
 /// verb underneath is not scoped to the caller's own room — see the
-/// doc comment on `verbs::find_rooms_for_path` for why — so the
-/// closure below ignores the `Caller` it is handed beyond the
-/// authentication `with_caller` already did.
+/// doc comment on `verbs::find_rooms_for_path` for why — so
+/// authentication is all the token is used for.
 pub(super) async fn api_find_rooms_for_path(
     State(state): State<Arc<AgentApiState>>,
     headers: HeaderMap,
-    Query(q): Query<FindRoomsQuery>,
+    query: Result<Query<FindRoomsQuery>, QueryRejection>,
 ) -> Response {
-    with_caller(&state, &headers, Notify::Never, |_caller| {
-        verbs::find_rooms_for_path(
-            &state.db,
-            &FindRoomsForPathArgs {
-                path: q.path.clone().unwrap_or_default(),
-            },
-        )
-        .and_then(json_of)
-    })
+    if let Err(e) = authenticate(&state, &headers) {
+        return refuse(&e);
+    }
+    let q = match query {
+        Ok(Query(q)) => q,
+        Err(e) => return error_body(e.status(), &e.body_text()),
+    };
+    let args = FindRoomsForPathArgs {
+        path: q.path.unwrap_or_default(),
+        daemon: q.daemon,
+    };
+    let out = verbs::find_rooms_for_path_routed(&state, &args).await;
+    match out.and_then(json_of) {
+        Ok(json) => (StatusCode::OK, axum::Json(json)).into_response(),
+        Err(e) => error_body(
+            StatusCode::from_u16(e.status()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            e.message(),
+        ),
+    }
 }
 
 #[derive(Debug, Deserialize)]

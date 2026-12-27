@@ -43,6 +43,9 @@ another way (a raw `rm -rf` on the worktree, say). Lists in `mcp.rs`.
 - `find_rooms_for_path` reads the disk itself, not `Room.gate`: a mismatched room is flagged
   `repo_mismatch` (`safe_to_remove` unchanged, #418); a retired room reports `retired: true` and
   `safe_to_remove` (#417).
+- Linked daemons' rooms (#1113, `verbs/peer_listing.rs`): an agent's call never writes the room
+  cache (on `listing_disabled` it wakes the refresher), no refusal or `reason` carries a peer's text, and an attribution is matched on daemon
+  **and** room id (bare ids repeat across daemons).
 - Comment writes must emit `skein://review-changed`: they touch only sqlite, so no watcher fires.
 - `get_comment` / `get_diff` use `review_surface::query::file_impl`. Never re-anchor here: the agent
   and the reviewer must see the same answer.

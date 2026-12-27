@@ -4,10 +4,11 @@ Status: design, decided by Stefan on 2026-12-23 (D1 to D9 below). Details
 not asked are in "Proposed decisions not put to the user". Built so far:
 slices 1 (wire types), 2 (the peer credential and the accepting side), 3
 (the peer store and the dialer), 4 (the app's switch and link state), 5
-(routed mail) and 6 (expiry, delivery notices, history and caps). Agents on
-two linked daemons can mail each other. Every other `peer` command still
-answers `not_implemented`. See the "Slice N as built" sections, 1 (#1107) to
-6 (#1112).
+(routed mail), 6 (expiry, delivery notices, history and caps) and 7 (merged
+listings). Agents on two linked daemons can mail each other and list each
+other's rooms. `createRoom`, `closeRoom`, `openHarness` and `closeHarness`
+still answer `not_implemented`. See the "Slice N as built" sections, 1 (#1107)
+to 7 (#1113).
 
 Epic: #575. Issue: #586. Design: [skeind-design.md](skeind-design.md)
 ("Cross-daemon routing"). P3: [skeind-p3-design.md](skeind-p3-design.md).
@@ -1153,8 +1154,8 @@ as marked:
 ## Slice 2 as built (#1108)
 
 The accepting side only. A daemon can mint a credential and serve a peer that
-connects with it. Every `peer` command answers `not_implemented`. The dialing
-side came with slice 3.
+connects with it. At that slice every `peer` command answered
+`not_implemented`. The dialing side came with slice 3.
 
 **Credential.**
 
@@ -1255,8 +1256,8 @@ link switch: it skips `refused` accepted entries.
 ## Slice 3 as built (#1109)
 
 The dialing side. A daemon stores its links, dials them and answers what the
-other daemon asks over them. The app's switch came with slice 4. Every `peer`
-command still answers `not_implemented`.
+other daemon asks over them. The app's switch came with slice 4. At that
+slice every `peer` command still answered `not_implemented`.
 
 **Peer file** (`peer_link/store.rs`). One file per link,
 `<data_dir>/peers/<daemonId>.json`: `daemonId`, `address`, `port`, `keyHash`,
@@ -1358,8 +1359,8 @@ daemon restart also tries a refused link once more.
 - A to B: `PeerLinks::request` sends a `peer` request over the live connection.
   It answers `unknown_daemon`, `daemon_offline` (paused and refused too),
   `daemon_incompatible` or `outcome_unknown` (timed out, or the connection
-  closed under it). B's own refusal comes back as B's answer. Nothing calls it
-  yet.
+  closed under it). B's own refusal comes back as B's answer. Mail and
+  listings call it (slices 5 and 7).
 - B to A: the dialer serves `ClientCall::Peer` only, under a `Peer` origin with
   no credential id, at most 32 at once (`rate_limited` past that). `Agent` and
   `Capture` calls are refused `peer_scope` and reach no client.
@@ -1398,8 +1399,8 @@ adds the `peer` handlers.
 
 The app's side. Settings, Hosts has the "Link daemons" switch, the two rooms
 switches and the link state (`app/src-tauri/src/hosts/link.rs`,
-`app/src/hosts/`). Nothing on the daemons changed for it, and agents cannot
-use the link yet.
+`app/src/hosts/`). Nothing on the daemons changed for it. Agents could first
+use the link with slice 5.
 
 **`hosts.json`** has two new optional fields per host, both absent when empty.
 Neither is a secret, and no token is in the file.
@@ -1770,6 +1771,118 @@ it was created more than 30 days ago. A queued row is not purged.
   that polls between them can miss one.
 - Once a sent `status:` mail is purged, an older local one can show as the
   room's latest.
+
+## Slice 7 as built (#1113)
+
+An agent's listings include the rooms of linked daemons, in either direction.
+What agents see is in [agent-api.md](agent-api.md), "Listings across linked
+daemons". No wire type changed.
+
+**Pieces.**
+
+- `peer_link/route.rs`: the one way to ask a peer. The dialed link first, then
+  the accepted connection. Mail uses it too.
+- `peer_rooms/serve.rs`: the owner side. Answers `listRooms`, `getRoom`,
+  `listHarnesses` and `findRoomsForPath` about its own rooms only.
+- `peer_rooms/clean.rs`: the asker's check of every reply before any use.
+- `peer_rooms/refresh.rs`: fills the cache. `db/peer_rooms.rs`: its table.
+- `peer_rooms/limits.rs`: the caps, for both ends.
+- `agent_api/verbs/peer_listing.rs` and `list_rooms/peers.rs`: asking and
+  merging for the agent verbs.
+
+**The cache.** The table `peer_rooms` holds one row per linked daemon: id,
+name, repo root, branch, `createdBy`, archived and retired for each room. It
+is left out of the database snapshots. Only the refresher writes it, from its
+own `listRooms` request. An agent's call only reads it.
+
+The refresher asks a peer when a link comes up and then every 60 s, with a
+10 s deadline, and only while the link is live. It stores a reply only if the
+daemon is still linked. A `listing_disabled` answer deletes that daemon's
+cache. Any other failure leaves it as it was. An agent's call that is answered
+`listing_disabled` wakes the refresher, which deletes the cache without asking
+the peer again. The cache of a daemon no longer
+linked in either direction is deleted at start, every 60 s and on unlink.
+
+**A merged `list_rooms`.** Only this verb reads the cache.
+
+```mermaid
+flowchart TD
+    A["Agent calls list_rooms"] -->|1| B["Read local rooms"]
+    B -->|2| C["Ask each linked daemon, all at once"]
+    C -->|3| D["Answered in time: live"]
+    C -->|4| E["No answer, cached: stale"]
+    C -->|5| F["No answer and no cache, or listing_disabled: offline"]
+    B -->|7| M
+    R["Refresher"] -->|6| K[("peer_rooms cache")]
+    K -->|read| E
+    D -->|7| M["One reply"]
+    E -->|7| M
+    F -->|7| M
+```
+
+*Figure 7: how a merged listing is built. Only the refresher fills the cache.*
+
+1. An agent calls `list_rooms`. The local rooms are read, filtered and paged.
+2. Every linked daemon is asked at the same time, with a 3 s deadline each.
+3. A daemon that answers in time is `live`. Its reply is checked, then
+   filtered and paged here.
+4. With no answer, the cached rooms are used. The daemon is `stale` and each of
+   its rooms has `stale: true`. A `listing_disabled` answer does not count as
+   no answer here (step 5).
+5. With no answer and no cache, the daemon is named `offline` and none of its
+   rooms are shown. The same goes for `listing_disabled`, even with a cache.
+6. The refresher fills the cache from its own requests. An agent's call never
+   does.
+7. Local rooms come first, then each daemon's. `daemons` has one entry for
+   each linked daemon.
+
+Renders: "Slice 7 as built (#1113)". Non-normative: the text is authoritative.
+
+**States.**
+
+- `live`: the daemon answered this call. A daemon that the call does not need
+  to ask (another daemon is being paged) is `live` when the link is up.
+- `stale`: what is known of it comes from the cache, and `as_of_ms` says from
+  when.
+- `offline`: no answer, and nothing of it is shown.
+
+The other verbs ask live only. `get_room` on a foreign room and
+`find_rooms_for_path` with `daemon` refuse when there is no answer.
+`list_harnesses` shows no harnesses of such a daemon.
+
+**Limits.**
+
+- A reply carries at most 500 rows and 1 MiB of rows. Both ends apply this.
+  Rows are kept in order and cut at the first one that does not fit.
+- One daemon may make 30 listing requests in 60 s, over all four requests
+  together. Over that the answer is `peer_cap`. Each agent listing that asks
+  it counts, and so does each fetch of the refresher.
+- Every string of a reply is made one line and capped. An id, phase or match
+  kind that does not have a known form is dropped or reads as unknown.
+
+**Choices the design left open.**
+
+- A `daemons` entry has a `reason` when it is not `live`, a code of this
+  daemon's own. It has `unreadable_rooms` when known.
+- With the owner's Directory tool group off, the answer is `listing_disabled`.
+  The asker shows none of that daemon's rooms, cached ones included.
+- When the other daemon gives no answer, `find_rooms_for_path` with `daemon`
+  is a refusal, never an empty list.
+- `get_room` on a foreign room says that the sign-off is not shared.
+- `last_status` is given for local rooms only.
+- Agent-facing field names are snake_case, like the rest of these verbs:
+  `daemon_id`, `host_name`, `as_of_ms`, `has_more`.
+- A cached room's `lifecycle` is `archived` or `unknown`.
+
+**Known limits.**
+
+- The cache can be up to 60 s old. A room that a peer created just before it
+  went offline can be missing from it.
+- A room whose id has a hand-made form is left out, and `has_more` says so.
+- When the peer dropped rows over its cap, `has_more` stays true on the last
+  page. Those rows cannot be reached.
+- The `get_room` reply has no `has_more`. A harness left out of it is not
+  reported.
 
 ## Risks
 
