@@ -102,3 +102,41 @@ fn harness_kind_column_is_added_to_a_legacy_actions_table() {
     assert_eq!(rows[0].harness_kind.as_deref(), Some("claude"));
     assert_eq!(rows[1].harness_kind, None);
 }
+
+#[test]
+fn mail_columns_are_added_to_a_legacy_messages_table() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("legacy.db");
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE harness_messages (
+                id TEXT PRIMARY KEY,
+                room_id TEXT NOT NULL,
+                harness_id TEXT NOT NULL,
+                from_room_id TEXT NOT NULL,
+                from_harness_id TEXT,
+                body TEXT NOT NULL,
+                created_ms INTEGER NOT NULL,
+                read_ms INTEGER
+            );
+            INSERT INTO harness_messages
+                VALUES ('m1', 'r1', 'h1', 'r2', NULL, 'hi', 1, NULL);",
+        )
+        .unwrap();
+    }
+    let _first = Database::open(&path).unwrap();
+    let db = Database::open(&path).unwrap();
+    assert_eq!(
+        db.all_harness_messages("r1", "h1").unwrap(),
+        vec![crate::db::HarnessMessageRow {
+            id: "m1".into(),
+            room_id: "r1".into(),
+            harness_id: "h1".into(),
+            from_room_id: "r2".into(),
+            body: "hi".into(),
+            created_ms: 1,
+            ..Default::default()
+        }]
+    );
+}

@@ -14,6 +14,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Weak};
 
 use crate::agent_api::AgentApiState;
+use crate::agent_api::daemon_handles::PeerMail;
 use crate::agent_api::phase_tap::PhaseTap;
 use crate::agent_api::state::{AgentApiEndpoint, AgentApiStateArgs};
 use crate::client_router::ClientRouter;
@@ -35,6 +36,7 @@ use crate::lifecycle::Lifecycle;
 use crate::opencode_sidecar::OpencodeSidecarManager;
 use crate::paths::Paths;
 use crate::peer_link::{PeerLinks, Timings};
+use crate::peer_mail::MailRouter;
 use crate::prompt_delivery::daemon_env::unread_for;
 use crate::prompt_delivery::supervisor_facts::mail_state_for;
 use crate::prompt_delivery::{DaemonEnv, DeliveryHandle, DeliveryService, RunnerPty};
@@ -225,6 +227,9 @@ pub struct Daemon {
     /// The links this daemon dials (#1109). Nothing dials until the embedder
     /// calls `PeerLinks::start`; `shutdown` ends them.
     pub peer_links: Arc<PeerLinks>,
+    /// Queues and delivers mail for linked daemons (#1111); `shutdown`
+    /// stops it.
+    pub mail_router: Arc<MailRouter>,
     /// Where the daemon keeps its files; the TLS identity is under it.
     pub data_dir: std::path::PathBuf,
     /// The address the network listener is bound to (#978); none until
@@ -604,6 +609,25 @@ impl Daemon {
         );
         // After the delivery worker: the supervisor's mail facts read it.
         start_phase_driver(&phase, &state, &rooms, &delivery, &harness_runner);
+        // #977: paired devices and peer credentials.
+        let devices = crate::devices::Devices::new(Arc::clone(&state.db));
+        devices.set_event_sink(Arc::clone(&state.events));
+        let peer_links = Arc::new(PeerLinks::new(
+            &paths.data_dir,
+            &identity.daemon_id,
+            Arc::clone(&state.events),
+            runtime.clone(),
+            Timings::default(),
+        ));
+        // #1111: after the delivery worker, whose mailbox hook incoming mail
+        // fires, and before the handles, which carry the mail pieces.
+        let (peer_directory, mail_router) = crate::peer_mail::wire(
+            Arc::clone(&state.db),
+            &peer_links,
+            &clients,
+            &devices,
+            runtime,
+        );
         // #734: a room's agent token ends with the room being open.
         crate::agent_api::token_lifecycle::revoke_tokens_of_closed_rooms(&rooms, &state.db);
         if let Some(api) = &agent_api {
@@ -612,6 +636,10 @@ impl Daemon {
                 runner: Some(Arc::clone(&harness_runner)),
                 harness_config: Some(state.harness_config.clone()),
                 verb_lock: tokio::sync::Mutex::new(()),
+                peer_mail: Some(PeerMail {
+                    router: Arc::clone(&mail_router),
+                    directory: peer_directory,
+                }),
             };
             if api.set_daemon_handles(handles).is_err() {
                 tracing::error!("agent api: daemon handles were already set");
@@ -626,18 +654,10 @@ impl Daemon {
                 }
             })
         }));
-        let devices = crate::devices::Devices::new(Arc::clone(&state.db));
-        devices.set_event_sink(Arc::clone(&state.events));
         let usage_rebuild = UsageRebuild::new(Arc::clone(&state.db), Arc::clone(&rooms));
-        let peer_links = Arc::new(PeerLinks::new(
-            &paths.data_dir,
-            &identity.daemon_id,
-            Arc::clone(&state.events),
-            runtime,
-            Timings::default(),
-        ));
         Ok(Self {
             peer_links,
+            mail_router,
             usage_rebuild: Arc::new(usage_rebuild),
             phase,
             plan_usage,

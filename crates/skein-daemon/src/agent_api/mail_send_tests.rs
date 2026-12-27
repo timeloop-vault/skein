@@ -2,7 +2,7 @@
 
 use super::auth::Caller;
 use super::tests::{caller_for, fixture, harness, room, save};
-use super::verbs::{self, MailPolicy, ReadMessagesArgs, SendMessageArgs, VerbError};
+use super::verbs::{self, MailPolicy, MailReader, ReadMessagesArgs, SendMessageArgs, VerbError};
 use crate::db::Database;
 
 // ── the mailbox (issue #327) ─────────────────────────────────────────
@@ -62,6 +62,7 @@ pub(super) fn read(
         caller,
         &ReadMessagesArgs { include_read },
         MailPolicy::permissive(),
+        MailReader::unlinked(),
     )
 }
 
@@ -236,7 +237,8 @@ fn messaging_off_refuses_both_verbs() {
     assert!(err.message().contains("turned off"));
 
     let reader = caller_for(&f.db, "r2", Some("h2"));
-    let err = verbs::read_messages(&f.db, &reader, &ReadMessagesArgs::default(), off).unwrap_err();
+    let args = ReadMessagesArgs::default();
+    let err = verbs::read_messages(&f.db, &reader, &args, off, MailReader::unlinked()).unwrap_err();
     assert!(matches!(err, VerbError::Refused(_)));
     assert!(err.message().contains("turned off"));
 }
@@ -457,6 +459,7 @@ fn a_receiving_harness_caps_at_a_hundred_unread() {
             body: "seed".to_owned(),
             created_ms: 1,
             read_ms: None,
+            ..Default::default()
         })
         .unwrap();
     }
@@ -483,6 +486,7 @@ fn same_millisecond_messages_read_back_in_insertion_order() {
             body: id.to_owned(),
             created_ms: 42,
             read_ms: None,
+            ..Default::default()
         })
         .unwrap();
     }
@@ -503,6 +507,7 @@ fn seed_from(db: &Database, id: &str, from: &str, body: &str, created_ms: i64) {
         body: body.to_owned(),
         created_ms,
         read_ms: None,
+        ..Default::default()
     })
     .unwrap();
 }

@@ -19,14 +19,19 @@ const REVIEW: &str = "Review: use list_comments to see the reviewer's outstandin
 
 const MAIL: &str = "Mail: send_message sends a short message to another harness — give \
      `to` as a harness id or a room id, which is routed to that room's \
-     lead harness. read_messages returns your unread messages oldest \
-     first and marks them read; pass include_read for the whole \
-     history. When Skein tells you that you have new messages, call \
+     lead harness. A room on a linked machine is addressed as \
+     `<daemonId>/<id>`; the reply then has `state`: delivered, or queued \
+     when it could not be delivered right away. Queued mail is delivered \
+     later, in order per address, so do not send it again; for now Skein \
+     does not tell you if a queued message could not be delivered. \
+     read_messages returns your unread messages oldest first and marks \
+     them read; pass include_read for the whole history. When Skein tells you that you have new messages, call \
      read_messages. message_history is the read-only counterpart: \
      filtered by counterpart, paged with since/limit, and — with \
      direction — able to show what you sent as well, all without \
      marking anything read; reach for it to rebuild a thread after \
-     your own context is compacted.";
+     your own context is compacted. It does not show mail you sent to \
+     a linked machine yet.";
 
 const ROOMS: &str = "Rooms: create_room opens a real Skein room and spawns a real agent \
      in it, in the background — not a simulation. Give it a prompt and \

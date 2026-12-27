@@ -19,7 +19,7 @@ use super::facts::{GateFacts, PhaseFacts};
 use super::paste::SUBMIT;
 use super::shared::Shared;
 use super::structured_port::StructuredPort;
-use crate::agent_api::verbs::unread_mail_impl;
+use crate::agent_api::verbs::{unnamed_peer, unread_mail_impl};
 use crate::db::Database;
 use crate::event_sink::{self, SharedEventSink};
 use crate::harness_argv::runs_its_tool;
@@ -70,7 +70,7 @@ pub trait PtyPort: Send + Sync {
 #[must_use]
 pub fn unread_for(store: &RoomStore, db: &Database, harness_id: &str) -> Option<UnreadMail> {
     let (room_id, _) = store.find_harness(harness_id)?;
-    let m = unread_mail_impl(db, &room_id, harness_id).ok()?;
+    let m = unread_mail_impl(db, &room_id, harness_id, &unnamed_peer).ok()?;
     Some(UnreadMail {
         count: u32::try_from(m.count).unwrap_or(u32::MAX),
         from: m.from_room_names,

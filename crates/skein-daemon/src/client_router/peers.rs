@@ -51,6 +51,11 @@ impl std::fmt::Display for CallError {
 /// connection itself knows it. Once true it stays true.
 pub type Closing = Arc<dyn Fn() -> bool + Send + Sync>;
 
+/// Told the daemon id of a peer daemon whose connection just became usable,
+/// by the router (accepted) and by `PeerLinks` (dialed). It runs under or near
+/// locks, on a connection's own task: it must not block or call back in.
+pub type LiveHook = Arc<dyn Fn(&str) + Send + Sync>;
+
 type Pending = oneshot::Sender<Result<Response, CallError>>;
 
 #[derive(Default)]
@@ -246,6 +251,11 @@ impl ClientRouter {
         self.add(kind, capabilities, None, sender)
     }
 
+    /// Sets the hook of [`Self::add_daemon_peer`]. Only the first call counts.
+    pub fn set_live_hook(&self, hook: LiveHook) {
+        let _ = self.live_hook.set(hook);
+    }
+
     /// Register the connection of the peer daemon `daemon_id` (#1108): kind
     /// `Daemon`, capability `Peer` and nothing else, so no call for a client
     /// ever reaches it. `closing` answers whether the connection has been
@@ -257,12 +267,18 @@ impl ClientRouter {
         sender: Arc<dyn PeerSender>,
         closing: Closing,
     ) -> PeerHandle {
-        self.add(
+        let told = self.live_hook.get().map(|hook| (hook, daemon_id.clone()));
+        let handle = self.add(
             ClientKind::Daemon,
             vec![Capability::Peer],
             Some((daemon_id, closing)),
             sender,
-        )
+        );
+        // The list lock is released: the peer is found by now.
+        if let Some((hook, daemon_id)) = told {
+            hook(&daemon_id);
+        }
+        handle
     }
 
     /// The connection of the peer daemon `daemon_id`: the newest one that has

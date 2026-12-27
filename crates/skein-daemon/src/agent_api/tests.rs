@@ -57,12 +57,12 @@ use crate::room_store::RoomStore;
 
 // ── fixtures ──────────────────────────────────────────────────────
 
-pub(super) struct Fixture {
+pub(crate) struct Fixture {
     _dir: TempDir,
-    pub(super) db: Arc<Database>,
+    pub(crate) db: Arc<Database>,
 }
 
-pub(super) fn fixture() -> Fixture {
+pub(crate) fn fixture() -> Fixture {
     let dir = TempDir::new().unwrap();
     let db = Database::open(&dir.path().join("skein.db")).unwrap();
     Fixture {
@@ -71,7 +71,7 @@ pub(super) fn fixture() -> Fixture {
     }
 }
 
-pub(super) fn harness(id: &str, kind: &str, name: &str) -> Harness {
+pub(crate) fn harness(id: &str, kind: &str, name: &str) -> Harness {
     Harness {
         id: id.to_owned(),
         kind: kind.to_owned(),
@@ -102,7 +102,7 @@ pub(super) fn harness(id: &str, kind: &str, name: &str) -> Harness {
     }
 }
 
-pub(super) fn room(id: &str, harnesses: Vec<Harness>) -> Room {
+pub(crate) fn room(id: &str, harnesses: Vec<Harness>) -> Room {
     Room {
         id: id.to_owned(),
         name: format!("room {id}"),
@@ -131,7 +131,7 @@ pub(super) fn room(id: &str, harnesses: Vec<Harness>) -> Room {
 }
 
 /// Persist rooms the way the frontend's autosave does.
-pub(super) fn save(db: &Database, rooms: &[Room]) {
+pub(crate) fn save(db: &Database, rooms: &[Room]) {
     db.load_all().unwrap();
     db.save_all(rooms).unwrap();
 }
@@ -244,6 +244,7 @@ fn attach(state: &AgentApiState, store: &Arc<RoomStore>) {
                 runner: None,
                 harness_config: None,
                 verb_lock: tokio::sync::Mutex::new(()),
+                peer_mail: None,
             })
             .is_ok()
     );

@@ -6,6 +6,10 @@ use super::mail_send_tests::send;
 use super::tests::{caller_for, fixture, harness, room, save};
 use super::verbs::{self};
 
+fn no_peers(daemon_id: &str) -> String {
+    panic!("local mail named the daemon {daemon_id}")
+}
+
 // ── unread mail summary, issue #329 ────────────────────────────────
 
 #[test]
@@ -35,7 +39,7 @@ fn mail_unread_counts_and_names_distinct_senders_oldest_first() {
 
     let messages = f.db.unread_harness_messages("r1", "h1").unwrap();
     let rooms = f.db.all_rooms().unwrap();
-    let summary = verbs::unread_mail(&messages, &rooms);
+    let summary = verbs::unread_mail(&messages, &rooms, &no_peers);
 
     assert_eq!(summary.count, 4);
     assert_eq!(
@@ -60,12 +64,12 @@ fn mail_unread_does_not_mark_anything_read() {
 
     let messages = f.db.unread_harness_messages("r2", "h2").unwrap();
     let rooms = f.db.all_rooms().unwrap();
-    let before = verbs::unread_mail(&messages, &rooms);
+    let before = verbs::unread_mail(&messages, &rooms, &no_peers);
     assert_eq!(before.count, 1);
 
     // Calling it again must see the same message — nothing was marked.
     let messages_again = f.db.unread_harness_messages("r2", "h2").unwrap();
-    let after = verbs::unread_mail(&messages_again, &rooms);
+    let after = verbs::unread_mail(&messages_again, &rooms, &no_peers);
     assert_eq!(after.count, 1);
 }
 
@@ -82,12 +86,13 @@ fn mail_unread_falls_back_to_the_room_id_when_the_sender_room_is_gone() {
         body: "hi".to_owned(),
         created_ms: 1,
         read_ms: None,
+        ..Default::default()
     })
     .unwrap();
 
     let messages = f.db.unread_harness_messages("r2", "h2").unwrap();
     let rooms = f.db.all_rooms().unwrap();
-    let summary = verbs::unread_mail(&messages, &rooms);
+    let summary = verbs::unread_mail(&messages, &rooms, &no_peers);
     assert_eq!(summary.from_room_names, vec!["r-vanished"]);
 }
 

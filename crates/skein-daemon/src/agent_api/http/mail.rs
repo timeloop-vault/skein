@@ -11,6 +11,7 @@ use serde::Deserialize;
 use super::super::state::AgentApiState;
 use super::super::verbs::{
     self, HistoryDirection, HistorySince, MessageHistoryArgs, ReadMessagesArgs, SendMessageArgs,
+    SendReply,
 };
 use super::{authenticate, error_body, json_of, mail_context, refuse};
 
@@ -31,20 +32,22 @@ pub(super) async fn api_send_message(
         Err(e) => return refuse(&e),
     };
     let mail = mail_context(&state);
-    let out = verbs::send_message(
-        &state.db,
+    let out = verbs::send_message_routed(
+        &state,
         &caller,
         &SendMessageArgs {
             to: input.to,
             body: input.body,
         },
-        mail.policy,
-        mail.agent_sees_mcp,
-        mail.events.as_deref(),
-    );
+        &mail,
+    )
+    .await;
     match out {
         Ok(v) => {
-            state.notify_mail_changed(&v.to_room_id, &v.to_harness_id);
+            // A linked daemon's harness has no mailbox here.
+            if let SendReply::Local(sent) = &v {
+                state.notify_mail_changed(&sent.to_room_id, &sent.to_harness_id);
+            }
             match json_of(v) {
                 Ok(json) => (StatusCode::OK, axum::Json(json)).into_response(),
                 Err(e) => error_body(StatusCode::INTERNAL_SERVER_ERROR, e.message()),
@@ -88,6 +91,7 @@ pub(super) async fn api_read_messages(
             include_read: q.include_read,
         },
         mail.policy,
+        state.mail_reader(),
     );
     match out {
         Ok(v) => {
@@ -162,6 +166,7 @@ pub(super) async fn api_message_history(
             direction,
         },
         mail.policy,
+        state.mail_reader(),
     );
     match out.and_then(json_of) {
         Ok(json) => (StatusCode::OK, axum::Json(json)).into_response(),

@@ -6,52 +6,80 @@ use super::{VerbError, VerbResult};
 use crate::agent_api::auth::Caller;
 use crate::db::{Database, Harness, HarnessMessageRow, Room};
 
-/// Resolve `to` into a concrete `(room, harness)` — a harness id first,
+/// Why nobody can be mailed at a `to`.
+pub(crate) enum TargetRefusal<'a> {
+    /// `to` named this room, or a harness in it.
+    Archived(&'a Room),
+    /// The harness `to` named cannot read mail.
+    Unreadable {
+        harness: &'a Harness,
+        reason: String,
+    },
+    /// No harness of the room `to` named can read mail.
+    NoLead(&'a Room),
+    Unknown,
+}
+
+/// The `(room, harness)` mail for `to` goes to: a harness id first,
 /// searched across every room, then a room id resolved to its lead
-/// harness. Takes the room list rather than a `Database` so
-/// `send_message` can reuse the one `all_rooms` read for the sender's
-/// own name too (#329).
+/// harness.
+pub(crate) fn find_mail_target<'a>(
+    rooms: &'a [Room],
+    to: &str,
+    policy: MailPolicy,
+    agent_sees_mcp: AgentSeesMcp,
+) -> Result<(&'a Room, &'a Harness), TargetRefusal<'a>> {
+    for room in rooms {
+        if let Some(h) = room.harnesses.iter().find(|h| h.id == to) {
+            if room.archived.is_some() {
+                return Err(TargetRefusal::Archived(room));
+            }
+            return match mail_refusal(h, policy, room.cwd.as_deref(), agent_sees_mcp) {
+                None => Ok((room, h)),
+                Some(reason) => Err(TargetRefusal::Unreadable { harness: h, reason }),
+            };
+        }
+    }
+
+    let Some(room) = rooms.iter().find(|r| r.id == to) else {
+        return Err(TargetRefusal::Unknown);
+    };
+    if room.archived.is_some() {
+        return Err(TargetRefusal::Archived(room));
+    }
+    match mail_lead_harness(room, policy, agent_sees_mcp) {
+        Some(h) => Ok((room, h)),
+        None => Err(TargetRefusal::NoLead(room)),
+    }
+}
+
+/// [`find_mail_target`] with a refusal in the verbs' words. Takes the room
+/// list rather than a `Database` so `send_message` can reuse the one
+/// `all_rooms` read for the sender's own name too (#329).
 pub(super) fn resolve_mail_target(
     rooms: &[Room],
     to: &str,
     policy: MailPolicy,
     agent_sees_mcp: AgentSeesMcp,
 ) -> VerbResult<(Room, Harness)> {
-    for room in rooms {
-        if let Some(h) = room.harnesses.iter().find(|h| h.id == to) {
-            if room.archived.is_some() {
-                return Err(VerbError::Refused(format!(
-                    "{} is archived and cannot receive messages",
-                    room.name
-                )));
-            }
-            return match mail_refusal(h, policy, room.cwd.as_deref(), agent_sees_mcp) {
-                None => Ok((room.clone(), h.clone())),
-                Some(reason) => Err(VerbError::Refused(format!(
-                    "{} cannot read messages: {reason}",
-                    h.name
-                ))),
-            };
+    match find_mail_target(rooms, to, policy, agent_sees_mcp) {
+        Ok((room, h)) => Ok((room.clone(), h.clone())),
+        Err(TargetRefusal::Archived(room)) => Err(VerbError::Refused(format!(
+            "{} is archived and cannot receive messages",
+            room.name
+        ))),
+        Err(TargetRefusal::Unreadable { harness, reason }) => Err(VerbError::Refused(format!(
+            "{} cannot read messages: {reason}",
+            harness.name
+        ))),
+        Err(TargetRefusal::NoLead(room)) => Err(VerbError::Refused(format!(
+            "{} has no harness that can read messages",
+            room.name
+        ))),
+        Err(TargetRefusal::Unknown) => {
+            Err(VerbError::NotFound(format!("no harness or room {to:?}")))
         }
     }
-
-    if let Some(room) = rooms.iter().find(|r| r.id == to) {
-        if room.archived.is_some() {
-            return Err(VerbError::Refused(format!(
-                "{} is archived and cannot receive messages",
-                room.name
-            )));
-        }
-        return match mail_lead_harness(room, policy, agent_sees_mcp) {
-            Some(h) => Ok((room.clone(), h.clone())),
-            None => Err(VerbError::Refused(format!(
-                "{} has no harness that can read messages",
-                room.name
-            ))),
-        };
-    }
-
-    Err(VerbError::NotFound(format!("no harness or room {to:?}")))
 }
 
 /// Why `h` cannot read mail right now, or `None` when it can.
@@ -123,6 +151,113 @@ pub(super) fn find_room<'a>(rooms: &'a [Room], room_id: &str) -> Option<&'a Room
     rooms.iter().find(|r| r.id == room_id)
 }
 
+/// The sending side of a mail `harness_actions` row.
+pub(crate) struct MailParties<'a> {
+    pub message_id: &'a str,
+    pub from_room_id: &'a str,
+    pub from_room_name: &'a str,
+    pub from_harness_id: Option<&'a str>,
+    pub from_harness_label: Option<&'a str>,
+}
+
+/// The receiving side of a mail `harness_actions` row on a linked daemon,
+/// with what is known of it when the row is written.
+pub(super) struct ForeignRecipient<'a> {
+    pub room_id: Option<&'a str>,
+    pub room_name: &'a str,
+    pub harness_id: Option<&'a str>,
+    pub harness_label: Option<&'a str>,
+}
+
+/// The payload of a `message_in` / `message_out` row. No body.
+pub(crate) fn mail_action_payload(
+    from: &MailParties<'_>,
+    to_room: &Room,
+    to_harness: &Harness,
+) -> String {
+    let label = format!("{} · {}", to_harness.kind, to_harness.name);
+    payload_of(
+        from,
+        &ForeignRecipient {
+            room_id: Some(&to_room.id),
+            room_name: &to_room.name,
+            harness_id: Some(&to_harness.id),
+            harness_label: Some(&label),
+        },
+    )
+}
+
+fn payload_of(from: &MailParties<'_>, to: &ForeignRecipient<'_>) -> String {
+    serde_json::json!({
+        "message_id": from.message_id,
+        "from_room_id": from.from_room_id,
+        "from_room_name": from.from_room_name,
+        "from_harness_id": from.from_harness_id,
+        "from_harness_label": from.from_harness_label,
+        "to_room_id": to.room_id,
+        "to_room_name": to.room_name,
+        "to_harness_id": to.harness_id,
+        "to_harness_label": to.harness_label,
+    })
+    .to_string()
+}
+
+/// The sending harness of `caller`, as the rows name it.
+struct Sender<'a> {
+    room_name: String,
+    harness_label: Option<String>,
+    harness_kind: Option<&'a str>,
+}
+
+fn sender_of<'a>(rooms: &'a [Room], caller: &Caller) -> Sender<'a> {
+    let room = find_room(rooms, &caller.room_id);
+    let harness = caller
+        .harness_id
+        .as_deref()
+        .and_then(|hid| room.and_then(|r| r.harnesses.iter().find(|h| h.id == hid)));
+    Sender {
+        room_name: room.map_or_else(|| caller.room_id.clone(), |r| r.name.clone()),
+        harness_label: harness.map(|h| format!("{} · {}", h.kind, h.name)),
+        harness_kind: harness.map(|h| h.kind.as_str()),
+    }
+}
+
+impl Sender<'_> {
+    fn parties<'a>(&'a self, caller: &'a Caller, message_id: &'a str) -> MailParties<'a> {
+        MailParties {
+            message_id,
+            from_room_id: &caller.room_id,
+            from_room_name: &self.room_name,
+            from_harness_id: caller.harness_id.as_deref(),
+            from_harness_label: self.harness_label.as_deref(),
+        }
+    }
+}
+
+/// The one `message_out` row of a send to a linked daemon; its `message_in`
+/// is the receiver's to write.
+pub(super) fn record_foreign_send(
+    db: &Database,
+    events: Option<&dyn crate::event_sink::EventSink>,
+    rooms: &[Room],
+    caller: &Caller,
+    message_id: &str,
+    to: &ForeignRecipient<'_>,
+    sent_ms: i64,
+) {
+    let sender = sender_of(rooms, caller);
+    record_and_emit(
+        db,
+        events,
+        caller.harness_id.as_deref().unwrap_or(""),
+        &caller.room_id,
+        sent_ms,
+        crate::db::action_kind::MESSAGE_OUT,
+        &payload_of(&sender.parties(caller, message_id), to),
+        sender.harness_kind,
+    );
+}
+
 /// Record the two `harness_actions` rows a successful `send_message`
 /// leaves behind (#329): `message_in` for the recipient, `message_out`
 /// for the sender, same timestamp, same payload — everything a feed row
@@ -137,32 +272,8 @@ pub(super) fn record_mail_actions(
     to_harness: &Harness,
     message: &HarnessMessageRow,
 ) {
-    let from_room = find_room(rooms, &caller.room_id);
-    let from_room_name = from_room.map_or_else(|| caller.room_id.clone(), |r| r.name.clone());
-    let from_harness_label = caller.harness_id.as_deref().and_then(|hid| {
-        from_room
-            .and_then(|r| r.harnesses.iter().find(|h| h.id == hid))
-            .map(|h| format!("{} · {}", h.kind, h.name))
-    });
-    let from_harness_kind = caller.harness_id.as_deref().and_then(|hid| {
-        from_room
-            .and_then(|r| r.harnesses.iter().find(|h| h.id == hid))
-            .map(|h| h.kind.as_str())
-    });
-    let to_harness_label = format!("{} · {}", to_harness.kind, to_harness.name);
-
-    let payload = serde_json::json!({
-        "message_id": message.id,
-        "from_room_id": caller.room_id,
-        "from_room_name": from_room_name,
-        "from_harness_id": caller.harness_id,
-        "from_harness_label": from_harness_label,
-        "to_room_id": to_room.id,
-        "to_room_name": to_room.name,
-        "to_harness_id": to_harness.id,
-        "to_harness_label": to_harness_label,
-    })
-    .to_string();
+    let sender = sender_of(rooms, caller);
+    let payload = mail_action_payload(&sender.parties(caller, &message.id), to_room, to_harness);
 
     record_and_emit(
         db,
@@ -182,7 +293,7 @@ pub(super) fn record_mail_actions(
         message.created_ms,
         crate::db::action_kind::MESSAGE_OUT,
         &payload,
-        from_harness_kind,
+        sender.harness_kind,
     );
 }
 
@@ -192,7 +303,7 @@ pub(super) fn record_mail_actions(
 /// dropped — the mailbox write it is describing already succeeded, and
 /// a missing feed row is recoverable, unlike a lost message.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn record_and_emit(
+pub(crate) fn record_and_emit(
     db: &Database,
     events: Option<&dyn crate::event_sink::EventSink>,
     harness_id: &str,

@@ -12,6 +12,9 @@
 //! seam says it is attached. A peer is added with [`ClientRouter::add_peer`]
 //! and removed by dropping its [`PeerHandle`]; the socket server hooks it up
 //! in the next step.
+//!
+//! A [`LiveHook`] set with [`ClientRouter::set_live_hook`] hears of each peer
+//! daemon's connection once it is registered.
 
 mod ask;
 mod capture;
@@ -19,8 +22,8 @@ mod peers;
 #[cfg(test)]
 pub(crate) mod tests;
 
-use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
+use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
 use skein_proto::wire::{Capability, ClientKind};
@@ -28,7 +31,7 @@ use skein_proto::wire::{Capability, ClientKind};
 pub use ask::{
     Leg, NO_WEBVIEW, all_answers, first_success, first_success_with_responder, is_unavailable,
 };
-pub use peers::{CallError, Closing, Peer, PeerHandle, PeerSender};
+pub use peers::{CallError, Closing, LiveHook, Peer, PeerHandle, PeerSender};
 
 use crate::agent_api::client::{ClientRequests, WebviewCapture};
 
@@ -46,6 +49,7 @@ pub struct ClientRouter {
     local_capture: Arc<dyn WebviewCapture>,
     peers: peers::PeerList,
     next_peer: AtomicU64,
+    live_hook: OnceLock<LiveHook>,
 }
 
 impl ClientRouter {
@@ -56,6 +60,7 @@ impl ClientRouter {
             local_capture,
             peers: Arc::new(Mutex::new(Vec::new())),
             next_peer: AtomicU64::new(1),
+            live_hook: OnceLock::new(),
         }
     }
 

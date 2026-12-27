@@ -1,13 +1,13 @@
-//! The `peer` group (#1107): a stub for a peer daemon, `peer_only` for
-//! everyone else.
+//! The `peer` group (#1107): `peer_only` for everyone but a peer daemon, and
+//! only `mailDeliver` implemented for one (#1111).
 
 use skein_proto::Request;
 use skein_proto::peer::PeerCaller;
 use skein_proto::request::PeerRequest;
 use tempfile::TempDir;
 
-use super::RequestContext;
-use super::test_support::test_dispatcher;
+use super::test_support::{test_daemon, test_dispatcher};
+use super::{Dispatcher, RequestContext};
 
 fn s(v: &str) -> String {
     v.to_owned()
@@ -82,13 +82,34 @@ async fn every_peer_command_is_peer_only_for_local_and_remote() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn every_peer_command_is_not_implemented_for_a_peer() {
+async fn every_peer_command_but_mail_is_not_implemented_for_a_peer() {
     let data = TempDir::new().unwrap();
     let d = test_dispatcher(data.path());
-    for request in peer_requests() {
+    for request in peer_requests().split_off(1) {
         let what = format!("{request:?}");
         let ctx = RequestContext::peer(Some(1), s("daemon"), Some(s("cred")));
         let r = d.dispatch_with(ctx, Request::Peer(request), None).await;
         assert_eq!(r, Err(s("not_implemented")), "{what}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_peers_mail_reaches_the_handler() {
+    let data = TempDir::new().unwrap();
+    let d = test_dispatcher(data.path());
+    let ctx = RequestContext::peer(Some(1), s("daemon"), Some(s("cred")));
+    let mail = Request::Peer(peer_requests().remove(0));
+    // "m" is no message id.
+    assert_eq!(d.dispatch_with(ctx, mail, None).await, Err(s("invalid_id")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_an_agent_api_mail_is_answered_internal() {
+    let data = TempDir::new().unwrap();
+    let mut daemon = test_daemon(data.path());
+    daemon.agent_api = None;
+    let d = std::sync::Arc::new(Dispatcher::from_daemon(&daemon));
+    let ctx = RequestContext::peer(Some(1), s("daemon"), Some(s("cred")));
+    let mail = Request::Peer(peer_requests().remove(0));
+    assert_eq!(d.dispatch_with(ctx, mail, None).await, Err(s("internal")));
 }

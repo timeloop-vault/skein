@@ -73,7 +73,7 @@ pub struct SideB {
     identity: TlsIdentity,
     handler: Arc<dyn DaemonLink>,
     running: Option<(oneshot::Sender<()>, JoinHandle<()>)>,
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
 }
 
 impl SideB {
@@ -100,7 +100,7 @@ impl SideB {
             identity,
             handler,
             running: None,
-            _dir: dir,
+            dir,
         };
         b.listen().await;
         b
@@ -146,6 +146,22 @@ impl SideB {
         let (stop, task) = self.running.take().expect("listening");
         let _ = stop.send(());
         within("the listener stops", task).await.unwrap();
+    }
+
+    /// Listens again over `handler`.
+    pub async fn serve_over(&mut self, handler: Arc<dyn DaemonLink>) {
+        self.stop().await;
+        self.handler = handler;
+        self.listen().await;
+    }
+
+    /// A new daemon over the same data dir, listening at the same address.
+    pub async fn restart(&mut self) {
+        self.stop().await;
+        self.daemon.shutdown();
+        self.daemon = test_daemon(self.dir.path());
+        self.handler = dispatcher_link(&self.daemon);
+        self.listen().await;
     }
 
     /// A credential for the daemon `peer`; returns its token.
@@ -226,19 +242,19 @@ impl Events {
 pub struct SideA {
     pub dir: tempfile::TempDir,
     pub id: String,
-    pub links: PeerLinks,
+    pub links: Arc<PeerLinks>,
     pub events: Arc<Events>,
     handler: Arc<dyn DaemonLink>,
 }
 
-fn links(dir: &Path, id: &str, events: &Arc<Events>) -> PeerLinks {
-    PeerLinks::new(
+fn links(dir: &Path, id: &str, events: &Arc<Events>) -> Arc<PeerLinks> {
+    Arc::new(PeerLinks::new(
         dir,
         id,
         events.clone(),
         tokio::runtime::Handle::current(),
         fast(),
-    )
+    ))
 }
 
 impl SideA {

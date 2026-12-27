@@ -39,6 +39,8 @@ pub(super) const SNAPSHOT_EXCLUDED: &[&str] = &[
     "review_baseline_images",
     // Mail is history, not state.
     "harness_messages",
+    // A restored snapshot would send old mail again (#1111).
+    "mail_outbox",
     // Tokens are revoked on every boot.
     "agent_tokens",
     // Paired devices (#977): losing them only means pairing again, while a

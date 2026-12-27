@@ -17,6 +17,11 @@ Database` file per concern.
 - `harness_events` is phase transitions; everything else in the feed is `harness_actions`
   with a `kind` and a JSON payload.
 
+## Mail between daemons
+
+A peer's room id can equal a local one. Every query keyed on a sending room compares the
+pair (`from_daemon_id`, `from_room_id`); NULL is this daemon.
+
 ## Connection
 
 - `skein.db.bak` / `.bak.1` snapshots (#167): see `../room_store/CLAUDE.md`, "Loading".

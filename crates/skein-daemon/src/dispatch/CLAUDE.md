@@ -18,8 +18,9 @@ path per command. Streaming commands get a typed `ClientStream` beside the reque
 scope, then the remote gate, then the handler.
 
 - **Peer** (#1108) may send the `peer` group and nothing else (`peer_scope`); nobody
-  else may send it (`peer_only`). All `peer` commands are still `not_implemented`.
-  A transport that acts before dispatch (opening a stream) calls `check` first.
+  else may send it (`peer_only`). `mailDeliver` is handled (`../peer_mail/receive.rs`,
+  #1111; `internal` without an agent API); every other `peer` command is still
+  `not_implemented`. A transport that acts before dispatch (opening a stream) calls `check` first.
 - **Remote** (#982, `remote_scope/`): may reach the workspace root and stored rooms'
   folders, nothing else. Rules to keep:
   - paths are canonicalized by the OS, so `..`, symlinks and junctions cannot step

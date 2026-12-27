@@ -17,6 +17,8 @@ Folders with their own CLAUDE.md hold the rules for that area.
 - `dispatch/`: request to handler; what a remote or peer origin may do.
 - `client_router/`: which client answers a daemon call (see `transport/`).
 - `devices/`, `peer_link/`, `tls_identity/`: pairing, tokens, daemon links.
+- `peer_ids.rs`, `peer_mail/`: qualified ids; mail between linked daemons. Outbox rows
+  are inserted and lanes started only by `peer_mail/router/`'s coordinator task.
 - `prompt_delivery/`: the one writer of prompts and nudges into a harness.
 - `workspaces/`: the optional workspace root and folder listing (#981).
 - `harness_phase/`: the phase machine; the daemon is the only phase authority.

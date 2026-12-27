@@ -423,11 +423,42 @@ impl Database {
                 from_harness_id TEXT,
                 body TEXT NOT NULL,
                 created_ms INTEGER NOT NULL,
-                read_ms INTEGER
+                read_ms INTEGER,
+                from_daemon_id TEXT,
+                sent_ms INTEGER,
+                from_room_name TEXT,
+                from_harness_name TEXT,
+                notice TEXT,
+                about_message_id TEXT
             )",
             [],
         )
         .map_err(|e| e.to_string())?;
+        // #1111: mail from a linked daemon. `from_daemon_id` NULL is this
+        // daemon; a database with the old table shape gets the columns here.
+        let message_columns = conn
+            .prepare("PRAGMA table_info(harness_messages)")
+            .and_then(|mut s| {
+                s.query_map([], |r| r.get::<_, String>(1))?
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .map_err(|e| e.to_string())?;
+        for (column, kind) in [
+            ("from_daemon_id", "TEXT"),
+            ("sent_ms", "INTEGER"),
+            ("from_room_name", "TEXT"),
+            ("from_harness_name", "TEXT"),
+            ("notice", "TEXT"),
+            ("about_message_id", "TEXT"),
+        ] {
+            if !message_columns.iter().any(|c| c == column) {
+                conn.execute(
+                    &format!("ALTER TABLE harness_messages ADD COLUMN {column} {kind}"),
+                    [],
+                )
+                .map_err(|e| e.to_string())?;
+            }
+        }
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_harness_messages_inbox \
              ON harness_messages(room_id, harness_id, read_ms)",
@@ -440,6 +471,8 @@ impl Database {
             [],
         )
         .map_err(|e| e.to_string())?;
+
+        super::mail_outbox::init_schema(conn)?;
 
         // Issue #977: paired remote devices. Only the SHA-256 of a device
         // token is stored (lowercase hex), never the token. The table has
