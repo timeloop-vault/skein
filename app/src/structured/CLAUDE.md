@@ -22,6 +22,8 @@ describes it; keep that doc in step.
   `skein_history_begin` and `_end` are replayed history: no turn, no time.
 - A picker label changes only when the stream confirms it
   (`config_option_update`), never on the pick or the request's reply.
+- The header must fit a 320px pane: a new item in the bar needs a place in the
+  drop order of `headerNarrow.css`, and its widths measured again.
 - The dock reads dialogs with the `permissions` request (on the
   `skein://structured-permissions` event), not from the stream.
 - Prompts go through `sendPrompt` (the daemon's gate). A refusal keeps the held

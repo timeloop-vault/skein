@@ -113,7 +113,7 @@ export const OptionPicker = ({ harness, name, model }: Props) => {
 	};
 
 	return (
-		<span className="sv-menu" ref={root}>
+		<span className="sv-menu sv-picker" ref={root}>
 			<button
 				type="button"
 				className={`sv-hbtn${open ? " open" : ""}${warn ? " warn" : ""}`}
@@ -121,10 +121,11 @@ export const OptionPicker = ({ harness, name, model }: Props) => {
 				aria-busy={pending}
 				aria-haspopup="menu"
 				aria-expanded={open}
-				title={pending ? "Changing…" : `Change ${name}`}
+				title={pending ? "Changing…" : `Change ${name} (${model.label})`}
 				onClick={toggle}
 			>
-				{model.label} <span className="sv-hcaret">▾</span>
+				<span className="sv-hlabel">{model.label}</span>
+				<span className="sv-hcaret">▾</span>
 			</button>
 			{open ? (
 				<div className={`sv-pop ${align} sv-list`} role="menu" aria-label={name}>

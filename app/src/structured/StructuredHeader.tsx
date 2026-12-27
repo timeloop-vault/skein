@@ -10,6 +10,7 @@ import { fmtK, meterReading } from "./promptLogic.ts";
 import { MODE_OPTION_ID, MODEL_OPTION_ID, pickerModel } from "./sessionOptions.ts";
 import type { TranscriptState } from "./transcript.ts";
 import "./header.css";
+import "./headerNarrow.css";
 
 interface Props {
 	room: Room;
@@ -67,11 +68,14 @@ export const StructuredHeader = ({ room, harness, state }: Props) => {
 								/>
 							</span>
 							<span>
-								{fmtK(usage.used)} / {fmtK(usage.size)} · {reading.pct}%
+								<span className="sv-meter-counts">
+									{fmtK(usage.used)} / {fmtK(usage.size)} ·{" "}
+								</span>
+								<span className={`sv-meter-pct ${reading.level}`}>{reading.pct}%</span>
 							</span>
 						</button>
 						{meterOpen ? (
-							<div className="sv-pop left">
+							<div className="sv-pop left sv-meter-pop">
 								<div className="sv-kv">
 									<div className="sv-kv-title">context</div>
 									<div className="sv-kv-row">
@@ -100,9 +104,16 @@ export const StructuredHeader = ({ room, harness, state }: Props) => {
 					</span>
 				) : null}
 				<span className="sv-grow" />
-				<button type="button" className="sv-hbtn" disabled={busy} onClick={onOpen}>
+				<button
+					type="button"
+					className="sv-hbtn sv-toterm"
+					title="Open in terminal"
+					aria-label="Open in terminal"
+					disabled={busy}
+					onClick={onOpen}
+				>
 					<span className="sv-glyph">&gt;_</span>
-					<span>Open in terminal</span>
+					<span className="sv-toterm-text">Open in terminal</span>
 				</button>
 			</div>
 			{confirming ? (

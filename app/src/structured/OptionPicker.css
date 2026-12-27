@@ -7,6 +7,19 @@
 	color: var(--warn);
 	border-color: var(--warn);
 }
+/* A long label gives way before the header overflows. */
+.sv-picker {
+	min-width: 0;
+}
+.sv-picker > .sv-hbtn {
+	flex: 0 1 auto;
+	min-width: 0;
+}
+.sv-hlabel {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
 .sv-list {
 	min-width: 300px;
 	max-height: 320px;

@@ -636,7 +636,13 @@ A harness whose record says `frontEnd: structured` shows
 - **Header** (`StructuredHeader.tsx`): the mode and model pickers (#947, see
   "Mode and model pickers"), a context meter from the latest `usage_update`,
   and "Open in terminal". Pressed mid-turn, the button first shows a warning
-  strip, because the switch restarts the harness and ends the turn.
+  strip, because the switch restarts the harness and ends the turn. The bar
+  stays on one line: as the pane narrows (640px by default, 320px at least) it
+  drops, in this order, the session id, the "experimental" tag, the meter's
+  bar, the "structured" tag, the token counts (the percentage stays, and a
+  click shows them) and the terminal button's text. After that, long picker
+  labels shorten. In a pane of 970px or less a failed pick's message takes a
+  line of its own under the bar. The widths are in `headerNarrow.css` (#1121).
 - **Transcript** (`StructuredTranscript.tsx`): the conversation. Agent
   replies render as Markdown (`ProseView.tsx`, through the Files preview's
   sanitised `paintMarkdown`); tool calls reuse the Live Context tool rows
@@ -652,10 +658,11 @@ A harness whose record says `frontEnd: structured` shows
   the history ("earlier conversation · older messages are not shown" when the
   daemon cut it). After a restart seen live, a divider above the new log reads
   "harness restarted · conversation resumed" when history follows it and
-  "harness restarted · new session" when none does. The "replayed from
-  session · N earlier turns" divider of a late attach counts the history's
-  turns as well as the ended ones. After a resumed start with a dropped
-  option, a late attach shows one history divider, then the notice row. It drives nothing else: phase, deferral and action rows come
+  "harness restarted · new session" when none does. A late attach to a session
+  that was not resumed closes what it replayed with "replayed from session · N
+  earlier turns". A late attach to a resumed one shows only the "earlier
+  conversation" divider, whatever follows it (an adapter message, a dropped
+  option's notice, whole turns): that is the current session (#1139). It drives nothing else: phase, deferral and action rows come
   from the transcript tail, attached after the start as before; permission
   dialogs come only from live ACP requests; a held message is not sent by a
   history item. A failed start shows "The session did not start.", the
