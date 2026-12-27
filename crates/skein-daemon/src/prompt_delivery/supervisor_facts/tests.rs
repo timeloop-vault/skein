@@ -22,6 +22,7 @@ fn unread(count: u32) -> UnreadMail {
     UnreadMail {
         count,
         from: Vec::new(),
+        notices: 0,
     }
 }
 

@@ -157,12 +157,13 @@ fn mail_in_flight_delays_the_nudge_to_a_recheck() {
     e.unread = Some(UnreadMail {
         count: 1,
         from: Vec::new(),
+        notices: 0,
     });
     running(&mut c, &mut e, 0);
     e.context_row = Some((2, 150));
     waiting(&mut c, &mut e, 100);
     // Mail went first; the context nudge was refused as busy and not stored.
-    assert_eq!(e.writes, vec![mail_nudge_text(1, &[]).into_bytes()]);
+    assert_eq!(e.writes, vec![mail_nudge_text(1, &[], 0).into_bytes()]);
     assert_eq!(e.mark, Some(mark(Some(1), true)));
     drain(&mut c, &mut e, 10_000);
     assert_eq!(pastes(&e, &body(150)), 1);

@@ -106,6 +106,8 @@ mod mail_history_tests;
 #[cfg(test)]
 mod mail_notice_tests;
 #[cfg(test)]
+mod mail_outbox_history_tests;
+#[cfg(test)]
 mod mail_peer_tests;
 #[cfg(test)]
 mod mail_route_tests;

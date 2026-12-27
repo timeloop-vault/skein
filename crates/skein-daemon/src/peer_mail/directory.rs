@@ -29,13 +29,18 @@ impl PeerDirectory {
     /// refused or offline) or has an active credential for it.
     ///
     /// # Errors
-    /// The db's message.
+    /// The db's message. Also when neither is found but the peer files could
+    /// not all be read, so a link may be missing: queued mail is then kept.
     pub fn is_linked(&self, daemon_id: &str) -> Result<bool, String> {
-        Ok(self.links.has_link(daemon_id)
+        let linked = self.links.has_link(daemon_id)
             || self
                 .credentials(daemon_id)?
                 .iter()
-                .any(|(_, status)| *status == PeerStatus::Active))
+                .any(|(_, status)| *status == PeerStatus::Active);
+        if !linked && self.links.load_incomplete() {
+            return Err("the stored links could not all be read".to_owned());
+        }
+        Ok(linked)
     }
 
     /// The dialed link's label, else the active credential's name, else the

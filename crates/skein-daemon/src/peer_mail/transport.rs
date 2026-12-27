@@ -8,7 +8,7 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 use skein_proto::peer::PeerRequest;
 
-use super::Attempt;
+use super::{Attempt, PeerDirectory};
 use crate::client_router::ClientRouter;
 use crate::peer_link::{PeerCallError, PeerLinks};
 
@@ -16,6 +16,13 @@ use crate::peer_link::{PeerCallError, PeerLinks};
 pub trait PeerMailTransport: Send + Sync {
     /// Whether there is a connection to `daemon_id` to send on.
     fn is_live(&self, daemon_id: &str) -> bool;
+
+    /// Whether `daemon_id` is linked in either direction, live or not.
+    /// Blocking.
+    ///
+    /// # Errors
+    /// The db's message, or that the stored links could not all be read.
+    fn is_linked(&self, daemon_id: &str) -> Result<bool, String>;
 
     /// Sends `request` once, waiting up to `timeout` for the answer.
     fn deliver(
@@ -30,18 +37,31 @@ pub trait PeerMailTransport: Send + Sync {
 pub struct LinkedTransport {
     links: Arc<PeerLinks>,
     clients: Arc<ClientRouter>,
+    directory: PeerDirectory,
 }
 
 impl LinkedTransport {
     #[must_use]
-    pub fn new(links: Arc<PeerLinks>, clients: Arc<ClientRouter>) -> Self {
-        Self { links, clients }
+    pub fn new(
+        links: Arc<PeerLinks>,
+        clients: Arc<ClientRouter>,
+        directory: PeerDirectory,
+    ) -> Self {
+        Self {
+            links,
+            clients,
+            directory,
+        }
     }
 }
 
 impl PeerMailTransport for LinkedTransport {
     fn is_live(&self, daemon_id: &str) -> bool {
         self.links.is_live(daemon_id) || self.clients.daemon_peer(daemon_id).is_some()
+    }
+
+    fn is_linked(&self, daemon_id: &str) -> Result<bool, String> {
+        self.directory.is_linked(daemon_id)
     }
 
     fn deliver(

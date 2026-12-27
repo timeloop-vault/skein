@@ -74,6 +74,7 @@ pub fn unread_for(store: &RoomStore, db: &Database, harness_id: &str) -> Option<
     Some(UnreadMail {
         count: u32::try_from(m.count).unwrap_or(u32::MAX),
         from: m.from_room_names,
+        notices: u32::try_from(m.notices).unwrap_or(u32::MAX),
     })
 }
 

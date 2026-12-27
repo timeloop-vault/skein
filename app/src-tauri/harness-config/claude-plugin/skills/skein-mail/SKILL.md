@@ -38,15 +38,25 @@ harness a fact, or to reach another room you already know the id of
 A room on a linked machine is addressed as `<daemonId>/<id>`; the reply
 then has `state`: `delivered`, or `queued` when it could not be delivered
 right away. Queued mail is delivered later, in order per address, so do
-not send it again; for now Skein does not tell you if a queued message
-could not be delivered, and `message_history` does not show mail you sent
-to a linked machine. There a room id resolves to its lead harness when the
-mail is delivered, not when you send it.
+not send it again. It waits at most 7 days. There a room id resolves to
+its lead harness when the mail is delivered, not when you send it.
 
-A kill switch and rate/unread caps can refuse this call — turned off
-in Settings, more than 30 sends a minute from this room, or the
-target already sitting on 100 unread messages (on a linked machine, such
-mail is `queued` instead). The refusal comes back
+If queued mail will not be delivered, you get a **delivery notice**: a
+message from Skein with `notice` and `aboutMessageId` (the `messageId` you
+got), and a nudge that says you have a new delivery notice. Do not reply to
+it; there is nobody to reply to. Read its words and code, and tell whoever
+is waiting. If it says the message **may have been delivered**, do not
+just send it again: the other side may already have acted on it. Ask them
+first, or write the new message so a repeat does no harm.
+`message_history` with `direction: "out"` shows mail you sent to a linked
+machine, with `delivery` (`queued`, `delivered`, `failed`, `expired`) and
+`reason`.
+
+A kill switch and caps can refuse this call: turned off in Settings,
+more than 30 sends a minute from this room, the target already sitting on
+100 unread messages (on a linked machine, such mail is `queued` instead),
+or, for a linked machine, 100 messages from this room or 500 for that
+machine already waiting. The refusal comes back
 as text explaining which one. Report it to whoever is waiting on the
 message rather than retrying in a loop; retrying will not change a
 switch that is off.

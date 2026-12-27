@@ -90,3 +90,36 @@ pub(super) fn harness(id: &str) -> Harness {
         session_options: std::collections::BTreeMap::new(),
     }
 }
+
+/// Give up on a queued outbox row as expiry does.
+pub fn expire_outbox_row(db: &Database, id: &str) {
+    db.conn
+        .lock()
+        .execute(
+            "UPDATE mail_outbox SET state = 'expired' WHERE id = ?1",
+            rusqlite::params![id],
+        )
+        .unwrap();
+}
+
+/// Set when the time of a queued outbox row is up.
+pub fn set_outbox_expiry(db: &Database, id: &str, expires_ms: i64) {
+    db.conn
+        .lock()
+        .execute(
+            "UPDATE mail_outbox SET expires_ms = ?2 WHERE id = ?1",
+            rusqlite::params![id, expires_ms],
+        )
+        .unwrap();
+}
+
+/// Put what a linked daemon sent here outside every receiving cap.
+pub fn age_peer_messages(db: &Database, daemon_id: &str) {
+    db.conn
+        .lock()
+        .execute(
+            "UPDATE harness_messages SET created_ms = 0 WHERE from_daemon_id = ?1",
+            rusqlite::params![daemon_id],
+        )
+        .unwrap();
+}

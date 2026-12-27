@@ -12,7 +12,10 @@ use super::peer_dial_support::{A_ID, OTHER_ID, SideA, SideB, linked, now, record
 use super::support_http::eventually;
 use crate::client_router::tests::support::{FakeLocal, FakePeer, router};
 use crate::client_router::{ClientRouter, Closing, LiveHook};
-use crate::peer_mail::{Attempt, LinkedTransport, PeerMailTransport};
+use crate::db::test_support::fresh_db;
+use crate::devices::Devices;
+use crate::peer_link::PeerLinks;
+use crate::peer_mail::{Attempt, LinkedTransport, PeerDirectory, PeerMailTransport};
 
 const SPAN: Duration = Duration::from_secs(10);
 
@@ -47,6 +50,13 @@ fn mail() -> PeerRequest {
 
 fn no_clients() -> Arc<ClientRouter> {
     router(&FakeLocal::new(false))
+}
+
+/// A transport over `links`. No test here asks whether a daemon is linked.
+fn transport(links: &Arc<PeerLinks>, clients: Arc<ClientRouter>) -> LinkedTransport {
+    let (_dir, db) = fresh_db();
+    let directory = PeerDirectory::new(Arc::clone(links), Devices::new(Arc::new(db)));
+    LinkedTransport::new(Arc::clone(links), clients, directory)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -89,7 +99,7 @@ async fn the_dialed_link_is_used_before_an_accepted_connection() {
     let other = Arc::new(FakePeer::default());
     let open: Closing = Arc::new(|| false);
     let _handle = clients.add_daemon_peer(b.id.clone(), other.clone(), open);
-    let transport = LinkedTransport::new(Arc::clone(&a.links), clients);
+    let transport = transport(&a.links, clients);
     assert!(transport.is_live(&b.id));
     let got = transport.deliver(&b.id, mail(), SPAN).await;
     // B's own answer: it has no room `s2`.
@@ -100,10 +110,7 @@ async fn the_dialed_link_is_used_before_an_accepted_connection() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_accepted_connection_carries_it_when_nothing_is_dialed() {
     let (b, _proxy, _a, got) = linked().await;
-    let transport = LinkedTransport::new(
-        Arc::clone(&b.daemon.peer_links),
-        Arc::clone(&b.daemon.clients),
-    );
+    let transport = transport(&b.daemon.peer_links, Arc::clone(&b.daemon.clients));
     assert!(transport.is_live(A_ID));
     // The recorder's "pong" is no mail reply.
     let answer = transport.deliver(A_ID, mail(), SPAN).await;
@@ -115,7 +122,7 @@ async fn the_accepted_connection_carries_it_when_nothing_is_dialed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn with_neither_connection_the_peer_is_offline() {
     let a = SideA::start(A_ID, recorder());
-    let transport = LinkedTransport::new(Arc::clone(&a.links), no_clients());
+    let transport = transport(&a.links, no_clients());
     assert!(!transport.is_live(OTHER_ID));
     let got = transport.deliver(OTHER_ID, mail(), SPAN).await;
     assert_eq!(got, Attempt::NotNow("daemon_offline".to_owned()));

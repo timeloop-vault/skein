@@ -53,9 +53,12 @@ another way (a raw `rm -rf` on the worktree, say). Lists in `mcp.rs`.
   that can read mail), so the row names a concrete recipient. Delivery into a waiting harness is not
   here: storing calls the `set_mail_hook` hook and `prompt_delivery/` gates and pastes (#733).
 - `send_message` to `<daemonId>/<id>` (#1111, `verbs/mail_send.rs`) goes through `peer_mail/`'s
-  router: a bare id is never looked up on a peer, no error carries peer-supplied text, nothing
-  notifies a local mailbox, and only a `message_out` row is written. The rate cap counts local and
-  outbox rows together.
+  router: a bare id is never looked up on a peer, no error or history `reason` carries
+  peer-supplied text, no local mailbox gets mail (the caller's own harness gets
+  `skein://mail-changed`, so the app refreshes the reported status) and only a `message_out` row is
+  written. The rate cap counts local and outbox rows together.
+- A delivery notice (a mailbox row with `notice` set) goes to the sending harness, else the room's
+  lead. It is not a send: rate count, outbound history, latest status and the unread cap skip it.
 - `create_room` (#330, #734) runs in the daemon with no webview round trip, in the background
   (never takes the user's screen). Kind/agent are resolved and a `prompt`'s deliverability checked
   **before anything exists**. The webview's per-folder memory and branch template are not used.

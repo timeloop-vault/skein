@@ -1,6 +1,7 @@
 //! Constants and helpers more than one verb family uses.
 
 use super::VerbError;
+use crate::db::SendRate;
 use crate::harness_kind::{ALL, HarnessKind};
 
 /// The largest a mailbox message body may be (#327). A message is a
@@ -11,6 +12,14 @@ pub(crate) const MAX_MESSAGE_BYTES: usize = 64 * 1024;
 /// is refused (#327) — an inbox nobody is reading is not a queue, it is
 /// a leak. A local send and a linked daemon's delivery share it.
 pub(crate) const MAX_UNREAD_MESSAGES: i64 = 100;
+
+/// How many messages one room may send in a rolling minute (#327): a runaway
+/// loop has to hit a wall before it can flood a sibling harness. Local sends
+/// and those to linked daemons count together.
+pub(crate) const SEND_RATE: SendRate = SendRate {
+    limit: 30,
+    window_ms: 60_000,
+};
 
 /// Whether `kind` names a harness kind Skein knows. Derived from the
 /// `HarnessKind` enum (itself parity-tested against the TS registry), so

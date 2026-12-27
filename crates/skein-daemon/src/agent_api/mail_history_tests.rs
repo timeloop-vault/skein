@@ -85,8 +85,8 @@ fn direction_out_shows_the_rooms_own_outbox_not_its_inbox() {
     assert_eq!(out.messages.len(), 1);
     let m = &out.messages[0];
     assert_eq!(m.direction, "outbound");
-    assert_eq!(m.to_room_id, "r2");
-    assert_eq!(m.to_harness_id, "h2");
+    assert_eq!(m.to_room_id.as_deref(), Some("r2"));
+    assert_eq!(m.to_harness_id.as_deref(), Some("h2"));
     assert_eq!(m.body, "outbound body");
 
     // direction "out" alone needs no X-Skein-Harness (#364's brief is
@@ -143,8 +143,8 @@ fn direction_out_with_no_caller_harness_still_sees_a_message_to_a_sibling_in_the
     .unwrap();
     assert_eq!(out.messages.len(), 1);
     assert_eq!(out.messages[0].direction, "outbound");
-    assert_eq!(out.messages[0].to_room_id, "r1");
-    assert_eq!(out.messages[0].to_harness_id, "h2");
+    assert_eq!(out.messages[0].to_room_id.as_deref(), Some("r1"));
+    assert_eq!(out.messages[0].to_harness_id.as_deref(), Some("h2"));
 }
 
 #[test]
@@ -218,7 +218,7 @@ fn with_filters_both_directions_by_room_or_harness_id() {
     )
     .unwrap();
     assert_eq!(out.messages.len(), 1);
-    assert_eq!(out.messages[0].to_room_id, "r2");
+    assert_eq!(out.messages[0].to_room_id.as_deref(), Some("r2"));
 
     // Inbound, filtered by harness id.
     let r3 = caller_for(&f.db, "r3", Some("h3"));

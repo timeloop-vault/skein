@@ -22,6 +22,10 @@ Database` file per concern.
 A peer's room id can equal a local one. Every query keyed on a sending room compares the
 pair (`from_daemon_id`, `from_room_id`); NULL is this daemon.
 
+A send's caps are counted in the insert's own transaction (`mail_caps.rs`), and a delivery
+notice is written in the transaction that ends its outbox row (`mail_undelivered.rs`), so
+there is exactly one. Do not split either into separate calls.
+
 ## Connection
 
 - `skein.db.bak` / `.bak.1` snapshots (#167): see `../room_store/CLAUDE.md`, "Loading".

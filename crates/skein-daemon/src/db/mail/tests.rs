@@ -16,10 +16,6 @@ fn msg(id: &str, daemon: Option<&str>, created_ms: i64) -> HarnessMessageRow {
     }
 }
 
-fn ids(rows: &[HarnessMessageRow]) -> Vec<&str> {
-    rows.iter().map(|m| m.id.as_str()).collect()
-}
-
 #[test]
 fn every_column_round_trips() {
     let (_dir, db) = fresh_db();
@@ -53,31 +49,4 @@ fn sender_queries_keep_a_peer_room_apart_from_the_local_one() {
             ("r1".into(), "status: local".into(), 10),
         ]
     );
-}
-
-#[test]
-fn history_compares_the_pair() {
-    let (_dir, db) = fresh_db();
-    db.insert_harness_message(&msg("local", None, 10)).unwrap();
-    db.insert_harness_message(&msg("peer", Some("d1"), 20))
-        .unwrap();
-    // The recipient's inbox, filtered by counterpart.
-    let inbox = |with: Option<&str>, daemon: Option<&str>| {
-        db.harness_message_history("r2", Some("h2"), true, true, with, daemon, None, None, 10)
-            .unwrap()
-    };
-    assert_eq!(ids(&inbox(None, None)), ["local", "peer"]);
-    for with in ["r1", "h1"] {
-        assert_eq!(ids(&inbox(Some(with), None)), ["local"]);
-        assert_eq!(ids(&inbox(Some(with), Some("d1"))), ["peer"]);
-        assert_eq!(ids(&inbox(Some(with), Some("d2"))), [""; 0]);
-    }
-    // The local r1's outbox never holds the peer r1's mail.
-    let outbox = |with: Option<&str>, daemon: Option<&str>| {
-        db.harness_message_history("r1", Some("h1"), true, true, with, daemon, None, None, 10)
-            .unwrap()
-    };
-    assert_eq!(ids(&outbox(None, None)), ["local"]);
-    assert_eq!(ids(&outbox(Some("r2"), None)), ["local"]);
-    assert_eq!(ids(&outbox(Some("r2"), Some("d1"))), [""; 0]);
 }

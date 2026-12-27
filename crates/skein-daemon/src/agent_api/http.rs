@@ -315,8 +315,14 @@ fn notify_mail_tools(
         return;
     };
     match name {
-        // `daemon`: the recipient is on a linked one, not a mailbox here.
-        "send_message" if result.get("daemon").is_none() => {
+        // `daemon`: the recipient is on a linked one, not a mailbox here. The
+        // send still changes what the caller's room last reported.
+        "send_message" if result.get("daemon").is_some() => {
+            if let Some(harness_id) = caller.harness_id.as_deref() {
+                state.notify_mail_changed(&caller.room_id, harness_id);
+            }
+        }
+        "send_message" => {
             if let (Some(room_id), Some(harness_id)) =
                 (result["toRoomId"].as_str(), result["toHarnessId"].as_str())
             {

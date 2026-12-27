@@ -17,6 +17,7 @@ fn setup(n: u32) -> (Mail, Sender, Fake) {
     e.unread = Some(UnreadMail {
         count: n,
         from: Vec::new(),
+        notices: 0,
     });
     (Mail::new(), Sender::new(), e)
 }
@@ -64,6 +65,7 @@ fn a_pending_settlement_blocks_a_second_nudge_for_new_mail() {
     e.unread = Some(UnreadMail {
         count: 2,
         from: Vec::new(),
+        notices: 0,
     });
     m.automatic(&mut s, &mut e, ID, T0 + 9_000);
     assert_eq!(e.writes.len(), 2);
@@ -89,11 +91,13 @@ fn a_read_lowers_last_nudged_so_new_mail_nudges_again() {
     e.unread = Some(UnreadMail {
         count: 0,
         from: Vec::new(),
+        notices: 0,
     });
     m.automatic(&mut s, &mut e, ID, T0 + 2_000);
     e.unread = Some(UnreadMail {
         count: 1,
         from: vec!["Alpha".into()],
+        notices: 0,
     });
     m.automatic(&mut s, &mut e, ID, T0 + 3_000);
     assert_eq!(
@@ -139,6 +143,7 @@ fn an_unknown_harness_leaves_no_state() {
     e.unread = Some(UnreadMail {
         count: 1,
         from: Vec::new(),
+        notices: 0,
     });
     e.facts.phase = None;
     assert!(m.deliver_now(&mut s, &mut e, "ghost", T0).is_err());

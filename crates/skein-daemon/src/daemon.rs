@@ -627,6 +627,7 @@ impl Daemon {
             &clients,
             &devices,
             runtime,
+            agent_api.as_ref(),
         );
         // #734: a room's agent token ends with the room being open.
         crate::agent_api::token_lifecycle::revoke_tokens_of_closed_rooms(&rooms, &state.db);

@@ -5,6 +5,7 @@
 use skein_proto::peers::{PEERS_CHANGED_EVENT, PeerChange, PeersChanged};
 
 use super::Devices;
+use crate::client_router::LiveHook;
 use crate::db::PeerRef;
 use crate::event_sink::{SharedEventSink, emit};
 
@@ -14,6 +15,23 @@ impl Devices {
     pub fn set_event_sink(&self, sink: SharedEventSink) {
         if self.events.set(sink).is_err() {
             tracing::error!("devices: the event sink was already set");
+        }
+    }
+
+    /// Sets the hook told of each revoked credential's daemon, with no lock
+    /// held; shared by every clone. A mint that replaces one tells nothing.
+    /// Only the first call takes effect.
+    pub fn set_unlinked_hook(&self, hook: LiveHook) {
+        let _ = self.unlinked.set(hook);
+    }
+
+    /// Announces the revoked credentials and tells the hook.
+    pub(super) fn revoked(&self, peers: &[PeerRef]) {
+        self.announce_each(peers, PeerChange::Revoked);
+        if let Some(hook) = self.unlinked.get() {
+            for peer in peers {
+                hook(&peer.peer_daemon_id);
+            }
         }
     }
 

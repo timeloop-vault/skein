@@ -1,6 +1,7 @@
 //! One attempt at one queued row, for the sender who waits and for the queue
 //! alike. The row is marked before anything is sent, and the outcome is
-//! recorded before anyone hears of it.
+//! recorded before anyone hears of it. A final refusal of an attempt nobody
+//! waits for ends the row with a notice.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -8,8 +9,9 @@ use std::time::Duration;
 use skein_proto::peer::{PeerCaller, PeerMailDelivered, PeerRequest};
 use tokio::sync::watch;
 
-use super::super::{Attempt, PeerMailTransport};
-use crate::db::{Database, MailOutboxRow, OutboxRecipient};
+use super::super::{Attempt, PeerMailTransport, SenderInbox};
+use super::sweep;
+use crate::db::{Database, MailOutboxRow, OutboxEnd, OutboxRecipient, QueuedRoute};
 use crate::review::now_ms;
 
 /// What the row says after an attempt.
@@ -59,9 +61,11 @@ fn request(row: &MailOutboxRow) -> PeerRequest {
     }
 }
 
+/// `inbox` is `None` when a sender waits for this attempt.
 pub(super) async fn attempt(
     db: &Arc<Database>,
     transport: &Arc<dyn PeerMailTransport>,
+    inbox: Option<Arc<dyn SenderInbox>>,
     row: MailOutboxRow,
     timeout: Duration,
     mut stop: watch::Receiver<bool>,
@@ -80,8 +84,13 @@ pub(super) async fn attempt(
             return Recorded::Queued;
         }
     }
-    // A stop from here on leaves the row with the attempt unanswered.
+    // Nothing was sent yet: the attempt is not an unanswered one. A stop from
+    // here on leaves it as one.
     if is_stopped(&stop) {
+        let key = id.clone();
+        if let Err(error) = blocking(db, move |db| db.outbox_attempt_unsent(&key)).await {
+            tracing::warn!(%daemon, message_id = %id, %error, "outbox outcome not recorded");
+        }
         return Recorded::Queued;
     }
     let sending = transport.deliver(&daemon, request(&row), timeout);
@@ -92,7 +101,47 @@ pub(super) async fn attempt(
             outcome.unwrap_or(Attempt::NoAnswer("outcome_unknown"))
         }
     };
-    record(db, &daemon, &id, outcome).await
+    match (outcome, inbox) {
+        (Attempt::Refused(code), Some(inbox)) => refuse(db, inbox, row, code).await,
+        (outcome, _) => record(db, &daemon, &id, outcome).await,
+    }
+}
+
+/// A final refusal nobody waits for. If the sender cannot be told now, the row
+/// stays queued and is tried again.
+async fn refuse(
+    db: &Arc<Database>,
+    inbox: Arc<dyn SenderInbox>,
+    row: MailOutboxRow,
+    code: &'static str,
+) -> Recorded {
+    let m = row.message;
+    let route = QueuedRoute {
+        id: m.id,
+        to_daemon_id: m.to_daemon_id,
+        to_id: m.to_id,
+        from_room_id: m.from_room_id,
+        from_harness_id: m.from_harness_id,
+    };
+    tracing::info!(daemon = %route.to_daemon_id, message_id = %route.id, code, "mail refused");
+    let key = route.id.clone();
+    let ended = blocking(db, move |db| {
+        let end = OutboxEnd::Failed { code };
+        if let Some(mailbox) = sweep::end_row(db, &*inbox, &route, end, true)? {
+            inbox.changed(&mailbox);
+        }
+        Ok(())
+    })
+    .await;
+    let Err(error) = ended else {
+        return Recorded::Failed(code);
+    };
+    tracing::warn!(message_id = %key, %error, "outbox row not ended");
+    let settled = blocking(db, move |db| db.outbox_attempt_settled(&key, code)).await;
+    if let Err(error) = settled {
+        tracing::warn!(%error, "outbox outcome not recorded");
+    }
+    Recorded::Queued
 }
 
 async fn record(db: &Arc<Database>, daemon: &str, id: &str, outcome: Attempt) -> Recorded {

@@ -96,6 +96,36 @@ fn mail_unread_falls_back_to_the_room_id_when_the_sender_room_is_gone() {
     assert_eq!(summary.from_room_names, vec!["r-vanished"]);
 }
 
+#[test]
+fn delivery_notices_count_but_name_no_sender_and_add_nothing_to_the_wire() {
+    let row = |id: &str, from: &str, notice: Option<&str>| crate::db::HarnessMessageRow {
+        id: id.to_owned(),
+        from_room_id: from.to_owned(),
+        notice: notice.map(str::to_owned),
+        ..Default::default()
+    };
+    let notice = row("n1", "r2", Some("undeliverable"));
+    let alone = verbs::unread_mail(std::slice::from_ref(&notice), &[], &no_peers);
+    assert_eq!((alone.count, alone.notices), (1, 1));
+    assert_eq!(alone.from_room_names, Vec::<String>::new());
+    assert_eq!(
+        alone.for_badge().from_room_names,
+        ["Skein (delivery notice)"]
+    );
+
+    let mixed = verbs::unread_mail(
+        &[notice.clone(), row("m1", "r1", None), notice],
+        &[],
+        &no_peers,
+    );
+    assert_eq!((mixed.count, mixed.notices), (3, 2));
+    assert_eq!(mixed.from_room_names, ["r1"]);
+    assert_eq!(
+        serde_json::to_value(mixed.for_badge()).unwrap(),
+        json!({ "count": 3, "fromRoomNames": ["r1", "Skein (delivery notices)"] })
+    );
+}
+
 // ── message_in / message_out harness_actions rows, issue #329 ──────
 
 #[test]

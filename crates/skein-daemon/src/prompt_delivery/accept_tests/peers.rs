@@ -70,7 +70,10 @@ impl Rig {
 
     fn assert_nudged(&self, text: &str) {
         let unread = self.env.unread(HARNESS).unwrap();
-        assert_eq!(mail_nudge_text(unread.count, &unread.from), text);
+        assert_eq!(
+            mail_nudge_text(unread.count, &unread.from, unread.notices),
+            text
+        );
         self.waiting();
         self.api.notify_mail_changed(ROOM, HARNESS);
         self.wait_for_writes(2);

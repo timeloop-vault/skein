@@ -115,12 +115,12 @@ pub struct MailOutboxRow {
     pub recipient: OutboxRecipient,
 }
 
-const COLUMNS: &str = "seq, id, to_daemon_id, to_id, from_room_id, from_harness_id, \
+pub(super) const COLUMNS: &str = "seq, id, to_daemon_id, to_id, from_room_id, from_harness_id, \
      from_room_name, from_harness_name, body, created_ms, expires_ms, state, attempts, \
      unanswered, last_error, delivered_ms, to_room_id, to_harness_id, to_room_name, \
      to_harness_name";
 
-fn row_to_outbox(row: &rusqlite::Row<'_>) -> rusqlite::Result<MailOutboxRow> {
+pub(super) fn row_to_outbox(row: &rusqlite::Row<'_>) -> rusqlite::Result<MailOutboxRow> {
     Ok(MailOutboxRow {
         seq: row.get(0)?,
         message: NewOutboxMessage {
@@ -252,6 +252,16 @@ impl Database {
             "UPDATE mail_outbox SET unanswered = MAX(unanswered - 1, 0), last_error = ?2 \
              WHERE id = ?1 AND state = 'queued'",
             params![id, error],
+        )
+    }
+
+    /// The begun attempt was given up before anything was sent: `last_error`
+    /// stays.
+    pub fn outbox_attempt_unsent(&self, id: &str) -> Result<bool, String> {
+        self.update_queued(
+            "UPDATE mail_outbox SET unanswered = MAX(unanswered - 1, 0) \
+             WHERE id = ?1 AND state = 'queued'",
+            params![id],
         )
     }
 

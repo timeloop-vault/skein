@@ -323,3 +323,26 @@ fn an_internal_failure_is_a_bare_code() {
     );
     assert_eq!(answer, Err("internal"));
 }
+
+#[test]
+fn a_peer_over_its_rate_is_refused_as_rate_limited() {
+    let r = rig();
+    let now = crate::review::now_ms();
+    for n in 0..120 {
+        let row = HarnessMessageRow {
+            id: id(n),
+            room_id: "s1".to_owned(),
+            harness_id: "h1".to_owned(),
+            from_room_id: "s1".to_owned(),
+            from_daemon_id: Some(PEER.to_owned()),
+            body: "earlier".to_owned(),
+            created_ms: now,
+            read_ms: Some(now),
+            ..Default::default()
+        };
+        r.db().insert_harness_message(&row).unwrap();
+    }
+    assert_eq!(r.deliver(&mail(ID, "h1")), Err("rate_limited"));
+    assert!(r.told.lock().is_empty());
+    assert!(r.deliver(&mail(&id(0), "h1")).is_ok());
+}

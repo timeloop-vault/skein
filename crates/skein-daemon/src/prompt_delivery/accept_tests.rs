@@ -25,6 +25,7 @@ use crate::harness_phase::{PhaseService, now_ms};
 use crate::peer_link::{PeerLinks, Timings};
 use crate::room_store::RoomStore;
 
+mod notices;
 mod peers;
 
 const OWN_DAEMON: &str = "00000000-0000-4000-8000-000000000001";
@@ -273,7 +274,7 @@ impl Rig {
     fn assert_delivered_once(&self) {
         self.wait_for_writes(2);
         let w = self.writes();
-        let text = mail_nudge_text(1, &["room r1".to_owned()]);
+        let text = mail_nudge_text(1, &["room r1".to_owned()], 0);
         assert_eq!(w[0], paste_bytes(&text, false));
         assert_eq!(w[1], b"\r");
     }

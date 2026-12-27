@@ -21,11 +21,11 @@ use crate::daemon::Daemon;
 use crate::db::{HarnessMessageRow, action_kind};
 use crate::peer_mail::PeerDirectory;
 
-type Notified = Arc<Mutex<Vec<(String, String)>>>;
+pub(super) type Notified = Arc<Mutex<Vec<(String, String)>>>;
 
 /// An agent API over `daemon`'s own db, router and links, which records what
 /// it tells the mail hook.
-fn sender(daemon: &Daemon) -> (Arc<AgentApiState>, Notified) {
+pub(super) fn sender(daemon: &Daemon) -> (Arc<AgentApiState>, Notified) {
     let mut state = AgentApiState::for_test(Arc::clone(&daemon.db));
     state.daemon_id.clone_from(&daemon.identity.daemon_id);
     let handles = DaemonHandles {
@@ -47,7 +47,7 @@ fn sender(daemon: &Daemon) -> (Arc<AgentApiState>, Notified) {
     (Arc::new(state), notified)
 }
 
-fn caller() -> Caller {
+pub(super) fn caller() -> Caller {
     Caller {
         room_id: "s1".into(),
         harness_id: Some("h1".into()),
@@ -56,7 +56,7 @@ fn caller() -> Caller {
     }
 }
 
-async fn send(state: &AgentApiState, to: &str, body: &str) -> Result<Value, VerbError> {
+pub(super) async fn send(state: &AgentApiState, to: &str, body: &str) -> Result<Value, VerbError> {
     let args = json!({ "to": to, "body": body });
     let mail = MailContext::permissive();
     call_tool(state, &caller(), "send_message", &args, &mail).await
@@ -259,7 +259,7 @@ async fn local_mail_counts_against_a_foreign_sends_rate_cap() {
 
 /// The MCP and `/api` routes of the daemon's own state, over real HTTP.
 #[tokio::test(flavor = "multi_thread")]
-async fn both_http_surfaces_send_across_and_notify_no_local_mailbox() {
+async fn both_http_surfaces_send_across_and_notify_only_the_callers_mailbox() {
     let pair = Pair::linked(None).await;
     let (state, notified) = sender(&pair.a);
     crate::tls::install_rustls_provider();
@@ -295,7 +295,10 @@ async fn both_http_surfaces_send_across_and_notify_no_local_mailbox() {
     assert_eq!(out["toHarnessId"], format!("{}/h2", pair.b.id));
     let out = post("/api/messages", json!({ "to": to, "body": "hi" })).await;
     assert_eq!(out["state"], "delivered");
-    assert!(notified.lock().is_empty());
+    // Once per send, so the caller's reported status is read again.
+    let own = ("s1".to_owned(), "h1".to_owned());
+    assert_eq!(*notified.lock(), [own.clone(), own]);
+    notified.lock().clear();
 
     // A local send through the same route does notify.
     post("/mcp", call("s2")).await;
