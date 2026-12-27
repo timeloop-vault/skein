@@ -60,8 +60,9 @@ A ninth test, `stop_takes_the_childs_descendants_with_it`, fails now and then
 (`sometimes`).
 
 Windows refuses these to a standard user over ssh outside Skein too: ssh gives
-it a network logon in session 0. That the tests pass in a
-desktop session there has not been tried.
+it a network logon in session 0. In a desktop session of the same user on the
+same machine all 8 passed (2026-12-27, `8697770`, one run each), so the cause is
+the ssh session, not Skein. The ninth test was not part of that run.
 
 So this check does **not** cover those areas. Try a change to junction handling,
 process kill or `skein-sysload` in a desktop session on Windows as well. The
