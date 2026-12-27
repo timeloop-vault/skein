@@ -168,11 +168,37 @@ describe("replayed history", () => {
 	});
 });
 
-describe("replay divider count", () => {
-	it("counts the history's turns and the live turn replayed before `live`", () => {
+describe("late attach to a resumed session (#1139)", () => {
+	const dividers = (s: TranscriptState) => types(s).filter((t) => /Divider$/.test(t));
+
+	it("shows only the history divider when a message follows the history", () => {
+		const s = run([attached, started(), ...history(), agent("Remote Control connected"), live]);
+		expect(types(s).slice(-2)).toEqual(["historyDivider", "agent"]);
+		expect(dividers(s)).toEqual(["historyDivider"]);
+	});
+
+	it("shows only the history divider when nothing follows the history", () => {
+		const s = run([attached, started(), ...history(), live]);
+		expect(types(s).at(-1)).toBe("historyDivider");
+		expect(dividers(s)).toEqual(["historyDivider"]);
+	});
+
+	it("shows only the history divider when whole turns follow the history", () => {
 		const s = run([attached, ...history(), user("now", "u3"), turnEnded(), live]);
+		expect(dividers(s)).toEqual(["historyDivider"]);
+	});
+
+	it("keeps the replay divider when the log lost the history", () => {
+		const s = run([{ ...attached, truncated: true }, started(), agent("x", "m"), live]);
+		expect(dividers(s)).toEqual(["replayDivider"]);
+	});
+});
+
+describe("replay divider count", () => {
+	it("counts the history's turns when the session ended before the history did", () => {
+		const s = run([attached, ...history().slice(0, -1), ended(), live]);
 		const at = s.entries.findIndex((e) => e.type === "replayDivider");
-		expect(turnsBefore(s.entries)[at]).toBe(3);
+		expect(turnsBefore(s.entries)[at]).toBe(2);
 	});
 });
 

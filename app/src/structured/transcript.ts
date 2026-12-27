@@ -172,10 +172,14 @@ export function openPermissions(state: TranscriptState): TranscriptEntry[] {
 	return state.entries.filter((e) => e.type === "permission" && !e.resolved);
 }
 
+/** The log holds a resumed session's whole history, closed by its divider. */
+const hasHistory = (s: TranscriptState): boolean =>
+	s.entries.some((e) => e.type === "historyDivider");
+
 /** The divider text after a live restart: history in the new log means the
  *  conversation was resumed, none that it is a new session. */
 export function restartedText(state: TranscriptState): string {
-	const resumed = state.history !== null || state.entries.some((e) => e.type === "historyDivider");
+	const resumed = state.history !== null || hasHistory(state);
 	return `harness restarted · ${resumed ? "conversation resumed" : "new session"}`;
 }
 
@@ -353,10 +357,10 @@ export function applyItem(
 		case "live": {
 			if (state.phase === "live") return state;
 			const s = { ...state, phase: "live" as const };
-			// History already ends in its own divider, and mid-history there is none yet.
-			// Dropped-option notices follow the history, so they are looked past.
-			const last = [...state.entries].reverse().find((e) => e.type !== "optionDropped")?.type;
-			if (state.history === null && last !== "historyDivider" && hasMessages(state.entries)) {
+			// A resumed session's history ends in its own divider, and mid-history that
+			// one is still to come. What follows it is this session, not a replay (#1139).
+			const resumed = state.history !== null || hasHistory(state);
+			if (!resumed && hasMessages(state.entries)) {
 				push(s, undefined, (key) => ({ key, type: "replayDivider" }));
 			}
 			return s;

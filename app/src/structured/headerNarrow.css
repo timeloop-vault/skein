@@ -1,0 +1,96 @@
+/* What the structured header drops in a narrow pane (#1121), least needed
+   first. The pane is 640px by default and 320px at its narrowest. Each width is
+   where the bar stops fitting with the longest known picker labels ("Bypass
+   Permissions", "Default (recommended)"); below the last one the labels
+   themselves shorten. */
+.sv-header-slot {
+	container-type: inline-size;
+	/* Older engines make a query container a stacking context: keep the menus
+	   above the transcript and the prompt box's completion list (20). */
+	position: relative;
+	z-index: 21;
+}
+@container (max-width: 1210px) {
+	.sv-sid {
+		display: none;
+	}
+}
+@container (max-width: 970px) {
+	.sv-tag.dim {
+		display: none;
+	}
+	/* A failed pick gets its own line instead of squeezing the bar. Its picker
+	   then has no box, so its menu is placed in the bar. */
+	.sv-hbar:has(.sv-pick-err) {
+		position: relative;
+		flex-wrap: wrap;
+	}
+	.sv-menu:has(.sv-pick-err) {
+		display: contents;
+	}
+	.sv-menu:has(.sv-pick-err) > .sv-pop {
+		left: 12px;
+		right: auto;
+	}
+	.sv-pick-err {
+		order: 1;
+		flex: 1 0 100%;
+		max-width: none;
+		margin: 0 0 4px;
+		white-space: normal;
+	}
+}
+@container (max-width: 880px) {
+	.sv-meter-bar {
+		display: none;
+	}
+	/* The bar's warning colour moves to the number. */
+	.sv-meter-pct.warn {
+		color: var(--warn);
+	}
+	.sv-meter-pct.err {
+		color: var(--err);
+	}
+}
+@container (max-width: 800px) {
+	.sv-tag,
+	.sv-hsep {
+		display: none;
+	}
+}
+@container (max-width: 700px) {
+	.sv-meter-counts {
+		display: none;
+	}
+}
+@container (max-width: 610px) {
+	.sv-toterm-text {
+		display: none;
+	}
+	/* The menus are nearly as wide as the pane: place them in the bar, not at
+	   their button. */
+	.sv-hbar {
+		position: relative;
+	}
+	.sv-menu {
+		position: static;
+	}
+	.sv-pop.left,
+	.sv-pop.right {
+		left: 12px;
+		right: auto;
+		max-width: calc(100% - 24px);
+		min-width: 0;
+	}
+	.sv-pop.sv-meter-pop {
+		left: auto;
+		right: 12px;
+	}
+}
+@container (max-width: 460px) {
+	/* The bar may wrap for a failed pick's line, and wrapping goes before
+	   shrinking: cap the labels so the controls keep to one line. */
+	.sv-hbar:has(.sv-pick-err) .sv-hlabel {
+		max-width: 9ch;
+	}
+}
