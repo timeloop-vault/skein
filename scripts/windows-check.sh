@@ -15,6 +15,8 @@ opencode_sidecar::tests::sweep_kills_a_matching_orphan_and_spares_a_mismatch
 status_ignores_directory_link
 tests::smoke_samples_in_range
 workspaces::tests::browse_omits_a_symlink_to_outside_and_refuses_to_enter_it'
+# Same reason, but these fail only now and then, so both outcomes are fine.
+sometimes='opencode_sidecar::tests::stop_takes_the_childs_descendants_with_it'
 
 if [ "${1:-}" != --on-vm ]; then
     # On this side: copy this script (and the branch) over, run it there.
@@ -98,9 +100,10 @@ step biome npx --no-install biome check . || bad=1
 
 names() { sed -n 's/^test \(.*\) \.\.\. FAILED.*/\1/p' "$@" | sort; }
 failed=$(names "$logs"/test-*.log)
+allowed=$(printf '%s\n' "$known" "$sometimes" | sort)
 # The hook's own run counts too: a test may fail there and pass the second time.
-new=$({ comm -13 <(echo "$known") <(echo "$failed")
-    comm -13 <(echo "$known") <(names "$logs/hook.log"); } | sort -u)
+new=$({ comm -13 <(echo "$allowed") <(echo "$failed")
+    comm -13 <(echo "$allowed") <(names "$logs/hook.log"); } | sort -u)
 gone=$(comm -23 <(echo "$known") <(echo "$failed"))
 # A test binary that did not build or crashed lists no failed tests.
 broken=$(grep -hE "could not compile|didn't exit successfully" "$logs"/test-*.log | grep -v 'exit code: 101')

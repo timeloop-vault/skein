@@ -54,6 +54,11 @@ change it there when a test is renamed or fixed.
 | `tasklist`, `taskkill` | `a_stop_request_ends_the_daemon_and_its_harness`, `a_restarted_daemon_runs_its_harnesses_with_no_client`, `sweep_kills_a_matching_orphan_and_spares_a_mismatch` |
 | performance counters | `smoke_samples_in_range` (skein-sysload) |
 
+A ninth test, `stop_takes_the_childs_descendants_with_it`, fails now and then
+(1 of 20 runs alone, 2 of 5 with the other sidecar tests). It kills through
+`taskkill` too, so a pass proves little there. The script accepts both outcomes
+(`sometimes`).
+
 Windows refuses these to a standard user over ssh outside Skein too: ssh gives
 it a network logon in session 0. That the tests pass in a
 desktop session there has not been tried.
