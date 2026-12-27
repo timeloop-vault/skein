@@ -19,6 +19,8 @@ a picture shows updates it in the same change.
 - `skeind-host.md`: set up a headless skeind host, `skeind update` (#993, #994)
 - `remote-harness.md`: the `remote` harness kind, ssh + tmux, no daemon (#568)
 - `e2e-dev-driving.md`: drive a dev Skein from an agent (Windows)
+- `windows-check.md`: run the full gate on a Windows machine over ssh, for
+  main or an unpushed branch; the tests that always fail there
 - `backlog.md`: parked ideas; read before adding to any plan
 
 ## Current: skeind design (epic #575; "as built" sections win)
