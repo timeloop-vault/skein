@@ -10,6 +10,7 @@ use super::{
     is_invisible_format, secrets,
 };
 use crate::db::{PeerCredentialRow, PeerStatus};
+use crate::peer_ids::canonical_daemon_id;
 
 const MAX_PEER_NAME_CHARS: usize = 64;
 const DEFAULT_PEER_NAME: &str = "daemon";
@@ -42,13 +43,6 @@ impl std::fmt::Debug for MintedPeer {
             .field("token", &"<redacted>")
             .finish()
     }
-}
-
-/// A daemon id in canonical lowercase hyphenated form, else `invalid_id`.
-fn canonical_daemon_id(id: &str) -> Result<String, String> {
-    Uuid::parse_str(id)
-        .map(|u| u.to_string())
-        .map_err(|_| "invalid_id".to_string())
 }
 
 impl Devices {

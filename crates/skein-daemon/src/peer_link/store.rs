@@ -13,12 +13,12 @@ use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use skein_proto::request::PeerLink;
 use skein_proto::wire::RemoteEndpoint;
-use uuid::Uuid;
 
 use crate::devices::clean_label;
 use crate::owner_only_file::{
     create_private_dir, create_private_file, ensure_owner_only, fresh_temp,
 };
+use crate::peer_ids::canonical_daemon_id;
 
 #[cfg(test)]
 mod tests;
@@ -158,14 +158,6 @@ fn usable_address(input: &str) -> Option<String> {
         && s.chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'));
     ok.then(|| s.to_string())
-}
-
-/// A daemon id in canonical lowercase hyphenated form, else `invalid_id`. The
-/// check of `Devices::mint_peer`, on the dialing side.
-pub(super) fn canonical_daemon_id(id: &str) -> Result<String, String> {
-    Uuid::parse_str(id)
-        .map(|u| u.to_string())
-        .map_err(|_| "invalid_id".to_string())
 }
 
 fn is_canonical_id(id: &str) -> bool {

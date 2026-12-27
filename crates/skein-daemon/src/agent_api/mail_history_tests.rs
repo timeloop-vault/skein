@@ -4,7 +4,7 @@ use super::auth::Caller;
 use super::mail_send_tests::{read, send};
 use super::tests::{caller_for, fixture, harness, room, save};
 use super::verbs::{
-    self, HistoryDirection, HistorySince, MailPolicy, MessageHistoryArgs, VerbError,
+    self, HistoryDirection, HistorySince, MailPolicy, MailReader, MessageHistoryArgs, VerbError,
 };
 use crate::db::Database;
 
@@ -15,7 +15,13 @@ fn history(
     caller: &Caller,
     args: &MessageHistoryArgs,
 ) -> Result<verbs::MessageHistoryOut, VerbError> {
-    verbs::message_history(db, caller, args, MailPolicy::permissive())
+    verbs::message_history(
+        db,
+        caller,
+        args,
+        MailPolicy::permissive(),
+        MailReader::unlinked(),
+    )
 }
 
 #[test]
@@ -254,6 +260,7 @@ fn since_and_limit_page_forward_with_has_more() {
             body: format!("msg {i}"),
             created_ms: 100 + i,
             read_ms: None,
+            ..Default::default()
         })
         .unwrap();
     }
@@ -377,8 +384,9 @@ fn messaging_off_refuses_message_history_too() {
         messaging_enabled: false,
         ..MailPolicy::permissive()
     };
+    let args = MessageHistoryArgs::default();
     let err =
-        verbs::message_history(&f.db, &caller, &MessageHistoryArgs::default(), off).unwrap_err();
+        verbs::message_history(&f.db, &caller, &args, off, MailReader::unlinked()).unwrap_err();
     assert!(matches!(err, VerbError::Refused(_)));
     assert!(err.message().contains("turned off"));
 }

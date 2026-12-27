@@ -1,0 +1,101 @@
+use std::path::Path;
+
+use skein_proto::request::PeerLink;
+
+use super::*;
+use crate::daemon::test_runtime;
+use crate::db::Database;
+use crate::event_sink::EventSink;
+use crate::peer_link::Timings;
+
+const OWN: &str = "00000000-0000-4000-8000-000000000001";
+const PEER: &str = "aaaaaaaa-0000-4000-8000-000000000002";
+
+struct Quiet;
+
+impl EventSink for Quiet {
+    fn emit_json(&self, _: &str, _: String) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// Never started, so nothing is dialed.
+fn directory(dir: &Path) -> PeerDirectory {
+    let db = Arc::new(Database::open(&dir.join("skein.db")).unwrap());
+    let links = PeerLinks::new(
+        dir,
+        OWN,
+        Arc::new(Quiet),
+        test_runtime(),
+        Timings::default(),
+    );
+    PeerDirectory::new(Arc::new(links), Devices::new(db))
+}
+
+fn mint(directory: &PeerDirectory, name: &str, now: i64) {
+    directory
+        .devices
+        .mint_peer(OWN, PEER, name, None, now)
+        .unwrap();
+}
+
+fn link(directory: &PeerDirectory, label: &str) {
+    let link = PeerLink {
+        daemon_id: PEER.to_owned(),
+        address: "127.0.0.1".to_owned(),
+        port: 7,
+        key_hash: "a".repeat(64),
+        token: "token".to_owned(),
+        label: label.to_owned(),
+    };
+    directory.links.link(link, 1).unwrap();
+}
+
+fn known(directory: &PeerDirectory) -> (bool, Option<String>) {
+    (
+        directory.is_linked(PEER).unwrap(),
+        directory.label(PEER).unwrap(),
+    )
+}
+
+#[test]
+fn an_unknown_daemon_is_neither_linked_nor_named() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(known(&directory(dir.path())), (false, None));
+}
+
+#[test]
+fn an_accepted_credential_links_until_revoked_and_keeps_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = directory(dir.path());
+    mint(&d, "old name", 1);
+    mint(&d, "new name", 2);
+    assert_eq!(known(&d), (true, Some("new name".to_owned())));
+    d.devices.revoke_peer(PEER, None, 3).unwrap();
+    assert_eq!(known(&d), (false, Some("new name".to_owned())));
+}
+
+#[test]
+fn a_dialed_link_counts_also_paused_and_names_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = directory(dir.path());
+    link(&d, "dialed");
+    assert_eq!(known(&d), (true, Some("dialed".to_owned())));
+    mint(&d, "credential", 1);
+    d.links.set_enabled(PEER, false, 2).unwrap();
+    assert_eq!(known(&d), (true, Some("dialed".to_owned())));
+    d.links.unlink(PEER).unwrap();
+    assert_eq!(known(&d), (true, Some("credential".to_owned())));
+}
+
+#[test]
+fn the_badge_is_named_when_the_label_lookup_fails() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = directory(dir.path());
+    rusqlite::Connection::open(dir.path().join("skein.db"))
+        .unwrap()
+        .execute_batch("DROP TABLE peer_credentials")
+        .unwrap();
+    assert!(d.label(PEER).is_err());
+    assert_eq!(d.badge_name(PEER), "another machine");
+}

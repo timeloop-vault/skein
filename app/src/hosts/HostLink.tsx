@@ -77,9 +77,9 @@ export const HostLink = ({
 					<>
 						This computer's daemon keeps its own connection to {name}, also when Skein's window is
 						closed. Turning it off revokes the link credential on the host.
-						{/* Remove this sentence once agents can use the link. */}
+						{/* Update as agents can do more over the link (#1113, #1114). */}
 						{
-							" Agents cannot use the link yet: mail and room listings between the two machines come in a later version."
+							" Agents on the two machines can send each other mail. They cannot yet list, open or close each other's rooms."
 						}
 						<Note text={row.detail} />
 						<Note text={row.link.why} />

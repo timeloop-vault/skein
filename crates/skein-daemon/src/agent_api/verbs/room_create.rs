@@ -437,7 +437,7 @@ pub(super) fn queue_first_prompt(
         from_harness_id: caller.harness_id.clone(),
         body: prompt.to_owned(),
         created_ms: now,
-        read_ms: None,
+        ..Default::default()
     };
     if let Err(e) = db.insert_harness_message(&row) {
         // The room itself was already created/opened — reporting this

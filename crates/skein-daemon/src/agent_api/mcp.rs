@@ -257,8 +257,8 @@ async fn tools_call(
 /// Dispatch one tool by name. Public so the resolve prohibition can be
 /// tested without a JSON-RPC envelope around it.
 ///
-/// Async only because `create_room` is: every other branch awaits
-/// nothing, and dispatch happens before any of them run.
+/// Async for the verbs that wait on something (`create_room`, a
+/// `send_message` to a linked daemon, ...); the checks above run first.
 pub async fn call_tool(
     state: &AgentApiState,
     caller: &Caller,
@@ -324,14 +324,9 @@ pub async fn call_tool(
         "review_status" => to_value(verbs::review_status(db, caller)?),
         "skein_info" => to_value(verbs::skein_info(state)),
         "context_status" => to_value(verbs::context_status(db, caller, &state.spawn_settings())?),
-        "send_message" => to_value(verbs::send_message(
-            db,
-            caller,
-            &parse(args)?,
-            mail.policy,
-            mail.agent_sees_mcp,
-            mail.events.as_deref(),
-        )?),
+        "send_message" => {
+            to_value(verbs::send_message_routed(state, caller, &parse(args)?, mail).await?)
+        }
         "create_room" => to_value(
             verbs::create_room(
                 state,
@@ -442,6 +437,7 @@ pub async fn call_tool(
             caller,
             &parse(args)?,
             mail.policy,
+            state.mail_reader(),
         )?),
         // #364: unlike read_messages, never marks anything read.
         "message_history" => to_value(verbs::message_history(
@@ -449,6 +445,7 @@ pub async fn call_tool(
             caller,
             &parse(args)?,
             mail.policy,
+            state.mail_reader(),
         )?),
         // Not scoped to `caller`'s room — see the doc comment on
         // `find_rooms_for_path` for why this verb alone answers across

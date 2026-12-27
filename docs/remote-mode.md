@@ -158,10 +158,34 @@ computer.
 **Link daemons** in a host's card lets the skeind on your computer keep its
 own connection to the host's skeind, also when Skein's window is closed. It is
 off until you turn it on, and the host must be connected. You need no second
-code. Agents cannot use the link yet: mail and room listings between the two
-machines come in a later version.
-[explainers/hosts-pairing.html](explainers/hosts-pairing.html) shows how it
-works and what each link state means.
+code. Agents on the two machines can then send each other mail.
+[explainers/hosts-pairing.html](explainers/hosts-pairing.html) shows how the
+link works and what each link state means, and
+[explainers/mail-between-daemons.html](explainers/mail-between-daemons.html)
+shows how mail travels over it.
+
+What works:
+
+- An agent can write to a room or harness on the other machine, and the one
+  that gets the mail can reply.
+- Mail that cannot be delivered right away waits and is delivered once, in
+  order, later: the other machine cannot be reached or does not answer within
+  3 s, the recipient's inbox is full, or older mail for that address is still
+  waiting. It waits through a restart and while the link is paused.
+
+What does not work yet:
+
+- Agents cannot list the other machine's rooms. An agent gets an address from
+  mail it received, or from you.
+- Agents cannot open or close rooms on the other machine.
+- **The sender is not told when queued mail cannot be delivered**, for example
+  because the room was archived in the meantime. Queued mail does not expire.
+- An agent's message history does not show the mail it sent to the other
+  machine.
+- A `status:` message sent to the other machine does not show as the room's
+  last status on the sending machine.
+
+More about the link:
 
 - **The secret.** The link has its own token, kept in a file that only your
   user can read, in the local daemon's data folder
@@ -392,8 +416,8 @@ the app does not reconnect.
   opened from the app.
 - A failed pairing can leave a device on the host with no token here;
   revoke it there.
-- Agents cannot use a daemon link yet, and hosts cannot be linked to each
-  other.
+- Over a daemon link agents can only send mail (see "Link the two daemons"),
+  and hosts cannot be linked to each other.
 - A link that fails while being made can show as refused until you link again
   or turn it off.
 - The host rate-limits failed requests per address. Devices behind one
@@ -412,6 +436,8 @@ the app does not reconnect.
   the design as a picture.
 - [explainers/hosts-pairing.html](explainers/hosts-pairing.html): pairing
   and connecting as built.
+- [explainers/mail-between-daemons.html](explainers/mail-between-daemons.html):
+  how mail reaches a room on another machine.
 - [remote-mode-acceptance.md](remote-mode-acceptance.md): the live
   acceptance record for remote mode, with the keepalive measurements.
 - [remote-harness.md](remote-harness.md): the `remote` harness kind is one

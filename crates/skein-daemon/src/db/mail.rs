@@ -10,7 +10,10 @@ use super::Database;
 /// `to_*`, so this table is keyed the same way every other room-scoped
 /// table is (see `ROOM_KEYED_TABLES`). `from_room_id`/`from_harness_id`
 /// are the sender, for attribution only.
-#[derive(Debug, Clone, PartialEq, Eq)]
+///
+/// A peer's room id can equal a local one, so the sender is the pair
+/// (`from_daemon_id`, `from_room_id`); `None` is this daemon.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HarnessMessageRow {
     pub id: String,
     pub room_id: String,
@@ -22,9 +25,23 @@ pub struct HarnessMessageRow {
     pub body: String,
     pub created_ms: i64,
     pub read_ms: Option<i64>,
+    pub from_daemon_id: Option<String>,
+    /// The sender's own clock; `created_ms` is when this daemon stored it.
+    pub sent_ms: Option<i64>,
+    /// Name snapshots of a sender on another daemon.
+    pub from_room_name: Option<String>,
+    pub from_harness_name: Option<String>,
+    /// Set on a delivery notice this daemon wrote about its own mail.
+    pub notice: Option<String>,
+    pub about_message_id: Option<String>,
 }
 
-fn row_to_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<HarnessMessageRow> {
+/// The columns [`row_to_message`] reads, in its order.
+pub(super) const COLUMNS: &str = "id, room_id, harness_id, from_room_id, from_harness_id, body, \
+     created_ms, read_ms, from_daemon_id, sent_ms, from_room_name, from_harness_name, \
+     notice, about_message_id";
+
+pub(super) fn row_to_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<HarnessMessageRow> {
     Ok(HarnessMessageRow {
         id: row.get(0)?,
         room_id: row.get(1)?,
@@ -34,6 +51,12 @@ fn row_to_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<HarnessMessageRow
         body: row.get(5)?,
         created_ms: row.get(6)?,
         read_ms: row.get(7)?,
+        from_daemon_id: row.get(8)?,
+        sent_ms: row.get(9)?,
+        from_room_name: row.get(10)?,
+        from_harness_name: row.get(11)?,
+        notice: row.get(12)?,
+        about_message_id: row.get(13)?,
     })
 }
 
@@ -41,10 +64,10 @@ impl Database {
     pub fn insert_harness_message(&self, m: &HarnessMessageRow) -> Result<(), String> {
         let conn = self.conn.lock();
         conn.execute(
-            "INSERT INTO harness_messages \
-             (id, room_id, harness_id, from_room_id, from_harness_id, body, \
-              created_ms, read_ms) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            &format!(
+                "INSERT INTO harness_messages ({COLUMNS}) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)"
+            ),
             params![
                 m.id,
                 m.room_id,
@@ -54,6 +77,12 @@ impl Database {
                 m.body,
                 m.created_ms,
                 m.read_ms,
+                m.from_daemon_id,
+                m.sent_ms,
+                m.from_room_name,
+                m.from_harness_name,
+                m.notice,
+                m.about_message_id,
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -68,13 +97,12 @@ impl Database {
     ) -> Result<Vec<HarnessMessageRow>, String> {
         let conn = self.conn.lock();
         let mut stmt = conn
-            .prepare(
-                "SELECT id, room_id, harness_id, from_room_id, from_harness_id, body, \
-                        created_ms, read_ms \
+            .prepare(&format!(
+                "SELECT {COLUMNS} \
                  FROM harness_messages \
                  WHERE room_id = ?1 AND harness_id = ?2 AND read_ms IS NULL \
-                 ORDER BY created_ms, rowid",
-            )
+                 ORDER BY created_ms, rowid"
+            ))
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map(params![room_id, harness_id], row_to_message)
@@ -91,13 +119,12 @@ impl Database {
     ) -> Result<Vec<HarnessMessageRow>, String> {
         let conn = self.conn.lock();
         let mut stmt = conn
-            .prepare(
-                "SELECT id, room_id, harness_id, from_room_id, from_harness_id, body, \
-                        created_ms, read_ms \
+            .prepare(&format!(
+                "SELECT {COLUMNS} \
                  FROM harness_messages \
                  WHERE room_id = ?1 AND harness_id = ?2 \
-                 ORDER BY created_ms, rowid",
-            )
+                 ORDER BY created_ms, rowid"
+            ))
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map(params![room_id, harness_id], row_to_message)
@@ -113,9 +140,7 @@ impl Database {
     pub fn harness_message_by_id(&self, id: &str) -> Result<Option<HarnessMessageRow>, String> {
         let conn = self.conn.lock();
         conn.query_row(
-            "SELECT id, room_id, harness_id, from_room_id, from_harness_id, body, \
-                    created_ms, read_ms \
-             FROM harness_messages WHERE id = ?1",
+            &format!("SELECT {COLUMNS} FROM harness_messages WHERE id = ?1"),
             params![id],
             row_to_message,
         )
@@ -143,6 +168,10 @@ impl Database {
     /// make the whole outbound branch's `NOT (...)` evaluate to `NULL`
     /// and silently drop every row rather than including all of them.
     ///
+    /// `with` is a bare id on the daemon `with_daemon` (`None` = this
+    /// one). The outbound branch holds local senders' mail to local
+    /// recipients, so a foreign `with` matches nothing there.
+    ///
     /// `since_ms`/`since_message_id` are mutually exclusive and already
     /// resolved by the caller (`message_history` validates a message id
     /// sits in scope before it gets here) — this method just ANDs both
@@ -156,27 +185,29 @@ impl Database {
         include_inbound: bool,
         include_outbound: bool,
         with: Option<&str>,
+        with_daemon: Option<&str>,
         since_ms: Option<i64>,
         since_message_id: Option<&str>,
         fetch_limit: u32,
     ) -> Result<Vec<HarnessMessageRow>, String> {
         let conn = self.conn.lock();
         let mut stmt = conn
-            .prepare(
-                "SELECT id, room_id, harness_id, from_room_id, from_harness_id, body, \
-                        created_ms, read_ms \
+            .prepare(&format!(
+                "SELECT {COLUMNS} \
                  FROM harness_messages \
                  WHERE ( \
                      (:inbound AND :harness IS NOT NULL \
                       AND room_id = :room AND harness_id = :harness) \
-                     OR (:outbound AND from_room_id = :room \
+                     OR (:outbound AND from_daemon_id IS NULL AND from_room_id = :room \
                          AND NOT (:harness IS NOT NULL \
                                   AND room_id = :room AND harness_id = :harness)) \
                  ) \
                  AND (:with IS NULL OR ( \
                      (:harness IS NOT NULL AND room_id = :room AND harness_id = :harness \
+                      AND from_daemon_id IS :with_daemon \
                       AND (from_room_id = :with OR from_harness_id = :with)) \
-                     OR (from_room_id = :room \
+                     OR (:with_daemon IS NULL AND from_daemon_id IS NULL \
+                         AND from_room_id = :room \
                          AND NOT (:harness IS NOT NULL \
                                   AND room_id = :room AND harness_id = :harness) \
                          AND (room_id = :with OR harness_id = :with)) \
@@ -186,8 +217,8 @@ impl Database {
                      SELECT created_ms, rowid FROM harness_messages WHERE id = :since_id \
                  )) \
                  ORDER BY created_ms, rowid \
-                 LIMIT :limit",
-            )
+                 LIMIT :limit"
+            ))
             .map_err(|e| e.to_string())?;
         let rows = stmt
             .query_map(
@@ -197,6 +228,7 @@ impl Database {
                     ":room": caller_room_id,
                     ":harness": caller_harness_id,
                     ":with": with,
+                    ":with_daemon": with_daemon,
                     ":since_ms": since_ms,
                     ":since_id": since_message_id,
                     ":limit": fetch_limit,
@@ -249,7 +281,7 @@ impl Database {
         .map_err(|e| e.to_string())
     }
 
-    /// How many messages a room has sent since `since_ms` — the #327
+    /// How many messages a local room has sent since `since_ms` — the #327
     /// rate cap, counted per sending room rather than per harness so a
     /// room cannot dodge it by spreading sends across its harnesses.
     pub fn harness_messages_sent_since(
@@ -260,14 +292,14 @@ impl Database {
         let conn = self.conn.lock();
         conn.query_row(
             "SELECT COUNT(*) FROM harness_messages \
-             WHERE from_room_id = ?1 AND created_ms >= ?2",
+             WHERE from_daemon_id IS NULL AND from_room_id = ?1 AND created_ms >= ?2",
             params![from_room_id, since_ms],
             |row| row.get(0),
         )
         .map_err(|e| e.to_string())
     }
 
-    /// The newest message `from_room_id` sent to `to_room_id` — `None`
+    /// The newest message the local room `from_room_id` sent to `to_room_id` — `None`
     /// if that room has never sent this one anything. Issue #356's
     /// `list_rooms`: a director rebuilding its room table from one call
     /// needs each child's last status without replaying its whole
@@ -279,11 +311,11 @@ impl Database {
     ) -> Result<Option<HarnessMessageRow>, String> {
         let conn = self.conn.lock();
         conn.query_row(
-            "SELECT id, room_id, harness_id, from_room_id, from_harness_id, body, \
-                    created_ms, read_ms \
-             FROM harness_messages \
-             WHERE from_room_id = ?1 AND room_id = ?2 \
-             ORDER BY created_ms DESC, rowid DESC LIMIT 1",
+            &format!(
+                "SELECT {COLUMNS} FROM harness_messages \
+                 WHERE from_daemon_id IS NULL AND from_room_id = ?1 AND room_id = ?2 \
+                 ORDER BY created_ms DESC, rowid DESC LIMIT 1"
+            ),
             params![from_room_id, to_room_id],
             row_to_message,
         )
@@ -294,21 +326,24 @@ impl Database {
     /// For every room that has sent one, its newest message whose body
     /// starts with `status:` (the match is case-sensitive lowercase — the
     /// mail protocol is lowercase — with leading spaces allowed) as
-    /// `(from_room_id, body, created_ms)` — #492's Control Center. One
+    /// `(from_room_id, body, created_ms)` — #492's Control Center. A
+    /// peer's room is keyed `<daemonId>/<roomId>`. One
     /// query; ties on `created_ms` go to the later insert (rowid).
     pub fn latest_status_by_room(&self) -> Result<Vec<(String, String, i64)>, String> {
         let conn = self.conn.lock();
         let mut stmt = conn
             .prepare(
-                "SELECT from_room_id, body, created_ms FROM ( \
-                     SELECT from_room_id, body, created_ms, \
+                "SELECT sender, body, created_ms FROM ( \
+                     SELECT CASE WHEN from_daemon_id IS NULL THEN from_room_id \
+                                 ELSE from_daemon_id || '/' || from_room_id END AS sender, \
+                            body, created_ms, \
                             ROW_NUMBER() OVER ( \
-                                PARTITION BY from_room_id \
+                                PARTITION BY from_daemon_id, from_room_id \
                                 ORDER BY created_ms DESC, rowid DESC) AS rn \
                      FROM harness_messages \
                      WHERE substr(ltrim(body), 1, 7) = 'status:') \
                  WHERE rn = 1 \
-                 ORDER BY from_room_id",
+                 ORDER BY sender",
             )
             .map_err(|e| e.to_string())?;
         stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
@@ -317,3 +352,6 @@ impl Database {
             .map_err(|e| e.to_string())
     }
 }
+
+#[cfg(test)]
+mod tests;

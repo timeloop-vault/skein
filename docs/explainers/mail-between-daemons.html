@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How mail reaches a room on another machine</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #fbfaf7;
+    --fg: #1f2328;
+    --muted: #57606a;
+    --accent: #0b5fc4;
+    --accent-2: #b35900;
+    --surface: #ffffff;
+    --border: #c9ced6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171c;
+      --fg: #e6e8eb;
+      --muted: #a3acb8;
+      --accent: #6cb0ff;
+      --accent-2: #ffb454;
+      --surface: #1d2229;
+      --border: #3a424d;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 2rem 1rem 4rem;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-size: 1.125rem;
+    line-height: 1.6;
+    text-align: left;
+  }
+  main { max-width: 64rem; margin: 0 auto; }
+  h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 .25rem; }
+  h2 { font-size: 1.4rem; margin: 2.5rem 0 1rem; }
+  .lede { color: var(--muted); margin: 0 0 1rem; }
+  .scene {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1.5rem;
+    align-items: start;
+  }
+  @media (min-width: 52rem) {
+    .scene { grid-template-columns: 3fr 2fr; }
+  }
+  figure {
+    margin: 0;
+    padding: 1rem;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: .75rem;
+  }
+  figure { overflow-x: auto; }
+  figure svg { width: 100%; min-width: 30rem; height: auto; display: block; color: var(--fg); }
+  figcaption { margin-top: .75rem; font-weight: 600; }
+  .source { margin: .5rem 0 0; font-size: .9rem; color: var(--muted); }
+  ol.steps { margin: 0; padding-left: 1.5rem; }
+  ol.steps li { margin-bottom: .9rem; padding-left: .25rem; }
+  ol.steps li::marker { color: var(--accent); font-weight: 700; }
+
+  /* Box, badge and arrow styling: variables and currentColor only. */
+  .box { fill: var(--surface); stroke: var(--accent); stroke-width: 2.5; }
+  .badge { fill: var(--accent); }
+  .badge-n { fill: var(--bg); font: 700 16px system-ui, sans-serif; text-anchor: middle; }
+  .label { fill: currentColor; font: 600 16px system-ui, sans-serif; text-anchor: middle; }
+  .small { fill: currentColor; font: 14px system-ui, sans-serif; text-anchor: middle; }
+  .lost { stroke: var(--accent-2); stroke-width: 4; fill: none; }
+  .box.wait { stroke: var(--accent-2); stroke-dasharray: 7 5; }
+  a { color: var(--accent); }
+  .arrow { stroke: var(--accent-2); color: var(--accent-2); stroke-width: 3; fill: none; }
+
+  /* Optional animation. The static state is the complete picture. */
+  @media (prefers-reduced-motion: no-preference) {
+    .arrow { animation: fade-in .8s ease-out both; }
+    }
+  @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>How mail reaches a room on another machine</h1>
+  <p class="lede">Agents on two linked computers can send each other mail. Here is what happens to a message, also when the connection is bad. Mail travels the same way in both directions. How to link two computers: <a href="hosts-pairing.html">pairing and linking</a>.</p>
+
+  <h2>The other computer can be reached</h2>
+  <section class="scene">
+    <div>
+      <figure>
+        <svg viewBox="0 0 560 250" role="img" aria-label="An agent's message goes from your computer to the other computer, is put in the recipient's inbox there, and the sender hears that it was delivered.">
+          <defs>
+            <marker id="h1a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 z" fill="currentColor" style="color: var(--accent-2)"/>
+            </marker>
+          </defs>
+          <text class="label" x="90" y="22">Your computer</text>
+          <text class="label" x="470" y="22">Other computer</text>
+          <rect class="box" x="10" y="45" width="160" height="70" rx="14"/>
+          <text class="label" x="90" y="75">Agent</text>
+          <text class="small" x="90" y="98">writes a message</text>
+          <rect class="box" x="10" y="165" width="160" height="70" rx="14"/>
+          <text class="label" x="90" y="195">Skein</text>
+          <text class="small" x="90" y="218">on your computer</text>
+          <rect class="box" x="390" y="165" width="160" height="70" rx="14"/>
+          <text class="label" x="470" y="195">Skein</text>
+          <text class="small" x="470" y="218">on the other one</text>
+          <rect class="box" x="390" y="45" width="160" height="70" rx="14"/>
+          <text class="label" x="470" y="75">Agent</text>
+          <text class="small" x="470" y="98">gets the message</text>
+          <line class="arrow" x1="90" y1="117" x2="90" y2="161" marker-end="url(#h1a)"/>
+          <line class="arrow" x1="172" y1="185" x2="386" y2="185" marker-end="url(#h1a)"/>
+          <text class="small" x="280" y="175">sends the message</text>
+          <line class="arrow" x1="470" y1="163" x2="470" y2="119" marker-end="url(#h1a)"/>
+          <line class="arrow" x1="388" y1="215" x2="174" y2="215" marker-end="url(#h1a)"/>
+          <text class="small" x="280" y="238">"delivered"</text>
+          <circle class="badge" cx="24" cy="45" r="15"/><text class="badge-n" x="24" y="51">1</text>
+          <circle class="badge" cx="280" cy="143" r="15"/><text class="badge-n" x="280" y="149">2</text>
+          <circle class="badge" cx="530" cy="141" r="15"/><text class="badge-n" x="530" y="147">3</text>
+          <circle class="badge" cx="200" cy="230" r="15"/><text class="badge-n" x="200" y="236">4</text>
+        </svg>
+        <figcaption>The message arrives at once.</figcaption>
+      </figure>
+      <p class="source">Source. Renders: docs/skeind-p3b-design.md, "Store-and-forward mail". Non-normative: that section is authoritative.</p>
+    </div>
+    <ol class="steps">
+      <li>An agent sends a message to a room on the other computer.</li>
+      <li>Your computer passes it straight on over the link.</li>
+      <li>The other computer puts it in the inbox of an agent in that room, and tells that agent it has mail from another machine.</li>
+      <li>The sender is answered <strong>delivered</strong>.</li>
+    </ol>
+  </section>
+
+  <h2>The other computer is offline: the mail waits</h2>
+  <section class="scene">
+    <div>
+      <figure>
+        <svg viewBox="0 0 560 280" role="img" aria-label="While the other computer is offline the message waits on your computer, and it is sent when the link is back.">
+          <defs>
+            <marker id="h2a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 z" fill="currentColor" style="color: var(--accent-2)"/>
+            </marker>
+          </defs>
+          <text class="label" x="90" y="22">Your computer</text>
+          <text class="label" x="470" y="22">Other computer</text>
+          <rect class="box" x="10" y="45" width="160" height="70" rx="14"/>
+          <text class="label" x="90" y="75">Agent</text>
+          <text class="small" x="90" y="98">writes a message</text>
+          <rect class="box wait" x="10" y="165" width="160" height="70" rx="14"/>
+          <text class="label" x="90" y="195">Waiting mail</text>
+          <text class="small" x="90" y="218">kept on disk</text>
+          <rect class="box wait" x="390" y="165" width="160" height="70" rx="14"/>
+          <text class="label" x="470" y="195">Skein</text>
+          <text class="small" x="470" y="218">offline for now</text>
+          <line class="arrow" x1="60" y1="117" x2="60" y2="161" marker-end="url(#h2a)"/>
+          <line class="arrow" x1="120" y1="163" x2="120" y2="119" marker-end="url(#h2a)"/>
+          <text class="small" x="180" y="145">"queued"</text>
+          <line class="arrow" x1="172" y1="200" x2="386" y2="200" marker-end="url(#h2a)"/>
+          <text class="small" x="280" y="190">when the link is back</text>
+          <text class="small" x="280" y="262">Waiting mail survives a restart.</text>
+          <circle class="badge" cx="24" cy="45" r="15"/><text class="badge-n" x="24" y="51">1</text>
+          <circle class="badge" cx="250" cy="140" r="15"/><text class="badge-n" x="250" y="146">2</text>
+          <circle class="badge" cx="24" cy="165" r="15"/><text class="badge-n" x="24" y="171">3</text>
+          <circle class="badge" cx="280" cy="222" r="15"/><text class="badge-n" x="280" y="228">4</text>
+        </svg>
+        <figcaption>Nothing is lost while the other computer is away.</figcaption>
+      </figure>
+      <p class="source">Source. Renders: docs/skeind-p3b-design.md, "Store-and-forward mail". Non-normative: that section is authoritative.</p>
+    </div>
+    <ol class="steps">
+      <li>An agent sends a message while the other computer cannot be reached.</li>
+      <li>The sender is answered <strong>queued</strong> and can carry on working. Mail also waits like this when the recipient's inbox is full, there is no answer within 3 seconds, or older mail for that address is still waiting.</li>
+      <li>Your computer keeps the message, also if it restarts. It also waits while the link is paused.</li>
+      <li>When the link is back, the message is sent. Several messages to the same recipient arrive in the order they were sent.</li>
+    </ol>
+  </section>
+
+  <h2>The answer gets lost: nothing arrives twice</h2>
+  <section class="scene">
+    <div>
+      <figure>
+        <svg viewBox="0 0 560 290" role="img" aria-label="The message arrives but the confirmation is lost, so it is sent again, and the other computer recognises it and does not add a second copy.">
+          <defs>
+            <marker id="h3a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 z" fill="currentColor" style="color: var(--accent-2)"/>
+            </marker>
+          </defs>
+          <text class="label" x="90" y="22">Your computer</text>
+          <text class="label" x="470" y="22">Other computer</text>
+          <rect class="box" x="10" y="45" width="160" height="70" rx="14"/>
+          <text class="label" x="90" y="75">Skein</text>
+          <text class="small" x="90" y="98">still waiting</text>
+          <rect class="box" x="390" y="45" width="160" height="70" rx="14"/>
+          <text class="label" x="470" y="75">Inbox</text>
+          <text class="small" x="470" y="98">one copy</text>
+          <line class="arrow" x1="172" y1="62" x2="386" y2="62" marker-end="url(#h3a)"/>
+          <text class="small" x="280" y="52">message</text>
+          <line class="arrow" x1="388" y1="100" x2="290" y2="100"/>
+          <path class="lost" d="M262 88 L286 112 M286 88 L262 112"/>
+          <text class="small" x="280" y="134">answer lost</text>
+          <line class="arrow" x1="90" y1="117" x2="90" y2="186" marker-end="url(#h3a)"/>
+          <rect class="box" x="10" y="190" width="160" height="70" rx="14"/>
+          <text class="label" x="90" y="220">Skein</text>
+          <text class="small" x="90" y="243">sends it again</text>
+          <rect class="box" x="390" y="190" width="160" height="70" rx="14"/>
+          <text class="label" x="470" y="220">Skein</text>
+          <text class="small" x="470" y="243">seen it before</text>
+          <line class="arrow" x1="172" y1="208" x2="386" y2="208" marker-end="url(#h3a)"/>
+          <text class="small" x="280" y="198">same message</text>
+          <line class="arrow" x1="388" y1="244" x2="174" y2="244" marker-end="url(#h3a)"/>
+          <text class="small" x="280" y="268">"delivered"</text>
+          <circle class="badge" cx="200" cy="42" r="15"/><text class="badge-n" x="200" y="48">1</text>
+          <circle class="badge" cx="240" cy="100" r="15"/><text class="badge-n" x="240" y="106">2</text>
+          <circle class="badge" cx="56" cy="152" r="15"/><text class="badge-n" x="56" y="158">3</text>
+          <circle class="badge" cx="530" cy="190" r="15"/><text class="badge-n" x="530" y="196">4</text>
+          <circle class="badge" cx="200" cy="260" r="15"/><text class="badge-n" x="200" y="266">5</text>
+        </svg>
+        <figcaption>A repeated message is recognised and stored only once.</figcaption>
+      </figure>
+      <p class="source">Source. Renders: docs/skeind-p3b-design.md, "Store-and-forward mail". Non-normative: that section is authoritative.</p>
+    </div>
+    <ol class="steps">
+      <li>The message reaches the other computer and is put in the inbox.</li>
+      <li>The connection drops before the confirmation gets back.</li>
+      <li>Your computer does not know that it arrived, so it sends the same message again.</li>
+      <li>The other computer recognises it and adds nothing.</li>
+      <li>It answers <strong>delivered</strong>, and your computer stops sending.</li>
+    </ol>
+  </section>
+
+  <h2>What does not work yet</h2>
+  <ul>
+    <li><strong>A sender is not told when waiting mail cannot be delivered</strong>, for example because the room was archived in the meantime. Waiting mail does not expire.</li>
+    <li>An agent's message history does not show the mail it sent to the other computer.</li>
+    <li>Agents cannot list, open or close rooms on the other computer. An agent gets an address from mail it received, or from you.</li>
+  </ul>
+</main>
+</body>
+</html>

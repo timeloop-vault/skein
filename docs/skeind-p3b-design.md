@@ -3,11 +3,10 @@
 Status: design, decided by Stefan on 2026-12-23 (D1 to D9 below). Details
 not asked are in "Proposed decisions not put to the user". Built so far:
 slices 1 (wire types), 2 (the peer credential and the accepting side), 3
-(the peer store and the dialer) and 4 (the app's switch and link state). A
-daemon can dial and hold a link and the app has the switch, but every `peer`
-command still answers `not_implemented`. See "Slice 1 as built (#1107)",
-"Slice 2 as built (#1108)", "Slice 3 as built (#1109)" and "Slice 4 as built
-(#1110)".
+(the peer store and the dialer), 4 (the app's switch and link state) and 5
+(routed mail). Agents on two linked daemons can mail each other. Every other
+`peer` command still answers `not_implemented`. See the "Slice N as built"
+sections, 1 (#1107) to 5 (#1111).
 
 Epic: #575. Issue: #586. Design: [skeind-design.md](skeind-design.md)
 ("Cross-daemon routing"). P3: [skeind-p3-design.md](skeind-p3-design.md).
@@ -440,10 +439,12 @@ as local, because an own-id-qualified id is treated as local.
 has no host name, so on B it is the `name` given to `peers.mint`: the user's
 client sets it at mint time, B sanitises it then and stores it on the
 credential row. On A it is the `label` given to `peers.link`, which is the
-host's name in the app's host list. The label is what a daemon uses in the
-nudge, in `daemon.hostName` and in the `daemons` entries of listings, always
+host's name in the app's host list. The label is what a daemon uses in
+`daemon.hostName` and in the `daemons` entries of listings, always
 marked as remote. It is not peer-supplied text at delivery time: nothing the
-peer sends over the link can change it. A does not use the `hostName` of B's
+peer sends over the link can change it. But the peer's machine may have chosen
+it when it was stored, so it never goes into text that is pasted into a harness
+(see "Nudge text"). A does not use the `hostName` of B's
 hello reply for this.
 
 **Request group `peers`** (managing links):
@@ -624,9 +625,12 @@ rule refuses, this one strips).
 **Nudge text.** The mail nudge is pasted and submitted into a waiting
 harness, and it names sender rooms (`prompt_delivery/mail.rs:364`,
 `prompt_delivery/mail_nudge.rs:92-99`; the names come from
-`agent_api/verbs/mail.rs:581-583`, which falls back to the raw room id). For
-mail from a peer the nudge holds no peer-supplied string: only the peer label
-and a count.
+`unread_mail` in `agent_api/verbs/mail.rs`, which falls back to the raw room id). For
+mail from a peer the nudge holds no peer-supplied string and no peer label: only
+"another machine" and a count (decided by Stefan, 2026-12-27; the first design
+had the label in it). The label is no safe text here: on the dialing side the
+app takes it from the host's own answer when pairing, and on the accepting side
+the other machine's app names it at `peers.mint`.
 
 **Checks.** The owner compares the pair (daemon, room) everywhere it
 compares a room id today. A local caller matches only `createdBy` with no
@@ -707,8 +711,9 @@ deduped, and undeliverable mail becomes a notice.*
 7. A sends the same message again.
 8. B answers `delivered` and inserts nothing.
 9. A marks the row delivered.
-10. Instead, if it was never delivered within 7 days, A marks it expired.
-11. A puts a notice in the sender's inbox.
+10. Instead, if it was never delivered within 7 days, A marks it expired
+    (slice 6, not built).
+11. A puts a notice in the sender's inbox (slice 6, not built).
 
 Renders: "Store-and-forward mail". Non-normative: the text is
 authoritative. The figure shows A sending; B sends to A the same way, over
@@ -773,7 +778,7 @@ retries with backoff. A final refusal marks it failed and moves on.
 | Class | Causes | Effect |
 | --- | --- | --- |
 | Transient | link down, deadline, `inbox_full`, `rate_limited`, `not_implemented`, `daemon_incompatible`, internal error | Stays queued |
-| Final | `not_found`, `archived`, `cannot_read_mail`, `mail_disabled`, `duplicate_id`, `invalid_id`, `peer_scope` | Failed, with a notice (the inline attempt: a tool error, no notice) |
+| Final | `not_found`, `archived`, `cannot_read_mail`, `mail_disabled`, `duplicate_id`, `invalid_id`, `invalid_body`, `peer_scope` | Failed, with a notice (the inline attempt: a tool error, no notice) |
 
 **Expiry and notices (D4).** 7 days from send, on the sender's clock. On
 expired or failed (except the inline attempt, D4), a notice row goes into the
@@ -918,8 +923,8 @@ Refusal codes are strings and are listed in the agent API doc:
 `unknown_daemon`, `daemon_offline`,
 `daemon_incompatible`, `outcome_unknown`, `not_implemented`,
 `peer_rooms_disabled`, `peer_cap`, `peer_room_ceiling`, `not_found`,
-`archived`, `cannot_read_mail`, `mail_disabled`, `duplicate_id`, `invalid_id`, `inbox_full`, `rate_limited`,
-`not_signed_off`, `unsaved_files`.
+`archived`, `cannot_read_mail`, `mail_disabled`, `duplicate_id`, `invalid_id`, `invalid_body`, `inbox_full`, `rate_limited`,
+`internal`, `not_signed_off`, `unsaved_files`.
 
 Golden tests pin every wire addition. A change to a released wire form bumps
 `PROTO_VERSION` and strands paired hosts until they run `skeind update`, so
@@ -1530,6 +1535,112 @@ No notice is shown before the local daemon id is known.
   computer (or the app dies between the two), the credential id stays stored
   but not pending. The host's credential stays valid, unused, until the next
   Link or Remove.
+
+## Slice 5 as built (#1111)
+
+An agent sends to `<daemonId>/<roomId or harnessId>` and the mail arrives once,
+in order, in either direction, also after the other side was offline. What
+agents see is in [agent-api.md](agent-api.md), "Mail between linked daemons".
+Picture for users:
+[explainers/mail-between-daemons.html](explainers/mail-between-daemons.html).
+
+**The line to slice 6.** What this slice records but does not act on, and what
+follows until #1112 lands:
+
+| Until #1112 | What happens |
+| --- | --- |
+| A queued message to a machine that never comes back | It stays `queued`, with no limit. `expires_ms` is stored but nothing reads it |
+| A queued message that is refused for good | The row is marked `failed`, so that it does not block the ones behind it. **The sender is not told.** Only the daemon's log says so |
+| Unlink, or a revoked credential | Queued mail stays. If the same daemon is linked again, it is delivered |
+| History and status | `message_history` shows no mail sent to a linked daemon, and its `status:` mail does not show as the room's last status |
+| Caps | The send rate (30 per minute, local and linked together) and the recipient's 100 unread hold. The outbox caps, the per-peer inbound rate and the byte budget do not exist |
+
+The columns `notice` and `about_message_id` exist and are never written.
+
+**Pieces.**
+
+- `peer_ids.rs`: parses and forms qualified ids.
+- `peer_mail/directory.rs`: who is linked, and the locally stored label. When
+  both daemons link each other, the dialed link's label wins.
+- `peer_mail/transport.rs`: one attempt, over the dialed link if it is live,
+  else over the accepted connection. Both can exist.
+- `peer_mail/outcome.rs`: what an answer means. Only the final codes of the
+  table above end a message. Any other answer, known or not, is retried.
+- `peer_mail/router.rs`: the queue. `peer_mail/receive.rs`: `mailDeliver`.
+- `peer_mail/wiring.rs`: builds these and binds the live signals.
+- `db/mail_outbox.rs`: the outbox table. `db/mail_receive.rs`: the receiver's
+  insert into `harness_messages`.
+
+**Sending.** One task owns the queue and is the only one that inserts rows, so
+no newer message can pass an older one between the insert and the attempt. The
+send order is the row's sequence number, not a clock. A lane is (daemon,
+recipient as given) and has one message in flight; at most 8 lanes per daemon
+send at once. The attempt inside `send_message` waits 3 s, one from the queue
+30 s. A lane that fails waits 1, 2, 5, 10, then 30 s.
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued : 1
+    queued --> sending : 2
+    sending --> queued : 3
+    sending --> delivered : 4
+    sending --> failed : 5
+    delivered --> [*]
+    failed --> [*]
+```
+
+*Figure 6: the life of one outbox row. `sending` is not a stored state: the row
+stays `queued` with its attempt counted.*
+
+1. `send_message` writes the row, or it is there from before a restart.
+2. The link is live, nothing older waits for that recipient, and any wait after
+   a failure is over. The attempt is written to the row before anything is
+   sent (`attempts` and `unanswered` go up).
+3. The other side answered "not now", or nothing was sent (`unanswered` goes
+   down again), or no answer came (`unanswered` stays up). It is tried again
+   with the same message id.
+4. The other side has it, now or from an earlier attempt.
+5. A final refusal. The next message for that recipient goes at once.
+
+Renders: "Slice 5 as built (#1111)". Non-normative: the text is authoritative.
+
+A link that becomes live, dialed or accepted, wakes the queue and ends the
+waits. While the link is down nothing is sent and a failure sets no
+new wait. The attempt
+survives a caller that hangs up. On shutdown the queue stops before the links;
+an attempt cut off there counts as unanswered.
+
+**Receiving.** In this order: ids and body (`invalid_id`, `invalid_body`); a
+known message id, answered from the stored row whatever has changed since, or
+`duplicate_id`; the owner's rules; one transaction that checks the id again,
+then the unread cap, and inserts. The arrival time is never set below the
+newest one from the same daemon to the same harness, so a clock that steps back
+cannot reorder its mail. A message id must be a UUID in canonical form, so one
+UUID cannot be two keys. A failure of our own answers `internal`, which the
+sender retries.
+
+**Differences from the text above.**
+
+- `invalid_body` (empty, or over 64 KiB) is a new final code. Without it a
+  body that can never be stored would be retried for ever. `internal` is a new
+  transient one. Codes are strings, so this is no wire change.
+- A sending room or harness whose own id has a hand-made form is refused
+  `invalid_id` when it sends, and nothing is queued.
+- The nudge names no machine, only "another machine" (see "Nudge text"). The
+  app's unread badge shows the label.
+- The sender's Live Context feed gets its `message_out` row when the message is
+  sent or queued, not when it arrives.
+
+**Limits.**
+
+- Exactly once holds as "The guarantee" says. In addition sqlite runs with
+  `synchronous=NORMAL`: a power cut or OS crash can lose the last commits, so
+  a message answered `delivered` or `queued` just before one can be lost. Local
+  mail has the same limit. A daemon that crashes or is killed loses nothing.
+- An attempt that timed out may still be running on the other side. If the
+  repeat is refused for good in that moment (the room was just archived), the
+  first can still be stored while the row says `failed`. `unanswered` keeps
+  that possibility visible for #1112's "may have been delivered".
 
 ## Risks
 

@@ -66,6 +66,7 @@ a picture shows updates it in the same change.
 - `design-fixtures/`: static pages to test the `design` harness by hand
 - `explainers/`: single-file HTML (inline CSS and SVG, light and dark, no
   network): `skeind-remote-mode.html`, `hosts-pairing.html`,
-  `daemon-owned-terminal.html`, `settings-redesign.html` (mockup, #1035). The
-  doc each renders stays authoritative.
+  `daemon-owned-terminal.html`, `mail-between-daemons.html`,
+  `settings-redesign.html` (mockup, #1035). The doc each renders stays
+  authoritative.
 - `skeind-scenarios.html` and `skeind/*.svg`: skeind scenario pictures

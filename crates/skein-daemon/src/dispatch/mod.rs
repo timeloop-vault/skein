@@ -410,7 +410,7 @@ impl Dispatcher {
                 }
                 Request::Peer(r) => {
                     reject_stream(name, stream.as_ref())?;
-                    peer::dispatch(&r)
+                    peer::dispatch(&this, &ctx.origin, r).await
                 }
             }
         }

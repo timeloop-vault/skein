@@ -5,7 +5,12 @@ use crate::harness_kind::{ALL, HarnessKind};
 
 /// The largest a mailbox message body may be (#327). A message is a
 /// nudge, not a document.
-pub(super) const MAX_MESSAGE_BYTES: usize = 64 * 1024;
+pub(crate) const MAX_MESSAGE_BYTES: usize = 64 * 1024;
+
+/// How many unread messages one harness may accumulate before a sender
+/// is refused (#327) — an inbox nobody is reading is not a queue, it is
+/// a leak. A local send and a linked daemon's delivery share it.
+pub(crate) const MAX_UNREAD_MESSAGES: i64 = 100;
 
 /// Whether `kind` names a harness kind Skein knows. Derived from the
 /// `HarnessKind` enum (itself parity-tested against the TS registry), so

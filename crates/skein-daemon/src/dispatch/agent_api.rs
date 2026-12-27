@@ -8,6 +8,7 @@ use skein_proto::request::AgentApiRequest;
 
 use super::{Dispatcher, blocking, json};
 use crate::agent_api::verbs;
+use crate::peer_mail::PeerDirectory;
 
 pub(super) async fn dispatch(d: &Dispatcher, request: AgentApiRequest) -> Response {
     match request {
@@ -17,7 +18,15 @@ pub(super) async fn dispatch(d: &Dispatcher, request: AgentApiRequest) -> Respon
             harness_id,
         } => {
             let db = d.db.clone();
-            json(&blocking(move || verbs::unread_mail_impl(&db, &room_id, &harness_id)).await?)
+            let peers = PeerDirectory::new(d.peer_links.clone(), d.devices.clone());
+            json(
+                &blocking(move || {
+                    verbs::unread_mail_impl(&db, &room_id, &harness_id, &|daemon_id| {
+                        peers.badge_name(daemon_id)
+                    })
+                })
+                .await?,
+            )
         }
         AgentApiRequest::MailLastStatusByRoom => {
             let db = d.db.clone();

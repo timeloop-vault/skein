@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
@@ -27,8 +27,10 @@ use tokio::task::AbortHandle;
 
 use super::dial;
 use super::outcome::Timings;
-use super::store::{DEFAULT_LABEL, Loaded, PeerRecord, PeerStore, canonical_daemon_id};
+use super::store::{DEFAULT_LABEL, Loaded, PeerRecord, PeerStore};
+use crate::client_router::LiveHook;
 use crate::event_sink::{SharedEventSink, emit};
+use crate::peer_ids::canonical_daemon_id;
 use crate::transport::DaemonLink;
 
 #[cfg(test)]
@@ -141,6 +143,7 @@ pub(super) struct Shared {
     runtime: tokio::runtime::Handle,
     ops: Mutex<()>,
     state: Mutex<State>,
+    live_hook: OnceLock<LiveHook>,
 }
 
 impl Shared {
@@ -181,6 +184,12 @@ impl Shared {
         if entry.status != status {
             entry.status = status;
             self.announce(daemon_id, entry.label(), PeerChange::State, Some(status));
+            drop(state);
+            if status.state == PeerLinkState::Live
+                && let Some(hook) = self.live_hook.get()
+            {
+                hook(daemon_id);
+            }
         }
         true
     }
@@ -306,6 +315,7 @@ impl PeerLinks {
                 runtime,
                 ops: Mutex::new(()),
                 state: Mutex::new(state),
+                live_hook: OnceLock::new(),
             }),
         }
     }
@@ -464,6 +474,35 @@ impl PeerLinks {
         };
         shared.announce(&id, &label, change, None);
         Ok(true)
+    }
+
+    /// Sets the hook told of each link that becomes live, its connection
+    /// already usable. Only the first call counts; set it before `start`.
+    pub fn set_live_hook(&self, hook: LiveHook) {
+        let _ = self.shared.live_hook.set(hook);
+    }
+
+    /// Whether there is a live connection to `daemon_id`.
+    #[must_use]
+    pub fn is_live(&self, daemon_id: &str) -> bool {
+        let state = self.shared.state.lock();
+        state
+            .links
+            .get(daemon_id)
+            .is_some_and(|e| e.client.is_some())
+    }
+
+    /// Whether `daemon_id` is dialed, in any state.
+    #[must_use]
+    pub fn has_link(&self, daemon_id: &str) -> bool {
+        self.shared.state.lock().links.contains_key(daemon_id)
+    }
+
+    /// The label of the usable link to `daemon_id`.
+    #[must_use]
+    pub fn label(&self, daemon_id: &str) -> Option<String> {
+        let record = self.shared.record(daemon_id)?.ok()?;
+        Some(record.label)
     }
 
     /// Every dialed link, ordered by daemon id.

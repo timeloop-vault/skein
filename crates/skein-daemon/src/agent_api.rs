@@ -106,6 +106,10 @@ mod mail_history_tests;
 #[cfg(test)]
 mod mail_notice_tests;
 #[cfg(test)]
+mod mail_peer_tests;
+#[cfg(test)]
+mod mail_route_tests;
+#[cfg(test)]
 mod mail_send_tests;
 #[cfg(test)]
 mod mcp_protocol_tests;
@@ -126,7 +130,7 @@ mod room_listing_tests;
 #[cfg(test)]
 mod structured_hook_tests;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 #[cfg(test)]
 mod token_tests;
 #[cfg(test)]

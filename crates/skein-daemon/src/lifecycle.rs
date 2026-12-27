@@ -167,7 +167,10 @@ impl Daemon {
     pub fn shutdown(&self) -> ShutdownReport {
         self.lifecycle.mark_stopping();
         self.announce_stopping("shutdown");
-        // Early, so that no peer asks anything of a stopping daemon.
+        // Early, so that no peer asks anything of a stopping daemon. The mail
+        // router first: its attempts must not be recorded as failed because
+        // we ended the links under them.
+        self.mail_router.stop();
         self.peer_links.stop();
         self.harness_runner.begin_shutdown();
         let mut flush_error = self.flush_rooms("before stopping harnesses");

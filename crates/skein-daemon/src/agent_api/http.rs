@@ -278,7 +278,7 @@ fn succeeded(outcome: &mcp::Outcome) -> bool {
 
 /// The mailbox policy (#327), read fresh from the live spawn settings
 /// on every request — see `AgentApiState::spawn_settings`.
-fn mail_context(state: &AgentApiState) -> MailContext {
+pub(crate) fn mail_context(state: &AgentApiState) -> MailContext {
     let settings = state.spawn_settings();
     MailContext {
         policy: MailPolicy {
@@ -315,7 +315,8 @@ fn notify_mail_tools(
         return;
     };
     match name {
-        "send_message" => {
+        // `daemon`: the recipient is on a linked one, not a mailbox here.
+        "send_message" if result.get("daemon").is_none() => {
             if let (Some(room_id), Some(harness_id)) =
                 (result["toRoomId"].as_str(), result["toHarnessId"].as_str())
             {

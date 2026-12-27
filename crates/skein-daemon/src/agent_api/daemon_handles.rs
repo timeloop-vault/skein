@@ -7,8 +7,10 @@
 use std::sync::Arc;
 
 use super::state::AgentApiState;
+use super::verbs::MailReader;
 use crate::harness_config::HarnessConfig;
 use crate::harness_runner::HarnessRunner;
+use crate::peer_mail::{MailRouter, PeerDirectory};
 use crate::room_store::RoomStore;
 
 /// The authoritative room records and, outside a unit test, the runner that
@@ -30,6 +32,14 @@ pub struct DaemonHandles {
     /// re-read immediately before the apply shrinks that window to the
     /// critical section, which is the accepted limit.
     pub verb_lock: tokio::sync::Mutex<()>,
+    /// Mail to and from linked daemons (#1111). `None` in a unit test.
+    pub peer_mail: Option<PeerMail>,
+}
+
+/// What a mail verb needs to reach a linked daemon.
+pub struct PeerMail {
+    pub router: Arc<MailRouter>,
+    pub directory: PeerDirectory,
 }
 
 impl AgentApiState {
@@ -60,6 +70,22 @@ impl AgentApiState {
         self.daemon_handles
             .get()
             .and_then(|h| h.harness_config.as_ref())
+    }
+
+    /// The mail router and peer directory; `None` before the handles are
+    /// set and in a unit test.
+    #[must_use]
+    pub fn peer_mail(&self) -> Option<&PeerMail> {
+        self.daemon_handles.get().and_then(|h| h.peer_mail.as_ref())
+    }
+
+    /// What reading mail needs of the linked daemons.
+    #[must_use]
+    pub fn mail_reader(&self) -> MailReader<'_> {
+        MailReader {
+            daemon_id: &self.daemon_id,
+            directory: self.peer_mail().map(|p| &p.directory),
+        }
     }
 
     /// The harness runner; `None` before it is attached and in a unit test.

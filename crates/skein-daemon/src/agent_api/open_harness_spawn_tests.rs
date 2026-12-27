@@ -96,6 +96,7 @@ pub(super) fn clientless_state(daemon: &Daemon) -> AgentApiState {
                 runner: Some(Arc::clone(&daemon.harness_runner)),
                 harness_config: None,
                 verb_lock: tokio::sync::Mutex::new(()),
+                peer_mail: None,
             })
             .is_ok()
     );

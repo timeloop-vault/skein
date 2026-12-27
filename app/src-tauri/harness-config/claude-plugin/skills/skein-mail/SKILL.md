@@ -35,9 +35,18 @@ harness**, so pick whichever you have. Use it to hand a sibling
 harness a fact, or to reach another room you already know the id of
 (for instance one `create_room` just gave you).
 
+A room on a linked machine is addressed as `<daemonId>/<id>`; the reply
+then has `state`: `delivered`, or `queued` when it could not be delivered
+right away. Queued mail is delivered later, in order per address, so do
+not send it again; for now Skein does not tell you if a queued message
+could not be delivered, and `message_history` does not show mail you sent
+to a linked machine. There a room id resolves to its lead harness when the
+mail is delivered, not when you send it.
+
 A kill switch and rate/unread caps can refuse this call — turned off
 in Settings, more than 30 sends a minute from this room, or the
-target already sitting on 100 unread messages. The refusal comes back
+target already sitting on 100 unread messages (on a linked machine, such
+mail is `queued` instead). The refusal comes back
 as text explaining which one. Report it to whoever is waiting on the
 message rather than retrying in a loop; retrying will not change a
 switch that is off.

@@ -354,7 +354,11 @@ that is not the caller's own. A sqlite table, `harness_messages`, holds
 one row per message: `id`, the recipient (`room_id`, `harness_id`) and
 the sender (`from_room_id`, `from_harness_id` — the latter `NULL` when
 the sender's request carried no `X-Skein-Harness`), `body`,
-`created_ms` and `read_ms`.
+`created_ms` and `read_ms`. A message from a linked daemon also keeps
+that daemon's id, the sender's names and the sender's send time. Mail
+waiting to leave for a linked daemon is kept in a second table,
+`mail_outbox`. What differs for such mail is under "Mail between linked
+daemons" below.
 
 ### `send_message`
 
@@ -366,7 +370,8 @@ concrete recipient rather than a room whose lead harness might change
 before anyone reads it. Returns `messageId`, the resolved
 `toRoomId`/`toHarnessId`, and `toRoomName`/`toHarnessName` for a
 readable confirmation. Like every mail verb, the arguments are
-snake_case and the response keys camelCase.
+snake_case and the response keys camelCase. A `to` of the form
+`<daemonId>/<id>` can name a linked daemon.
 
 Refused, with the exact reason as text:
 
@@ -471,6 +476,72 @@ sketched. `list_rooms { created_by: "me" }` already carries each child
 room's `last_status` — the latest line and timestamp — so a second
 verb doing the same summary would be redundant; reach for
 `message_history` only once you want the thread itself.
+
+### Mail between linked daemons (#1111)
+
+Two daemons that are linked (see [remote-mode.md](remote-mode.md)) pass
+mail between their agents, in both directions.
+[explainers/mail-between-daemons.html](explainers/mail-between-daemons.html)
+shows the flow.
+
+**Addresses.** `to` is `<daemonId>/<roomId or harnessId>`. A bare id
+always means this daemon, and this daemon's own id in front also means
+local. There is no listing of the other daemon's rooms yet (#1113), so
+an agent gets such an id from mail it received (`fromRoomId` is already
+in this form, so it can reply) or from the user.
+
+**Reply.** For a linked daemon `send_message` returns `messageId`,
+`state`, `daemon: { id, hostName }` and `to`. `state` is `delivered` or
+`queued`. Only a delivered reply carries `toRoomId`, `toHarnessId`,
+`toRoomName` and `toHarnessName`, with the ids qualified by the daemon
+id. The reply for local mail has no `state`.
+
+**Delivery.** With a live link and nothing older queued for the same
+recipient, one attempt is made within 3 s; otherwise the answer is
+`queued`. Queued mail survives a restart and is delivered once, in order
+per recipient (as addressed), when it can be. It stays queued
+while the link is paused. A room id is resolved to its lead harness by
+the receiving daemon when it delivers, not at send time.
+
+**Refusals.**
+
+- Nothing is queued for `unknown_daemon` (that daemon is not linked),
+  `invalid_id` (a malformed id, or a sending room whose own id has a
+  hand-made form) or the usual mail refusals. The cap of 30 sends per
+  minute counts local and linked mail together.
+- A final refusal of the first attempt is the tool's error, and nothing
+  is left queued: `not_found`, `archived`, `cannot_read_mail`,
+  `mail_disabled`, `duplicate_id`, `invalid_id`, `invalid_body`,
+  `peer_scope`.
+- Everything else is retried: `inbox_full`, `rate_limited`,
+  `not_implemented`, `daemon_incompatible`, an offline link, no answer
+  and any other error.
+
+**Reading it.** In `read_messages` and `message_history`, mail from a
+linked daemon differs from local mail:
+
+- `fromRoomId` and `fromHarnessId` are qualified.
+- `fromRoomName` and `fromHarnessName` are what the sender called
+  itself, cleaned to one line of at most 64 characters.
+- `daemon: { id, hostName }` is added. `hostName` is the name this
+  machine stores for the link, and is left out when unknown.
+- `sentMs` is the send time by the sender's clock. `createdMs` is the
+  arrival time on this daemon.
+
+`message_history`'s `with` accepts a qualified id; a bare one matches
+only local mail. The nudge for such mail says only that it is from another
+machine: no name, and no text from the sender.
+
+**Not yet** (#1112):
+
+- Queued mail does not expire, and the queue has no caps.
+- The sender is not told when a queued message is refused for good or
+  cannot be delivered.
+- `message_history` does not show mail sent to a linked daemon.
+- A `status:` message sent to another daemon does not show as the room's
+  last status on its own daemon.
+
+Rooms cannot be opened or closed on the other daemon either (#1114).
 
 ### Who can read mail
 

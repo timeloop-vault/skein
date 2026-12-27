@@ -18,11 +18,16 @@ use super::service::{DeliveryHandle, DeliveryService};
 use super::shared::Shared;
 use crate::agent_api::AgentApiState;
 use crate::db::{Database, HarnessMessageRow};
+use crate::devices::Devices;
 use crate::event_sink::{EventSink, SharedEventSink};
 use crate::harness_events_claude::ClaudeEvent;
 use crate::harness_phase::{PhaseService, now_ms};
+use crate::peer_link::{PeerLinks, Timings};
 use crate::room_store::RoomStore;
 
+mod peers;
+
+const OWN_DAEMON: &str = "00000000-0000-4000-8000-000000000001";
 const ROOM: &str = "r2";
 const HARNESS: &str = "h2";
 
@@ -121,6 +126,8 @@ struct Rig {
     pty: Arc<RecPty>,
     env: DaemonEnv,
     sink: Arc<TestSink>,
+    links: Arc<PeerLinks>,
+    devices: Devices,
     _dir: TempDir,
 }
 
@@ -153,6 +160,14 @@ impl Rig {
             writes: Mutex::new(Vec::new()),
             engine_paste: Mutex::new(None),
         });
+        let links = Arc::new(PeerLinks::new(
+            dir.path(),
+            OWN_DAEMON,
+            events.clone(),
+            crate::daemon::test_runtime(),
+            Timings::default(),
+        ));
+        let devices = Devices::new(Arc::clone(&db));
         let shared = Arc::new(Shared::default());
         let spawn_env = Arc::new(crate::spawn_env::state::SpawnEnvState {
             data_dir: dir.path().to_path_buf(),
@@ -196,6 +211,8 @@ impl Rig {
             pty,
             env: test_env,
             sink,
+            links,
+            devices,
             _dir: dir,
         }
     }
@@ -230,6 +247,7 @@ impl Rig {
                 body: format!("hello {n}"),
                 created_ms: now_ms() + i64::from(n),
                 read_ms: None,
+                ..Default::default()
             })
             .unwrap();
         self.api.notify_mail_changed(ROOM, HARNESS);

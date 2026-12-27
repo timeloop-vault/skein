@@ -29,6 +29,7 @@
 //! | `verbs/review_ctx.rs` | How a thread is looked up in the caller's room, and the per-room reads a comment listing needs. |
 //! | `verbs/find_rooms.rs` | Which rooms own, contain or sit under a path (#354). |
 //! | `verbs/mail.rs` | How a harness sends, reads and pages back through mail (#327, #364). |
+//! | `verbs/mail_send.rs` | `send_message`'s entry: a local send, or one to a linked daemon (#1111). |
 //! | `verbs/mail_routing.rs` | Where mail goes: recipient resolution, refusals, and recording and emitting a send. |
 //! | `verbs/room_create.rs` | How an agent opens a whole new room (#330). |
 //! | `verbs/room_close.rs` | How an agent archives a room it created (#411). |
@@ -59,6 +60,7 @@ mod info;
 mod list_rooms;
 mod mail;
 mod mail_routing;
+mod mail_send;
 mod review;
 mod review_ctx;
 mod room_close;
@@ -76,10 +78,17 @@ pub use harness_control::*;
 pub use info::*;
 pub use list_rooms::*;
 pub use mail::*;
+pub use mail_send::*;
 pub use review::*;
 pub use room_close::*;
 pub use room_create::*;
 pub use room_listing::*;
+
+// What a linked daemon's mail shares with a local send (`peer_mail`).
+pub(crate) use mail_routing::{
+    MailParties, TargetRefusal, find_mail_target, mail_action_payload, record_and_emit,
+};
+pub(crate) use shared::{MAX_MESSAGE_BYTES, MAX_UNREAD_MESSAGES};
 
 /// Why a verb refused. The HTTP and MCP layers each map these into
 /// their own vocabulary; the verbs themselves only say what went wrong.
