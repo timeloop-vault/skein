@@ -246,6 +246,14 @@ export const TranscriptEntryView = ({
 					<span className="sv-ts-line" />
 				</div>
 			);
+		case "interrupted":
+			return (
+				<div className="sv-turnsep cancelled">
+					<span className="sv-ts-line" />
+					<span className="sv-ts-text">cancelled</span>
+					<span className="sv-ts-line" />
+				</div>
+			);
 		case "historyDivider":
 			return (
 				<Divider

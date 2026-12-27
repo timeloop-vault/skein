@@ -156,6 +156,9 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 }
+.sv-stopped {
+	color: var(--warn);
+}
 .sv-gsum-t {
 	color: var(--fg-2);
 }

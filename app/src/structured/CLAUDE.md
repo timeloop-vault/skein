@@ -9,7 +9,8 @@ describes it; keep that doc in step.
   `api.ts`: `subscribeStructured`, permission, cancel, trust and config
   wrappers, `setHarnessFrontEnd`.
 - `transcript.ts` (pure reducer), `useStructuredTranscript.ts` (applies items
-  once per animation frame), `skeinTags.ts`.
+  once per animation frame), `skeinTags.ts`, `claudeRows.ts` (Claude Code's own
+  texts: cancel marker, filler reply, stopped call).
 - Header pickers: `sessionOptions.ts`, `pickState.ts`, `OptionPicker.tsx`.
   Prompt box: `heldPrompt.ts`, `usePromptHold.ts`. Permission:
   `PermissionDock.tsx`. Trust card (#1120): `TrustCard.tsx`, `TrustBrings.tsx`,
@@ -24,6 +25,8 @@ describes it; keep that doc in step.
   (`config_option_update`), never on the pick or the request's reply.
 - The header must fit a 320px pane: a new item in the bar needs a place in the
   drop order of `headerNarrow.css`, and its widths measured again.
+- Paint a message row in render or a layout effect: the transcript scrolls to the
+  bottom in its own layout effect, and a later paint leaves it short (#1151).
 - The dock reads dialogs with the `permissions` request (on the
   `skein://structured-permissions` event), not from the stream.
 - Prompts go through `sendPrompt` (the daemon's gate). A refusal keeps the held

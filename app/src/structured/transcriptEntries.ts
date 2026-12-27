@@ -2,6 +2,7 @@
 // a sub-agent's child list, merging message chunks and tool calls. They mutate
 // the state copy `applyItem` made, replacing each list they change.
 
+import { isFillerReply, isInterruptMarker } from "./claudeRows.ts";
 import type { TextEntryType, TranscriptEntry, TranscriptState } from "./transcript.ts";
 import type { ContentBlock, ToolCall, ToolCallUpdate } from "./types.ts";
 
@@ -116,8 +117,21 @@ export function addChunk(
 		replaceLast(s, parent, { ...last, text: last.text + text });
 		return;
 	}
+	// Claude Code's own rows are in the transcript it resumes from, never live.
+	if (inHistory && type === "agent" && isFillerReply(text, chunk.messageId)) return;
+	if (inHistory && type === "user" && isInterruptMarker(text)) {
+		push(s, parent, (key) => ({ key, type: "interrupted" }));
+		return;
+	}
 	// Each earlier message of the user's opens a history turn; no turn state changes.
-	if (inHistory && type === "user" && parent === undefined && hasMessages(s.entries)) {
+	// After a cancelled turn its own line is the boundary.
+	if (
+		inHistory &&
+		type === "user" &&
+		parent === undefined &&
+		hasMessages(s.entries) &&
+		last?.type !== "interrupted"
+	) {
 		push(s, undefined, (key) => ({ key, type: "historyTurn" }));
 	}
 	const at = stamp(s, nowMs);

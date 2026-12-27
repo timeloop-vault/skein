@@ -669,7 +669,11 @@ A harness whose record says `frontEnd: structured` shows
   replies render as Markdown (`ProseView.tsx`, through the Files preview's
   sanitised `paintMarkdown`); tool calls reuse the Live Context tool rows
   (`ToolCallView.tsx`, `ToolBody.tsx`, `toolPayload.ts`), with diffs from
-  `diffText.ts`. A subagent's calls nest under its `Agent` call by
+  `diffText.ts`. A call the user cancelled reads "cancelled" and one whose dialog
+  they answered No reads "refused", not "failed", and the text the model got
+  instead of a result is not shown as output. A cancel is known live from the
+  adapter's `_meta.claudeCode.nonExecutionKind`; replayed calls lack it, so
+  there, and for a refusal, the text itself tells (`claudeRows.ts`). A subagent's calls nest under its `Agent` call by
   `parentToolCallId`; turns are separated; a permission request leaves a
   marker where it was asked. A saved option the start dropped is a notice row:
   "Saved <option> <value> is no longer available. Using <current>." ("Using
@@ -678,7 +682,11 @@ A harness whose record says `frontEnd: structured` shows
   turn, has no time, and never merges with live messages. Each earlier user
   message starts a new turn line, and a divider "earlier conversation" closes
   the history ("earlier conversation · older messages are not shown" when the
-  daemon cut it). After a restart seen live, a divider above the new log reads
+  daemon cut it). Claude Code's own rows in that history are not shown as
+  messages: its `[Request interrupted by user]` marker (both forms) draws the
+  same "cancelled" line a live cancel does, and the "No response requested." it
+  fills in for a turn without a reply is left out (`claudeRows.ts`). Neither
+  rule touches live messages. After a restart seen live, a divider above the new log reads
   "harness restarted · conversation resumed" when history follows it and
   "harness restarted · new session" when none does. A late attach to a session
   that was not resumed closes what it replayed with "replayed from session · N
@@ -690,6 +698,9 @@ A harness whose record says `frontEnd: structured` shows
   history item. A failed start shows "The session did not start.", the
   reason, and "Use Restart harness to try again." A folder trust refusal
   shows the trust card instead (see "The trust card" below).
+  The transcript opens at the bottom and follows new content until the user
+  scrolls away; "↓ latest" or scrolling to the bottom resumes it. Content that grows
+  by itself never stops it (`followsAfterScroll` in `layout.ts`).
 - **Permission dock** (`PermissionDock.tsx`): the open dialogs, with one
   button per option the dialog offers.
 - **Prompt box** (`PromptBox.tsx`): type and hold. Enter during a turn does
@@ -1348,10 +1359,6 @@ sessions. Most steps were run once:
   prompts and ignores a cancel; Restart harness gets it out, with the same
   session. The command itself keeps running, also after Restart harness, as it
   does in PTY mode. Seen on Linux; not tried on Windows or macOS.
-- Replayed history can hold rows Claude Code wrote for itself, such as
-  `[Request interrupted by user for tool use]`; the view draws that one as a user
-  message. After a re-attach the transcript can open above the bottom, and a
-  cancelled command reads `failed` (#1151).
 - The "delegating" display for a background subagent was not exercised live;
   the deferral itself was, with a background task.
 - The plan-usage status line is not applied in structured mode.

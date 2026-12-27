@@ -152,6 +152,31 @@ describe("replayed history", () => {
 		]);
 	});
 
+	it("shows Claude Code's cancel marker as a cancelled turn and hides its filler reply", () => {
+		const s = run([
+			attached,
+			marker("skein_history_begin"),
+			user("one", "u1"),
+			user("[Request interrupted by user for tool use]", "u2"),
+			agent("No response requested.", "3829e016"),
+			user("two", "u3"),
+			agent("No response requested.", "msg_1"),
+			marker("skein_history_end"),
+		]);
+		expect(types(s)).toEqual(["user", "interrupted", "user", "agent", "historyDivider"]);
+		expect(turnsBefore(s.entries)).toEqual([0, 1, 2, 2, 2]);
+	});
+
+	it("shows the same texts when they arrive live", () => {
+		const s = run([
+			attached,
+			live,
+			user("[Request interrupted by user]", "u1"),
+			agent("No response requested.", "3829e016"),
+		]);
+		expect(types(s)).toEqual(["user", "agent"]);
+	});
+
 	it("does not join a live chunk to a history child entry", () => {
 		const sub = () => agent("x", "m", { parentToolCallId: "p" });
 		const begin = marker("skein_history_begin");

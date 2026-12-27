@@ -3,6 +3,7 @@
 
 import { type KeyboardEvent, type MouseEvent, useContext, useState } from "react";
 import { ToolFamilyRow } from "../liveContext/toolRows.tsx";
+import { stoppedByUser } from "./claudeRows.ts";
 import { bodyParts, GROUP_ELIDE_OVER, groupWindow, hasBody, isGroupOpen } from "./layout.ts";
 import { ToolBody } from "./ToolBody.tsx";
 import { TranscriptContext } from "./TranscriptContext.ts";
@@ -40,6 +41,8 @@ export const ToolCallView = ({ toolCallId, atMs }: { toolCallId: string; atMs?: 
 	const win = groupWindow(kids, showAll);
 	const last = kids.filter((k) => k.type === "tool").at(-1);
 	const lastCall = last?.type === "tool" ? state.toolCalls[last.toolCallId] : undefined;
+	const stopped = stoppedByUser(call);
+	const lastStopped = lastCall ? stoppedByUser(lastCall) : null;
 
 	return (
 		<div className={`sv-call sv-s-${call.status}`}>
@@ -66,10 +69,15 @@ export const ToolCallView = ({ toolCallId, atMs }: { toolCallId: string; atMs?: 
 					timestampMs={atMs ?? 0}
 				/>
 			</div>
+			{stopped ? <div className="sv-gsum sv-stopped">{stopped}</div> : null}
 			{grouped && !groupOpen && lastCall ? (
 				<div className="sv-gsum">
 					last: <span className="sv-gsum-t">{lastCall.title || toolName(lastCall)}</span>
-					{lastCall.status === "failed" ? <span className="sv-err-text"> · failed</span> : null}
+					{lastStopped ? (
+						<span className="sv-stopped"> · {lastStopped}</span>
+					) : lastCall.status === "failed" ? (
+						<span className="sv-err-text"> · failed</span>
+					) : null}
 				</div>
 			) : null}
 			{grouped && groupOpen ? (

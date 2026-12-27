@@ -4,6 +4,7 @@
 
 import type { PlanGroup, PlanItem } from "../liveContext/planItems.ts";
 import { normalizeResultString } from "../liveContext/toolShared.ts";
+import { stoppedByUser } from "./claudeRows.ts";
 import { diffCounts, diffLines } from "./diffText.ts";
 import type { JsonValue, PlanEntry, ToolCall, ToolKind } from "./types.ts";
 
@@ -70,6 +71,7 @@ function shellResponse(call: ToolCall): { stdout: string; stderr: string } | und
 }
 
 function resultOf(call: ToolCall): JsonValue | undefined {
+	if (stoppedByUser(call)) return undefined; // the text is for the model, not output
 	const response = shellResponse(call);
 	if (response) return response;
 	const out = call.rawOutput;
@@ -115,16 +117,19 @@ export function toolRowInput(call: ToolCall): {
 	payload: Record<string, unknown>;
 } {
 	const tool = toolName(call);
+	// Live Context's question row always says "user chose", so a question the user
+	// stopped keeps the error row, without a text.
+	const failed = call.status === "failed" && (!stoppedByUser(call) || tool === "AskUserQuestion");
 	const payload: Record<string, unknown> = {
 		tool,
 		input: call.rawInput ?? {},
-		is_error: call.status === "failed",
+		is_error: failed,
 	};
 	const result = resultOf(call);
 	if (result !== undefined) payload.result = result;
-	if (call.status === "failed") {
+	if (failed) {
 		const text = typeof result === "string" ? result : contentText(call);
-		if (text) payload.error = text;
+		if (text && !stoppedByUser(call)) payload.error = text;
 	}
 
 	const diffs = call.content.flatMap((c) => (c.type === "diff" ? [c] : []));
