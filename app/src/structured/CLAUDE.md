@@ -1,0 +1,31 @@
+# app/src/structured
+
+The view for a harness with `frontEnd: structured` (#938), mounted by
+`HarnessPaneBody.tsx`. `docs/structured-mode.md`, "The structured view (#938)",
+describes it; keep that doc in step.
+
+## Module map
+- `types.ts` mirrors the wire types (`skein-proto`; keep in lock-step).
+  `api.ts`: `subscribeStructured`, permission, cancel, trust and config
+  wrappers, `setHarnessFrontEnd`.
+- `transcript.ts` (pure reducer), `useStructuredTranscript.ts` (applies items
+  once per animation frame), `skeinTags.ts`.
+- Header pickers: `sessionOptions.ts`, `pickState.ts`, `OptionPicker.tsx`.
+  Prompt box: `heldPrompt.ts`, `usePromptHold.ts`. Permission:
+  `PermissionDock.tsx`. Trust card (#1120): `TrustCard.tsx`, `TrustBrings.tsx`,
+  `trustCard.ts`, `trust.css`.
+- `../useSetFrontEnd.ts` sends the switch for the palette items and the header
+  button.
+
+## Traps
+- Stream items: reset state on `attached` AND on `started`. Items between
+  `skein_history_begin` and `_end` are replayed history: no turn, no time.
+- A picker label changes only when the stream confirms it
+  (`config_option_update`), never on the pick or the request's reply.
+- The dock reads dialogs with the `permissions` request (on the
+  `skein://structured-permissions` event), not from the stream.
+- Prompts go through `sendPrompt` (the daemon's gate). A refusal keeps the held
+  message queued; phase can lag `turn_ended`.
+- "Trust and start" is never focused by default and has no shortcut: a yes lets
+  the folder's hooks, env and MCP servers run. Folder content renders as plain
+  text.

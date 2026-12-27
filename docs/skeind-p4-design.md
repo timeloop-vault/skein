@@ -1219,9 +1219,9 @@ code as it is now. The slices are numbered in build order.
    Acceptance: vitest for two daemons with the same ids; the user checks a
    screenshot of the new UI, since the pre-commit gate renders nothing.
 9. **Docs and release notes.**
-   Scope: `remote-mode.md`, the CLAUDE.md layout entries, the protocol
+   Scope: `remote-mode.md`, the per-folder CLAUDE.md files, the protocol
    note for the release.
-   Files: `docs/`, `CLAUDE.md`.
+   Files: `docs/`, the per-folder `CLAUDE.md` files.
    Depends on: all.
    Acceptance: the release notes text names the old and new protocol
    numbers.

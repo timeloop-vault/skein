@@ -1109,7 +1109,8 @@ room link or from the user.
    Depends on: 4, 7.
 9. **Docs and agent wording.**
    Files: `docs/agent-api.md`, `docs/remote-mode.md`, `mcp/specs.rs`,
-   `mcp/instructions.rs`, the plugin's `skein-mail` skill, CLAUDE.md,
+   `mcp/instructions.rs`, the plugin's `skein-mail` skill, the per-folder
+   CLAUDE.md files,
    release notes.
    Acceptance: the refusal codes and arguments are documented; the threat
    points are stated in the user doc.
