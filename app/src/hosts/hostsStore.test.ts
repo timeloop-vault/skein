@@ -9,6 +9,7 @@ const host: HostView = {
 	address: "box.local",
 	port: 7000,
 	keyHash: "k",
+	revokePending: false,
 	deviceId: "d",
 	enabled: true,
 	state: null,

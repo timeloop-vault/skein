@@ -28,6 +28,9 @@ pub(crate) enum HostErrorCode {
     IsLocal,
     UnknownHost,
     StoreFailed,
+    NotConnected,
+    LocalUnavailable,
+    LinkFailed,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -81,6 +84,32 @@ impl HostError {
             HostErrorCode::UnknownHost,
             format!("no paired host has the id {daemon_id}"),
         )
+    }
+
+    pub(crate) fn not_connected() -> Self {
+        Self::new(
+            HostErrorCode::NotConnected,
+            "the host is not connected; linking needs a connected host",
+        )
+    }
+
+    pub(crate) fn local_unavailable() -> Self {
+        Self::new(
+            HostErrorCode::LocalUnavailable,
+            "this computer's Skein daemon has not answered yet; try again once it runs",
+        )
+    }
+
+    /// `what` failed with a daemon's `error`. Only a refusal code is quoted:
+    /// other text is not ours to show.
+    pub(crate) fn link_failed(what: &str, error: &str) -> Self {
+        let code = error.len() <= 32 && error.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+        let message = if code && !error.is_empty() {
+            format!("{what} ({error})")
+        } else {
+            what.to_owned()
+        };
+        Self::new(HostErrorCode::LinkFailed, message)
     }
 }
 

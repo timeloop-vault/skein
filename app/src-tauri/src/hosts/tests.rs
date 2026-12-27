@@ -17,6 +17,8 @@ fn entry(id: &str) -> HostEntry {
         key_hash: "ab".repeat(32),
         device_id: format!("dev-{id}"),
         enabled: true,
+        peer_credential_id: None,
+        pending_revoke: None,
     }
 }
 

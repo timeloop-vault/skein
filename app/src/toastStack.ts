@@ -65,8 +65,12 @@ export interface ToastEntry {
 	 *  auto-dismiss timer expires at, fixed the moment it entered the
 	 *  stack (`appendToast`). NEVER moved by a coalesce (#180) — a
 	 *  toast's lifetime is measured from when it first appeared, not
-	 *  from the App's latest re-render or its latest update in place. */
-	expiresAt: number;
+	 *  from the App's latest re-render or its latest update in place.
+	 *  Null for a sticky toast: it never expires. */
+	expiresAt: number | null;
+	/** #1110: set = sticky. It stays until the user closes it, does not count
+	 *  towards the cap, and replaces an entry with the same key. */
+	stickyKey?: string | undefined;
 }
 
 /** Everything a caller supplies for a brand-new toast — `expiresAt` is
@@ -77,13 +81,17 @@ export const TOAST_DISMISS_MS = 6_000;
 export const TOAST_MAX_VISIBLE = 5;
 
 /// Append a new toast, stamping its `expiresAt` from `now`, and cap the
-/// stack at `TOAST_MAX_VISIBLE` — dropping the OLDEST entries first, same
-/// as the plain `.slice(-N)` this replaces. Existing entries are returned
-/// unchanged (same object references) other than the truncation, so a
+/// non-sticky ones at `TOAST_MAX_VISIBLE` — dropping the OLDEST first.
+/// Sticky entries are never dropped for the cap; a new one replaces the one
+/// with its `stickyKey`. Kept entries are the same object references, so a
 /// later append never touches an earlier toast's `expiresAt` (#180).
 export function appendToast(prev: ToastEntry[], entry: NewToast, now: number): ToastEntry[] {
-	const stamped: ToastEntry = { ...entry, expiresAt: now + TOAST_DISMISS_MS };
-	return [...prev, stamped].slice(-TOAST_MAX_VISIBLE);
+	const key = entry.stickyKey;
+	const expiresAt = key === undefined ? now + TOAST_DISMISS_MS : null;
+	const kept = key === undefined ? prev : prev.filter((t) => t.stickyKey !== key);
+	const all: ToastEntry[] = [...kept, { ...entry, expiresAt }];
+	let excess = all.filter((t) => t.stickyKey === undefined).length - TOAST_MAX_VISIBLE;
+	return all.filter((t) => t.stickyKey !== undefined || excess-- <= 0);
 }
 
 /// Update the toast at `index` in place with `patch`, keeping its `id`
@@ -99,6 +107,12 @@ export function coalesceToast(
 	const next = [...prev];
 	next[index] = { ...existing, ...patch, id: existing.id, expiresAt: existing.expiresAt };
 	return next;
+}
+
+/// Whether a click on the toast's body does anything. A sticky one closes only
+/// through its close button (#1110).
+export function toastBodyClickable(toast: Pick<ToastEntry, "stickyKey">): boolean {
+	return toast.stickyKey === undefined;
 }
 
 /// The index of the live error toast for `harness`, or -1. A retry burst on one

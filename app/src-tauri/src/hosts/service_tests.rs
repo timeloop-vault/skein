@@ -1,7 +1,7 @@
 // The fakes implement async trait methods that never wait.
 #![allow(clippy::unused_async_trait_impl, clippy::assert_is_empty)]
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -42,6 +42,9 @@ fn connected() -> DaemonState {
         generation: 1,
     }
 }
+
+mod fakes;
+use fakes::{Call, FakeConns, PEER_TOKEN};
 
 type PairCall = (String, String, Option<String>);
 
@@ -85,49 +88,6 @@ impl Pairer for FakePairer {
             block.notified().await;
         }
         self.answers.lock().pop_front().expect("no scripted answer")
-    }
-}
-
-#[derive(Clone, Default)]
-struct FakeConns {
-    local: Arc<Mutex<Option<String>>>,
-    /// (daemon id, token) per connect.
-    connects: Arc<Mutex<Vec<(String, String)>>>,
-    states: Arc<Mutex<HashMap<String, DaemonState>>>,
-    retries: Arc<Mutex<Vec<String>>>,
-    removes: Arc<Mutex<Vec<String>>>,
-}
-
-impl Connections for FakeConns {
-    fn local_daemon_id(&self) -> Option<String> {
-        self.local.lock().clone()
-    }
-
-    async fn connect(&self, entry: &HostEntry, token: &str) -> DaemonState {
-        self.connects
-            .lock()
-            .push((entry.daemon_id.clone(), token.to_owned()));
-        self.states
-            .lock()
-            .insert(entry.daemon_id.clone(), connected());
-        connected()
-    }
-
-    async fn retry(&self, daemon_id: &str) -> bool {
-        let known = self.states.lock().contains_key(daemon_id);
-        if known {
-            self.retries.lock().push(daemon_id.to_owned());
-        }
-        known
-    }
-
-    fn remove(&self, daemon_id: &str) -> bool {
-        self.removes.lock().push(daemon_id.to_owned());
-        self.states.lock().remove(daemon_id).is_some()
-    }
-
-    fn state(&self, daemon_id: &str) -> Option<DaemonState> {
-        self.states.lock().get(daemon_id).cloned()
     }
 }
 
@@ -201,7 +161,9 @@ fn is_no_token(view: &HostView) -> bool {
     )
 }
 
+mod link;
 mod races;
+mod unlink;
 
 #[tokio::test]
 async fn invalid_input_never_pairs() {
@@ -495,6 +457,8 @@ fn seeded(rig: &Rig, hosts: &[(&str, bool)]) {
             key_hash: key(),
             device_id: format!("dev-{id}"),
             enabled: *enabled,
+            peer_credential_id: None,
+            pending_revoke: None,
         });
     }
     store::save(rig.dir.path(), &list).unwrap();

@@ -122,6 +122,8 @@ fn app_seams(
         launcher,
         process,
         emit: Arc::new(move |state| {
+            // Only spawns: this runs under the state lock.
+            crate::hosts::app::on_state(&emitter, state);
             if let Err(e) = emitter.emit(STATE_EVENT, state) {
                 tracing::warn!(error = %e, "daemon state not emitted");
             }

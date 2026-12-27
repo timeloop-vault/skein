@@ -1,0 +1,23 @@
+/* The daemon-link rows of a host card (#1110): state lines under the help. */
+.sk-link-note {
+	display: block;
+	margin-top: 4px;
+	color: var(--fg-1);
+}
+/* The "turn on" question of a rooms switch, full width under its row. */
+.sk-rooms-confirm {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 8px;
+	padding: 0 14px 10px;
+}
+.sk-rooms-confirm + .set-row {
+	border-top: 1px solid var(--line);
+}
+.sk-confirm-question {
+	color: var(--fg-0);
+	font-size: var(--set-fs-label);
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+}

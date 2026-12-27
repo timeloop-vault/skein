@@ -221,6 +221,12 @@ impl Supervisor {
         self.0.daemon_id.lock().clone()
     }
 
+    /// The host name the daemon gave in its last adopted hello.
+    pub(crate) fn host_name(&self) -> Option<String> {
+        let client = self.0.client.lock();
+        client.as_ref().map(|c| c.host_name().to_owned())
+    }
+
     /// The `daemon` field of the connection log lines: the id, or `unknown`
     /// for a local daemon that has not answered a hello yet.
     pub(crate) fn log_id(&self) -> String {

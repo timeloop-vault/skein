@@ -8,7 +8,7 @@ import type { CreationOutcome } from "./creationOutcome.ts";
 import type { DaemonId, RoomKey } from "./daemonKeys.ts";
 import { NewRoomDialog } from "./NewRoomDialog.tsx";
 import type { CreateRoomArgs } from "./NewRoomDialogTypes.ts";
-import { Toast, type ToastEntry } from "./notifications.tsx";
+import { type ToastEntry, ToastStack } from "./notifications.tsx";
 import type { PendingRequest } from "./pendingRooms/usePendingRooms.ts";
 import type { DefaultAgents, FolderDefaults, NewRoomMemory } from "./prefs.ts";
 import { ReopenRoomModal } from "./ReopenRoomModal.tsx";
@@ -133,18 +133,7 @@ export const AppOverlays = ({
 			    fixed`; pointer-events on the container is `none` so it
 			    doesn't catch clicks on the underlying app, while each
 			    toast re-enables them. */}
-			{toasts.length > 0 && (
-				<div className="sk-toast-stack">
-					{toasts.map((t) => (
-						<Toast
-							key={t.id}
-							toast={t}
-							onClick={() => jumpToToast(t)}
-							onDismiss={() => dismissToast(t.id)}
-						/>
-					))}
-				</div>
-			)}
+			<ToastStack toasts={toasts} onClick={jumpToToast} onDismiss={dismissToast} />
 			{/* #167: some persisted rooms couldn't be parsed and were moved
 			    to the quarantine table. Everything else loaded — surface
 			    that instead of letting the shrunken room list masquerade

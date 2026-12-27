@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useGlobalControlCenterShortcut } from "./controlCenter/useGlobalShortcut.ts";
 import { isOfflineRoom } from "./hosts/offlineRoom.ts";
+import { usePeersChangedNotices } from "./hosts/usePeersChangedNotices.ts";
 import { startPhaseMirror } from "./phaseMirror.ts";
 import { startPlanUsageMirror } from "./planUsageMirror.ts";
 import { versionNoticeModeFor } from "./prefs.ts";
@@ -107,6 +108,7 @@ export function useAppBackgroundWiring(a: {
 
 	// #734: the daemon creates the room for `create_room`; this shows the toast.
 	useAgentRoomCreated(a.pushToast);
+	usePeersChangedNotices(a.pushToast); // #1110
 
 	// #559: OS-wide raise of the Control Center pop-out. App renders only in
 	// the main window (main.tsx swaps in ControlCenterPopout for the pop-out),

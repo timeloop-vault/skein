@@ -17,6 +17,7 @@ const host = (over: Partial<HostView> = {}): HostView => ({
 	address: "10.0.0.2",
 	port: 7777,
 	keyHash: "k",
+	revokePending: false,
 	deviceId: "dev",
 	enabled: true,
 	state: null,

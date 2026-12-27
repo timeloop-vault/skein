@@ -2,11 +2,12 @@
 
 Status: design, decided by Stefan on 2026-12-23 (D1 to D9 below). Details
 not asked are in "Proposed decisions not put to the user". Built so far:
-slices 1 (wire types), 2 (the peer credential and the accepting side) and 3
-(the peer store and the dialer). A daemon can dial and hold a link, but the
-app has no switch for it yet and every `peer` command still answers
-`not_implemented`. See "Slice 1 as built (#1107)", "Slice 2 as built (#1108)"
-and "Slice 3 as built (#1109)".
+slices 1 (wire types), 2 (the peer credential and the accepting side), 3
+(the peer store and the dialer) and 4 (the app's switch and link state). A
+daemon can dial and hold a link and the app has the switch, but every `peer`
+command still answers `not_implemented`. See "Slice 1 as built (#1107)",
+"Slice 2 as built (#1108)", "Slice 3 as built (#1109)" and "Slice 4 as built
+(#1110)".
 
 Epic: #575. Issue: #586. Design: [skeind-design.md](skeind-design.md)
 ("Cross-daemon routing"). P3: [skeind-p3-design.md](skeind-p3-design.md).
@@ -350,7 +351,8 @@ dials B.*
 2. The app asks B to mint a peer credential.
 3. B returns the token, once, and the credential id. The app stores the id,
    which is not a secret, as `peerCredentialId` in the host's entry in
-   `hosts.json`. It is a new optional field beside today's seven
+   `hosts.json`. It is one of two new optional fields beside the first seven (the other is
+   `pendingRevoke`, see "Slice 4 as built (#1110)")
    (`app/src-tauri/src/hosts/model.rs:8-22`).
 4. The app passes address, port, key hash and token to A.
 5. A connects to B with the pinned key and the peer token.
@@ -466,7 +468,8 @@ A daemon counts a peer as linked if it dials it (a peer file) or has an
 active peer credential for it. `list` also returns inactive credentials, as
 `refused`; they are not links.
 
-**Notice of changes.** Every link, unlink and rooms switch change emits an
+**Notice of changes.** Which of these changes the app shows is listed under
+"Slice 4 as built (#1110)". Every link, unlink and rooms switch change emits an
 event that the app shows as a notice. It is one typed event,
 `skein://peers-changed`, with `PeersChanged {daemonId, label, change, state?,
 reason?}`. `change` is one of `linked`, `unlinked`, `paused`, `resumed`,
@@ -1241,14 +1244,13 @@ authoritative.
 
 **Left for slice 3, and done there:** the refused hello's `code` and the close
 reason `replaced` in `skein-client`, and a call to one peer
-(`ClientRouter::call_daemon_peer`). Still open for the app's link switch: a
-client must skip `refused` accepted entries in `peers.list` when it decides
-whether a peer is linked.
+(`ClientRouter::call_daemon_peer`). Slice 4 does what was left for the app's
+link switch: it skips `refused` accepted entries.
 
 ## Slice 3 as built (#1109)
 
 The dialing side. A daemon stores its links, dials them and answers what the
-other daemon asks over them. The app has no switch yet, and every `peer`
+other daemon asks over them. The app's switch came with slice 4. Every `peer`
 command still answers `not_implemented`.
 
 **Peer file** (`peer_link/store.rs`). One file per link,
@@ -1386,6 +1388,148 @@ peer asks anything of a stopping daemon; the stop is final.
 `setEnabled` over the local socket and shows `skein://peers-changed`. Routed
 mail sends over `PeerLinks::request` from A and `call_daemon_peer` from B, and
 adds the `peer` handlers.
+
+## Slice 4 as built (#1110)
+
+The app's side. Settings, Hosts has the "Link daemons" switch, the two rooms
+switches and the link state (`app/src-tauri/src/hosts/link.rs`,
+`app/src/hosts/`). Nothing on the daemons changed for it, and agents cannot
+use the link yet.
+
+**`hosts.json`** has two new optional fields per host, both absent when empty.
+Neither is a secret, and no token is in the file.
+
+- `peerCredentialId`: the credential this host minted for the local daemon.
+- `pendingRevoke`: a credential that is still to be revoked on the host.
+
+The webview gets neither id, only `revokePending`.
+
+**Commands.**
+
+| Command | What it does |
+| --- | --- |
+| `hosts_set_linked {daemonId, linked}` | Turns the switch of a host on or off. On for a linked host links anew |
+| `peers_list {daemon?}` | `peers.list` of the local daemon, or of the named host |
+| `peers_set_rooms {daemon?, daemonId, allowed}` | `peers.setRooms` on the local daemon, or on the named host |
+
+`mint`, `link`, `unlink`, `setEnabled` and `revoke` have no command. The host
+service sends them itself, so the peer token never reaches the webview. It goes
+from the mint answer straight into `peers.link`. Each of these requests has a
+10 s deadline, because the service holds its one lock meanwhile.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor U as User
+    participant App as Desktop app
+    participant B as Host B daemon
+    participant A as Local daemon A
+    U->>App: switch "Link daemons" on
+    App->>B: peers.mint
+    B-->>App: token and credential id
+    App->>App: save peerCredentialId
+    App->>A: peers.link with the token
+    A->>B: dials and holds the link
+    U->>App: switch off
+    App->>A: peers.unlink
+    App->>App: the id becomes pendingRevoke
+    Note over App,B: waits here while B is not connected
+    App->>B: peers.revoke with that id
+    App->>App: clear pendingRevoke
+```
+
+*Figure 5: turning the switch on and off. The revoke waits for the host.*
+
+1. The user turns the switch on. The host must be enabled and connected, and
+   the local daemon must have answered its hello, else `not_connected` or
+   `local_unavailable`.
+2. The app asks B for a credential, naming A's daemon id and host name ("Skein
+   desktop" if it has none).
+3. B answers with the token and the credential id.
+4. The app saves the id first, so a credential in use is never unknown to it.
+   If the save fails, it tries to revoke the credential and stops.
+5. The app gives A the address, port, key hash, token and the host's name. If A
+   does not take it, the id moves to `pendingRevoke`, the revoke is tried and
+   the error is `link_failed`.
+6. A dials B and keeps the link, with or without the app.
+7. The user turns the switch off.
+8. The app unlinks A first. If that fails, nothing changes.
+9. The id moves to `pendingRevoke`.
+10. The app revokes it on B, at once if B is connected, else later.
+11. B has taken it (`unknown_daemon` counts), so the field is cleared. On any
+    other failure it stays.
+
+Renders: "Slice 4 as built (#1110)". Non-normative: the text is authoritative.
+
+**When a pending revoke is sent:** right after the unlink or the failed link,
+after a pairing, when the host connects, and when the local daemon connects. It
+needs the host connected and A's daemon id known.
+
+**Other steps.**
+
+- **Re-pair** (D7): once the host has answered the pairing, the app unlinks A.
+  As soon as the old link is gone, it moves the credential id to
+  `pendingRevoke` and saves that, so a pairing that fails after this point
+  still revokes it at the next connect. A failed unlink is only logged. The
+  new link is not made by itself.
+- **Disable and enable** (D8): the app saves the flag, then sends
+  `peers.setEnabled`. On each connect of the local daemon it sends the current
+  flag for every host again, so a lost request does not last. A disabled host
+  can be unlinked but not linked.
+- **Remove:** the app unlinks A first. Any failure other than `unknown_daemon`
+  stops the removal (`link_failed`, nothing removed), also for a host the app
+  knows no link of. So no host can be removed while this computer's daemon is
+  unreachable. Then it revokes
+  on B if B is connected (a failure is only logged), and deletes the entry and
+  the device token.
+
+**What the UI shows.** A host is linked when A's own list has a `dialed` entry
+for it. A rooms switch shows on when any active entry for that peer allows
+rooms, the dialed link or an accepted credential (`refused` ones do not
+count), because `setRooms` sets both. The lists are read again on `skein://peers-changed`, when the
+local daemon reconnects and when a host connects.
+
+- The link state: `linked` (live), `connecting`, `offline`, `paused`, `version
+  mismatch`, `refused` (with the reason in words and a "Link again" button) or
+  `not linked`. `checking` and `unknown` show before a list has come back.
+- A line while a revoke is pending.
+- When linked, or when only an accepted credential exists (the host dials this
+  computer), two rooms switches: "NAME may open rooms on this computer" (set
+  on A) and "This computer may open rooms on NAME" (set on B, so it needs B
+  connected). Turning one on asks first and says that it gives full control of
+  the account. Turning one off is immediate.
+- Before an unconnected host is removed, the question names
+  `skeind peers revoke <this computer's daemon id>`.
+
+**Notices.** The app turns `skein://peers-changed` into a toast. A rooms-on
+notice stays until closed, because a machine can then run commands on another
+and a 6 s toast is easy to miss (decided by Stefan, 2026-12-27).
+
+| Sent by | Notice | No notice |
+| --- | --- | --- |
+| The local daemon | `linked`, `unlinked`, `paused`, `resumed`, `roomsOn`, `roomsOff`, `minted`, `revoked`, and `state` when `refused` or `incompatible` | `state` for `connecting`, `live`, `offline` |
+| A host, about this computer | `roomsOn`, `roomsOff` | all others: they repeat what this computer says |
+| A host, about a third daemon | `linked`, `unlinked`, `roomsOn`, `roomsOff`, `minted`, `revoked` | `paused`, `resumed`, `state` |
+
+No notice is shown before the local daemon id is known.
+
+**Known limits.**
+
+- A failed or timed-out `peers.link` can leave a `refused` link on A: A may
+  have stored it, and the app then revokes its credential. It stays until the
+  host is linked again or the switch is turned off. A "Link again" that fails
+  leaves the old link `refused` the same way, because the mint revoked its
+  credential.
+- A `peers.mint` whose answer is lost leaves an unused credential on B, until
+  the next mint or a revoke.
+- A host removed while unreachable keeps the credential until
+  `skeind peers revoke` is run on it, or the minting device is revoked (D7).
+- An accepted peer connecting or dropping emits no event, so there is no notice
+  for it.
+- If saving `hosts.json` fails right after the link was dropped on this
+  computer (or the app dies between the two), the credential id stays stored
+  but not pending. The host's credential stays valid, unused, until the next
+  Link or Remove.
 
 ## Risks
 

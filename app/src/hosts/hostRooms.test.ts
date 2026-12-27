@@ -9,6 +9,7 @@ const host = (state: DaemonState | null, over: Partial<HostView> = {}, id = "h1"
 	address: "box.local",
 	port: 7000,
 	keyHash: "k",
+	revokePending: false,
 	deviceId: "dev",
 	enabled: true,
 	state,

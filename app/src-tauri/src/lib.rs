@@ -109,6 +109,7 @@ pub fn run() {
             commands::hosts::hosts_list,
             commands::hosts::hosts_pair,
             commands::hosts::hosts_set_enabled,
+            commands::hosts::hosts_set_linked,
             commands::hosts::hosts_remove,
             commands::hosts::hosts_retry,
             commands::fs::list_dir,
@@ -196,6 +197,8 @@ pub fn run() {
             commands::telemetry::telemetry_rollup,
             commands::devices::devices_list,
             commands::devices::devices_revoke,
+            commands::peers::peers_list,
+            commands::peers::peers_set_rooms,
             // Prompt and mail delivery (#733)
             commands::delivery::harness_send_prompt,
             commands::delivery::harness_gate_check,

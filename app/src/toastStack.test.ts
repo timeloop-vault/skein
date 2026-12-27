@@ -7,6 +7,7 @@ import {
 	findErrorToast,
 	type NewToast,
 	type ToastEntry,
+	toastBodyClickable,
 	toastRemainingMs,
 } from "./toastStack.ts";
 
@@ -107,5 +108,43 @@ describe("toastRemainingMs", () => {
 
 	it("clamps at 0 when expiry equals now", () => {
 		expect(toastRemainingMs(1_000, 1_000)).toBe(0);
+	});
+});
+
+describe("sticky toasts (#1110)", () => {
+	const sticky = (id: string, key = id) => newToast(id, { stickyKey: key });
+	const add = (stack: ToastEntry[], ...entries: NewToast[]) =>
+		entries.reduce((s, e) => appendToast(s, e, 1_000), stack);
+	const ids = (stack: ToastEntry[]) => stack.map((t) => t.id);
+
+	it("has no expiry", () => {
+		expect(add([], sticky("s"))[0]?.expiresAt).toBeNull();
+	});
+
+	it("is never pushed out, and does not count towards the cap", () => {
+		let stack = add([], sticky("s1"), sticky("s2"));
+		for (let i = 0; i < 7; i++) stack = add(stack, newToast(`t${i}`));
+		expect(ids(stack)).toEqual(["s1", "s2", "t2", "t3", "t4", "t5", "t6"]);
+	});
+
+	it("drops no other toast when it arrives at a full stack", () => {
+		let stack: ToastEntry[] = [];
+		for (let i = 0; i < 5; i++) stack = add(stack, newToast(`t${i}`));
+		expect(ids(add(stack, sticky("s")))).toEqual(["t0", "t1", "t2", "t3", "t4", "s"]);
+	});
+
+	it("replaces the one with the same key only", () => {
+		const stack = add([], sticky("a", "k"), sticky("b", "other"), sticky("c", "k"));
+		expect(ids(stack)).toEqual(["b", "c"]);
+	});
+
+	it("does not close by a click on its body, unlike an ordinary one", () => {
+		expect(toastBodyClickable(sticky("s"))).toBe(false);
+		expect(toastBodyClickable(newToast("t"))).toBe(true);
+	});
+
+	it("stays unexpired through a coalesce", () => {
+		const next = coalesceToast(add([], sticky("s")), 0, { detail: "x" });
+		expect(next[0]?.expiresAt).toBeNull();
 	});
 });

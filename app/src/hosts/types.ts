@@ -12,6 +12,8 @@ export interface HostView {
 	enabled: boolean;
 	/** null when the host is disabled or has no connection. */
 	state: DaemonState | null;
+	/** An unlinked credential still waits to be revoked on the host (#1110). */
+	revokePending: boolean;
 }
 
 /** One paired device on a host (#988). Optional fields are omitted when absent. */
@@ -48,9 +50,48 @@ export const HOST_ERROR_CODES = [
 	"is_local",
 	"unknown_host",
 	"store_failed",
+	"not_connected",
+	"local_unavailable",
+	"link_failed",
 ] as const;
 
 export type HostErrorCode = (typeof HOST_ERROR_CODES)[number];
+
+export type PeerLinkState =
+	| "connecting"
+	| "live"
+	| "offline"
+	| "paused"
+	| "incompatible"
+	| "refused";
+
+/** One link dialed or credential accepted, as `peers.list` reports it (#1110).
+ *  Mirrors skein-proto `peers.rs`. */
+export interface PeerEntry {
+	daemonId: string;
+	label: string;
+	direction: "dialed" | "accepted";
+	/** Accepted links only. */
+	credentialId?: string;
+	/** Accepted links only. */
+	mintedByDeviceId?: string;
+	state: PeerLinkState;
+	reason?: string;
+	roomsAllowed: boolean;
+	changedMs: number;
+}
+
+export interface PeerList {
+	peers: PeerEntry[];
+}
+
+export interface PeersSetRoomsArgs {
+	/** The daemon whose switch is set; omitted for the local one. */
+	daemon?: string;
+	/** The peer the switch is about. */
+	daemonId: string;
+	allowed: boolean;
+}
 
 export interface HostError {
 	code: string;

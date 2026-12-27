@@ -5,7 +5,7 @@ import { HChip } from "./components.tsx";
 import type { OsNotifyTarget } from "./osNotifyClick.ts";
 import { isWindows } from "./shortcuts.ts";
 import type { ToastEntry } from "./toastStack.ts";
-import { toastRemainingMs } from "./toastStack.ts";
+import { toastBodyClickable, toastRemainingMs } from "./toastStack.ts";
 import "./notifications.css";
 
 // ── Toasts (in-app notifications, L5c) ─────────────────────────────
@@ -126,6 +126,8 @@ export const Toast = ({
 	const onDismissRef = useRef(onDismiss);
 	onDismissRef.current = onDismiss;
 	useEffect(() => {
+		// #1110: a sticky toast has no expiry; only the user closes it.
+		if (toast.expiresAt === null) return;
 		const id = setTimeout(
 			() => onDismissRef.current(),
 			toastRemainingMs(toast.expiresAt, Date.now()),
@@ -161,6 +163,8 @@ export const Toast = ({
 		toast.state === "created" && toast.requesterRoomName
 			? `${toast.requesterRoomName} opened ${toast.roomName}`
 			: toast.roomName;
+	const clickable = toastBodyClickable(toast);
+	const target = toast.plain ? (toast.room ? "Go to this room" : undefined) : "Go to this harness";
 	return (
 		<div
 			className={`sk-toast${
@@ -171,9 +175,9 @@ export const Toast = ({
 						: toast.state === "created"
 							? " created"
 							: ""
-			}`}
-			onClick={onClick}
-			title={toast.plain ? (toast.room ? "Go to this room" : undefined) : "Go to this harness"}
+			}${toast.stickyKey === undefined ? "" : " sticky"}`}
+			onClick={clickable ? onClick : undefined}
+			title={clickable ? target : undefined}
 		>
 			{!toast.plain && <HChip kind={toast.kind} />}
 			<div className="sk-toast-body">
@@ -181,16 +185,44 @@ export const Toast = ({
 				<div className="sk-toast-sub">{toast.plain ? sub : `${toast.harnessName} · ${sub}`}</div>
 				{toast.detail && <div className="sk-toast-detail">{toast.detail}</div>}
 			</div>
-			<span
+			<button
+				type="button"
 				className="sk-toast-x"
 				title="Dismiss"
+				aria-label="Dismiss notice"
 				onClick={(e) => {
 					e.stopPropagation();
 					onDismiss();
 				}}
 			>
 				×
-			</span>
+			</button>
+		</div>
+	);
+};
+
+/** The toasts, oldest at the bottom. It scrolls when they are taller than the
+ *  window, and a new one is scrolled into view (#1110). */
+export const ToastStack = ({
+	toasts,
+	onClick,
+	onDismiss,
+}: {
+	toasts: ToastEntry[];
+	onClick: (toast: ToastEntry) => void;
+	onDismiss: (id: string) => void;
+}) => {
+	const ref = useRef<HTMLDivElement>(null);
+	const newest = toasts[toasts.length - 1]?.id;
+	useEffect(() => {
+		if (newest !== undefined) ref.current?.lastElementChild?.scrollIntoView({ block: "nearest" });
+	}, [newest]);
+	if (toasts.length === 0) return null;
+	return (
+		<div className="sk-toast-stack" ref={ref}>
+			{toasts.map((t) => (
+				<Toast key={t.id} toast={t} onClick={() => onClick(t)} onDismiss={() => onDismiss(t.id)} />
+			))}
 		</div>
 	);
 };

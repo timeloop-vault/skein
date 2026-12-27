@@ -29,6 +29,7 @@ use tokio::task::JoinSet;
 use super::keychain::{KeychainError, TokenStore};
 use super::model::{HostEntry, HostList, validate_address, validate_port};
 use super::pair_error::{HostError, HostErrorCode, from_pair_error};
+use super::peers::Peers;
 use super::store::{self, StoreError};
 use crate::daemon_conn::{DaemonState, RefusedReason};
 
@@ -43,8 +44,8 @@ pub(crate) trait Pairer: Send + Sync {
     ) -> impl Future<Output = Result<PairResponse, PairError>> + Send;
 }
 
-/// The remote part of the daemon set.
-pub(crate) trait Connections: Send + Sync {
+/// The remote part of the daemon set, and the link requests sent over it.
+pub(crate) trait Connections: Peers {
     /// The local daemon's id, once its hello has been answered.
     fn local_daemon_id(&self) -> Option<String>;
     /// Adds a supervisor for `entry` with `token` (replacing one of the same
@@ -71,6 +72,8 @@ pub(crate) struct HostView {
     pub(crate) enabled: bool,
     /// The connection's state; `None` when the host is disabled.
     pub(crate) state: Option<DaemonState>,
+    /// A peer credential on the host is still to be revoked.
+    pub(crate) revoke_pending: bool,
 }
 
 fn no_token_state() -> DaemonState {
@@ -83,9 +86,9 @@ fn no_token_state() -> DaemonState {
 pub(crate) struct HostService<P, C, T> {
     dir: PathBuf,
     pairer: P,
-    conns: C,
+    pub(super) conns: C,
     tokens: Arc<T>,
-    changed: Arc<dyn Fn() + Send + Sync>,
+    pub(super) changed: Arc<dyn Fn() + Send + Sync>,
     /// The list, or why the file could not be read (then nothing is written).
     list: Mutex<Result<HostList, StoreError>>,
     /// Enabled hosts with no supervisor, and why.
@@ -94,7 +97,7 @@ pub(crate) struct HostService<P, C, T> {
     /// `connecting`, not as having no token).
     starting: Mutex<HashSet<String>>,
     /// Held for the whole of every command that changes anything.
-    gate: tokio::sync::Mutex<()>,
+    pub(super) gate: tokio::sync::Mutex<()>,
 }
 
 impl<P: Pairer, C: Connections, T: TokenStore + 'static> HostService<P, C, T> {
@@ -149,13 +152,13 @@ impl<P: Pairer, C: Connections, T: TokenStore + 'static> HostService<P, C, T> {
             })
     }
 
-    fn snapshot(&self) -> Result<HostList, HostError> {
+    pub(super) fn snapshot(&self) -> Result<HostList, HostError> {
         self.list.lock().clone().map_err(HostError::from)
     }
 
     /// Writes `new` (on the blocking pool) and makes it the list. Nothing
     /// changes when it fails.
-    async fn commit(&self, new: HostList) -> Result<(), HostError> {
+    pub(super) async fn commit(&self, new: HostList) -> Result<(), HostError> {
         self.snapshot()?;
         let dir = self.dir.clone();
         let saved = tokio::task::spawn_blocking(move || store::save(&dir, &new).map(|()| new))
@@ -170,7 +173,7 @@ impl<P: Pairer, C: Connections, T: TokenStore + 'static> HostService<P, C, T> {
         Ok(())
     }
 
-    fn view(&self, entry: &HostEntry) -> HostView {
+    pub(super) fn view(&self, entry: &HostEntry) -> HostView {
         let state = entry.enabled.then(|| {
             self.conns
                 .state(&entry.daemon_id)
@@ -192,6 +195,7 @@ impl<P: Pairer, C: Connections, T: TokenStore + 'static> HostService<P, C, T> {
             device_id: entry.device_id.clone(),
             enabled: entry.enabled,
             state,
+            revoke_pending: entry.pending_revoke.is_some(),
         }
     }
 
@@ -248,6 +252,7 @@ impl<P: Pairer, C: Connections, T: TokenStore + 'static> HostService<P, C, T> {
         if self.conns.local_daemon_id().as_deref() == Some(id.as_str()) {
             return Err(HostError::is_local(&answer.device_id));
         }
+        self.unlink_replaced(&id).await;
         // What a re-pair replaces, to put back if the file cannot be saved.
         let previous = {
             let id = id.clone();
@@ -266,7 +271,7 @@ impl<P: Pairer, C: Connections, T: TokenStore + 'static> HostService<P, C, T> {
             );
             return Err(error);
         }
-        let entry = HostEntry {
+        let mut entry = HostEntry {
             daemon_id: id.clone(),
             name: if answer.host_name.trim().is_empty() {
                 address.clone()
@@ -278,10 +283,18 @@ impl<P: Pairer, C: Connections, T: TokenStore + 'static> HostService<P, C, T> {
             key_hash: parsed.key_hash,
             device_id: answer.device_id.clone(),
             enabled: true,
+            peer_credential_id: None,
+            pending_revoke: None,
         };
         // Read again: the list is not the one from before the network call.
         let committed = match self.snapshot() {
             Ok(mut list) => {
+                // What a replaced link left on the host is still to be revoked.
+                entry.pending_revoke = list.get(&id).and_then(|old| {
+                    old.peer_credential_id
+                        .clone()
+                        .or_else(|| old.pending_revoke.clone())
+                });
                 list.upsert(entry.clone());
                 self.commit(list).await
             }
@@ -310,9 +323,10 @@ impl<P: Pairer, C: Connections, T: TokenStore + 'static> HostService<P, C, T> {
         }
         self.starting.lock().remove(&id);
         self.start_with(&entry, Some(answer.token)).await;
+        self.flush_pending(&id).await;
         (self.changed)();
         tracing::info!("hosts: paired with {id}");
-        Ok(self.view(&entry))
+        Ok(self.current_view(&entry))
     }
 
     /// Enables or disables a host. Enabling reads the token first (a keychain
@@ -345,6 +359,7 @@ impl<P: Pairer, C: Connections, T: TokenStore + 'static> HostService<P, C, T> {
         };
         self.commit(list).await?;
         self.starting.lock().remove(daemon_id);
+        self.send_enabled(daemon_id, enabled).await;
         if enabled {
             self.start_with(&updated, token).await;
         } else {
@@ -355,14 +370,20 @@ impl<P: Pairer, C: Connections, T: TokenStore + 'static> HostService<P, C, T> {
         Ok(self.view(&updated))
     }
 
-    /// Removes a host and its token. A keychain failure is reported, but the
-    /// host is gone from the list.
+    /// Removes a host and its token, unlinking it first. A keychain failure
+    /// is reported, but the host is gone from the list.
     ///
     /// # Errors
-    /// `unknown_host`, `store_failed` (nothing removed), or the keychain's
-    /// error after the removal.
+    /// `unknown_host`, `link_failed` or `store_failed` (nothing removed), or
+    /// the keychain's error after the removal.
     pub(crate) async fn remove(&self, daemon_id: &str) -> Result<(), HostError> {
         let _gate = self.gate.lock().await;
+        let entry = self
+            .snapshot()?
+            .get(daemon_id)
+            .cloned()
+            .ok_or_else(|| HostError::unknown_host(daemon_id))?;
+        self.unlink_before_remove(&entry).await?;
         let mut list = self.snapshot()?;
         if list.remove(daemon_id).is_none() {
             return Err(HostError::unknown_host(daemon_id));

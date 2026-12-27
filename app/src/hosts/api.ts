@@ -2,7 +2,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import type { DeviceList, HostView, PairArgs } from "./types.ts";
+import type { DeviceList, HostView, PairArgs, PeerList, PeersSetRoomsArgs } from "./types.ts";
 
 export const HOSTS_CHANGED_EVENT = "skein://hosts-changed";
 
@@ -19,6 +19,17 @@ export const hostsRemove = (daemonId: string): Promise<void> =>
 
 export const hostsRetry = (daemonId: string): Promise<void> =>
 	invoke<void>("hosts_retry", { daemonId });
+
+export const hostsSetLinked = (daemonId: string, linked: boolean): Promise<HostView> =>
+	invoke<HostView>("hosts_set_linked", { daemonId, linked });
+
+/** `daemon` omitted means the local daemon. Rejects with a string. */
+export const peersList = (daemon?: string): Promise<PeerList> =>
+	invoke<PeerList>("peers_list", daemon === undefined ? {} : { daemon });
+
+/** Rejects with a string. */
+export const peersSetRooms = (args: PeersSetRoomsArgs): Promise<void> =>
+	invoke<void>("peers_set_rooms", { ...args });
 
 export const devicesList = (daemon: string): Promise<DeviceList> =>
 	invoke<DeviceList>("devices_list", { daemon });
