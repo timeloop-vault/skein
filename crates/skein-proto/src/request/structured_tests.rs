@@ -103,6 +103,26 @@ fn the_folder_trust_accept_request_pins_its_wire_form() {
 }
 
 #[test]
+fn the_trusted_folders_request_pins_its_wire_form() {
+    let req = Request::Structured(StructuredRequest::TrustedFolders);
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "structured", "request": {"type": "trustedFolders"}})
+    );
+    assert_eq!(req.name(), "structured.trustedFolders");
+}
+
+#[test]
+fn the_trusted_folder_remove_request_pins_its_wire_form() {
+    let req = Request::Structured(StructuredRequest::TrustedFolderRemove { key: "k".into() });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "structured", "request": {"type": "trustedFolderRemove", "key": "k"}})
+    );
+    assert_eq!(req.name(), "structured.trustedFolderRemove");
+}
+
+#[test]
 fn the_permission_answer_request_pins_both_outcome_forms() {
     let selected = Request::Structured(StructuredRequest::PermissionAnswer {
         harness_id: "h".into(),

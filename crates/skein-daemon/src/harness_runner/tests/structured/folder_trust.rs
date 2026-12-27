@@ -104,7 +104,7 @@ fn shown(folder: &Path) -> String {
 }
 
 /// Claude's record saying `folder` is trusted.
-fn claude_trusts(config: &Path, folder: &Path) {
+pub(super) fn claude_trusts(config: &Path, folder: &Path) {
     let folder = folder.to_str().unwrap();
     let text = json!({ "projects": { folder: { "hasTrustDialogAccepted": true } } });
     std::fs::write(config, text.to_string()).unwrap();

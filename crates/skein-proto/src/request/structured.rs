@@ -46,6 +46,14 @@ pub enum StructuredRequest {
     /// report gave. Replies null, or an error: the codes of `folderTrust`, and
     /// `changed`, `not_storable`, `start_failed`.
     FolderTrustAccept { harness_id: String, token: String },
+    /// The folders of Skein's own trust record (#1134); replies
+    /// `TrustedFolders`, or an error `store_failed: <sentence>`. A remote
+    /// client is shown only those in its scope.
+    TrustedFolders,
+    /// Forget one of them (#1134); `key` is the one the list gave. Replies
+    /// null, or an error `<code>: <sentence>` with the code one of
+    /// `unknown_folder`, `store_failed`.
+    TrustedFolderRemove { key: String },
 }
 
 impl StructuredRequest {
@@ -61,6 +69,8 @@ impl StructuredRequest {
             Self::Detach { .. } => "detach",
             Self::FolderTrust { .. } => "folderTrust",
             Self::FolderTrustAccept { .. } => "folderTrustAccept",
+            Self::TrustedFolders => "trustedFolders",
+            Self::TrustedFolderRemove { .. } => "trustedFolderRemove",
         }
     }
 }

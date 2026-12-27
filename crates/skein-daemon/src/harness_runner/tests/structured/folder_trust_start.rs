@@ -33,7 +33,7 @@ fn starts(t: &Trust) {
     assert!(t.fx.runner().structured_live("h1"));
 }
 
-fn marker(why: &str, code: Option<&str>) -> String {
+pub(super) fn marker(why: &str, code: Option<&str>) -> String {
     let mut raw = json!({ "message": why });
     if let Some(code) = code {
         raw["code"] = code.into();

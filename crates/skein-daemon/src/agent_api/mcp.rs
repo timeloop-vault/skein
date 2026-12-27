@@ -124,7 +124,8 @@ const DESTROY_ALIASES: &[&str] = &["archive_room", "remove_worktree", "delete_ro
 /// Names that would mark a folder trusted for a structured Claude session
 /// (#1120), refused for the same reason as [`SIGNOFF_ALIASES`]: an agent
 /// that can grant trust could let a folder's own hooks and servers run
-/// without the user ever deciding to.
+/// without the user ever deciding to. Reading and editing the list of trusted
+/// folders (#1134) is the user's as well.
 const TRUST_ALIASES: &[&str] = &[
     "trust_folder",
     "accept_folder_trust",
@@ -132,6 +133,11 @@ const TRUST_ALIASES: &[&str] = &[
     "grant_folder_trust",
     "set_folder_trust",
     "answer_folder_trust",
+    "list_trusted_folders",
+    "trusted_folders",
+    "remove_trusted_folder",
+    "revoke_folder_trust",
+    "untrust_folder",
 ];
 
 /// What the HTTP layer should do with a parsed message.
@@ -304,7 +310,8 @@ pub async fn call_tool(
         return Err(VerbError::Refused(
             "trusting a folder lets its hooks, environment settings and MCP \
              servers run, so it is the user's decision. The user answers it \
-             in the structured view of the harness; an agent cannot."
+             in the structured view of the harness and manages the trusted \
+             folders in Settings; an agent cannot."
                 .into(),
         ));
     }

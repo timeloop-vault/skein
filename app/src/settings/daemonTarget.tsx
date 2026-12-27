@@ -56,6 +56,8 @@ export interface DaemonTargetValue {
 	/** `target ?? "local"`: changes when the target does. */
 	targetKey: string;
 	targetName: string;
+	/** Every paired host, for pages that must name the unreachable ones. */
+	hosts: readonly HostView[];
 	/** The target daemon's skeind build; null when it is not connected. */
 	targetBuild: string | null;
 	view: DaemonView;
@@ -143,6 +145,7 @@ export function useDaemonTarget(
 		value: {
 			targetKey: target ?? "local",
 			targetName: targetName(hosts, target),
+			hosts,
 			targetBuild: buildOf(targetState),
 			view,
 			reportEnvDirty,

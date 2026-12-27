@@ -73,3 +73,14 @@ fn rows_survive_reopening_the_db() {
     let db = Database::open(&dir.path().join("test.db")).unwrap();
     assert_eq!(db.folder_trust_list().unwrap(), vec![row("/a", 1)]);
 }
+
+#[test]
+fn delete_removes_only_the_exact_key() {
+    let (_dir, db) = fresh_db();
+    db.folder_trust_insert(&row("/repo", 1)).unwrap();
+    db.folder_trust_insert(&row("/Repo", 2)).unwrap();
+    assert!(!db.folder_trust_delete("/rep%").unwrap());
+    assert!(db.folder_trust_delete("/repo").unwrap());
+    assert!(!db.folder_trust_delete("/repo").unwrap());
+    assert_eq!(db.folder_trust_list().unwrap(), vec![row("/Repo", 2)]);
+}

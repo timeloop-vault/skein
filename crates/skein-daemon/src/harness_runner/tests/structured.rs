@@ -24,6 +24,7 @@ use crate::structured::trust::FolderTrust;
 mod agent;
 mod early_prompt;
 mod folder_trust;
+mod folder_trust_removal;
 mod folder_trust_start;
 mod gate;
 mod lifecycle;

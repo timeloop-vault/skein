@@ -65,6 +65,18 @@ impl Database {
         Ok(false)
     }
 
+    /// Forget the folder stored under `folder_key` (exact match). Whether a
+    /// row went.
+    pub fn folder_trust_delete(&self, folder_key: &str) -> Result<bool, String> {
+        let conn = self.conn.lock();
+        conn.execute(
+            "DELETE FROM folder_trust WHERE folder_key = ?1",
+            params![folder_key],
+        )
+        .map(|n| n > 0)
+        .map_err(|e| e.to_string())
+    }
+
     /// Every trusted folder, oldest first.
     pub fn folder_trust_list(&self) -> Result<Vec<FolderTrustRow>, String> {
         let conn = self.conn.lock();

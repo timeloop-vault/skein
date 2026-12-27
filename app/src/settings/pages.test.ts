@@ -27,6 +27,7 @@ describe("settings pages", () => {
 			"context",
 			"tools",
 			"environment",
+			"trustedFolders",
 			"status",
 		]);
 		expect(SETTINGS_PAGES.map((p) => p.group)).toEqual([

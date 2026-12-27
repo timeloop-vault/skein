@@ -75,6 +75,7 @@ mod spawn_env;
 mod structured;
 mod telemetry;
 mod todos;
+mod trusted_folders;
 mod workspaces;
 
 #[cfg(test)]
@@ -121,6 +122,8 @@ mod telemetry_tests;
 pub(crate) mod test_support;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod trusted_folders_tests;
 
 pub use context::{ConnectionOrigin, RequestContext};
 pub(crate) use peer_scope::{PEER_SCOPE, check as check_peer_scope};

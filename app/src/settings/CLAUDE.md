@@ -17,6 +17,9 @@ The Settings dialog (#1036, epic #1035; mockup in
   toggles, not its label text: name it by `aria-labelledby`, not `<label for>`
   (#1058).
 
+- `pages/TrustedFoldersPage.tsx` (#1134) skips `DaemonPage`, as Status does.
+  A host that is not connected cannot be selected, so the page names it itself.
+
 ## Saving: two models, do not mix
 - Environment page (#1040): the one save-required form. One draft
   (`useEnvDraft.ts`) with Save / Discard (`EnvSaveBar.tsx`, `Env*Card.tsx`);

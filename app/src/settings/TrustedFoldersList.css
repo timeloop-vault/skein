@@ -1,0 +1,22 @@
+/* Settings → Trusted folders (#1134): full, selectable paths and card lines. */
+.sk-trusted-path {
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+/* The global .sk-help is too dim to read here (as on the Environment page). */
+.sk-trusted .sk-help {
+	color: var(--fg-2);
+}
+/* The divider spans the card; the right padding keeps the text at 60ch. */
+.sk-help.sk-trusted-line {
+	max-width: none;
+	padding: 10px max(14px, calc(100% - 60ch - 14px)) 10px 14px;
+	border-top: 1px solid var(--line);
+}
+.sk-trusted-status + .set-row {
+	border-top: 1px solid var(--line);
+}
+.sk-trusted-error {
+	display: block;
+	color: var(--err);
+}

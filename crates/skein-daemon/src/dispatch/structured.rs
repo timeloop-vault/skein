@@ -3,6 +3,8 @@
 //! read `<code>: <sentence>` so a client can branch on the code. Nothing here
 //! is an agent verb: an agent must never answer its own dialog. `attach` (#938)
 //! is the one command that takes a stream: the harness's update stream.
+//! The list of trusted folders and its removal (#1134) are in
+//! `trusted_folders`.
 
 use skein_proto::request::StructuredRequest;
 use skein_proto::structured::PermissionAnswer;
@@ -11,6 +13,7 @@ use skein_proto::{RequestName, Response};
 
 use super::{
     ClientStream, ConnectionOrigin, Dispatcher, blocking, json, missing_stream, reject_stream,
+    trusted_folders,
 };
 use crate::acp::PermissionOutcome;
 use crate::harness_runner::{SetConfigError, TrustError};
@@ -32,6 +35,16 @@ impl From<PermissionAnswer> for PermissionOutcome {
             PermissionAnswer::Selected { option_id } => Self::Selected(option_id),
             PermissionAnswer::Cancelled => Self::Cancelled,
         }
+    }
+}
+
+/// `local` or `remote`, for a request about folder trust. `peer_scope` has
+/// refused a peer daemon already: folder trust is the user's decision.
+fn origin_label(origin: &ConnectionOrigin) -> Result<&'static str, String> {
+    match origin {
+        ConnectionOrigin::Local => Ok("local"),
+        ConnectionOrigin::Remote { .. } => Ok("remote"),
+        ConnectionOrigin::Peer { .. } => Err("peer_scope".to_owned()),
     }
 }
 
@@ -144,17 +157,34 @@ pub(super) async fn dispatch(
             reject_stream(name, stream.as_ref())?;
             structured_harness(d, &harness_id)?;
             let runner = std::sync::Arc::clone(&d.harness_runner);
-            let origin = match origin {
-                ConnectionOrigin::Local => "local",
-                ConnectionOrigin::Remote { .. } => "remote",
-                // `peer_scope` has refused a peer daemon already: trusting a
-                // folder is the user's decision.
-                ConnectionOrigin::Peer { .. } => return Err("peer_scope".to_owned()),
-            };
+            let origin = origin_label(origin)?;
             blocking(move || {
                 runner
                     .structured_folder_trust_accept(&harness_id, &token, origin)
                     .map_err(|e: TrustError| e.to_string())
+            })
+            .await?;
+            json(&())
+        }
+        StructuredRequest::TrustedFolders => {
+            reject_stream(name, stream.as_ref())?;
+            let remote = origin_label(origin)? == "remote";
+            let db = std::sync::Arc::clone(&d.db);
+            let root = d.workspaces.root().map(std::path::Path::to_path_buf);
+            // Blocking: sqlite, and the disk for a remote client's scope.
+            let folders =
+                blocking(move || trusted_folders::list(&db, root.as_deref(), remote)).await?;
+            json(&folders)
+        }
+        StructuredRequest::TrustedFolderRemove { key } => {
+            reject_stream(name, stream.as_ref())?;
+            let origin = origin_label(origin)?;
+            let db = std::sync::Arc::clone(&d.db);
+            let root = d.workspaces.root().map(std::path::Path::to_path_buf);
+            blocking(move || {
+                trusted_folders::remove(&db, root.as_deref(), origin == "remote", &key)?;
+                tracing::info!(origin, "structured: folder trust removed");
+                Ok(())
             })
             .await?;
             json(&())
@@ -172,7 +202,10 @@ pub(super) fn yields(request: &StructuredRequest) -> bool {
         | StructuredRequest::SetConfigOption { .. }
         // Both read the folder from disk, and an accept starts the session.
         | StructuredRequest::FolderTrust { .. }
-        | StructuredRequest::FolderTrustAccept { .. } => true,
+        | StructuredRequest::FolderTrustAccept { .. }
+        // Sqlite, and the disk for a remote client's scope.
+        | StructuredRequest::TrustedFolders
+        | StructuredRequest::TrustedFolderRemove { .. } => true,
         // Attach and detach only take the stream's own mutex; nothing awaits.
         StructuredRequest::Permissions { .. }
         | StructuredRequest::Attach { .. }

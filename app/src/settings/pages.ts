@@ -14,6 +14,7 @@ export type SettingsPageId =
 	| "context"
 	| "tools"
 	| "environment"
+	| "trustedFolders"
 	| "status";
 
 export type SettingsGroup = "app" | "daemon";
@@ -48,6 +49,7 @@ export const SETTINGS_PAGES: readonly SettingsPageDef[] = [
 	{ id: "context", label: "Context", group: "daemon" },
 	{ id: "tools", label: "Tools", group: "daemon" },
 	{ id: "environment", label: "Environment", group: "daemon" },
+	{ id: "trustedFolders", label: "Trusted folders", group: "daemon" },
 	{ id: "status", label: "Status", group: "daemon" },
 ];
 

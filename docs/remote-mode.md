@@ -148,10 +148,11 @@ A host row in Settings, Hosts has these controls:
   again opens the form with the address and port filled in.
 
 With a host enabled, the Settings pages of the Daemon group (Agents,
-Context and Environment) get a host selector at the head of that group:
-"This computer" or a connected host. The pages then read and write that
-daemon's settings. The branch template and other UI prefs stay on this
-computer.
+Context, Environment and Trusted folders) get a host selector at the head of
+that group: "This computer" or a connected host. The pages then read and write
+that daemon's settings. On Trusted folders a paired client sees and removes
+only the folders in its remote scope; the rest are only counted. The branch
+template and other UI prefs stay on this computer.
 
 ### Link the two daemons
 

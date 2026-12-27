@@ -326,6 +326,11 @@ async fn trusting_a_folder_is_refused_by_name_and_is_not_a_listed_tool() {
         "grant_folder_trust",
         "set_folder_trust",
         "answer_folder_trust",
+        "list_trusted_folders",
+        "trusted_folders",
+        "remove_trusted_folder",
+        "revoke_folder_trust",
+        "untrust_folder",
         "mcp__skein__trust_folder",
     ] {
         let err = mcp::call_tool(
