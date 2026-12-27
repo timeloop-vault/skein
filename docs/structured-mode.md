@@ -42,7 +42,9 @@ Skein never installs the adapter; you do. It speaks to one version only
 - The command `claude-agent-acp` on the harness `PATH`, or its path in the
   daemon's `settings.json` as `structuredAdapterPath`. It must be an
   absolute path; a relative one is treated as not found. Edit it by hand:
-  there is no settings UI for it, and saving the settings from the app never changes it. A
+  there is no settings UI for it, and saving the settings from the app never changes it.
+  skeind reads the file only at its start: restart skeind after a hand edit. A
+  settings save from the app before that restart writes the old value back. A
   configured path that does not exist is an error, not a fallback to `PATH`.
 - A folder that Claude Code has been told to trust (see "Folder trust").
 
@@ -557,7 +559,9 @@ under the same lock, so it misses and repeats nothing.
 - `update` (`seq`, `update`): one `HarnessUpdate`.
 - `ended` (`seq`, `reason`): the session ended. The reason is `exited` (the
   adapter process ended by itself), `disconnected` (its connection dropped) or
-  `stopped` (the daemon stopped it). The stream stays open and the log stays,
+  `stopped` (the daemon stopped it). Of `exited` and
+  `disconnected`, a running session reports the one noticed first, so an adapter
+  that was killed can read `disconnected`. The stream stays open and the log stays,
   so a view can still show a finished session; the next successful start
   clears it. A start that fails emits neither `started` nor `ended`. It keeps
   the previous session's log and appends one `unknown` update with tag
@@ -1151,6 +1155,48 @@ resumed in a fresh adapter process (#963).
 - Not checked live: macOS, Linux, a remote host, a real fast turn, two views
   picking at once, an adapter that does not answer.
 
+On Linux, 2026-12-27 (#961): Debian 13 on x86-64, kernel 6.12, Node 24.24.0,
+adapter 0.117.0 found on `PATH`, Claude Code 2.1.358, model Haiku 5.5, skeind
+built from 96b22ae. An isolated skeind was driven over its socket with real
+sessions. Most steps were run once:
+
+- `cargo test -p skein-daemon structured` (424 passed, one ignored) and
+  `cargo test -p skein-procprio` (9 passed), among them the Unix-only tests that
+  a child outliving the adapter, or its group leader, is ended.
+- Start: about 0.8 s. An untrusted repository was refused, and a yes started the
+  session. A plain folder under a folder Claude Code trusts read as trusted by
+  `claude`.
+- A plain turn; a Bash call with its output; a permission dialog allowed and one
+  rejected (phase `permission`, the file written only after the yes); cancel
+  during `sleep 120`, which ended the turn in about 0.5 s and the command too.
+- Open in terminal and back: the terminal ran `claude --resume` with the same
+  session id and knew a word given in the structured session. After the switch
+  back, the structured session also knew a word given in the terminal.
+- Closing a harness while Bash ran `sleep 300`: the adapter, Claude Code, the
+  shell and the `sleep` were all gone in about 2 s. The same held with Claude Code
+  suspended (SIGSTOP) just before the close, but it was awake again during the
+  close, so this does not cover a Claude Code that hangs.
+- SIGKILL on the adapter alone: the same processes were gone in about 2 s, and the
+  phase read `exited`. The stream's `ended` reason was `disconnected`, not
+  `exited`, for SIGKILL and for SIGTERM.
+- SIGTERM on skeind: exit code 0 and no adapter or Claude Code left. The next
+  start resumed the same session, with its saved model.
+- A user-level named agent: the start, Restart harness, and the terminal and
+  back all ran Claude Code with that agent, on the same session. An unknown agent
+  name failed the start with the message in "Agent selection".
+- A `structuredAdapterPath` naming a file that does not exist gave the
+  failure message with the install command, and phase `exited`.
+- SIGKILL on Claude Code alone: skeind did not notice (see "Limits", #1150).
+- The real `StructuredView` of the same commit (so before #1152) in headless
+  Chrome 159, on a test page that stood in for the app shell and the Tauri
+  commands: pickers, a prompt with its streamed
+  reply, a Bash call, the permission dock, Cancel, the header's switch to
+  terminal, history after the switch back, and the trust card with "Trust and
+  start" all worked. Three display problems are in #1151.
+- Not checked: the Linux desktop app (its shell, its WebKitGTK webview, its
+  Tauri commands), a remote host, macOS, a Claude Code that hangs, a
+  subagent's dialog, a background task, mail as a prompt.
+
 ## Limits
 
 - The view's own limits are listed under "The structured view".
@@ -1242,7 +1288,18 @@ resumed in a fresh adapter process (#963).
   shim whose target is not one (an old npm release that runs a `.js` through
   node) is left as it is, a warning is logged and the session start is
   expected to fail. PTY harnesses resolve `claude` as before.
-- The structured start was run live on Windows only.
+- The structured start was run live on Windows and Linux, not on macOS. On Linux
+  the view was run in headless Chrome only, not in the desktop app.
+- If Claude Code dies while its adapter lives on, skeind does not end the session
+  (#1150). An idle harness keeps reading `waiting` and each prompt ends with
+  `error` and no reply. One that was running a command stays `running`, refuses
+  prompts and ignores a cancel; Restart harness gets it out, with the same
+  session. The command itself keeps running, also after Restart harness, as it
+  does in PTY mode. Seen on Linux; not tried on Windows or macOS.
+- Replayed history can hold rows Claude Code wrote for itself, such as
+  `[Request interrupted by user for tool use]`; the view draws that one as a user
+  message. After a re-attach the transcript can open above the bottom, and a
+  cancelled command reads `failed` (#1151).
 - The "delegating" display for a background subagent was not exercised live;
   the deferral itself was, with a background task.
 - The plan-usage status line is not applied in structured mode.
