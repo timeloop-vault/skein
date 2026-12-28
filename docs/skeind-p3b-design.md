@@ -1834,7 +1834,8 @@ flowchart TD
 6. The refresher fills the cache from its own requests. An agent's call never
    does.
 7. Local rooms come first, then each daemon's. `daemons` has one entry for
-   each linked daemon.
+   each linked daemon. The `last_status` of each row on the page is read from
+   this daemon's own mailbox.
 
 Renders: "Slice 7 as built (#1113)". Non-normative: the text is authoritative.
 
@@ -1869,7 +1870,9 @@ The other verbs ask live only. `get_room` on a foreign room and
 - When the other daemon gives no answer, `find_rooms_for_path` with `daemon`
   is a refusal, never an empty list.
 - `get_room` on a foreign room says that the sign-off is not shared.
-- `last_status` is given for local rooms only.
+- `list_rooms` gives `last_status` for local and linked rooms, live or cached.
+  It comes from this daemon's mailbox, where the sender is matched on daemon and
+  room id. `PeerRoomSummary` does not carry it.
 - Agent-facing field names are snake_case, like the rest of these verbs:
   `daemon_id`, `host_name`, `as_of_ms`, `has_more`.
 - A cached room's `lifecycle` is `archived` or `unknown`.

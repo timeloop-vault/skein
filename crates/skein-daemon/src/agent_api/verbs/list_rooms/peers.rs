@@ -4,7 +4,7 @@
 
 use skein_proto::peer::{PeerAttribution, PeerRequest, PeerRoomList, PeerRoomSummary};
 
-use super::{RoomSummary, page_after};
+use super::{RoomSummary, last_status_from, page_after};
 use crate::agent_api::daemon_handles::PeerRooms;
 use crate::agent_api::state::AgentApiState;
 use crate::agent_api::verbs::peer_listing::{
@@ -25,6 +25,8 @@ pub(super) struct Query<'a> {
     pub include_retired: bool,
     /// The caller's room, under `created_by: "me"`.
     pub mine: Option<&'a str>,
+    /// The caller's room: whose mail gives `last_status`.
+    pub caller_room: &'a str,
     pub lifecycle: Option<&'a [String]>,
     pub limit: usize,
     pub summary: bool,
@@ -33,6 +35,8 @@ pub(super) struct Query<'a> {
 /// A peer's room before the filters.
 struct Row {
     out: RoomSummary,
+    /// The peer's own, unqualified id.
+    bare_id: String,
     /// As the peer sent it: no `daemon_id` is the peer itself.
     created_by: Option<PeerAttribution>,
 }
@@ -75,7 +79,11 @@ impl Origin<'_> {
             daemon: Some(self.peer.clone()),
             stale: false,
         };
-        Row { out, created_by }
+        Row {
+            out,
+            bare_id: bare_id.to_owned(),
+            created_by,
+        }
     }
 
     fn live(&self, r: PeerRoomSummary) -> Row {
@@ -108,7 +116,7 @@ fn page(
     query: &Query<'_>,
     own_id: &str,
     since: Option<&str>,
-) -> VerbResult<(Vec<RoomSummary>, bool)> {
+) -> VerbResult<(Vec<Row>, bool)> {
     rows.retain(|r| {
         let visible = match (r.out.archived, r.out.retired) {
             (false, _) => true,
@@ -122,7 +130,7 @@ fn page(
         });
         visible && mine
     });
-    let (rows, has_more) = page_after(
+    let (mut rows, has_more) = page_after(
         rows,
         |r| r.out.room_id.as_str(),
         since,
@@ -133,17 +141,12 @@ fn page(
         },
         query.limit,
     )?;
-    let out = rows
-        .into_iter()
-        .map(|r| {
-            let mut out = r.out;
-            if query.summary {
-                out.summarise();
-            }
-            out
-        })
-        .collect();
-    Ok((out, has_more))
+    if query.summary {
+        for r in &mut rows {
+            r.out.summarise();
+        }
+    }
+    Ok((rows, has_more))
 }
 
 /// Asks one peer and pages what it said, or what is cached of it.
@@ -197,7 +200,16 @@ pub(super) async fn listing(
             None => Ok((Vec::new(), status)),
         };
     };
-    let (rooms, more) = page(rows, query, &peers.own_daemon_id, since)?;
+    let (rows, more) = page(rows, query, &peers.own_daemon_id, since)?;
+    // After paging: only the rows on the page cost a query.
+    let mut rooms = Vec::with_capacity(rows.len());
+    for Row {
+        mut out, bare_id, ..
+    } in rows
+    {
+        out.last_status = last_status_from(state, Some(&peer.id), &bare_id, query.caller_room)?;
+        rooms.push(out);
+    }
     status.has_more = Some(more || status.has_more == Some(true));
     Ok((rooms, status))
 }

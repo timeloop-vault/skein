@@ -322,6 +322,7 @@ pub async fn list_rooms(
         include_archived: args.include_archived,
         include_retired: args.include_retired,
         mine: args.created_by.as_ref().map(|_| caller.room_id.as_str()),
+        caller_room: &caller.room_id,
         lifecycle: lifecycle_filter,
         limit,
         summary,
@@ -363,6 +364,25 @@ pub async fn list_rooms(
         unreadable_rooms,
         daemons,
     })
+}
+
+/// The last message a room sent `to_room_id`, as this daemon's mailbox
+/// holds it. `from_daemon_id` is `None` for a local room, and `from_room_id`
+/// is bare.
+fn last_status_from(
+    state: &AgentApiState,
+    from_daemon_id: Option<&str>,
+    from_room_id: &str,
+    to_room_id: &str,
+) -> VerbResult<Option<LastStatus>> {
+    let latest = state
+        .db
+        .latest_message_from_room(from_daemon_id, from_room_id, to_room_id)
+        .map_err(internal)?;
+    Ok(latest.map(|m| LastStatus {
+        first_line: first_non_empty_line(&m.body),
+        created_ms: m.created_ms,
+    }))
 }
 
 /// This daemon's page.
@@ -407,13 +427,7 @@ fn local_rooms(
     let mut out = Vec::with_capacity(page.len());
     for r in page {
         let lead = mail_lead_harness(r, mail.policy, mail.agent_sees_mcp);
-        let last_status = db
-            .latest_message_from_room(&r.id, &caller.room_id)
-            .map_err(internal)?
-            .map(|m| LastStatus {
-                first_line: first_non_empty_line(&m.body),
-                created_ms: m.created_ms,
-            });
+        let last_status = last_status_from(state, None, &r.id, &caller.room_id)?;
         let mut row = RoomSummary {
             room_id: r.id.clone(),
             url: state.room_link(&r.id),

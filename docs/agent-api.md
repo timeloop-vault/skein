@@ -1422,7 +1422,11 @@ no linked daemon nothing changes: the replies are the same and have no
 `daemon: { id, host_name }` and a `url` that carries that daemon's id.
 `host_name` is the name this machine stores for the link. `created_by` is bare
 when the creator is on this machine and qualified when it is not. There is no
-`session_id`, `last_status` or sign-off for a foreign entry.
+`session_id` or sign-off for a foreign entry.
+
+`list_rooms` gives `last_status` for a foreign room too, `live` or `stale`. It
+is read from this machine's own mailbox and never asked from the other daemon.
+Its `created_ms` is when this machine stored the message.
 
 **`daemons`.** One entry per linked daemon: `daemon_id`, `host_name`, `state`,
 and when they apply `as_of_ms`, `has_more`, `unreadable_rooms` and `reason`.

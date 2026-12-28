@@ -33,6 +33,7 @@ fn query<'a>() -> Query<'a> {
         include_archived: true,
         include_retired: false,
         mine: None,
+        caller_room: "s1",
         lifecycle: None,
         limit: 2,
         summary: false,
@@ -59,7 +60,8 @@ fn run(query: &Query<'_>, since: Option<&str>) -> (Vec<RoomSummary>, bool) {
         cached("s2", Some(attribution(Some(OWN))), true),
     ];
     let rows = rows.into_iter().map(|r| origin.cached(r)).collect();
-    page(rows, query, OWN, since).unwrap()
+    let (rows, more) = page(rows, query, OWN, since).unwrap();
+    (rows.into_iter().map(|r| r.out).collect(), more)
 }
 
 fn ids(rooms: &[RoomSummary]) -> Vec<String> {

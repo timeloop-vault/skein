@@ -56,7 +56,7 @@ async fn call(state: &AgentApiState, args: Value) -> Result<Value, VerbError> {
     Ok(serde_json::to_value(out).unwrap())
 }
 
-async fn list(state: &AgentApiState, args: Value) -> Value {
+pub(super) async fn list(state: &AgentApiState, args: Value) -> Value {
     call(state, args).await.unwrap()
 }
 
@@ -67,7 +67,7 @@ fn ids(out: &Value) -> Vec<String> {
         .collect()
 }
 
-fn daemon<'a>(out: &'a Value, id: &str) -> &'a Value {
+pub(super) fn daemon<'a>(out: &'a Value, id: &str) -> &'a Value {
     let daemons = out["daemons"].as_array().unwrap();
     daemons.iter().find(|d| d["daemon_id"] == id).unwrap()
 }
