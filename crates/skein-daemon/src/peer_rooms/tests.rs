@@ -139,6 +139,21 @@ fn secretive() -> Rig {
             about_message_id: None,
         })
         .unwrap();
+    for daemon in [PEER, OTHER_PEER] {
+        rig.d
+            .db
+            .insert_harness_message(&HarnessMessageRow {
+                id: format!("from-{daemon}"),
+                room_id: "s2".to_owned(),
+                harness_id: "hs2".to_owned(),
+                from_room_id: "s1".to_owned(),
+                body: "status: theirs".to_owned(),
+                created_ms: 2,
+                from_daemon_id: Some(daemon.to_owned()),
+                ..Default::default()
+            })
+            .unwrap();
+    }
     rig
 }
 

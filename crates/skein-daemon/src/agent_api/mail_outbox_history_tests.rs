@@ -422,7 +422,10 @@ fn a_notice_is_skipped_by_every_sender_side_count() {
         f.db.latest_status_by_room().unwrap(),
         [("s1".to_owned(), "status: real".to_owned(), 10)]
     );
-    let latest = f.db.latest_message_from_room("s1", "s1").unwrap().unwrap();
+    let latest =
+        f.db.latest_message_from_room(None, "s1", "s1")
+            .unwrap()
+            .unwrap();
     assert_eq!(latest.id, "real");
     assert_eq!(f.db.harness_messages_sent_since("s1", 0).unwrap(), 1);
     assert_eq!(f.db.unread_harness_message_count("s1", "h1").unwrap(), 1);

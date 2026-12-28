@@ -40,8 +40,18 @@ fn sender_queries_keep_a_peer_room_apart_from_the_local_one() {
         .unwrap();
 
     assert_eq!(db.harness_messages_sent_since("r1", 0).unwrap(), 1);
-    let latest = db.latest_message_from_room("r1", "r2").unwrap().unwrap();
+    let latest = db
+        .latest_message_from_room(None, "r1", "r2")
+        .unwrap()
+        .unwrap();
     assert_eq!(latest.id, "local");
+    let from = |daemon| {
+        db.latest_message_from_room(Some(daemon), "r1", "r2")
+            .unwrap()
+            .map(|m| m.id)
+    };
+    assert_eq!(from("d1").as_deref(), Some("peer"));
+    assert_eq!(from("d2"), None);
     assert_eq!(
         db.latest_status_by_room().unwrap(),
         vec![

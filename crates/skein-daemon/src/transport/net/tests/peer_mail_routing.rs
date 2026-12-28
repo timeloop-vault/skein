@@ -171,7 +171,10 @@ async fn equal_room_ids_on_both_daemons_stay_apart() {
         assert_eq!(db.outbox_messages_sent_since("s1", 0).unwrap(), 1);
         assert_eq!(db.unread_harness_message_count("s1", "h1").unwrap(), 1);
         assert_eq!(db.unread_harness_message_count("s2", "h2").unwrap(), 1);
-        let latest = db.latest_message_from_room("s1", "s2").unwrap().unwrap();
+        let latest = db
+            .latest_message_from_room(None, "s1", "s2")
+            .unwrap()
+            .unwrap();
         assert_eq!(latest.body, "local");
         let from_peer = pair.inbox(way);
         assert!(from_peer[0].from_daemon_id.is_some());

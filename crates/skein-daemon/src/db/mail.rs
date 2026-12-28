@@ -211,13 +211,14 @@ impl Database {
         .map_err(|e| e.to_string())
     }
 
-    /// The newest message the local room `from_room_id` sent to `to_room_id` — `None`
-    /// if that room has never sent this one anything. Issue #356's
-    /// `list_rooms`: a director rebuilding its room table from one call
-    /// needs each child's last status without replaying its whole
-    /// mailbox history.
+    /// The newest message the room `from_room_id` of `from_daemon_id` (`None`:
+    /// this daemon) sent to `to_room_id` — `None` if it never sent one.
+    /// Delivery notices do not count. Issue #356's `list_rooms`: a director
+    /// rebuilding its room table from one call needs each child's last status
+    /// without replaying its whole mailbox history.
     pub fn latest_message_from_room(
         &self,
+        from_daemon_id: Option<&str>,
         from_room_id: &str,
         to_room_id: &str,
     ) -> Result<Option<HarnessMessageRow>, String> {
@@ -225,11 +226,11 @@ impl Database {
         conn.query_row(
             &format!(
                 "SELECT {COLUMNS} FROM harness_messages \
-                 WHERE from_daemon_id IS NULL AND notice IS NULL \
-                       AND from_room_id = ?1 AND room_id = ?2 \
+                 WHERE from_daemon_id IS ?1 AND notice IS NULL \
+                       AND from_room_id = ?2 AND room_id = ?3 \
                  ORDER BY created_ms DESC, rowid DESC LIMIT 1"
             ),
-            params![from_room_id, to_room_id],
+            params![from_daemon_id, from_room_id, to_room_id],
             row_to_message,
         )
         .optional()

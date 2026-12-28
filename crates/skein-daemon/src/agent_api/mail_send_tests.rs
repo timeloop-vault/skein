@@ -115,13 +115,15 @@ fn latest_message_from_room_picks_the_newest_and_only_toward_the_right_recipient
     send(&f.db, &child, "r2", "status: second, and newer").unwrap();
 
     let latest =
-        f.db.latest_message_from_room("r1", "r2")
+        f.db.latest_message_from_room(None, "r1", "r2")
             .unwrap()
             .expect("r1 has sent r2 something");
     assert_eq!(latest.body, "status: second, and newer");
 
     assert!(
-        f.db.latest_message_from_room("r2", "r1").unwrap().is_none(),
+        f.db.latest_message_from_room(None, "r2", "r1")
+            .unwrap()
+            .is_none(),
         "the direction matters — r2 never sent r1 anything"
     );
 }

@@ -24,6 +24,7 @@ mod peer_dial_support;
 mod peer_hello;
 mod peer_lifecycle;
 mod peer_list_rooms;
+mod peer_list_rooms_status;
 mod peer_listing_verbs;
 mod peer_mail;
 mod peer_mail_ending;
