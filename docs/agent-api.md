@@ -93,8 +93,9 @@ X-Skein-Harness: <SKEIN_HARNESS_ID>
 ```
 
 **The token is the scope**, with the exception of the cross-room read
-verbs below. No request names a room, so a token can only
-ever reach the room it was minted for — there is nothing to tamper with.
+verbs below, `send_message` (it addresses other rooms and linked daemons)
+and the room verbs of #411 (a room this one created). No other request
+names a room, so there a token only reaches the room it was minted for.
 `X-Skein-Harness` is *attribution only*: it decides whose byline a reply
 carries and never what may be read, so a wrong or missing value costs
 the comment its name and nothing else.
@@ -369,8 +370,8 @@ room's order that can read mail (see below) — so the stored row names a
 concrete recipient rather than a room whose lead harness might change
 before anyone reads it. Returns `messageId`, the resolved
 `toRoomId`/`toHarnessId`, and `toRoomName`/`toHarnessName` for a
-readable confirmation. Like every mail verb, the arguments are
-snake_case and the response keys camelCase. A `to` of the form
+readable confirmation. The MCP arguments of the mail verbs are snake_case
+(`/api` takes `includeRead`), the response keys camelCase. A `to` of the form
 `<daemonId>/<id>` can name a linked daemon.
 
 Refused, with the exact reason as text:
@@ -406,7 +407,8 @@ names for a badge, without marking anything read.
 
 ### `read_messages`
 
-`{ include_read? }` — every unread message for the *calling* harness,
+`{ include_read? }` (`GET /api/messages?includeRead=`) — every unread
+message for the *calling* harness,
 oldest first, marked read as they are returned. `X-Skein-Harness` is
 **required** here, unlike everywhere else it is attribution-only: this
 verb has to know whose inbox to read, not just whose byline to stamp on
@@ -501,11 +503,14 @@ id. The reply for local mail has no `state`.
 
 **Delivery.** With a live link and nothing older queued for the same
 recipient, one attempt is made within 3 s; otherwise the answer is
-`queued`. Queued mail survives a restart and is delivered once, in order
-per recipient (as addressed), when it can be. It stays queued
+`queued`. Queued mail survives a restart and is delivered once (limits: "The
+guarantee" in [skeind-p3b-design.md](skeind-p3b-design.md)), in order per
+recipient (as addressed), when it can be. It stays queued
 while the link is paused. A room id is resolved to its lead harness by
 the receiving daemon when it delivers, not at send time. It waits at most 7
-days from the send.
+days from the send. A send that is not refused emits `skein://mail-changed`
+for the caller's own harness, if it named one, and records `message_out` there;
+the receiving one records `message_in`.
 
 **States.** A message to a linked daemon is `queued`, then ends as one of:
 
@@ -522,13 +527,17 @@ linked again.
 **Refusals.**
 
 - Nothing is queued for `unknown_daemon` (that daemon is not linked),
-  `invalid_id` (a malformed id, or a sending room whose own id has a
-  hand-made form) or the usual mail refusals.
+  `invalid_id` (a malformed `to` or `message_history` `with`, or a sending
+  room or harness whose own id has a hand-made form) or the usual mail
+  refusals, nor for `mail to linked machines is not available here`,
+  `this Skein is stopping`, or the internal error when the stored links
+  cannot be read.
 - Nothing is queued over a cap either. `rate_limited`: this room sent 30
   messages in the last minute, local and linked together. `outbox_full`: 500
   messages already wait for that daemon, or 100 from this room.
 - A final refusal of the first attempt is the tool's error, and nothing
-  is left queued: `not_found`, `archived`, `cannot_read_mail`,
+  is left queued, but a `failed` row stays in `message_history` and counts
+  toward the 30 a minute: `not_found`, `archived`, `cannot_read_mail`,
   `mail_disabled`, `duplicate_id`, `invalid_id`, `invalid_body`,
   `peer_scope`. A final refusal of a later attempt sends a delivery notice.
 - Everything else is retried: `inbox_full`, `rate_limited`,
@@ -578,11 +587,13 @@ Such a row has:
 - `toRoomId` and `toHarnessId`, qualified. Until the other daemon has
   resolved the address, only the one the address itself fits is there.
 - `delivery`: `queued`, `delivered`, `failed` or `expired`, with
-  `deliveredMs` when delivered.
-- `reason` while not delivered, if there is one: the code of the last error,
-  or `unlinked`. It is always a code Skein knows; any other answer of the other
-  daemon reads `refused`. `may have been delivered` is added to a failed or expired message
-  that had an attempt with no answer.
+  `deliveredMs` when delivered. There is no `readMs`: `delivered` does not
+  mean read.
+- `reason` while not delivered, if there is one: `unlinked`, or the code of the
+  last error: one under "Refusals", `internal`, `daemon_offline`,
+  `outcome_unknown`, `bad_reply` or `unknown_daemon`. Any other answer of the
+  other daemon reads `refused`. `may have been delivered` is added to a failed
+  or expired message that had an attempt with no answer.
 
 A qualified `with` matches it by the address as given, or by the resolved room
 or harness once delivered. So a room id does not match mail addressed to a
@@ -597,13 +608,13 @@ A delivery notice (`notice`, `aboutMessageId`) is mail Skein wrote to the
 sending room. It shows in `read_messages` and in inbound history (not with
 `with`), never as something the room sent.
 
-Rooms cannot be opened or closed on the other daemon either (#1114).
+Rooms cannot be opened or closed on the other daemon (#1114).
 
 ### Who can read mail
 
 A harness can receive a message only if all of this holds:
 
-- its kind is `claude` or `opencode` — any other kind has no MCP
+- its kind is `claude`, `opencode` or `hermes` — any other kind has no MCP
   connection at all, so there is nothing to receive on;
 - #215 config injection is switched on **for that kind** in Settings;
 - if it runs a named agent (#246/#247), that agent's own `tools`
@@ -621,9 +632,12 @@ order that passes it, not necessarily the first harness in the room.
 | message body | 64 KiB |
 | sends | 30 per token (i.e. per room) per rolling minute |
 | unread per receiver | 100 |
+| queued for linked daemons | 500 per daemon, 100 per room |
+| received from one linked daemon | 120 messages per 60 s, 16 MiB per 24 h |
 
-Each cap errors loudly, as text above, rather than queueing or
-truncating. The mailbox verbs belong to the `mail` tool group (see
+A cap checked on the sending daemon errors loudly: nothing is queued or
+truncated. Over a link, the receiver's `inbox_full` and `rate_limited` leave
+the message queued and retried. The mailbox verbs belong to the `mail` tool group (see
 "Tool groups"): with it off they are hidden and refused.
 
 ### Two things worth writing down
@@ -790,6 +804,10 @@ the identical string unchanged:
 
 An unknown room or harness id is a plain `not_found`, the same as
 everywhere else in this API.
+
+`create_room`, `close_room`, `open_harness`, `close_harness` and the design
+verbs act on this machine only. A `<daemonId>/<id>` is answered `not_found`,
+even one just listed, and `create_room` has no argument for another daemon.
 
 ### `close_room`
 
@@ -1226,9 +1244,9 @@ daemon is asked, live, about `path` on its disk:
 
 ### Scope note
 
-Every other verb's scope **is** the calling token — see Identity,
-above. `find_rooms_for_path` is deliberately the exception, settled on
-epic #266 by #275: the bearer token guards against a replay from a
+`find_rooms_for_path` deliberately reaches beyond the calling token's room
+(see Identity, above, for the others that do), settled on epic #266 by
+#275: the bearer token guards against a replay from a
 leaked log, not against the user's own agents, and a single director
 room spanning several projects is a wanted shape, not a hole to close.
 The rest of #266 slice A — `list_rooms` / `get_room`, #356 — reuses
@@ -1367,24 +1385,25 @@ short. `has_more` is true when another page exists; page again with
 
 ### `get_room`
 
-`{ room }` — one room by id, open or archived, created by anyone, not
+`{ room }` — one open room by id, created by anyone, not
 only rooms the caller opened. An id nobody recognises, or one that
 resolves to an archived room, is refused loudly and by name — never a
 bare empty result, since #356's whole point is a director inspecting a
 room it does not own.
 
 Reports the same room fields as `list_rooms` (including `url`; minus
-`lifecycle` and `last_status`, which are cross-room-specific), plus `harnesses` — each
+`archived`, `retired`, `harness_count`, `lead_harness_id`, `lifecycle` and
+`last_status`), plus `harnesses` — each
 with `harness_id`, `url` (its link), `name`, `kind`, `agent`, `session_id` and its live
 `phase`, `outstanding_subagents` and `outstanding_background_tasks`
 (#448, below) — and a `signoff` block: the **same sign-off `review_status`
 returns**, produced by the same function, so `get_room` can never
 report a different answer than that room would give about itself.
 `signoff_unavailable` (with `signoff` then absent) explains why there
-is none — today, only because the room has no worktree.
+is none: the room has no worktree, or it is on a linked daemon.
 
 There is no `review_status { room }` alias: `get_room` is the one
-read path for another room's sign-off.
+read path for another local room's sign-off.
 
 **Outstanding work (#448).** `outstanding_subagents` and
 `outstanding_background_tasks` (on `list_harnesses` entries too) are
@@ -1419,7 +1438,8 @@ no linked daemon nothing changes: the replies are the same and have no
 
 **Ids and entries.** A foreign `room_id`, `harness_id` or `lead_harness_id` is
 `<daemonId>/<id>`; local ids stay bare. A foreign room or harness also has
-`daemon: { id, host_name }` and a `url` that carries that daemon's id.
+`daemon: { id, host_name }` (not the `harnesses[]` inside `get_room`) and a
+`url` that carries that daemon's id.
 `host_name` is the name this machine stores for the link. `created_by` is bare
 when the creator is on this machine and qualified when it is not. There is no
 `session_id` or sign-off for a foreign entry.
@@ -1441,7 +1461,7 @@ and when they apply `as_of_ms`, `has_more`, `unreadable_rooms` and `reason`.
 | :-- | :-- |
 | `daemon_offline` | It cannot be reached, or the link is paused |
 | `daemon_incompatible` | It runs a version this one cannot talk to |
-| `outcome_unknown` | It did not answer within 3 s |
+| `outcome_unknown` | No answer within 3 s, or the link failed after the request was sent |
 | `peer_cap` | Too many listing requests; try again in a minute |
 | `listing_disabled` | Its Directory tool group is off |
 | `internal` | It failed to answer |
@@ -1469,7 +1489,8 @@ daemons are asked at the same time, with a 3 s deadline each.
   top-level `has_more` is `false`. A daemon whose rooms a page leaves out is
   not asked, and its entry has no `has_more`.
 - `created_by: "me"` finds the rooms this room created, on this daemon and on
-  linked ones. It compares the daemon id and the room id together.
+  linked ones. It compares the daemon id and the room id together. No room can
+  be created on a linked daemon yet (#1114).
 - A room whose id has a hand-made form is left out, and that daemon's
   `has_more` is `true`. `has_more` can also stay `true` on the last page, when
   the daemon left out rows over its cap.
@@ -1494,12 +1515,16 @@ the reply for local rooms.
 - `not_found`: no such room there. `archived`: the room is archived.
 - `invalid_path`: the other daemon does not accept the path.
 - The `reason` codes above, when there is no answer to use.
-- A foreign `since` is refused `daemon_offline` when there is neither an answer
-  nor a cache, and like a local one when its id is not in the listing.
+- A foreign `since` with neither a usable answer nor a cache is refused with
+  that daemon's `reason` code (`listing_disabled` ignores the cache), and like
+  a local one when its id is not in the listing.
 
 **Limits.** One reply carries at most 500 rows and 1 MiB. A daemon answers 30
 listing requests in 60 s from one linked daemon. Every agent listing that asks
-it counts, and so does the refresh.
+it counts, and so does the refresh. Strings from a linked daemon are cleaned
+and cut: names, kinds and agents to 64 characters, branch and
+`prompt_first_line` to 200, paths to 1024. `get_room` drops harnesses past
+the reply limits with no marker.
 
 ### `context_status`
 
@@ -1801,11 +1826,13 @@ Loud, and distinguishable (#176):
 
 | status | meaning |
 | :-- | :-- |
-| `400` | malformed JSON, an `MCP-Protocol-Version` we do not speak, or (on the permission and session-start routes only) a missing/unknown `X-Skein-Harness` |
+| `400` | malformed JSON, an `MCP-Protocol-Version` we do not speak, an unknown history `direction` on `/api`, or (on the permission and session-start routes only) a missing/unknown `X-Skein-Harness` |
 | `401` | no bearer token, or one that was never minted |
-| `403` | a revoked token — including the token of a room that was archived or removed, which is revoked with it (#734) — a non-localhost `Origin`, `resolve` / `approve`, or a design verb with no client (`no_client`) |
-| `404` | the token's room is gone, with its token still active |
+| `403` | a revoked token — including the token of a room that was archived or removed, which is revoked with it (#734) — a non-localhost `Origin`, `resolve` / `approve`, or any verb refusal on `/api` (such as a design verb's `no_client`) |
+| `404` | the token's room is gone, with its token still active, or `not_found` / `unknown_daemon` on `/api` |
 | `405` | `GET`/`DELETE /mcp` — no stream, no sessions |
+| `409` | on `/api`, not available: for example the room has no folder to diff, or git could not answer |
+| `500` | on `/api`, an internal error |
 | `410` | the token is still active but its room is archived. The room-store observer revokes the token when the room is archived, so a caller normally sees `403` first; `410` is what is left for an archive the observer has not yet processed |
 
 A *tool* that ran and refused is different: it comes back inside a

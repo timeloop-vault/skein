@@ -71,7 +71,8 @@ function peerName(raw: string | undefined, fallback: string): string {
 	return name === "" ? fallback : name;
 }
 
-/** An event of this computer's own daemon. */
+/** An event of this computer's own daemon. The rooms switch has no effect
+ *  until agents can open rooms over the link (#1114): update its texts then. */
 function localNotice(p: PeersChanged, peer: string): string | null {
 	switch (p.change) {
 		case "linked":
@@ -83,7 +84,7 @@ function localNotice(p: PeersChanged, peer: string): string | null {
 		case "resumed":
 			return `The link to ${peer} is on again.`;
 		case "roomsOn":
-			return `${peer} can now start agents that run commands on this computer.`;
+			return `${peer} is now allowed to start agents on this computer. This has no effect yet.`;
 		case "roomsOff":
 			return `${peer} can no longer start agents on this computer.`;
 		case "minted":
@@ -109,7 +110,7 @@ function hostNotice(change: PeerChange, peer: string, host: string): string | nu
 		case "unlinked":
 			return `${host} removed its link to ${peer}.`;
 		case "roomsOn":
-			return `${peer} can now start agents that run commands on ${host}.`;
+			return `${peer} is now allowed to start agents on ${host}. This has no effect yet.`;
 		case "roomsOff":
 			return `${peer} can no longer start agents on ${host}.`;
 		case "minted":
@@ -143,7 +144,7 @@ export function peersNotice(
 	// our own link or unlink, and a foreign revoke shows here as `refused`.
 	if (p.daemonId === localId) {
 		if (p.change === "roomsOn") {
-			return `This computer can now start agents that run commands on ${host}.`;
+			return `This computer is now allowed to start agents on ${host}. This has no effect yet.`;
 		}
 		if (p.change === "roomsOff") return `This computer can no longer start agents on ${host}.`;
 		return null;

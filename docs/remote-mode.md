@@ -76,6 +76,9 @@ port.
   token can run commands on the host as the daemon's user. A harness is an
   agent with a shell, so there is no narrower grant. Revoking the device is
   the one control that matters (section 8).
+- **A daemon link is optional.** It has its own token, kept in an owner-only
+  file, not in the keychain. It lets the host send mail to your computer and
+  list your rooms. See "Link the two daemons".
 - **Where the token lives (D3).** The app keeps it in the OS keychain,
   under the daemon's id, and nowhere else. If no keychain or secret service
   is available (or it is locked), pairing is refused before the code is
@@ -166,6 +169,16 @@ link works and what each link state means, and
 [explainers/mail-between-daemons.html](explainers/mail-between-daemons.html)
 shows how mail travels over it.
 
+**What the other machine can do.** Link only machines you trust.
+
+- An agent there can send text that your agents read and may act on. It can
+  wake a waiting agent. Agents are told that mail is content, not a command.
+  That lowers the risk but does not remove it.
+- The link cannot sign off, answer permission prompts, or open your files,
+  terminals or settings.
+
+The same holds in the other direction.
+
 What works:
 
 - An agent can write to a room or harness on the other machine, and the one
@@ -176,14 +189,20 @@ What works:
   waiting. It waits through a restart and while the link is paused.
 - Waiting mail expires 7 days after it was sent. The sending agent gets a
   delivery notice when its mail expires, is refused for good, or is cut off by
-  removing the link.
+  removing the link, as long as its room has a harness that can read mail.
 - An agent's message history shows what it sent to the other machine, and
   whether it arrived. A `status:` message sent there shows as the room's last
   status.
-- Agents can list the other machine's rooms and harnesses. The other machine
-  shares room names, folder paths, branches and the first line of prompts,
-  unless its Directory tool group is off. While it cannot be reached, a list of
-  its rooms kept from before is shown, marked stale.
+- Every agent on the other machine can see all your rooms, archived ones
+  included: names, folder paths, branches and the first line of prompts. It
+  can see the harnesses of your open rooms and what state they are in. It can
+  ask which rooms use a folder. The sign-off is not shared. If your Directory
+  tool group is off, your rooms are not listed.
+- The other machine keeps the last list of your rooms (names, repo folders,
+  branches) with no time limit, until neither side has a link or it learns
+  that your Directory tool group is off. While yours cannot be reached, it
+  shows that list, marked stale. Removing the link does not delete mail
+  already delivered.
 
 What does not work yet:
 
@@ -191,14 +210,24 @@ What does not work yet:
 
 More about the link:
 
+- **Direction.** The app's switch makes your computer connect to the host,
+  never the reverse. Mail waiting on the host for your computer is delivered
+  when your computer is connected.
 - **The secret.** The link has its own token, kept in a file that only your
   user can read, in the local daemon's data folder
-  (`peers/<host id>.json`). `hosts.json` holds only its id.
+  (`peers/<host id>.json`). `hosts.json` holds only its id. Any program that
+  runs as your user, agents included, can read the token or change links.
+  Whoever has the token can take over the link: receive mail meant for you,
+  send mail as your computer, and list the host's rooms. If it may have
+  leaked, run `skeind peers revoke <this computer's daemon id>` on the host.
 - **Rooms switches.** Once linked there are two, one for each direction, both
-  off. They also show if only the host dials your computer. A switch gives
-  the other machine full control of the account: it may start agents there,
-  and an agent can run any command as that user. A host allowed to open rooms
-  on your computer can also reach your other paired hosts.
+  off. They also show if only the host dials your computer. Today they do
+  nothing: agents cannot open or close rooms on another machine yet. Your
+  choice is stored and is meant to take effect once that ships. A switch then
+  gives the other machine full control of the account: it may start agents
+  there, and an agent can run any command as that user. A host allowed to open
+  rooms on your computer can also reach your other paired hosts. Leave the
+  switches off.
 - **Off** removes the link and revokes the token on the host. If the host is
   not connected, the revoke is sent when it next connects. Pairing the host
   again also drops the link, so turn it on again.
@@ -210,7 +239,8 @@ More about the link:
   token stays valid there. Run
   `skeind peers revoke <this computer's daemon id>` on the host
   (`skeind peers` lists the ids).
-- Revoking a device also revokes the link tokens it created.
+- Revoking a device, or letting it expire, also ends the link tokens it
+  created.
 
 ## 5. Create a room on a host
 

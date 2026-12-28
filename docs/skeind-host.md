@@ -204,6 +204,9 @@ Revoked and expired credentials are `refused` too, after the active ones; they
 are not links. `peers rooms` sets the switch for both directions;
 `peers revoke` acts on accepted credentials only.
 
+The rooms switch has no effect yet. Leave it off. See
+[remote-mode.md](remote-mode.md), "Link the two daemons", for why.
+
 Links are made in the app: **Link daemons** in the host's card under Settings,
 Hosts (see [remote-mode.md](remote-mode.md), "Link the two daemons"). The host
 then lists the linked computer. With no link and no credential, `skeind peers`

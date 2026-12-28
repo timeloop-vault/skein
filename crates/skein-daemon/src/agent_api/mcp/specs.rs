@@ -116,7 +116,13 @@ pub fn tool_specs() -> Vec<Value> {
             "name": "review_status",
             "title": "Is the review signed off?",
             "description":
-                "Whether the reviewer has approved this work 2014 the gate to check \n                 BEFORE you merge, push, or open a pull request. `approved` is \n                 true only when the reviewer signed off on the exact commit HEAD \n                 points at now; if you have committed since, it reads `stale` and \n                 you must ask them to look again. You cannot grant a sign-off; \n                 only the reviewer can. When approved, land the branch the way \n                 this repository lands branches.",
+                "Whether the reviewer has approved this work — the gate to check \
+                 BEFORE you merge, push, or open a pull request. `approved` is \
+                 true only when the reviewer signed off on the exact commit HEAD \
+                 points at now; if you have committed since, it reads `stale` and \
+                 you must ask them to look again. You cannot grant a sign-off; \
+                 only the reviewer can. When approved, land the branch the way \
+                 this repository lands branches.",
             "inputSchema": {
                 "type": "object",
                 "properties": {},
@@ -318,7 +324,7 @@ pub fn tool_specs() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "room": { "type": "string", "description": "A room id." },
+                    "room": { "type": "string", "description": "A room id on this machine." },
                 },
                 "required": ["room"],
                 "additionalProperties": false,
@@ -342,7 +348,7 @@ pub fn tool_specs() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "room": { "type": "string", "description": "A room id." },
+                    "room": { "type": "string", "description": "A room id on this machine." },
                     "kind": {
                         "type": "string",
                         "enum": ["claude", "opencode", "copilot", "byoh", "files", "design"],
@@ -381,7 +387,7 @@ pub fn tool_specs() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "harness": { "type": "string", "description": "A harness id." },
+                    "harness": { "type": "string", "description": "A harness id on this machine." },
                 },
                 "required": ["harness"],
                 "additionalProperties": false,
