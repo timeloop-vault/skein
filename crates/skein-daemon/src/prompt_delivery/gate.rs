@@ -44,6 +44,15 @@ pub struct Refusal {
     pub reason: String,
 }
 
+/// What a `permission` phase is waiting on, as the refusal reasons name it.
+fn open_dialog(p: &PhaseFacts) -> &'static str {
+    if p.permission_is_question {
+        "a question"
+    } else {
+        "a permission dialog"
+    }
+}
+
 fn refuse(code: RefusalCode, reason: impl Into<String>) -> Result<(), Refusal> {
     Err(Refusal {
         code,
@@ -129,7 +138,10 @@ pub fn can_insert(facts: &GateFacts) -> Result<(), Refusal> {
         ActivityPhase::Permission => {
             return refuse(
                 RefusalCode::Permission,
-                "the harness is waiting on a permission dialog \u{2014} a dropped path could answer it",
+                format!(
+                    "the harness is waiting on {} \u{2014} a dropped path could answer it",
+                    open_dialog(p)
+                ),
             );
         }
         ActivityPhase::Spawning | ActivityPhase::Exited => {
@@ -183,7 +195,7 @@ pub fn can_send(facts: &GateFacts, body: &str) -> Result<(), Refusal> {
     if p.phase == ActivityPhase::Permission {
         return refuse(
             RefusalCode::Permission,
-            "the harness is waiting on a permission dialog",
+            format!("the harness is waiting on {}", open_dialog(p)),
         );
     }
     if p.question_open {

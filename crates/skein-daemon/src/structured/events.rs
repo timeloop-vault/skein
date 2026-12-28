@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::Value;
 
-use crate::acp::{AcpError, AcpHandler, CloseReason, PermissionRequest, Reply};
+use crate::acp::{AcpError, AcpHandler, CloseReason, ElicitationRequest, PermissionRequest, Reply};
 
 use super::agent_gone::is_agent_gone;
 
@@ -64,6 +64,11 @@ pub trait SessionEvents: Send + Sync {
     fn permission_requested(&self, permission: PendingPermission) -> bool;
     /// The agent withdrew a request (`$/cancel_request`).
     fn permission_cancelled(&self, request_id: &Value);
+    /// A form the agent asks the user to fill in. `true` when it was taken and
+    /// will be answered later, `false` to have it answered `cancel`.
+    fn elicitation_requested(&self, request: &ElicitationRequest) -> bool;
+    /// The agent withdrew a form (`$/cancel_request`).
+    fn elicitation_cancelled(&self, request_id: &Value);
     /// A prompt from `send_prompt` finished: the stop reason, or why not.
     fn prompt_finished(&self, prompt_id: u64, result: Result<String, AcpError>);
     /// A raw `session/update`: its tag and the whole update object.
@@ -232,6 +237,14 @@ impl AcpHandler for Handler {
 
     fn permission_cancelled(&mut self, request_id: &Value) {
         self.0.events.permission_cancelled(request_id);
+    }
+
+    fn elicitation_requested(&mut self, req: &ElicitationRequest) -> bool {
+        self.0.events.elicitation_requested(req)
+    }
+
+    fn elicitation_cancelled(&mut self, request_id: &Value) {
+        self.0.events.elicitation_cancelled(request_id);
     }
 
     fn prompt_finished(&mut self, id: u64, result: Result<String, AcpError>) {

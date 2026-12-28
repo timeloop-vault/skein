@@ -1,11 +1,14 @@
-//! Golden wire tests of the structured-mode group (#937): the three request
-//! forms, both answer outcomes and `PendingDialog`. Changing any of these
+//! Golden wire tests of the structured-mode group (#937): the request forms,
+//! the answer outcomes, `PendingDialog` and `PendingQuestion`. Changing any of these
 //! changes what a client sends or reads.
 
 use serde_json::json;
 
 use super::*;
-use crate::structured::{PendingDialog, PermissionAnswer, PermissionOption};
+use crate::structured::{
+    PendingDialog, PendingQuestion, PermissionAnswer, PermissionOption, QuestionAnswer,
+    QuestionItem, QuestionOption, QuestionReply,
+};
 
 fn round_trip(r: &Request) -> serde_json::Value {
     let v = serde_json::to_value(r).unwrap();
@@ -259,4 +262,144 @@ fn a_pending_dialog_echoes_a_string_and_a_number_request_id_unchanged() {
         let back: PendingDialog = serde_json::from_value(v).unwrap();
         assert_eq!(back.request_id, id);
     }
+}
+
+#[test]
+fn the_questions_request_pins_its_wire_form() {
+    let req = Request::Structured(StructuredRequest::Questions {
+        harness_id: Some("h".into()),
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "structured", "request": {"type": "questions", "harnessId": "h"}})
+    );
+    assert_eq!(req.name(), "structured.questions");
+
+    let every = Request::Structured(StructuredRequest::Questions { harness_id: None });
+    assert_eq!(
+        round_trip(&every),
+        json!({"group": "structured", "request": {"type": "questions"}})
+    );
+}
+
+#[test]
+fn the_question_answer_request_pins_both_outcome_forms() {
+    let answered = Request::Structured(StructuredRequest::QuestionAnswer {
+        harness_id: "h".into(),
+        question_id: "q_0123456789abcdef0123456789abcdef".into(),
+        outcome: QuestionAnswer::Answered {
+            answers: vec![
+                QuestionReply {
+                    selected: vec!["A".into(), "B".into()],
+                    text: None,
+                },
+                QuestionReply {
+                    selected: Vec::new(),
+                    text: Some("neither".into()),
+                },
+            ],
+        },
+    });
+    assert_eq!(
+        round_trip(&answered),
+        json!({"group": "structured", "request": {
+            "type": "questionAnswer", "harnessId": "h",
+            "questionId": "q_0123456789abcdef0123456789abcdef",
+            "outcome": {"outcome": "answered", "answers": [
+                {"selected": ["A", "B"]},
+                {"selected": [], "text": "neither"}]}}})
+    );
+    assert_eq!(answered.name(), "structured.questionAnswer");
+
+    let declined = Request::Structured(StructuredRequest::QuestionAnswer {
+        harness_id: "h".into(),
+        question_id: "q_7".into(),
+        outcome: QuestionAnswer::Declined,
+    });
+    assert_eq!(
+        round_trip(&declined),
+        json!({"group": "structured", "request": {
+            "type": "questionAnswer", "harnessId": "h", "questionId": "q_7",
+            "outcome": {"outcome": "declined"}}})
+    );
+}
+
+#[test]
+fn a_question_reply_may_omit_its_selection() {
+    let reply: QuestionReply = serde_json::from_value(json!({"text": "t"})).unwrap();
+    assert_eq!(reply.selected, Vec::<String>::new());
+    assert_eq!(reply.text.as_deref(), Some("t"));
+}
+
+#[test]
+fn a_pending_question_with_every_field_pins_its_wire_form() {
+    let question = PendingQuestion {
+        id: "q_0123456789abcdef0123456789abcdef".into(),
+        harness_id: "h".into(),
+        room_id: "r".into(),
+        tool_call_id: "tc".into(),
+        agent_id: Some("abc".into()),
+        agent_type: Some("explore".into()),
+        opened_at_ms: 1_700_000_000_000,
+        questions: vec![QuestionItem {
+            header: Some("Store".into()),
+            question: "Where?".into(),
+            multi_select: true,
+            options: vec![QuestionOption {
+                label: "Own".into(),
+                description: Some("A new store".into()),
+                preview: Some("mod questions;".into()),
+            }],
+        }],
+    };
+    let v = serde_json::to_value(&question).unwrap();
+    assert_eq!(
+        v,
+        json!({
+            "id": "q_0123456789abcdef0123456789abcdef",
+            "harnessId": "h", "roomId": "r", "toolCallId": "tc", "agentId": "abc", "agentType": "explore",
+            "openedAtMs": 1_700_000_000_000_i64,
+            "questions": [{"header": "Store", "question": "Where?", "multiSelect": true,
+                "options": [{"label": "Own", "description": "A new store",
+                             "preview": "mod questions;"}]}]
+        })
+    );
+    assert_eq!(
+        serde_json::from_value::<PendingQuestion>(v).unwrap(),
+        question
+    );
+}
+
+#[test]
+fn a_pending_question_omits_its_absent_optional_fields() {
+    let question = PendingQuestion {
+        id: "q_1".into(),
+        harness_id: "h".into(),
+        room_id: "r".into(),
+        tool_call_id: "tc".into(),
+        agent_id: None,
+        agent_type: None,
+        opened_at_ms: 5,
+        questions: vec![QuestionItem {
+            header: None,
+            question: "Which?".into(),
+            multi_select: false,
+            options: vec![QuestionOption {
+                label: "A".into(),
+                description: None,
+                preview: None,
+            }],
+        }],
+    };
+    let v = serde_json::to_value(&question).unwrap();
+    assert_eq!(
+        v,
+        json!({"id": "q_1", "harnessId": "h", "roomId": "r", "toolCallId": "tc", "openedAtMs": 5,
+            "questions": [{"question": "Which?", "multiSelect": false,
+                           "options": [{"label": "A"}]}]})
+    );
+    assert_eq!(
+        serde_json::from_value::<PendingQuestion>(v).unwrap(),
+        question
+    );
 }

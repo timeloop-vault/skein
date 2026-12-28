@@ -1,6 +1,6 @@
 // Thin API over the daemon's structured (ACP) harness commands (#938): the
-// stream, the permission dialogs, the turn cancel, folder trust and the
-// front-end switch.
+// stream, the permission dialogs and questions, the turn cancel, folder trust and
+// the front-end switch.
 // No state lives here; Tauri access goes through `StructuredDeps` so tests
 // run without it.
 
@@ -12,13 +12,17 @@ import { type CommandDeps, executeRoomCommands, type RoomCommand } from "../room
 import type {
 	FolderTrustReport,
 	PendingDialog,
+	PendingQuestion,
 	PermissionAnswer,
+	QuestionAnswer,
 	StructuredAttached,
 	StructuredPermissionsChanged,
+	StructuredQuestionsChanged,
 	StructuredStreamItem,
 } from "./types.ts";
 
 export const STRUCTURED_PERMISSIONS_EVENT = "skein://structured-permissions";
+export const STRUCTURED_QUESTIONS_EVENT = "skein://structured-questions";
 
 /** A channel as this module uses it: the handler Tauri fills in. */
 export interface ItemChannel {
@@ -110,6 +114,31 @@ export const answerStructuredPermission = async (
 	});
 };
 
+export const listStructuredQuestions = (
+	harness: HarnessKey,
+	deps: StructuredDeps = defaultStructuredDeps,
+): Promise<PendingQuestion[]> => {
+	const { daemon, harnessId } = splitHarnessKey(harness);
+	return deps.invoke<PendingQuestion[]>("structured_questions", { harnessId, daemon });
+};
+
+/** Answer or decline one question call. Rejects with the daemon's
+ *  `<code>: <sentence>` error. */
+export const answerStructuredQuestion = async (
+	harness: HarnessKey,
+	questionId: string,
+	outcome: QuestionAnswer,
+	deps: StructuredDeps = defaultStructuredDeps,
+): Promise<void> => {
+	const { daemon, harnessId } = splitHarnessKey(harness);
+	await deps.invoke<null>("structured_question_answer", {
+		harnessId,
+		questionId,
+		outcome,
+		daemon,
+	});
+};
+
 export const cancelStructuredTurn = async (
 	harness: HarnessKey,
 	deps: StructuredDeps = defaultStructuredDeps,
@@ -155,6 +184,13 @@ export const onStructuredPermissionsChanged = (
 	cb: (payload: StructuredPermissionsChanged) => void,
 	deps: StructuredDeps = defaultStructuredDeps,
 ): Promise<UnlistenFn> => deps.listen(STRUCTURED_PERMISSIONS_EVENT, cb);
+
+/** Listen for a harness's questions changing. Re-read with
+ *  `listStructuredQuestions`: the event carries only the count. */
+export const onStructuredQuestionsChanged = (
+	cb: (payload: StructuredQuestionsChanged) => void,
+	deps: StructuredDeps = defaultStructuredDeps,
+): Promise<UnlistenFn> => deps.listen(STRUCTURED_QUESTIONS_EVENT, cb);
 
 /** The command's ids are bare: the daemon that gets it is named by the call. */
 export const setHarnessFrontEndCommand = (

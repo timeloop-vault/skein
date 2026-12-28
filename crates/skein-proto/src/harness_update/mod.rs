@@ -10,7 +10,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::structured::PendingDialog;
+use crate::structured::{PendingDialog, PendingQuestion, QuestionOutcome};
 
 mod config;
 mod content;
@@ -135,6 +135,20 @@ pub enum HarnessUpdate {
     /// Skein's own: the dialog with this JSON-RPC request id is gone.
     PermissionResolved {
         request_id: Value,
+    },
+    /// Skein's own: the agent asked the user questions (#1169).
+    QuestionRequest {
+        question: PendingQuestion,
+    },
+    /// Skein's own: the question with this [`PendingQuestion::id`] is gone.
+    QuestionResolved {
+        id: String,
+        outcome: QuestionOutcome,
+    },
+    /// Skein's own: a form request that is not a question was cancelled by
+    /// Skein; `message` is the request's own message text.
+    FormDeclined {
+        message: String,
     },
     /// The session's config options, the full list (#947).
     ConfigOptionUpdate {

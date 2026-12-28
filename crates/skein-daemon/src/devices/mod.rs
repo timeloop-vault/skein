@@ -35,6 +35,7 @@ pub use connections::{CloseReason, ConnectionGuard, RegisterRefusal};
 pub use peer_connections::PeerConnectionGuard;
 use peer_connections::PeerConnectionRegistry;
 pub use peer_credentials::{MintedPeer, clean_label};
+pub(crate) use secrets::random_bytes;
 pub use secrets::{DeviceToken, PairingCode, PeerToken};
 
 /// How long a pairing code works.

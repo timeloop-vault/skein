@@ -13,7 +13,9 @@ describes it; keep that doc in step.
   texts: cancel marker, filler reply, stopped call).
 - Header pickers: `sessionOptions.ts`, `pickState.ts`, `OptionPicker.tsx`.
   Prompt box: `heldPrompt.ts`, `usePromptHold.ts`. Permission:
-  `PermissionDock.tsx`. Trust card (#1120): `TrustCard.tsx`, `TrustBrings.tsx`,
+  `PermissionDock.tsx`. Questions (#1169): `QuestionDock.tsx`,
+  `QuestionStep.tsx`, `questionDraft.ts` (pure). `transcriptDialogs.ts` is the
+  transcript side of permission and question items. Trust card (#1120): `TrustCard.tsx`, `TrustBrings.tsx`,
   `trustCard.ts`, `trust.css`.
 - `../useSetFrontEnd.ts` sends the switch for the palette items and the header
   button.
@@ -28,7 +30,13 @@ describes it; keep that doc in step.
 - Paint a message row in render or a layout effect: the transcript scrolls to the
   bottom in its own layout effect, and a later paint leaves it short (#1151).
 - The dock reads dialogs with the `permissions` request (on the
-  `skein://structured-permissions` event), not from the stream.
+  `skein://structured-permissions` event), not from the stream. The question
+  dock does the same with `skein://structured-questions`.
+- A half-finished question answer is kept in a capped module-level map
+  (`questionDraft.ts`): it survives switching room or harness, not a window
+  reload.
+- Question and option text is the agent's: plain text only, never markdown or
+  HTML.
 - Prompts go through `sendPrompt` (the daemon's gate). A refusal keeps the held
   message queued; phase can lag `turn_ended`. A session end (`sessionEnds`)
   returns it to the draft instead, and must reach the hold before any send or

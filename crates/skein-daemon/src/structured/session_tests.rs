@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use super::events::{Core, EndReason, PendingPermission, SessionEnd, SessionEvents};
 use super::session::{Open, PERMISSION_MODE, SessionError, StructuredSession};
 use crate::acp::support::{Agent, WAIT};
-use crate::acp::{AcpError, PermissionOutcome};
+use crate::acp::{AcpError, ElicitationRequest, PermissionOutcome};
 
 #[derive(Debug)]
 pub(super) enum Ev {
@@ -32,6 +32,10 @@ impl SessionEvents for Rec {
     fn permission_cancelled(&self, id: &Value) {
         self.send(Ev::Cancelled(id.clone()));
     }
+    fn elicitation_requested(&self, _: &ElicitationRequest) -> bool {
+        self.1
+    }
+    fn elicitation_cancelled(&self, _: &Value) {}
     fn prompt_finished(&self, id: u64, result: Result<String, AcpError>) {
         self.send(Ev::Prompt(id, result));
     }

@@ -15,9 +15,7 @@ pub enum PermissionOpen {
     /// already (`set_permission_from_adapter` is not idempotent).
     Always,
     /// Open it only if the harness is not in `permission` now: a further
-    /// concurrent dialog must not overwrite what the phase shows, but an
-    /// inferred clear (a transcript row, a keystroke) may have moved the
-    /// phase on while a dialog was still pending.
+    /// concurrent dialog must not overwrite what the phase shows.
     IfNotOpen,
 }
 
@@ -56,8 +54,9 @@ impl PhaseService {
     }
 
     /// No ACP dialog is pending any more: leave `permission` for `running`
-    /// (`release_permission`), and touch no other phase. Never `waiting`, never
-    /// a notification: whether the turn is over is the transcript's to say.
+    /// (`release_permission`), and touch no other phase. Whether the turn is
+    /// over is the transcript's to say: `waiting` follows only if its end of
+    /// turn arrived while the dialog was open.
     pub fn structured_permission_closed(&self, id: &str) {
         self.with_for(id, |s, now| {
             s.machine

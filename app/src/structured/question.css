@@ -1,0 +1,87 @@
+/* The question dock (#1169). The frame and buttons are permission.css's. */
+.sv-q {
+	max-height: 50vh;
+}
+.sv-q > * {
+	flex-shrink: 0;
+}
+.sv-q-who {
+	margin-left: auto;
+	color: var(--fg-2);
+	font-size: 11px;
+	white-space: nowrap;
+}
+.sv-q-meta {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--fg-2);
+	font-size: 11px;
+}
+.sv-q-set {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+.sv-q-text {
+	padding: 0;
+	margin-bottom: 6px;
+	color: var(--fg-0);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.sv-q-opt {
+	display: flex;
+	align-items: flex-start;
+	gap: 8px;
+	color: var(--fg-1);
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+.sv-q-opt input {
+	margin: 2px 0 0;
+	accent-color: var(--accent);
+}
+.sv-q-label,
+.sv-q-desc {
+	display: block;
+}
+.sv-q-desc {
+	color: var(--fg-2);
+	font-size: 11px;
+}
+.sv-q-preview {
+	max-height: 160px;
+	margin: 0;
+	padding: 6px 8px;
+	overflow: auto;
+	font: inherit;
+	font-size: 11px;
+	color: var(--fg-1);
+	background: var(--bg-1);
+	border: 1px solid var(--line);
+	border-radius: 3px;
+}
+.sv-q-other {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: var(--fg-2);
+}
+.sv-q-other input {
+	flex: 1;
+	min-width: 0;
+	padding: 3px 8px;
+	font: inherit;
+	color: var(--fg-0);
+	background: var(--bg-1);
+	border: 1px solid var(--line-strong);
+	border-radius: 3px;
+}
+.sv-q-grow {
+	flex: 1;
+}

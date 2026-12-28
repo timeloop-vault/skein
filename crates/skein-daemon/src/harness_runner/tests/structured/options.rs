@@ -9,6 +9,7 @@ use skein_proto::structured::StructuredStreamItem;
 
 use super::stream::{Seen, watch};
 use super::*;
+use crate::acp::ElicitationOutcome;
 use crate::harness_runner::SetConfigError;
 use crate::room_store::RoomStore;
 use crate::structured::stream::OPTION_DROPPED_TAG;
@@ -39,6 +40,9 @@ impl StructuredHandle for Scripted {
     }
     fn answer_permission(&self, id: &Value, outcome: &PermissionOutcome) -> Result<(), AcpError> {
         self.0.answer_permission(id, outcome)
+    }
+    fn answer_elicitation(&self, id: &Value, outcome: &ElicitationOutcome) -> Result<(), AcpError> {
+        self.0.answer_elicitation(id, outcome)
     }
     fn cancel_turn(&self) -> Result<(), AcpError> {
         self.0.cancel_turn()

@@ -9,7 +9,7 @@ use skein_proto::room_commands::RoomCommand;
 use skein_proto::rooms::{DesiredRun, FrontEnd, LaunchMode};
 
 use super::*;
-use crate::acp::{AcpError, PermissionOutcome};
+use crate::acp::{AcpError, ElicitationOutcome, PermissionOutcome};
 use crate::harness_phase::{ActivityPhase, ClientPhaseInput};
 use crate::harness_runner::{
     Programs, Refusal, StructuredHandle, StructuredLauncher, StructuredPermissionSink,
@@ -31,6 +31,8 @@ mod gate;
 mod lifecycle;
 mod options;
 mod options_overlay;
+mod question_requests;
+mod questions;
 mod requests;
 mod started;
 mod stream;
@@ -47,6 +49,7 @@ struct FakeHandle {
     /// then fails.
     prompt_gate: Mutex<Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>>,
     answers: Mutex<Vec<(Value, PermissionOutcome)>>,
+    elicitations: Mutex<Vec<(Value, ElicitationOutcome)>>,
     config: Vec<ConfigOption>,
     /// Every `set_config_option` that reached the handle.
     config_sets: Mutex<Vec<(String, String)>>,
@@ -99,6 +102,13 @@ impl StructuredHandle for Arc<FakeHandle> {
             return Err(AcpError::Closed);
         }
         self.answers.lock().push((id.clone(), outcome.clone()));
+        Ok(())
+    }
+    fn answer_elicitation(&self, id: &Value, outcome: &ElicitationOutcome) -> Result<(), AcpError> {
+        if self.dead.load(Ordering::SeqCst) {
+            return Err(AcpError::Closed);
+        }
+        self.elicitations.lock().push((id.clone(), outcome.clone()));
         Ok(())
     }
     fn cancel_turn(&self) -> Result<(), AcpError> {

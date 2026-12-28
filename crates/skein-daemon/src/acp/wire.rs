@@ -92,6 +92,50 @@ impl PermissionOutcome {
     }
 }
 
+/// An agent's `elicitation/create` request: a form it asks the user to fill in.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ElicitationRequest {
+    /// The agent's JSON-RPC request id, echoed back in the answer. Not part of
+    /// the params.
+    #[serde(skip)]
+    pub id: Value,
+    /// May be a subagent's child session.
+    #[serde(default)]
+    pub session_id: String,
+    /// Set for a tool's question (`AskUserQuestion`); absent for other forms.
+    #[serde(default)]
+    pub tool_call_id: Option<String>,
+    #[serde(default)]
+    pub message: String,
+    #[serde(default = "form_mode")]
+    pub mode: String,
+    #[serde(default)]
+    pub requested_schema: Value,
+}
+
+fn form_mode() -> String {
+    "form".into()
+}
+
+/// How the client answered an elicitation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ElicitationOutcome {
+    Accept { content: Value },
+    Decline,
+    Cancel,
+}
+
+impl ElicitationOutcome {
+    pub(super) fn to_result(&self) -> Value {
+        match self {
+            Self::Accept { content } => json!({"action": "accept", "content": content}),
+            Self::Decline => json!({"action": "decline"}),
+            Self::Cancel => json!({"action": "cancel"}),
+        }
+    }
+}
+
 /// One parsed incoming line.
 #[derive(Debug)]
 pub(super) enum Incoming {

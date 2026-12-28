@@ -20,7 +20,8 @@ interface Props {
 const errText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 export const PromptBox = ({ harnessKey, state }: Props) => {
-	const phase = useHarnessActivity(harnessKey)?.phase;
+	const activity = useHarnessActivity(harnessKey);
+	const phase = activity?.phase;
 	const hold = usePromptHold(
 		harnessKey,
 		state.turnActive,
@@ -186,7 +187,9 @@ export const PromptBox = ({ harnessKey, state }: Props) => {
 				<div className="sv-pfoot">
 					<span className="sv-grow" />
 					{phase === "permission" ? (
-						<span className="sv-phint perm">waiting on the permission above</span>
+						<span className="sv-phint perm">
+							waiting on the {activity?.question ? "question" : "permission"} above
+						</span>
 					) : null}
 					<span className="sv-phint">{hint}</span>
 					{busy ? (

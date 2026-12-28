@@ -47,7 +47,7 @@ pub use self::structured::StructuredInfo;
 pub use self::structured_config::SetConfigError;
 pub use self::structured_seam::{
     NoPermissionSink, Programs, RealLauncher, StructuredHandle, StructuredLauncher,
-    StructuredPermissionSink,
+    StructuredPermissionSink, StructuredQuestionSink,
 };
 pub(crate) use self::structured_trust::{TrustError, structured_cwd};
 

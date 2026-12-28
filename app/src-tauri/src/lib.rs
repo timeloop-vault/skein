@@ -184,6 +184,8 @@ pub fn run() {
             commands::structured::structured_detach,
             commands::structured::structured_permissions,
             commands::structured::structured_permission_answer,
+            commands::structured::structured_questions,
+            commands::structured::structured_question_answer,
             commands::structured::structured_cancel_turn,
             commands::structured::structured_set_config_option,
             commands::structured::structured_folder_trust,

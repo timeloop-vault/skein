@@ -9,7 +9,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use skein_proto::harness_update::ConfigOption;
 
-use crate::acp::{AcpError, PermissionOutcome};
+use crate::acp::{AcpError, ElicitationOutcome, ElicitationRequest, PermissionOutcome};
 use crate::spawn_settings::SpawnSettings;
 use crate::structured::adapter::{check_version, locate_for_settings, resolve_claude};
 use crate::structured::brings::Inspection;
@@ -80,6 +80,13 @@ pub trait StructuredHandle: Send + Sync {
         outcome: &PermissionOutcome,
     ) -> Result<(), AcpError>;
     /// # Errors
+    /// As [`answer_permission`](Self::answer_permission).
+    fn answer_elicitation(
+        &self,
+        request_id: &Value,
+        outcome: &ElicitationOutcome,
+    ) -> Result<(), AcpError>;
+    /// # Errors
     /// The connection is gone.
     fn cancel_turn(&self) -> Result<(), AcpError>;
     /// `session/set_config_option`; the adapter's updated list when its
@@ -119,6 +126,14 @@ impl StructuredHandle for StructuredSession {
         outcome: &PermissionOutcome,
     ) -> Result<(), AcpError> {
         StructuredSession::answer_permission(self, request_id, outcome)
+    }
+
+    fn answer_elicitation(
+        &self,
+        request_id: &Value,
+        outcome: &ElicitationOutcome,
+    ) -> Result<(), AcpError> {
+        StructuredSession::answer_elicitation(self, request_id, outcome)
     }
 
     fn cancel_turn(&self) -> Result<(), AcpError> {
@@ -194,6 +209,32 @@ pub trait StructuredPermissionSink: Send + Sync {
     fn cancelled(&self, harness_id: &str, request_id: &Value);
     /// The session is gone (ended or stopped): every dialog it had is void.
     fn session_ended(&self, harness_id: &str);
+}
+
+/// Where the runner reports a structured session's questions (#1169), from
+/// the same threads and under the same rules as [`StructuredPermissionSink`].
+pub trait StructuredQuestionSink: Send + Sync {
+    /// `true`: the sink took the form, and a question is (or stays) open.
+    /// `false`: nothing will ever answer it, so the caller must.
+    fn requested(&self, harness_id: &str, room_id: &str, request: &ElicitationRequest) -> bool;
+    fn cancelled(&self, harness_id: &str, request_id: &Value);
+    /// The running turn was cancelled: every open question of it is void, and
+    /// the agent still waits for its reply.
+    fn turn_cancelled(&self, harness_id: &str);
+    /// The session is gone (ended or stopped): every question it had is void.
+    fn session_ended(&self, harness_id: &str);
+}
+
+/// The question sink until [`Daemon::build`](crate::daemon::Daemon) binds one.
+pub struct NoQuestionSink;
+
+impl StructuredQuestionSink for NoQuestionSink {
+    fn requested(&self, _: &str, _: &str, _: &ElicitationRequest) -> bool {
+        false
+    }
+    fn cancelled(&self, _: &str, _: &Value) {}
+    fn turn_cancelled(&self, _: &str) {}
+    fn session_ended(&self, _: &str) {}
 }
 
 /// The sink until the next step binds a real one.

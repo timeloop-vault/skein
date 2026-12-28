@@ -1,11 +1,12 @@
 //! The structured (ACP) harness commands (#937, #938): the update stream,
-//! the open permission dialogs, answering one, stopping the turn and folder trust.
+//! the open permission dialogs and questions, answering one, stopping the turn and
+//! folder trust.
 //! Forwarders to the daemon's `dispatch/structured.rs`.
 
 use skein_daemon::dispatch::ClientStream;
 use skein_proto::Request;
 use skein_proto::request::StructuredRequest;
-use skein_proto::structured::{PermissionAnswer, StructuredStreamItem};
+use skein_proto::structured::{PermissionAnswer, QuestionAnswer, StructuredStreamItem};
 use tauri::ipc::Channel;
 
 use super::link::{DaemonArg, call_json, call_json_stream};
@@ -78,6 +79,39 @@ pub(crate) async fn structured_permission_answer(
         structured(StructuredRequest::PermissionAnswer {
             harness_id,
             request_id,
+            outcome,
+        }),
+    )
+    .await
+}
+
+/// Pending questions, oldest first: one harness's, or every one of the daemon.
+#[tauri::command]
+pub(crate) async fn structured_questions(
+    harness_id: Option<String>,
+    daemon: DaemonArg,
+) -> Result<serde_json::Value, String> {
+    call_json(
+        &daemon,
+        structured(StructuredRequest::Questions { harness_id }),
+    )
+    .await
+}
+
+/// Answer or decline one question call; `question_id` is the `id`
+/// `structured_questions` gave.
+#[tauri::command]
+pub(crate) async fn structured_question_answer(
+    harness_id: String,
+    question_id: String,
+    outcome: QuestionAnswer,
+    daemon: DaemonArg,
+) -> Result<serde_json::Value, String> {
+    call_json(
+        &daemon,
+        structured(StructuredRequest::QuestionAnswer {
+            harness_id,
+            question_id,
             outcome,
         }),
     )

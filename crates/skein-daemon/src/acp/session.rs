@@ -57,7 +57,8 @@ pub fn initialize(
 ) -> Result<InitializeReply, AcpError> {
     let params = json!({
         "protocolVersion": PROTOCOL_VERSION,
-        "clientCapabilities": {},
+        // Without `form` the adapter disables `AskUserQuestion`; `url` is not served.
+        "clientCapabilities": {"elicitation": {"form": {}}},
         "clientInfo": {"name": client_name, "version": client_version},
     });
     let raw = conn.request("initialize", params, INITIALIZE_TIMEOUT)?;

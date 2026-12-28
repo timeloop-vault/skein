@@ -224,6 +224,20 @@ impl PhaseMachine {
         if cur.phase == phase && patch.is_none() {
             return;
         }
+        // A dialog the adapter opened (#937, #1169) ends only when the adapter
+        // side releases it or the process ends. Every transition passes here,
+        // so no transcript row or keystroke can end one; a fresh spawn
+        // replaces the record.
+        if cur.phase == ActivityPhase::Permission
+            && phase != ActivityPhase::Permission
+            && cur.permission_source == Some(TransitionSource::AcpPermission)
+            && !matches!(
+                source,
+                TransitionSource::AcpPermissionResolved | TransitionSource::PtyExit
+            )
+        {
+            return;
+        }
         let from = cur.phase;
         cur.phase = phase;
         // Leaving `permission` drops the stale tool name by default; a

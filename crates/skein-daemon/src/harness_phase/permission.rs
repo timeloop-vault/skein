@@ -5,7 +5,7 @@
 #![allow(clippy::doc_markdown)]
 
 use super::machine::PhaseMachine;
-use super::types::{ActivityPhase, TransitionSource};
+use super::types::{ActivityPhase, TransitionSource, TurnSignalKind};
 
 impl PhaseMachine {
     /// L2c adapter reports a permission dialog is on screen: Claude's
@@ -73,14 +73,36 @@ impl PhaseMachine {
     /// arrive now, and the L2a tick never moves a non-running phase, so
     /// without this the harness would read "permission needed" until
     /// the user typed or the PTY died. `running` hands it back to L2a.
+    /// An adapter-set (`AcpPermission`) permission is left only when
+    /// `source` is `AcpPermissionResolved` (see `apply_phase`).
+    ///
+    /// That release also replays an end of turn that arrived while the
+    /// dialog held the phase (#1169), after `running`, so it is the same
+    /// `running` to `waiting` step (notification, held prompts) as any
+    /// other. A deferral already armed keeps its own timing.
     pub fn release_permission(&mut self, id: &str, source: TransitionSource, now_ms: i64) {
-        if self.get(id).map(|a| a.phase) != Some(ActivityPhase::Permission) {
+        let Some(cur) = self.get(id) else {
+            return;
+        };
+        if cur.phase != ActivityPhase::Permission {
             return;
         }
+        // `phase_since`, not `permission_at`: a dialog shown again resets that.
+        let turn_ended = source == TransitionSource::AcpPermissionResolved
+            && cur.permission_source == Some(TransitionSource::AcpPermission)
+            && cur.delegation_deferred_at.is_none()
+            && cur
+                .last_turn_signal
+                .is_some_and(|s| s.kind == TurnSignalKind::End && s.at >= cur.phase_since);
         self.set_phase(id, ActivityPhase::Running, source, now_ms);
+        if turn_ended {
+            // Structured mode is Claude only, hence the source.
+            self.awaiting_prompt_from_adapter(id, TransitionSource::L2c1ClaudeEndTurn, now_ms);
+        }
     }
 
-    /// A subagent's tool result landed (#298). Proves *that subagent's*
+    /// A subagent's tool result landed (#298). (An adapter-set permission is
+    /// kept whatever this says: see `apply_phase`.) Proves *that subagent's*
     /// gate is gone, and only that one: with several subagents running
     /// concurrently, an unrelated subagent finishing its own tool call
     /// must not clear a different subagent's still-open dialog. No-op

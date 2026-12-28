@@ -48,6 +48,7 @@ pub fn sendable_phase() -> PhaseFacts {
     PhaseFacts {
         phase: ActivityPhase::Waiting,
         question_open: false,
+        permission_is_question: false,
         delegation_deferred_at: None,
         authoritative: true,
         adapter_heard: true,

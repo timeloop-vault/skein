@@ -8,6 +8,7 @@ use parking_lot::Mutex;
 use serde_json::Value;
 use skein_proto::structured::PendingDialog;
 
+use super::super::dialog_phase::DialogPhase;
 use super::super::events::PendingPermission;
 use super::super::permission_seams::{
     AnswerError, ResolvedSubagent, STRUCTURED_PERMISSIONS_EVENT, SessionRef, StructuredBackend,
@@ -128,7 +129,7 @@ impl Fx {
         let events = Arc::new(RecordingSink::default());
         let stream = Arc::new(super::super::stream::StructuredStream::new());
         let perms = Arc::new(StructuredPermissions::new(PermissionsDeps {
-            phase: Arc::clone(&phase),
+            phase: DialogPhase::new(Arc::clone(&phase)),
             backend: backend.clone(),
             subagents: lookup,
             events: events.clone(),

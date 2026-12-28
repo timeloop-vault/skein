@@ -99,7 +99,7 @@ flowchart LR
         A2 --> C2["claude"]
         C2 -->|"writes"| T2["transcript file"]
         T2 -->|"transcript tail"| K2
-        A2 -->|"ACP: request_permission"| K2
+        A2 -->|"ACP: request_permission, elicitation/create"| K2
         K2 -.->|"ACP: session/prompt, answers"| A2
         R2["Claude Code's trust record"] -->|"read before start; untrusted: start refused"| K2
     end
@@ -120,6 +120,8 @@ authoritative.
 | Cost and usage rows | transcript tail | the same |
 | Permission dialog opens | plugin `PermissionRequest` hook ping | the ACP `session/request_permission`; the hook ping is ignored |
 | Permission dialog answered | a keystroke in the terminal | the `structured` request `permissionAnswer` |
+| Question (`AskUserQuestion`) opens | plugin `PermissionRequest` hook ping | the ACP `elicitation/create` (see "Questions") |
+| Question answered | keystrokes in the terminal | the `structured` request `questionAnswer` |
 | Prompts and mail | paste plus Enter into the PTY | one ACP `session/prompt` |
 | Screen, device queries | the daemon's terminal engine | none: there is no terminal |
 
@@ -151,7 +153,8 @@ stored record, under the same spawn gate as a PTY spawn. In order:
    shim, #959) and `CLAUDE_AGENT_ACP_PROTOCOL=v1`, and has the `GIT_*`
    variables removed. "claude was not found" is a start failure like a
    missing adapter.
-6. ACP handshake, then `session/new` or `session/load`. Skein's plugin
+6. ACP handshake, then `session/new` or `session/load`. The handshake
+   declares one client capability, `elicitation.form` (see "Questions"). Skein's plugin
    folder goes in `_meta.claudeCode.options.plugins` and `mcpServers` is
    empty, so the review and mail tools reach the session through the
    plugin's own `.mcp.json`, as in PTY mode. The record's agent goes in
@@ -161,7 +164,7 @@ stored record, under the same spawn gate as a PTY spawn. In order:
    session updates before it answers (`user_message_chunk`, each with a
    `messageId`; `tool_call`; `tool_call_update`; `agent_message_chunk`, one
    whole chunk per message). It does not replay usage, the session title,
-   option updates or permission requests, and replayed items carry no
+   option updates, permission requests or questions, and replayed items carry no
    timestamps. The reply has the same fields as a resume reply. The call has
    a limit of 180 s.
 7. Set the permission mode `default` explicitly (`PERMISSION_MODE`). Left
@@ -447,7 +450,7 @@ argv, so the runner passes `Harness.agent` (blank = none) to the session
 
 ### What the adapter and the tail each give
 
-ACP carries prompts, permission requests and cancel. It does not replace
+ACP carries prompts, permission requests, questions and cancel. It does not replace
 the transcript tail: the adapter writes the same transcript file Claude
 Code writes, and the existing tail reads it unchanged. So the phase
 machine, the end-of-turn deferral, subagent and background-task tracking
@@ -460,19 +463,145 @@ mode the same dialog would be announced twice, so skeind treats the ACP
 request as the signal and ignores the hook ping for a structured record
 (`agent_api/phase_tap.rs`). `structured/permissions.rs` keeps the open
 dialogs per harness, oldest first; the phase opens `permission` for the
-first, and releases it to `running` (never `waiting`, never a notification)
-when the last one is answered. A subagent's dialog is tied to the subagent
-through the sidecar `toolUseId`.
+first, and releases it when the last one is answered and no question is open
+(see "Questions"): to `running`, with no notification, or through `running` to
+`waiting`, with the usual end-of-turn notification, if the turn had already
+ended and no delegated work is still running. A subagent's dialog is tied to the subagent through the
+sidecar `toolUseId`.
 
 A permission request that arrives while a session is still starting, or that
 no live session can take, is answered `cancelled` at once and shows no dialog.
 A failed start leaves no pending request.
 
+### Questions
+
+Claude asks the user with its `AskUserQuestion` tool. The adapter offers that
+tool only to a client that declares `clientCapabilities.elicitation.form`;
+without it the tool is disabled for the session. Skein declares exactly that,
+`form` and not `url` (#1169).
+
+A question arrives as the agent request `elicitation/create`, with `mode`
+(`form`), `sessionId`, `toolCallId`, `message` and `requestedSchema`. There is
+no `session/request_permission` for it. The schema has these properties, with
+N counting from 0:
+
+- `question_N`: one question. A single choice is `type: string` with `oneOf`,
+  a multi-select `type: array` with `items.anyOf`. Each choice's `const` is its
+  label.
+- `question_N_custom`: the typed answer to it.
+
+With one question its text is in `message`. With several, each `question_N`
+carries its own in `description`. Skein replies `accept` with the content,
+`decline` or `cancel`.
+
+```mermaid
+sequenceDiagram
+    participant C as Claude
+    participant A as claude-agent-acp
+    participant K as skeind ACP client
+    participant Q as Question store
+    participant V as Client
+    C->>A: AskUserQuestion
+    A->>K: elicitation/create
+    alt not a question form
+        K->>Q: offer the form
+        Q-->>V: form_declined on the stream
+        K-->>A: cancel, at once
+    else a question
+        K->>Q: offer the form
+        Q-->>V: question_request on the stream
+        Q-->>V: count event skein://structured-questions
+        V->>Q: structured.questions
+        Q-->>V: the open questions
+        alt the user answers or declines
+            V->>Q: structured.questionAnswer (questionId)
+            Q->>A: accept or decline
+            A->>C: the user's answer
+            Q-->>V: question_resolved (answered or declined)
+        else the turn is cancelled
+            V->>K: structured.cancelTurn
+            K->>A: session/cancel
+            Q-->>V: question_resolved (withdrawn)
+            Q->>A: cancel
+            A->>K: $/cancel_request
+        end
+    end
+```
+
+Caption: a form that is not a question, and a question that is answered,
+declined or closed by a turn cancel. The adapter withdrawing a question and the
+session ending are not drawn; the list under "The store" has every way a
+question closes. Renders this section, `acp/connection.rs` and
+`structured/questions.rs`; non-normative, the text is authoritative.
+
+**What counts as a question:** a `form` request with a `toolCallId` whose
+schema parses, with at most 16 questions, 32 options each and labels of at most
+512 bytes. A label is never cut, because the answer must equal it. A longer
+header is cut at 256 bytes, and a longer question text, option description or
+preview at 4096 bytes. Everything else is not a question: an MCP server's form,
+the adapter's refusal-fallback form, a question over those limits, `url` mode.
+Skein answers it `cancel` at once and publishes a `form_declined` item with the
+request's `message` (cut at 512 bytes). The transcript shows "Skein declined a
+form request it cannot show." with the message on one line, cut at 200
+characters. A form that no live session can take is answered `cancel` with no
+item, and parameters that do not parse get the JSON-RPC error -32602. Skein
+never leaves a form request unanswered.
+
+**The store** (`structured/questions.rs`) is in memory only, per harness,
+oldest first, and separate from the permission dialogs' store. Each question
+gets an id of the daemon's own (`q_` and 32 hex characters), and a client
+answers by it. The adapter's request id restarts at 0 in every adapter
+session, so it stays inside the store, to reply to the adapter and to match
+`$/cancel_request`. A question leaves the store in one of these ways:
+
+- A client answers or declines it.
+- The adapter withdraws it (`$/cancel_request`).
+- The turn is cancelled: after sending `session/cancel`, Skein closes the open
+  questions and replies `cancel` to each itself. The adapter also withdraws
+  them.
+- The session ends or is stopped: they are dropped, with no reply.
+
+Each way publishes `question_resolved` and the count event. Its `outcome` is
+`answered` or `declined` for the first way and `withdrawn` for the others, and
+it never carries the answer. The first answer wins, and only one reply per
+question reaches the adapter.
+
+**Phase, notification and send gate.** While a permission dialog or a question
+is open the harness is in the `permission` phase, and it is released only when
+both stores are empty. Both stores move the phase through one place
+(`structured/dialog_phase.rs`). A `permission` phase that the adapter opened
+is left only when the adapter side resolves it or the process exits, and a
+fresh spawn replaces the record (`harness_phase/machine.rs`). Transcript rows
+(a tool result of any agent, a user prompt, an awaiting-prompt signal, a
+vanished transcript) and keystrokes do not clear it. Terminal-mode permissions
+are cleared by those as before. When a dialog is released and the turn had
+already ended while it was open, the harness goes to `waiting` at once, unless
+delegated work is still running; it then stays `running` until that settles. A turn
+cancel closes the open questions itself, but not a permission dialog: until the
+adapter withdraws it or the user answers it, the harness stays in `permission`
+with the dialog listed in the dock (the session ending or the harness being
+stopped closes it too). A question shows with the `question` marking, so the
+notification says "has a question", as in terminal mode. When both are open the
+phase shows the permission dialog's tool, when the request named one. While the
+phase is `permission` the send gate refuses typed, queued
+and mailed prompts with the code `permission`; the reason text is "the harness
+is waiting on a question" when the phase shows a question, and "the harness is
+waiting on a permission dialog" otherwise. Held mail goes out after the answer
+and the end of the turn.
+
+**Who may answer.** The local app and a paired remote device. Like the
+permission pair, `questionAnswer` and `questions` for one harness claim no
+folder at the remote gate; the host-wide `questions` list is filtered to the
+device's scope (see "The `structured` requests"). The agent API, the hooks and
+a linked (peer) daemon have no way to. A question sends no push notification and writes no audit row: those belong to the approvals design
+([skeind-p4-design.md](skeind-p4-design.md), #587), which does not cover
+questions yet.
+
 ### Prompts
 
 Mail, nudges and prompt-library items go through the same one deliverer as
-for a PTY. A prompt is still refused while a dialog is open, a question is
-open, or the harness is not at a safe stopping point. Only the
+for a PTY. A prompt is still refused while a permission dialog or a question
+is open (see "Questions", which also gives the reason text), or the harness is not at a safe stopping point. Only the
 terminal-settle and paste-mode rules are skipped for a structured harness
 (there is no PTY output); the text goes out as one
 `session/prompt` (`prompt_delivery/structured_port.rs`). A file drop is
@@ -597,16 +726,19 @@ flowchart LR
     PD["prompt delivery"] -->|"user_message_chunk"| SS
     PR["session/prompt response"] -->|"turn_ended"| SS
     PM["permissions store"] -->|"permission_request, permission_resolved"| SS
+    QS["question store"] -->|"question_request, question_resolved, form_declined"| SS
     SS -->|"StreamKind Structured"| FW["app forwarder: structured_attach"]
     FW -->|"Tauri Channel"| API["structured/api.ts subscribeStructured"]
     API --> VW["structured view, #938"]
     PM -.->|"event skein://structured-permissions"| API
     API -.->|"pull: permissions, permissionAnswer, cancelTurn"| PM
+    QS -.->|"event skein://structured-questions"| API
+    API -.->|"pull: questions, questionAnswer"| QS
 ```
 
 Caption: how one session update reaches a client. Renders this section and
 the files in "Where the code is"; non-normative, the text is authoritative.
-Dotted edges are the side paths beside the stream (the count event, the
+Dotted edges are the side paths beside the stream (the count events, the
 pull requests, the reads and writes of the saved options, and the confirmed
 values the overlay uses); the view is described in "The structured view".
 
@@ -621,9 +753,10 @@ values the overlay uses); the view is described in "The structured view".
    "Saved options").
 2. `StructuredStream` gives each item a `seq` and appends it to the
    harness's log, then sends it to every attached subscriber, under one lock.
-3. Six producers write beside the adapter: prompt delivery (the user's
+3. Seven producers write beside the adapter: prompt delivery (the user's
    own prompt, see below), the `session/prompt` response (`turn_ended`), the
-   permission store (`permission_request`, `permission_resolved`), the session
+   permission store (`permission_request`, `permission_resolved`), the question
+   store (`question_request`, `question_resolved`, `form_declined`), the session
    start (one `config_option_update` snapshot right after `started`, the two
    history markers of a resume, and one `skein_option_dropped` per saved
    option it dropped), the reply to `setConfigOption` (the new
@@ -703,7 +836,7 @@ under the same lock, so it misses and repeats nothing.
 What the log holds from before this start: the history `session/load`
 replays, between the two markers (user prompts, tool calls and their updates,
 agent replies). It does not hold earlier usage, option changes, the session
-title or permission dialogs. The two kinds of user prompt come from different
+title, permission dialogs or questions. The two kinds of user prompt come from different
 places: a LIVE prompt is not echoed by the adapter, so the daemon synthesises
 it as a `user_message_chunk`, published before the prompt is sent; a HISTORY
 prompt comes from the adapter.
@@ -725,6 +858,9 @@ prompt comes from the adapter.
 | `turn_ended` | Skein | the turn ended; `stopReason` from the `session/prompt` response, or `error` when it failed. A turn still open at a `stopped` end gets none |
 | `permission_request` | Skein | a permission dialog opened (a `PendingDialog`) |
 | `permission_resolved` | Skein | the dialog with that `requestId` is gone |
+| `question_request` | Skein | the agent asked one or more questions (a `PendingQuestion`, in `question`) |
+| `question_resolved` | Skein | the question with that `id` is gone; `outcome` is `answered`, `declined` or `withdrawn`, never the answer |
+| `form_declined` | Skein | Skein cancelled a form request that is not a question; `message` is the request's own text |
 | `unknown` | either | `{tag, raw}`: an update not modelled, kept raw so nothing is dropped |
 
 Tags passed through raw as `unknown` today: `plan_update`, `plan_removed`,
@@ -747,7 +883,7 @@ passed through:
 
 A harness whose record says `frontEnd: structured` shows
 `app/src/structured/StructuredView.tsx` instead of a terminal;
-`HarnessPaneBody.tsx` mounts it. The pane has four parts:
+`HarnessPaneBody.tsx` mounts it. The pane has five parts:
 
 - **Header** (`StructuredHeader.tsx`): the mode and model pickers (#947, see
   "Mode and model pickers"), a context meter from the latest `usage_update`,
@@ -788,7 +924,7 @@ A harness whose record says `frontEnd: structured` shows
   conversation" divider, whatever follows it (an adapter message, a dropped
   option's notice, whole turns): that is the current session (#1139). It drives nothing else: phase, deferral and action rows come
   from the transcript tail, attached after the start as before; permission
-  dialogs come only from live ACP requests; a held message is not sent by a
+  dialogs and questions come only from live ACP requests; a held message is not sent by a
   history item. A failed start shows "The session did not start.", the
   reason, and "Use Restart harness to try again." A folder trust refusal
   shows the trust card instead (see "The trust card" below).
@@ -797,6 +933,15 @@ A harness whose record says `frontEnd: structured` shows
   by itself never stops it (`followsAfterScroll` in `layout.ts`).
 - **Permission dock** (`PermissionDock.tsx`): the open dialogs, with one
   button per option the dialog offers.
+- **Question dock** (`QuestionDock.tsx`, `QuestionStep.tsx`): below the
+  permission dock, above the prompt box. It shows the oldest open question
+  call and counts the others ("+N more waiting"). A call's questions come one
+  at a time (Back, Next, Submit, Decline). Submit needs every question
+  answered, by a pick or typed text. Clicking a selected single-choice option,
+  or pressing Space on it, clears it. A half-finished answer is kept in the
+  view's memory, per harness and question (`questionDraft.ts`, at most 32): it
+  survives switching rooms, not a window reload. The agent's text is rendered as plain text. While a
+  question is open the prompt box says "waiting on the question above".
 - **Prompt box** (`PromptBox.tsx`): type and hold. Enter during a turn does
   not interrupt it: the message is held and sent when the turn ends. Cancel
   or Esc (while a turn runs and no completion list is open) asks the session
@@ -819,6 +964,8 @@ flowchart LR
     PK -.->|"setConfigOption"| DM
     PEV["event skein://structured-permissions"] -.-> DK["permission dock"]
     DK -.->|"permissions, permissionAnswer"| DM["daemon"]
+    QEV["event skein://structured-questions"] -.-> QD["question dock"]
+    QD -.->|"questions, questionAnswer"| DM
     PB["prompt box"] -->|"Enter, no turn active"| SP["sendPrompt: harness_send_prompt"]
     PB -->|"Enter mid-turn"| HOLD["held message: usePromptHold"]
     RD -->|"turn_ended, ended"| HOLD
@@ -830,8 +977,9 @@ flowchart LR
 
 Caption: how the view consumes the stream and where its inputs go. Renders
 this section and the files named in it; non-normative, the text is
-authoritative. Dotted edges are the side channels: the dock's pull of
-dialogs and its answers, the gate's refusal and retry, the Cancel push and a
+authoritative. Dotted edges are the side channels: the docks' pulls of
+dialogs and questions and their answers, the gate's refusal and retry, the
+Cancel push and a
 picker's `setConfigOption` (its confirmation returns on the stream);
 solid edges are the stream and the prompt path.
 
@@ -845,11 +993,14 @@ solid edges are the stream and the prompt path.
    failure banner, which `started` clears.
 2. The transcript and the header both read that reducer state; the header's
    context meter is the last `usage_update`.
-3. The dock does not read dialogs from the stream. On mount, and on each
-   `skein://structured-permissions` event for its harness, it asks
-   `permissions` for the list; a button press sends `permissionAnswer`. The
-   stream's `permission_request`/`permission_resolved` only place the marker
-   in the transcript.
+3. Neither dock reads from the stream. On mount, and on each
+   `skein://structured-permissions` event for its harness, the permission dock
+   asks `permissions` for the list; a button press sends `permissionAnswer`.
+   The question dock does the same with `skein://structured-questions`,
+   `questions` and `questionAnswer`, so an open question survives a view
+   reload. The stream's permission and question items only place the rows in
+   the transcript (`transcriptDialogs.ts`): a question's row reads "waiting for
+   you", then "answered", "declined" or "withdrawn".
 4. The prompt box sends through `sendPrompt` (`harness_send_prompt`), the
    daemon's one deliverer, so the send gate applies. When the turn is over
    (`turn_ended`) a held message is sent; if the gate refuses, it stays
@@ -1005,10 +1156,11 @@ was checked"), so skeind keeps them on the harness record, in
 
 ## The `structured` requests
 
-Ten requests in the group `structured`. The four folder trust requests are
-part of `PROTO_VERSION` 17, the other six of 11. They are not agent verbs: an
-agent cannot answer its own dialog, trust a folder or edit the trusted
-folders, and the agent API has no route for any of these. Errors read
+Twelve requests in the group `structured`. The two question requests are part
+of `PROTO_VERSION` 18, the four folder trust requests of 17, the other six of
+11. They are not agent verbs: an agent cannot answer its own dialog or
+question, trust a folder or edit the trusted folders, and the agent API has no
+route for any of these. Errors read
 `<code>: <sentence>`.
 
 `attach` opens the harness's update stream (a streaming request,
@@ -1054,13 +1206,98 @@ The outcome is `{"outcome":"selected","optionId":"<id>"}` or
 Error codes:
 
 - `attach`, `permissions`, `permissionAnswer`, `cancelTurn`:
-  `unknown_harness`, `not_structured`. `detach` checks neither.
+  `unknown_harness`, `not_structured`. `detach` checks neither. The two
+  question requests have their own list below.
 - `permissionAnswer` only: `unknown_request` (no such pending dialog),
   `invalid_option` (not one the dialog offered).
 - `permissionAnswer` and `cancelTurn`: `not_running`, `send_failed`.
 
 An answer that loses a race with another answer, or with the agent
 withdrawing the dialog, gets `unknown_request`.
+
+`questions` lists the open questions of one harness, oldest first:
+
+```json
+{"group":"structured","request":{"type":"questions","harnessId":"<id>"}}
+```
+
+Without `harnessId` it lists every open question on the daemon, ordered by
+`openedAtMs` then `id`, so a client with no harness view open (a phone after a
+reconnect) finds every waiting question with one call:
+
+```json
+{"group":"structured","request":{"type":"questions"}}
+```
+
+A local client sees them all. A paired remote device sees those of rooms whose
+folder is inside its remote scope; a room that is gone or has no usable folder
+is left out. The per-harness form claims no folder scope, like the permission
+pair. A linked (peer) daemon is refused the whole group.
+
+Each entry (`PendingQuestion`) is one tool call's questions:
+
+```json
+{"id":"q_0123456789abcdef0123456789abcdef","harnessId":"h","roomId":"r","toolCallId":"tc","agentId":"abc","agentType":"explore","openedAtMs":1700000000000,"questions":[{"header":"Store","question":"Where?","multiSelect":true,"options":[{"label":"Own","description":"A new store","preview":"mod questions;"}]}]}
+```
+
+- `id`: made by the daemon, `q_` and 32 hex characters (128 random bits). It is
+  unique for the daemon's life, never reused and safe in a URL. It is an
+  address, never a credential.
+- `harnessId`, `roomId`: where the question is open.
+- `agentId`, `agentType`: absent. The form request names no parent tool use, so
+  Skein never sets them.
+- `questions`: each a `QuestionItem` with `question`, `multiSelect`, `options`
+  and, when given, `header`. Each option (`QuestionOption`) has `label` and,
+  when given, `description` and `preview`.
+
+`questionAnswer` answers or declines one, named by its `id`. The reply is null:
+
+```json
+{"group":"structured","request":{"type":"questionAnswer","harnessId":"h","questionId":"q_0123456789abcdef0123456789abcdef","outcome":{"outcome":"answered","answers":[{"selected":["A","B"]},{"selected":[],"text":"neither"}]}}}
+```
+
+```json
+{"group":"structured","request":{"type":"questionAnswer","harnessId":"h","questionId":"q_0123456789abcdef0123456789abcdef","outcome":{"outcome":"declined"}}}
+```
+
+However a question closes, the stream says so:
+
+```json
+{"sessionUpdate":"question_resolved","id":"q_0123456789abcdef0123456789abcdef","outcome":"answered"}
+```
+
+`outcome` is `answered`, `declined` or `withdrawn`. `withdrawn` covers the
+adapter's `$/cancel_request`, Skein's turn cancel, the session ending and the
+harness being stopped.
+
+The outcome is a `QuestionAnswer`. `answered` carries one `QuestionReply` per
+question, in order: `selected` (labels, may be left out) and optionally `text`.
+The rules:
+
+- A label must be one the question offered, and appear once. A single choice
+  takes at most one.
+- Typed text alone is the answer. On a single choice, a pick plus text sends
+  the pick as the answer and the text as a note (the adapter's rule). Text of
+  only whitespace is not sent.
+- A question may be left blank: it goes to the adapter as unanswered.
+- Typed text over 16 KiB is refused, not cut.
+- On `declined` Claude continues, and is told the user did not answer.
+
+Error codes of the two question requests:
+
+- Both: `unknown_harness`, `not_structured`.
+- `questionAnswer` only:
+  - `unknown_request` (`no such pending question`): an id never seen or one
+    of another harness, or, rarely, the adapter withdrew the question while
+    the answer was being sent.
+  - `already_answered` (`that question was already answered or closed`): a
+    second or late answer, also after the session ended or restarted. Skein
+    remembers the last 64 closed ids of each harness, oldest dropped, for as
+    long as the daemon runs.
+  - `invalid_answer`: the answers break a rule above. The question stays open.
+  - `not_running`: the session is gone.
+  - `send_failed`: the session is up but the reply could not be sent. The
+    question stays open.
 
 `setConfigOption` sets one session option, such as the model or the
 permission mode (#947). `configId` is an option id from the
@@ -1113,6 +1350,11 @@ The event `skein://structured-permissions` says that a harness's dialogs
 changed: `{"harnessId":"..","roomId":"..","pending":N}`, plus the usual
 event seq. It never carries titles or content: those travel only in the
 reply to `permissions`.
+
+The event `skein://structured-questions` does the same for questions, with the
+same payload `{"harnessId":"..","roomId":"..","pending":N}`. Question text and
+options travel only in the reply to `questions` and in the `question_request`
+stream item.
 
 `folderTrust` says whether the folder of a harness is trusted and, if not,
 what it would bring (#1120, see "Folder trust"):
@@ -1372,6 +1614,60 @@ On Linux, 2026-12-27, adapter 0.117.0, Claude Code 2.1.358:
   session and kept its id. A stored id that exists nowhere failed the start
   with -32002 and was kept.
 
+On 2026-12-28, adapter 0.117.0, questions (#1169):
+
+- The real adapter driven over stdio by a throwaway script: a single choice, a
+  multi-select with typed text, two questions in one call, a typed answer only,
+  decline, cancel, and a turn cancel with a question open. There the adapter
+  sent `$/cancel_request` about 10 ms after `session/cancel`, dropped a late
+  reply, and the session kept working. A control with no capability declared got
+  no form, and Claude reported the tool as disabled. These ran in permission
+  mode `auto`.
+- A first run of Skein's daemon, in an isolated profile on Linux, driven over
+  its local socket by a throwaway client, with the real adapter. It used an
+  earlier wire shape, where an answer named the adapter's request id, and ran
+  before the rule that a dialog the adapter opened holds the phase.
+- A second daemon run the same day, on the final shape, set up the same way, in
+  permission mode `default` (Manual) with the default model:
+  - A question was listed per harness and host-wide with `id` (`q_` and 32 hex
+    characters), `harnessId` and `roomId`, and no `requestId`; it was answered
+    by `questionId`. The stream carried the outcomes `answered`, `declined` and
+    `withdrawn`.
+  - A single choice; two questions with a multi-select, two picks and typed
+    text; decline; turn cancel. Claude understood each correctly.
+  - `already_answered: that question was already answered or closed` for a
+    second answer, and for a late answer after a turn cancel, a harness stop and
+    a restart. `unknown_request: no such pending question` for an id never
+    issued and for one harness's question id sent with another harness.
+    `invalid_answer: Question 1 has a selection that is not one of its options.`,
+    with the question left open.
+  - A prompt sent while a question was open was refused with the code
+    `permission` ("the harness is waiting on a permission dialog") and never
+    ran. Prompts ran again afterwards. The wording for a question was corrected
+    after this run and is covered by tests.
+  - With a question open in each of two harnesses, the host-wide list held both
+    in `openedAtMs` order, with the right harness and room ids.
+  - A question left open for 40 s, while a background subagent's tool result
+    arrived, kept the phase at `permission` with the question marking on every
+    one-second poll.
+  - After an answer, a decline and a turn cancel the harness reached `waiting`
+    within about 0.05 s of the turn's end.
+  - A harness stopped with a question open: `withdrawn`, both lists empty, and
+    after a restart a new question got a new id.
+  - A permission dialog for a Bash command writing a file (a plain `echo` was
+    allowed without one, even in Manual mode) was answered with allow-once. In a
+    second turn it was cancelled: the adapter withdrew the dialog, the list
+    emptied and the harness reached `waiting`.
+  - No question text, option, description or typed answer was in the daemon's
+    logs (question ids are).
+- Not checked live: the view's question dock and transcript rows in a running
+  app (including clearing a single-choice pick by click or Space); a room on a
+  remote host end to end, and the host-wide list's scope filter for a paired
+  device (both covered by tests); Windows and macOS; a subagent's own question;
+  an MCP server's form (`form_declined` is covered by tests); a single-choice
+  pick plus typed text; the release to `waiting` for a turn that ended while a
+  dialog was still open (added after the run, covered by tests).
+
 ## Limits
 
 - The view's own limits are listed under "The structured view".
@@ -1483,9 +1779,20 @@ On Linux, 2026-12-27, adapter 0.117.0, Claude Code 2.1.358:
 - A plugin-provided agent name was not run.
 - Adapter turns write no `cost-state` and no `turn_duration` rows. The
   per-response usage and per-turn cost rows are present.
-- If the transcript shows a tool result or a new prompt while a dialog is
-  pending, the phase reads `running` until the next dialog opens it, as in
-  PTY mode for a main-session dialog; the dialog stays pending and listed.
+- A permission dialog's tool name is only what the request carries in
+  `toolCall._meta.claudeCode.toolName`. Adapter 0.117.0 was observed to send a
+  Bash request without it: the dialog had no `toolName` and the phase showed no
+  permission tool.
+- A question is not attributed to a subagent: `agentId` and `agentType` are
+  never set, and the dock reads "main session".
+- Forms other than questions are declined, so an MCP tool that needs a form
+  fails.
+- A question has no timeout: it stays open until it is answered, the adapter
+  withdraws it, the turn is cancelled or the session ends.
+- A question that opens while a permission dialog is already showing raises no
+  second notification.
+- When a harness is stopped with a question open, the stream ends without a
+  final update for its tool call.
 - Shipping the adapter (bundle, download or bring your own) is undecided;
   today the user installs it, and the pin is exact.
 - Claude only. opencode over ACP is a separate question (#940).
@@ -1494,7 +1801,7 @@ On Linux, 2026-12-27, adapter 0.117.0, Claude Code 2.1.358:
 
 - `crates/skein-proto/src/rooms.rs` (`FrontEnd`, `Harness.front_end`),
   `room_commands.rs` (`SetHarnessFrontEnd`), `structured.rs` and
-  `request/structured.rs` (the wire types and requests),
+  `request/structured.rs` (the wire types and requests, questions included),
   `harness_update/` (`HarnessUpdate`, #939) and `StructuredStreamItem`.
 - `crates/skein-daemon/src/acp/` the ACP client: newline-delimited
   JSON-RPC over any `Read`/`Write`, no process, no harness knowledge.
@@ -1502,8 +1809,10 @@ On Linux, 2026-12-27, adapter 0.117.0, Claude Code 2.1.358:
   (the end of the replayed history).
 - `crates/skein-daemon/src/structured/` the adapter (`adapter.rs`), its
   process, the session and its events, how a dead Claude Code is told
-  (`agent_gone.rs`, `probe.rs`), and the dialog store
-  (`permissions.rs`); `trust.rs` (the folder trust check) and `brings/` (what
+  (`agent_gone.rs`, `probe.rs`), the dialog store
+  (`permissions.rs`), the question store (`questions.rs`), the form and answer
+  mapping (`question_form.rs`) and the phase rule the two stores share
+  (`dialog_phase.rs`); `trust.rs` (the folder trust check) and `brings/` (what
   a folder would bring, for the card);
   `translate.rs` (ACP update to `HarnessUpdate`) and
   `stream.rs` (`StructuredStream`: log, seq, subscribers).
@@ -1512,7 +1821,7 @@ On Linux, 2026-12-27, adapter 0.117.0, Claude Code 2.1.358:
 - `crates/skein-daemon/src/harness_runner/structured.rs` and
   `structured_seam.rs` start, stop and restart; `harness_runner/started.rs` the
   `harness-started` event; `dispatch/structured.rs`
-  the ten requests; `harness_runner/structured_trust.rs` the folder trust
+  the twelve requests; `harness_runner/structured_trust.rs` the folder trust
   report and accept; `dispatch/trusted_folders.rs` the list and removal;
   `db/folder_trust.rs` Skein's record;
   `dispatch/remote_scope/` the remote claim; `agent_api/mcp.rs` the refused
@@ -1524,16 +1833,18 @@ On Linux, 2026-12-27, adapter 0.117.0, Claude Code 2.1.358:
   and `option_dropped`; `harness_phase/structured_permission.rs` the phase
   side; `prompt_delivery/structured_port.rs` the prompt port;
   `room_store/commands.rs` the front-end command.
-- App side: `app/src-tauri/src/commands/structured.rs` (the ten commands),
+- App side: `app/src-tauri/src/commands/structured.rs` (the twelve commands),
   `socket_link/forward.rs` (the stream arm), `app/src/structured/`
   (`types.ts`, `api.ts`: `subscribeStructured` and the request wrappers;
   `StructuredView.tsx` and the files named in "The structured view";
   `transcript.ts` the reducer, `transcriptEntries.ts` its entry-list
-  operations, `skeinTags.ts` Skein's own tags; `TrustCard.tsx`,
+  operations, `transcriptDialogs.ts` its permission and question rows,
+  `skeinTags.ts` Skein's own tags; `QuestionDock.tsx`, `QuestionStep.tsx` and
+  `questionDraft.ts` the question dock; `TrustCard.tsx`,
   `TrustBrings.tsx`, `trustCard.ts` and `trust.css` the trust card);
   `app/src/settings/pages/TrustedFoldersPage.tsx` (the Settings page);
   `app/src/useSetFrontEnd.ts` and
   `paletteItems.ts` the switch.
-- Issues: #937 (this), #938 (the structured view and its stream), #939 (the normalized harness update type), #946 (history on resume), #963 (saved session options), #964 (a start that did not show), #974 (the start event), #1150 (a dead Claude Code), #1094 (the folder trust check), #1120 (the trust card). Recon:
+- Issues: #937 (this), #938 (the structured view and its stream), #939 (the normalized harness update type), #946 (history on resume), #963 (saved session options), #964 (a start that did not show), #974 (the start event), #1150 (a dead Claude Code), #1094 (the folder trust check), #1120 (the trust card), #1169 (questions). Recon:
   [structured-harness-recon.md](structured-harness-recon.md). The agent API
   side: [agent-api.md](agent-api.md).

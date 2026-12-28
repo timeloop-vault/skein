@@ -1,10 +1,10 @@
-//! Structured-mode requests (#937): the open permission dialogs of a
-//! structured Claude harness, answering one, and stopping the turn. No
-//! client calls these yet (#938 builds the UI), and they are not agent verbs.
+//! Structured-mode requests (#937): the open permission dialogs and questions
+//! (#1169) of a structured Claude harness, answering one, stopping the turn,
+//! the update stream and folder trust. They are not agent verbs.
 
 use serde::{Deserialize, Serialize};
 
-use crate::structured::PermissionAnswer;
+use crate::structured::{PermissionAnswer, QuestionAnswer};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(
@@ -23,6 +23,23 @@ pub enum StructuredRequest {
         harness_id: String,
         request_id: serde_json::Value,
         outcome: PermissionAnswer,
+    },
+    /// Pending questions (a `PendingQuestion` list): one harness's, oldest
+    /// first, or without `harness_id` every one on the daemon, ordered by
+    /// `openedAtMs` then id. A remote client's host-wide list holds only the
+    /// rooms in its scope.
+    Questions {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        harness_id: Option<String>,
+    },
+    /// Answer or decline one; `question_id` is the `id` `questions` gave.
+    /// Replies null, or an error `<code>: <sentence>` with the code one of
+    /// `unknown_harness`, `not_structured`, `unknown_request`,
+    /// `already_answered`, `invalid_answer`, `not_running`, `send_failed`.
+    QuestionAnswer {
+        harness_id: String,
+        question_id: String,
+        outcome: QuestionAnswer,
     },
     /// Ask the session to stop the current turn.
     CancelTurn { harness_id: String },
@@ -63,6 +80,8 @@ impl StructuredRequest {
         match self {
             Self::Permissions { .. } => "permissions",
             Self::PermissionAnswer { .. } => "permissionAnswer",
+            Self::Questions { .. } => "questions",
+            Self::QuestionAnswer { .. } => "questionAnswer",
             Self::CancelTurn { .. } => "cancelTurn",
             Self::SetConfigOption { .. } => "setConfigOption",
             Self::Attach { .. } => "attach",

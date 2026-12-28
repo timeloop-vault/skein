@@ -46,8 +46,10 @@ use crate::resume::claude_transcript_anywhere;
 use crate::room_store::RoomStore;
 use crate::rooms_load::RoomsLoader;
 use crate::spawn_env::state::SpawnEnvState;
+use crate::structured::dialog_phase::DialogPhase;
 use crate::structured::permission_seams::{DiskSubagents, WeakRunner};
 use crate::structured::permissions::{PermissionsDeps, StructuredPermissions};
+use crate::structured::questions::{QuestionsDeps, StructuredQuestions};
 use crate::transport::InProcessTransport;
 use crate::usage_rebuild::UsageRebuild;
 use crate::watcher::WatcherManager;
@@ -180,6 +182,8 @@ pub struct Daemon {
     /// The open permission dialogs of structured harnesses (#937); the same
     /// `Arc` the runner reports them to.
     pub structured: Arc<StructuredPermissions>,
+    /// The open questions of structured harnesses (#1169).
+    pub questions: Arc<StructuredQuestions>,
     /// The update stream of structured harnesses (#938); the same `Arc` the
     /// runner and the permissions publish to.
     pub structured_stream: Arc<crate::structured::stream::StructuredStream>,
@@ -592,8 +596,9 @@ impl Daemon {
         // machine, and clients answer them through the dispatcher.
         let structured_stream = Arc::new(crate::structured::stream::StructuredStream::new());
         harness_runner.set_structured_stream(Arc::clone(&structured_stream));
+        let dialog_phase = DialogPhase::new(Arc::clone(&phase));
         let structured = Arc::new(StructuredPermissions::new(PermissionsDeps {
-            phase: Arc::clone(&phase),
+            phase: Arc::clone(&dialog_phase),
             backend: Arc::new(WeakRunner(Arc::downgrade(&harness_runner))),
             subagents: DiskSubagents::new(None),
             events: state.events.clone(),
@@ -601,6 +606,14 @@ impl Daemon {
             stream: Arc::clone(&structured_stream),
         }));
         harness_runner.set_structured_permission_sink(structured.clone());
+        let questions = Arc::new(StructuredQuestions::new(QuestionsDeps {
+            phase: dialog_phase,
+            backend: Arc::new(WeakRunner(Arc::downgrade(&harness_runner))),
+            events: state.events.clone(),
+            clock: phase.clock(),
+            stream: Arc::clone(&structured_stream),
+        }));
+        harness_runner.set_structured_question_sink(questions.clone());
         let delivery = start_delivery(
             &rooms,
             &phase,
@@ -678,6 +691,7 @@ impl Daemon {
             rooms,
             harness_runner,
             structured,
+            questions,
             structured_stream,
             delivery,
             rooms_loader,

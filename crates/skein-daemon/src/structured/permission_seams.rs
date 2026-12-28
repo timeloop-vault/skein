@@ -8,12 +8,15 @@ use std::sync::{Arc, Weak};
 
 use serde_json::Value;
 
-use crate::acp::PermissionOutcome;
+use crate::acp::{ElicitationOutcome, PermissionOutcome};
 use crate::harness_runner::HarnessRunner;
 
 /// The event every change to a harness's pending dialogs emits:
 /// `{ harnessId, roomId, pending }`. Counts only: no dialog content.
 pub const STRUCTURED_PERMISSIONS_EVENT: &str = "skein://structured-permissions";
+
+/// The same for open questions (#1169). Counts only: no question text.
+pub const STRUCTURED_QUESTIONS_EVENT: &str = "skein://structured-questions";
 
 /// Where a structured session's Claude transcript lives.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,7 +91,9 @@ impl StructuredBackend for WeakRunner {
     }
 
     fn is_live(&self, harness_id: &str) -> bool {
-        self.0.upgrade().is_some_and(|r| r.is_live(harness_id))
+        self.0
+            .upgrade()
+            .is_some_and(|r| r.structured_live(harness_id))
     }
 
     fn answer(
@@ -102,6 +107,55 @@ impl StructuredBackend for WeakRunner {
             .upgrade()
             .ok_or_else(|| AnswerError::Failed("the daemon is shutting down".to_owned()))?;
         StructuredBackend::answer(&*runner, harness_id, request_id, outcome)
+    }
+}
+
+/// The structured session of a harness, as the question store uses it.
+pub trait QuestionBackend: Send + Sync {
+    /// The session exists and has not ended.
+    fn is_live(&self, harness_id: &str) -> bool;
+    /// # Errors
+    /// No session, the request is not pending, or the connection is closed.
+    fn answer(
+        &self,
+        harness_id: &str,
+        request_id: &Value,
+        outcome: &ElicitationOutcome,
+    ) -> Result<(), AnswerError>;
+}
+
+impl QuestionBackend for HarnessRunner {
+    fn is_live(&self, harness_id: &str) -> bool {
+        self.structured_live(harness_id)
+    }
+
+    fn answer(
+        &self,
+        harness_id: &str,
+        request_id: &Value,
+        outcome: &ElicitationOutcome,
+    ) -> Result<(), AnswerError> {
+        self.structured_answer_elicitation(harness_id, request_id, outcome)
+    }
+}
+
+impl QuestionBackend for WeakRunner {
+    fn is_live(&self, harness_id: &str) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|r| r.structured_live(harness_id))
+    }
+
+    fn answer(
+        &self,
+        harness_id: &str,
+        request_id: &Value,
+        outcome: &ElicitationOutcome,
+    ) -> Result<(), AnswerError> {
+        self.0
+            .upgrade()
+            .ok_or_else(|| AnswerError::Failed("the daemon is shutting down".to_owned()))?
+            .structured_answer_elicitation(harness_id, request_id, outcome)
     }
 }
 

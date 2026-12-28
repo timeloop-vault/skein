@@ -71,6 +71,12 @@ permission / exited) (#732). The webview only mirrors it and runs no phase rules
   (`is_decisive_input`: arrow and focus escape sequences do not count), backed by the next
   tool result, prompt or end of turn. PTY output and "still working" events never do
   (`set_running_from_adapter` with `clears_permission: false`).
+- A `permission` set by the ACP adapter (source `AcpPermission`) ends only by
+  `structured_permission_closed` or the process exiting (`apply_phase` in `machine.rs`); the
+  keystroke and transcript rules here are for the other sources.
+  An end of turn that arrives while it is open changes no phase then; the release goes to
+  `running` and replays it, so the harness reads `waiting` at once (`release_permission`),
+  unless delegated work is still running: the deferral then decides, as for any end of turn.
 - opencode has exact `permission.asked` / `replied` ids; its `question.*` events map to
   `waiting`. Child sessions are not filtered: their prompts block the user too.
 - A subagent's answering tool result lands only in its own transcript, and a mouse click is
@@ -81,7 +87,8 @@ permission / exited) (#732). The webview only mirrors it and runs no phase rules
   or equals the reporting subagent's. Without it, subagent A's unrelated result clears B's
   open dialog and the harness reads `running` while blocked. `None` clears unconditionally
   (early is recoverable, stuck is the bug). A keystroke and adapter loss
-  (`release_permission`) also clear whoever opened it.
+  (`release_permission`) also clear whoever opened it, except an adapter-set
+  (`AcpPermission`) permission, which neither ends.
 
 ## End-of-turn deferral (#277, #446)
 
