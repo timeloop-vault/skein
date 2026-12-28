@@ -30,7 +30,9 @@ describes it; keep that doc in step.
 - The dock reads dialogs with the `permissions` request (on the
   `skein://structured-permissions` event), not from the stream.
 - Prompts go through `sendPrompt` (the daemon's gate). A refusal keeps the held
-  message queued; phase can lag `turn_ended`.
+  message queued; phase can lag `turn_ended`. A session end (`sessionEnds`)
+  returns it to the draft instead, and must reach the hold before any send or
+  retry in the same render: it is never sent to a later session by itself.
 - "Trust and start" is never focused by default and has no shortcut: a yes lets
   the folder's hooks, env and MCP servers run. Folder content renders as plain
   text.

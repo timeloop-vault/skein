@@ -111,6 +111,8 @@ export interface TranscriptState {
 	phase: "replaying" | "live";
 	/** Reason of the last `ended`; null while the session runs. */
 	ended: string | null;
+	/** `ended` items seen; `attached` and `started` keep the count. */
+	sessionEnds: number;
 	/** A new session started live over an earlier one in this view. */
 	restarted: boolean;
 	entries: TranscriptEntry[];
@@ -144,6 +146,7 @@ export function initialTranscript(): TranscriptState {
 		truncated: false,
 		phase: "replaying",
 		ended: null,
+		sessionEnds: 0,
 		restarted: false,
 		entries: [],
 		children: {},
@@ -333,6 +336,7 @@ export function applyItem(
 				sessionId: item.sessionId,
 				running: item.running,
 				truncated: item.truncated,
+				sessionEnds: state.sessionEnds,
 				lastStopReason: state.turnActive ? SESSION_ENDED : null,
 			};
 			if (item.truncated) push(s, undefined, (key) => ({ key, type: "truncated" }));
@@ -348,6 +352,7 @@ export function applyItem(
 				running: true,
 				truncated,
 				phase: state.phase,
+				sessionEnds: state.sessionEnds,
 				restarted: state.restarted || (state.phase === "live" && state.sessionId !== null),
 				// `ended` + `started` can land in one render: keep the mark `ended` left.
 				lastStopReason: state.turnActive ? SESSION_ENDED : state.lastStopReason,
@@ -372,6 +377,7 @@ export function applyItem(
 			return {
 				...state,
 				ended: item.reason,
+				sessionEnds: state.sessionEnds + 1,
 				running: false,
 				turnActive: false,
 				history: null,

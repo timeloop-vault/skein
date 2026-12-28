@@ -82,4 +82,29 @@ describe("heldPrompt", () => {
 			error: "no session",
 		});
 	});
+
+	it("a session end leaves a typed draft alone, also after a late result", () => {
+		const s = draft("typed");
+		expect(reduceHeld(s, { type: "sessionEnded" })).toBe(s);
+		expect(reduceHeld(s, { type: "sendResult", ok: false, reason: "no session" })).toBe(s);
+		expect(reduceHeld(s, { type: "sendResult", ok: true })).toBe(s);
+	});
+
+	it("a send that succeeds although the session then ended empties the box", () => {
+		const s = fold(draft("x"), { type: "submit", turnActive: false }, { type: "sessionEnded" });
+		expect(s).toEqual({ kind: "sending", text: "x", sessionOver: true });
+		expect(reduceHeld(s, { type: "sendResult", ok: true })).toEqual(draft(""));
+	});
+
+	it("a failed turn in a live session still sends, and a refusal is retried", () => {
+		const sending = fold(
+			draft("x"),
+			{ type: "submit", turnActive: true },
+			{ type: "turnEnded", stopReason: "error" },
+		);
+		expect(sending).toEqual({ kind: "sending", text: "x" });
+		const refused = reduceHeld(sending, { type: "sendResult", ok: false, reason: "busy" });
+		expect(refused).toEqual({ kind: "queued", text: "x", error: "busy" });
+		expect(reduceHeld(refused, { type: "phaseSafe" })).toEqual({ kind: "sending", text: "x" });
+	});
 });

@@ -802,10 +802,11 @@ A harness whose record says `frontEnd: structured` shows
   or Esc (while a turn runs and no completion list is open) asks the session
   to stop the turn (`cancelTurn`). A held message goes back to the draft,
   with a notice, when its turn was cancelled or the session was stopped
-  ("session ended"). When the session died, its turn ends with `error` first:
-  the view then tries to send the held message, is refused, keeps it queued and
-  may send it after a restart (#1163, read from the code). A send the view
-  cannot make yet (no session) keeps the text as a draft with a notice.
+  ("session ended"). That also holds when the session died, although its turn
+  ends with `error` first: a send already under way that is then refused
+  returns to the draft too, so a held message is never sent by itself after a
+  restart. A send the view cannot make (no session, or the session has ended)
+  keeps the text as a draft.
 
 ```mermaid
 flowchart LR
@@ -820,7 +821,7 @@ flowchart LR
     DK -.->|"permissions, permissionAnswer"| DM["daemon"]
     PB["prompt box"] -->|"Enter, no turn active"| SP["sendPrompt: harness_send_prompt"]
     PB -->|"Enter mid-turn"| HOLD["held message: usePromptHold"]
-    RD -->|"turn_ended"| HOLD
+    RD -->|"turn_ended, ended"| HOLD
     HOLD --> SP
     SP --> GATE["daemon send gate"]
     GATE -.->|"refused: retry at waiting or idle"| HOLD
@@ -853,7 +854,8 @@ solid edges are the stream and the prompt path.
    daemon's one deliverer, so the send gate applies. When the turn is over
    (`turn_ended`) a held message is sent; if the gate refuses, it stays
    queued with the reason and is retried when the phase becomes `waiting`
-   or `idle`.
+   or `idle`. When the session ends, a held message returns to the draft
+   instead and is not retried.
 
 ### The trust card
 
