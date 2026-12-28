@@ -5,13 +5,22 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { HarnessKey } from "../daemonKeys.ts";
 import { sendPrompt } from "../harnessInputSend.ts";
-import { emptyHeld, type HeldEvent, type HeldState, reduceHeld, shouldSend } from "./heldPrompt.ts";
-import { isSafePhase, turnEnd } from "./promptLogic.ts";
-import { SESSION_ENDED } from "./transcript.ts";
+import {
+	emptyHeld,
+	type HeldEvent,
+	type HeldState,
+	reduceHeld,
+	returnNotice,
+	type StreamMarks,
+	shouldSend,
+	streamEvents,
+} from "./heldPrompt.ts";
+import { isSafePhase } from "./promptLogic.ts";
 
 export interface PromptHold {
 	held: HeldState;
-	/** Set when a cancelled turn handed the queued message back as a draft. */
+	/** Set when a cancelled turn or a session end handed the message back as a
+	 *  draft, or when it cannot be sent yet. */
 	notice: string | null;
 	edit: (text: string) => void;
 	/** Enter: send now, or queue when a turn is running. */
@@ -25,6 +34,7 @@ export function usePromptHold(
 	turnActive: boolean,
 	lastStopReason: string | null,
 	phase: string | undefined,
+	sessionEnds: number,
 ): PromptHold {
 	const [held, setHeld] = useState<HeldState>(emptyHeld);
 	const [notice, setNotice] = useState<string | null>(null);
@@ -39,13 +49,8 @@ export function usePromptHold(
 			if (next === prev) return;
 			ref.current = next;
 			setHeld(next);
-			if (event.type === "turnEnded" && prev.kind === "queued" && next.kind === "draft") {
-				setNotice(
-					event.stopReason === SESSION_ENDED
-						? "session ended · message kept as a draft"
-						: "Turn cancelled · queued message kept as a draft",
-				);
-			}
+			const returned = returnNotice(prev, next, event);
+			if (returned !== null) setNotice(returned);
 			if (shouldSend(prev, next)) {
 				sendPrompt(harnessKey, next.text)
 					.then((r) =>
@@ -67,13 +72,16 @@ export function usePromptHold(
 		[harnessKey],
 	);
 
-	// The turn ended in the stream: send what was queued (or keep it as a draft).
-	const wasActive = useRef(turnActive);
+	// A session ended, or the turn did: send what was queued, or keep it as a
+	// draft. Declared before the phase effect, which can run in the same commit
+	// and must find a draft after a session end, not a message to retry.
+	const seen = useRef<StreamMarks>({ turnActive, lastStopReason, sessionEnds });
 	useEffect(() => {
-		const reason = turnEnd(wasActive.current, turnActive, lastStopReason);
-		wasActive.current = turnActive;
-		if (reason !== null) apply({ type: "turnEnded", stopReason: reason });
-	}, [turnActive, lastStopReason, apply]);
+		const next = { turnActive, lastStopReason, sessionEnds };
+		const events = streamEvents(seen.current, next);
+		seen.current = next;
+		for (const event of events) apply(event);
+	}, [turnActive, lastStopReason, sessionEnds, apply]);
 
 	// The daemon's phase can lag the stream: a refused message retries when it
 	// reaches a safe phase.

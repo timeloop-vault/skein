@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { type HeldState, reduceHeld } from "./heldPrompt.ts";
+import {
+	type HeldEvent,
+	type HeldState,
+	reduceHeld,
+	returnNotice,
+	shouldSend,
+	streamEvents,
+} from "./heldPrompt.ts";
 import { turnEnd } from "./promptLogic.ts";
 import {
 	applyItem,
@@ -403,5 +410,81 @@ describe("session end mid-turn", () => {
 		expect(run([{ kind: "started", seq: 100, sessionId: "b" }], midTurn()).lastStopReason).toBe(
 			SESSION_ENDED,
 		);
+	});
+});
+
+describe("session death with a queued message (#1163)", () => {
+	const midTurn = () =>
+		run([attached(), upd({ sessionUpdate: "user_message_chunk", ...text("x") })]);
+	const turnError = () => upd({ sessionUpdate: "turn_ended", stopReason: "error" });
+	const ended = (): StructuredStreamItem => ({ kind: "ended", seq: ++seq, reason: "exit" });
+	const queued: HeldState = { kind: "queued", text: "hi" };
+	const refused: HeldEvent = { type: "sendResult", ok: false, reason: "no session" };
+	/** What one render feeds the hold. */
+	const commit = (held: HeldState, prev: TranscriptState, next: TranscriptState): HeldState =>
+		streamEvents(prev, next).reduce(reduceHeld, held);
+	const staysDraft = (h: HeldState) => {
+		expect(h).toEqual({ kind: "draft", text: "hi" });
+		const after = reduceHeld(h, { type: "phaseSafe" });
+		expect(after).toBe(h);
+		expect(shouldSend(h, after)).toBe(false);
+	};
+
+	it("ended before the refusal", () => {
+		const s0 = midTurn();
+		const s1 = run([turnError()], s0);
+		let h = commit(queued, s0, s1);
+		expect(h).toEqual({ kind: "sending", text: "hi" });
+		h = commit(h, s1, run([ended()], s1));
+		staysDraft(reduceHeld(h, refused));
+	});
+	it("ended after the refusal", () => {
+		const s0 = midTurn();
+		const s1 = run([turnError()], s0);
+		const h = reduceHeld(commit(queued, s0, s1), refused);
+		staysDraft(commit(h, s1, run([ended()], s1)));
+	});
+	it("both in one batch: no send is attempted", () => {
+		const s0 = midTurn();
+		staysDraft(commit(queued, s0, run([turnError(), ended()], s0)));
+	});
+	it("ended + started in one batch still raises the count", () => {
+		const s0 = midTurn();
+		const items = [turnError(), ended()];
+		const s = run([...items, { kind: "started", seq: ++seq, sessionId: "b" }], s0);
+		expect(s.sessionEnds).toBe(s0.sessionEnds + 1);
+		staysDraft(commit(queued, s0, s));
+	});
+	it("attached and started keep the count, a stale ended does not raise it", () => {
+		const s0 = midTurn();
+		const s = run([turnError(), ended()], s0);
+		expect(s.sessionEnds).toBe(1);
+		expect(run([attached()], s).sessionEnds).toBe(1);
+		expect(run([{ kind: "started", seq: ++seq, sessionId: "b" }], s).sessionEnds).toBe(1);
+		expect(run([{ kind: "ended", seq: 0, reason: "exit" }], s).sessionEnds).toBe(1);
+	});
+});
+
+describe("returnNotice (#1163)", () => {
+	const queued: HeldState = { kind: "queued", text: "hi" };
+	const sending: HeldState = { kind: "sending", text: "hi" };
+	const notice = (prev: HeldState, event: HeldEvent) =>
+		returnNotice(prev, reduceHeld(prev, event), event);
+	const ENDED = "session ended · message kept as a draft";
+
+	it("names a session end, also when the refusal arrives after it", () => {
+		expect(notice(queued, { type: "sessionEnded" })).toBe(ENDED);
+		expect(notice(queued, { type: "turnEnded", stopReason: SESSION_ENDED })).toBe(ENDED);
+		const over = reduceHeld(sending, { type: "sessionEnded" });
+		expect(notice(over, { type: "sendResult", ok: false, reason: "no session" })).toBe(ENDED);
+	});
+	it("names a cancelled turn", () => {
+		expect(notice(queued, { type: "turnEnded", stopReason: "cancelled" })).toBe(
+			"Turn cancelled · queued message kept as a draft",
+		);
+	});
+	it("says nothing for unqueue or an accepted send", () => {
+		expect(notice(queued, { type: "unqueue" })).toBeNull();
+		expect(notice(sending, { type: "sendResult", ok: true })).toBeNull();
 	});
 });

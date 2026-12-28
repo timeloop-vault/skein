@@ -21,7 +21,13 @@ const errText = (err: unknown) => (err instanceof Error ? err.message : String(e
 
 export const PromptBox = ({ harnessKey, state }: Props) => {
 	const phase = useHarnessActivity(harnessKey)?.phase;
-	const hold = usePromptHold(harnessKey, state.turnActive, state.lastStopReason, phase);
+	const hold = usePromptHold(
+		harnessKey,
+		state.turnActive,
+		state.lastStopReason,
+		phase,
+		state.sessionEnds,
+	);
 	const [popClosed, setPopClosed] = useState(false);
 	const [active, setActive] = useState(0);
 	const [cancelError, setCancelError] = useState<string | null>(null);
@@ -32,9 +38,11 @@ export const PromptBox = ({ harnessKey, state }: Props) => {
 	const disabledHint =
 		phase === "exited"
 			? "The harness has exited."
-			: state.sessionId === null
-				? "No session yet."
-				: null;
+			: state.ended !== null
+				? "The session has ended."
+				: state.sessionId === null
+					? "No session yet."
+					: null;
 	const locked = held.kind !== "draft";
 	const matches = !locked && !disabledHint ? slashMatches(held.text, state.availableCommands) : [];
 	const popOpen = !locked && !disabledHint && isSlashInput(held.text) && !popClosed;
