@@ -648,31 +648,38 @@ What the user gets:
 | Terminal Claude | "Waiting at the desk", no buttons | "Waiting at the desk", no buttons |
 | opencode, Hermes | "Waiting at the desk" (P4 D1) | not applicable |
 
+"Waiting at the desk" stands for the desktop's own wording for a record
+that says to answer in the terminal; the phone uses the same words. A
+detached record (P4) shows the same and has no buttons.
+
 Structured Claude does not get the question tool at all today: Skein
 advertises no client capabilities
 (`crates/skein-daemon/src/acp/session.rs:60`), so the adapter disables
 `AskUserQuestion`. #1169 changes that and settles the wire types and
 requests. This doc does not design them and names may still shift
 there; #1169 is the reference. As reported by that room on 2026-12-28,
-not built: a question store of its own in the daemon, separate from
+being built: a question store of its own in the daemon, separate from
 permissions; the requests `structured.questions` and
 `structured.questionAnswer`, where the first answer wins; a typed answer
 and a decline; several questions in one call as one item; a paired
 device may answer; no push and no audit row.
 
-What the phone needs from it:
+What the phone needs from it, and where each stands in that design:
 
 - A way to find every waiting question of a host after a reconnect or a
-  push. `questions` is per harness, and the phone has no harness view
-  open. Either the harness id becomes optional, or the count event names
-  the harnesses that have open questions. Asked of that room on
-  2026-12-28.
+  push, since the phone has no harness view open. Met: `questions`
+  without a harness id returns every open question of the host, each
+  with its harness and room, and a count event tells the phone to list
+  again.
 - The question's content from the request, not only from a per-harness
-  stream.
-- A request id that stays the same for the life of the question and can
-  stand in a link, an address and never a credential.
-- A refusal the phone can show as "already answered".
+  stream. Met.
+- An id that stays the same for the life of the question and can stand
+  in a link, an address and never a credential. Met: the daemon makes
+  one per question. A push link is the harness id plus that id.
+- A refusal the phone can show as "already answered". Met.
 - A way for #587's notifier to hear that a question opened or resolved.
+  Not built there: the store publishes both in one place each, and
+  #587 adds the observer (see "Issues", #1102).
 - The requests and their types join the mobile set and follow its
   only-add rule (M4).
 
@@ -737,9 +744,10 @@ edited now. When the code lands, the user guide follows:
 | 6 | Approval | What is asked, the options, allow or deny | answer approvals |
 | 7 | Question | Single choice, multiple choice, typed answer, several questions, decline | added by M11 |
 | 8 | Terminal peek | Read-only view of a terminal | read-only peek |
-| 9 | About and setup | App and mobile versions, push setup note, unlock setting | none |
+| 9 | About and setup | App and mobile versions, push setup note | none |
 
-Later slice: review and sign-off (M6).
+Later slice: review and sign-off (M6). Whether the iOS client gets that
+slice is #1186's to say.
 
 Against #589's acceptance: resuming from `since=<seq>` after a network
 change is screens 3 and 4; a push opening the pending approval is
