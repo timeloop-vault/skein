@@ -284,11 +284,11 @@
   </section>
 
   <h2>Linking the two daemons</h2>
-  <p>Pairing lets the app talk to the host. A link lets the skeind on your computer keep its own connection to the skeind on the host, also when Skein's window is closed. It is off until you turn on <strong>Link daemons</strong> in the host's card. Agents on the two machines can send each other mail over it (see <a href="mail-between-daemons.html">how mail reaches a room on another machine</a>). <strong>They cannot yet list, open or close each other's rooms</strong>, and a sender is not told when waiting mail cannot be delivered.</p>
+  <p>Pairing lets the app talk to the host. A link lets the skeind on your computer keep its own connection to the skeind on the host, also when Skein's window is closed. It is off until you turn on <strong>Link daemons</strong> in the host's card. Agents on the two machines can send each other mail over it (see <a href="mail-between-daemons.html">how mail reaches a room on another machine</a>). They can also list each other's rooms. <strong>They cannot yet open or close them.</strong> A sender gets a delivery notice when waiting mail cannot be delivered, if its room still has a harness that can read mail.</p>
   <section class="scene">
     <div>
       <figure>
-        <svg viewBox="0 0 780 460" role="img" aria-label="The app asks the host for a link credential over its device connection, hands the token to the local daemon, which keeps it in an owner-only file and dials the host by itself. Each daemon has its own rooms switch.">
+        <svg viewBox="0 0 780 460" role="img" aria-label="The app asks the host for a link credential over its device connection, hands the token to the local daemon, which keeps it in an owner-only file and dials the host by itself. Each daemon has its own rooms switch, which has no effect yet.">
           <defs>
             <marker id="head2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0 0 L10 5 L0 10 z" fill="currentColor"/>
@@ -302,7 +302,7 @@
           <text class="small" x="160" y="119">hosts.json: credential id only</text>
           <rect class="box" x="25" y="200" width="270" height="100" rx="14"/>
           <text class="label" x="160" y="230">Local skeind</text>
-          <text class="small" x="160" y="258">rooms switch, off at first:</text>
+          <text class="small" x="160" y="258">rooms switch, no effect yet:</text>
           <text class="small" x="160" y="279">may the host open rooms here?</text>
           <rect class="box secret" x="25" y="365" width="270" height="70" rx="14"/>
           <text class="label" x="160" y="395">Owner-only file</text>
@@ -313,7 +313,7 @@
           <rect class="box host" x="485" y="45" width="270" height="255" rx="14"/>
           <text class="label" x="620" y="72">skeind</text>
           <text class="small" x="620" y="96">makes the link credential</text>
-          <text class="small" x="620" y="246">rooms switch, off at first:</text>
+          <text class="small" x="620" y="246">rooms switch, no effect yet:</text>
           <text class="small" x="620" y="267">may your computer open rooms?</text>
           <rect class="box host" x="485" y="365" width="270" height="70" rx="14"/>
           <text class="label" x="620" y="395">Its database</text>
@@ -342,7 +342,7 @@
         </svg>
         <figcaption>Figure 2: How a link is made, and where its secret lives.</figcaption>
       </figure>
-      <p class="source">Source. Renders: docs/skeind-p3b-design.md, "Slice 4 as built (#1110)" and "Link and credential". Non-normative: the text is authoritative.</p>
+      <p class="source">Source. Renders: docs/skeind-p3b-design.md, "Slice 4 as built (#1110)", "Slice 6 as built (#1112)", "Slice 7 as built (#1113)" and "Link and credential". Non-normative: the text is authoritative.</p>
     </div>
     <ol class="steps">
       <li>Turn on <strong>Link daemons</strong>. The host must be connected.</li>
@@ -351,10 +351,10 @@
       <li>The app saves the id in <code>hosts.json</code> and hands the token to the local skeind. The token is not kept by the app.</li>
       <li>The local skeind keeps the token in <code>peers/&lt;host id&gt;.json</code>, a file only your user can read.</li>
       <li>The local skeind dials the host. It reconnects by itself, with or without the app. The host never dials your computer.</li>
-      <li>Two separate rooms switches appear in the card, both off. Turning one on asks first. They also appear if only the host dials your computer, and a switch shows on if any active link or credential for that machine allows rooms.</li>
+      <li>Two separate rooms switches appear in the card, both off. They have no effect yet. Turning one on asks first. They also appear if only the host dials your computer, and a switch shows on if any active link or credential for that machine allows rooms.</li>
     </ol>
   </section>
-  <p class="banner"><strong>A rooms switch gives the other machine full control of the account.</strong> It may start agents there, and an agent can run any command as that user. "The host may open rooms on this computer" also reaches the other hosts your computer is paired with. Turn one on only for a machine you trust completely.</p>
+  <p class="banner"><strong>The rooms switches do nothing today. Leave them off.</strong> Agents cannot open or close rooms on another machine yet. Your choice is stored and is meant to take effect once that ships. A switch then gives the other machine full control of the account: it may start agents there, and an agent can run any command as that user. "The host may open rooms on this computer" then also reaches the other hosts your computer is paired with.</p>
   <p>Turning the link off removes it from your computer at once and revokes the credential on the host. If the host is not connected, the card says the old credential will be revoked when it next connects. Pairing the host again also drops the link: turn it on again. Disabling the host pauses the link, and enabling resumes it.</p>
   <p>If you remove a host while it cannot be reached, its link credential stays valid there. Run <code>skeind peers revoke &lt;this computer's daemon id&gt;</code> on the host (<code>skeind peers</code> lists the ids).</p>
 
@@ -378,8 +378,7 @@
 
   <h2>What is not here yet</h2>
   <ul class="plain">
-    <li>Agents can only send mail over the link: they cannot yet list, open or close rooms on the other machine.</li>
-    <li>A sender is not told when waiting mail cannot be delivered.</li>
+    <li>Agents cannot open or close rooms on the other machine. They can send mail and list rooms.</li>
     <li>Links exist only between your computer and a host, never between two hosts.</li>
   </ul>
 </main>

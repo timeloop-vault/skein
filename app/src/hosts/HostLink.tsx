@@ -77,9 +77,9 @@ export const HostLink = ({
 					<>
 						This computer's daemon keeps its own connection to {name}, also when Skein's window is
 						closed. Turning it off revokes the link credential on the host.
-						{/* Update as agents can do more over the link (#1113, #1114). */}
+						{/* Update when agents can open rooms over the link (#1114). */}
 						{
-							" Agents on the two machines can send each other mail. They cannot yet list, open or close each other's rooms."
+							" Agents on the two machines can send each other mail and see each other's rooms, folder paths included. They cannot open or close them yet."
 						}
 						<Note text={row.detail} />
 						<Note text={row.link.why} />
@@ -123,7 +123,7 @@ export const HostLink = ({
 				<RoomsRow
 					id={`host-roomsIn-${daemonId}`}
 					label={`${name} may open rooms on this computer`}
-					help={`${name} can start agents here, and an agent can run any command as your user. Turning this on gives ${name} full control of this account, which also reaches the other hosts this computer is paired with. Turn it on only for a machine you trust completely.`}
+					help={`It has no effect yet: a choice made now applies once agents can open rooms on another machine. ${name} can then start agents here, and an agent can run any command as your user. That gives ${name} full control of this account, which also reaches the other hosts this computer is paired with. Turn it on only for a machine you trust completely.`}
 					control={row.roomsIn}
 					held={localHeld}
 					asking={confirming === "roomsIn"}
@@ -139,7 +139,7 @@ export const HostLink = ({
 				<RoomsRow
 					id={`host-roomsOut-${daemonId}`}
 					label={`This computer may open rooms on ${name}`}
-					help={`This computer can start agents on ${name}, and an agent can run any command as the user skeind runs as there. Turning this on gives this computer full control of that account. Turn it on only if you trust this computer completely.`}
+					help={`It has no effect yet: a choice made now applies once agents can open rooms on another machine. This computer can then start agents on ${name}, and an agent can run any command as the user skeind runs as there. That gives this computer full control of that account. Turn it on only if you trust this computer completely.`}
 					control={row.roomsOut}
 					held={remoteHeld}
 					asking={confirming === "roomsOut"}

@@ -48,7 +48,7 @@ describe("peersNotice from this computer", () => {
 		["unlinked", "The link to Box was removed."],
 		["paused", "The link to Box is paused."],
 		["resumed", "The link to Box is on again."],
-		["roomsOn", "Box can now start agents that run commands on this computer."],
+		["roomsOn", "Box is now allowed to start agents on this computer. This has no effect yet."],
 		["roomsOff", "Box can no longer start agents on this computer."],
 		["minted", "Box can now connect to this computer with a link credential."],
 		["revoked", "The link credential of Box on this computer was revoked."],
@@ -70,7 +70,7 @@ describe("peersNotice from this computer", () => {
 
 describe("peersNotice from a host", () => {
 	it.each<[PeerChange, string | null]>([
-		["roomsOn", "This computer can now start agents that run commands on Box."],
+		["roomsOn", "This computer is now allowed to start agents on Box. This has no effect yet."],
 		["roomsOff", "This computer can no longer start agents on Box."],
 		["linked", null],
 		["unlinked", null],
@@ -86,7 +86,7 @@ describe("peersNotice from a host", () => {
 	it.each<[PeerChange, string | null]>([
 		["minted", "Cellar can now connect to Box with a link credential."],
 		["revoked", "The link credential of Cellar on Box was revoked."],
-		["roomsOn", "Cellar can now start agents that run commands on Box."],
+		["roomsOn", "Cellar is now allowed to start agents on Box. This has no effect yet."],
 		["roomsOff", "Cellar can no longer start agents on Box."],
 		["linked", "Box is now linked to Cellar."],
 		["unlinked", "Box removed its link to Cellar."],
@@ -156,7 +156,9 @@ describe("peersToast", () => {
 		let stack = push([], { change: "roomsOn", label: "Box" }, "1");
 		stack = push(stack, { change: "roomsOn", label: "Minted name" }, "2");
 		expect(stack).toHaveLength(1);
-		expect(stack[0]?.message).toBe("Box can now start agents that run commands on this computer.");
+		expect(stack[0]?.message).toBe(
+			"Box is now allowed to start agents on this computer. This has no effect yet.",
+		);
 	});
 
 	it("keeps every other notice on the timer", () => {
