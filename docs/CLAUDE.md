@@ -32,6 +32,8 @@ a picture shows updates it in the same change.
 - `skeind-p3-design.md`: remote mode (#585)
 - `skeind-p3b-design.md`: daemon-to-daemon link, partly built (#586)
 - `skeind-p4-design.md`: approvals while unattended, not built (#587)
+- `mobile-client-design.md`: the mobile client (Android first), decisions M1
+  to M12, not built (#1171, #1172)
 - `skeind-crates.md`: how the server side left the app (#580)
 - `skeind-event-sink.md`, `skeind-stream-sink.md`, `skeind-paths.md`: the
   daemon's events, per-call streams and paths seams (#577, #578, #579)
