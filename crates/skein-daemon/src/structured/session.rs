@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 use skein_proto::harness_update::ConfigOption;
 
 use crate::acp::{
-    AcpError, Connection, ExistingSession, NewSession, PermissionOutcome, initialize, load_session,
-    new_session, set_mode,
+    AcpError, Connection, ElicitationOutcome, ExistingSession, NewSession, PermissionOutcome,
+    initialize, load_session, new_session, set_mode,
 };
 use crate::spawn_settings::ChildPriority;
 
@@ -403,6 +403,18 @@ impl StructuredSession {
         outcome: &PermissionOutcome,
     ) -> Result<(), AcpError> {
         self.conn.answer_permission(request_id, outcome)
+    }
+
+    /// Answer a form the agent asked the user to fill in (#1169).
+    ///
+    /// # Errors
+    /// As [`answer_permission`](Self::answer_permission).
+    pub fn answer_elicitation(
+        &self,
+        request_id: &Value,
+        outcome: &ElicitationOutcome,
+    ) -> Result<(), AcpError> {
+        self.conn.answer_elicitation(request_id, outcome)
     }
 
     /// Ask the agent to stop the current turn; the prompt then finishes with

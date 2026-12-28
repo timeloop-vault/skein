@@ -12,8 +12,8 @@ use serde_json::{Value, json};
 
 use super::events::{Core, PendingPermission, SessionEnd, SessionEvents};
 use super::session::{Open, PERMISSION_MODE, SessionError, StructuredSession};
-use crate::acp::AcpError;
 use crate::acp::support::Agent;
+use crate::acp::{AcpError, ElicitationRequest};
 
 /// Reports only `ended`: a failing start must send none.
 struct Ended(std::sync::Mutex<Sender<()>>);
@@ -23,6 +23,10 @@ impl SessionEvents for Ended {
         true
     }
     fn permission_cancelled(&self, _: &Value) {}
+    fn elicitation_requested(&self, _: &ElicitationRequest) -> bool {
+        true
+    }
+    fn elicitation_cancelled(&self, _: &Value) {}
     fn prompt_finished(&self, _: u64, _: Result<String, AcpError>) {}
     fn update(&self, _: &str, _: &Value) {}
     fn history_replayed(&self) {}

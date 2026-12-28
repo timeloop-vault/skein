@@ -12,20 +12,18 @@
 //! subagent (`shown` says which one it was last opened with):
 //!
 //! - the first dialog opens `permission` ([`PermissionOpen::Always`]); a
-//!   further concurrent one is only stored, and opens again
-//!   ([`PermissionOpen::IfNotOpen`], with the oldest's fields) only if an
-//!   inferred clear has moved the phase out of `permission` meanwhile;
+//!   further concurrent one is only stored ([`PermissionOpen::IfNotOpen`]
+//!   leaves an open `permission` as it is);
 //! - answering or withdrawing the dialog the phase shows, with others still
 //!   pending, re-opens with the oldest remaining one, so `permission_agent_id`
 //!   names a still-open dialog; removing another dialog changes no phase;
-//! - removing the last one releases `permission` to `running`, never to
-//!   `waiting` and never a notification.
+//! - removing the last one releases `permission` to `running`, unless a
+//!   question is still open ([`DialogPhase`], which every phase call goes
+//!   through). `waiting` follows only for an end of turn that arrived while
+//!   the dialog was open (`release_permission` in the phase machine).
 //!
-//! An inferred clear (a main `ToolUseResult`, a `UserPrompt`, the transcript
-//! ending) can move the phase out of `permission` while a dialog is still
-//! pending: it then reads `running` until the next dialog opens it or the set
-//! empties; the dialog stays pending and in the event's count. Nothing here
-//! re-asserts `permission` on its own.
+//! No transcript row or keystroke ends this `permission`: the phase machine
+//! leaves it only on the release from here or when the process ends.
 //!
 //! Locks: `state` is held across the phase and event calls (the phase never
 //! calls back here), never across the backend's answer or the disk lookup.
@@ -45,6 +43,7 @@ use serde_json::Value;
 use skein_proto::harness_update::HarnessUpdate;
 use skein_proto::structured::{PendingDialog, PermissionOption};
 
+use super::dialog_phase::DialogPhase;
 use super::events::PendingPermission;
 use super::permission_seams::{
     AnswerError, ResolvedSubagent, STRUCTURED_PERMISSIONS_EVENT, StructuredBackend, SubagentLookup,
@@ -52,7 +51,7 @@ use super::permission_seams::{
 use super::stream::StructuredStream;
 use crate::acp::PermissionOutcome;
 use crate::event_sink::{self, SharedEventSink};
-use crate::harness_phase::{PermissionOpen, PhaseService};
+use crate::harness_phase::PermissionOpen;
 use crate::harness_runner::StructuredPermissionSink;
 
 /// Milliseconds since the epoch, as the phase service's clock gives them.
@@ -107,7 +106,8 @@ struct PermissionsChanged<'a> {
 
 /// What it is built from.
 pub struct PermissionsDeps {
-    pub phase: Arc<PhaseService>,
+    /// Shared with the question store.
+    pub phase: Arc<DialogPhase>,
     pub backend: Arc<dyn StructuredBackend>,
     pub subagents: Arc<dyn SubagentLookup>,
     pub events: SharedEventSink,
@@ -132,7 +132,7 @@ struct Pending {
 }
 
 pub struct StructuredPermissions {
-    phase: Arc<PhaseService>,
+    phase: Arc<DialogPhase>,
     backend: Arc<dyn StructuredBackend>,
     subagents: Arc<dyn SubagentLookup>,
     events: SharedEventSink,
@@ -240,7 +240,7 @@ impl StructuredPermissions {
         self.resolved(harness_id, gone.dialog.request_id);
         let pending = entry.dialogs.len();
         if pending == 0 {
-            self.phase.structured_permission_closed(harness_id);
+            self.phase.permissions_closed(harness_id);
             self.emit(harness_id, &entry.room_id, 0);
             state.remove(harness_id);
             return true;
@@ -263,7 +263,7 @@ impl StructuredPermissions {
     /// Open the phase with the oldest pending dialog's fields. `entry` has one.
     fn show_oldest(&self, harness_id: &str, entry: &mut Pending, when: PermissionOpen) {
         let oldest = &entry.dialogs[0];
-        let opened = self.phase.structured_permission_opened(
+        let opened = self.phase.permission_opened(
             harness_id,
             oldest.dialog.tool_name.as_deref(),
             oldest.dialog.agent_type.as_deref(),
@@ -400,7 +400,7 @@ impl StructuredPermissionSink for StructuredPermissions {
             dropped = entry.dialogs.len(),
             "structured: session ended with permission requests pending"
         );
-        self.phase.structured_permission_closed(harness_id);
+        self.phase.permissions_closed(harness_id);
         self.emit(harness_id, &entry.room_id, 0);
     }
 }

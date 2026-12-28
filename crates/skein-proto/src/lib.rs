@@ -61,4 +61,6 @@ pub use wire::{Endpoint, FrameHeader, FrameKind, RemoteEndpoint, WireError};
 /// `folderTrustAccept` and `folder_trust` to 17 without a bump, because no
 /// release carried 17. #963 added `Harness.session_options` the same way, and
 /// #1134 the `structured` requests `trustedFolders` and `trustedFolderRemove`.
-pub const PROTO_VERSION: u32 = 17;
+/// 18 since #1169: the `structured` requests `questions` and `questionAnswer`
+/// and the `question_request`, `question_resolved` and `form_declined` updates.
+pub const PROTO_VERSION: u32 = 18;

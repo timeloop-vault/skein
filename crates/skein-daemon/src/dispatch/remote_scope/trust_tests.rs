@@ -7,7 +7,7 @@ use serde_json::json;
 use skein_proto::Request;
 use skein_proto::folder_trust::FolderTrustState;
 use skein_proto::request::StructuredRequest;
-use skein_proto::structured::PermissionAnswer;
+use skein_proto::structured::{PermissionAnswer, QuestionAnswer};
 
 use super::claims::{Claim, claims};
 use crate::dispatch::structured_trust_tests::{Fx, accept, report, trust};
@@ -142,6 +142,30 @@ async fn a_local_origin_is_not_gated() {
     }
 }
 
+/// The question pair (#1169) is gated like the permission pair: past the gate
+/// even for a harness folder the trust requests refuse.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remote_origin_may_list_and_answer_questions_whatever_the_folder() {
+    let fx = Fx::with_root("ws");
+    let room = fx.dir("ws/room");
+    let outside = fx.dir("outside");
+    fx.seed(&room, Some(&outside));
+
+    let list = Request::Structured(StructuredRequest::Questions {
+        harness_id: Some("hs".to_owned()),
+    });
+    let reply = fx.remote(list).await.unwrap();
+    assert_eq!(reply, skein_proto::Reply::Json(json!([])));
+
+    let answer = Request::Structured(StructuredRequest::QuestionAnswer {
+        harness_id: "hs".to_owned(),
+        question_id: "q_1".to_owned(),
+        outcome: QuestionAnswer::Declined,
+    });
+    let err = fx.remote(answer).await.unwrap_err();
+    assert_eq!(err, "unknown_request: no such pending question");
+}
+
 #[test]
 fn only_the_trust_requests_claim_anything() {
     let h = || "hs".to_owned();
@@ -151,6 +175,15 @@ fn only_the_trust_requests_claim_anything() {
             harness_id: h(),
             request_id: json!(1),
             outcome: PermissionAnswer::Cancelled,
+        },
+        StructuredRequest::Questions {
+            harness_id: Some(h()),
+        },
+        StructuredRequest::Questions { harness_id: None },
+        StructuredRequest::QuestionAnswer {
+            harness_id: h(),
+            question_id: h(),
+            outcome: QuestionAnswer::Declined,
         },
         StructuredRequest::CancelTurn { harness_id: h() },
         StructuredRequest::SetConfigOption {
@@ -179,6 +212,8 @@ fn only_the_trust_requests_claim_anything() {
             }
             StructuredRequest::Permissions { .. }
             | StructuredRequest::PermissionAnswer { .. }
+            | StructuredRequest::Questions { .. }
+            | StructuredRequest::QuestionAnswer { .. }
             | StructuredRequest::CancelTurn { .. }
             | StructuredRequest::SetConfigOption { .. }
             | StructuredRequest::Attach { .. }

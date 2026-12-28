@@ -3,6 +3,7 @@
 
 use skein_proto::harness_kind::HarnessKind;
 
+use crate::harness_phase::stream::is_question;
 use crate::harness_phase::{ActivityPhase, HarnessActivity};
 
 /// The fields of a harness's phase record the gate looks at.
@@ -11,6 +12,9 @@ use crate::harness_phase::{ActivityPhase, HarnessActivity};
 pub struct PhaseFacts {
     pub phase: ActivityPhase,
     pub question_open: bool,
+    /// What holds `permission` is a question, not a tool permission dialog
+    /// (the phase view's own rule, [`is_question`]). Only words the refusal.
+    pub permission_is_question: bool,
     pub delegation_deferred_at: Option<i64>,
     pub authoritative: bool,
     pub adapter_heard: bool,
@@ -24,6 +28,7 @@ impl From<&HarnessActivity> for PhaseFacts {
         Self {
             phase: a.phase,
             question_open: a.question_open,
+            permission_is_question: a.phase == ActivityPhase::Permission && is_question(a),
             delegation_deferred_at: a.delegation_deferred_at,
             authoritative: a.authoritative,
             adapter_heard: a.adapter_heard,

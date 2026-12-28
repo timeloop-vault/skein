@@ -4,10 +4,13 @@ import type { CommandDeps } from "../roomCommands.ts";
 import {
 	acceptFolderTrust,
 	answerStructuredPermission,
+	answerStructuredQuestion,
 	cancelStructuredTurn,
 	type ItemChannel,
 	listStructuredPermissions,
+	listStructuredQuestions,
 	onStructuredPermissionsChanged,
+	onStructuredQuestionsChanged,
 	readFolderTrust,
 	type StructuredDeps,
 	setHarnessFrontEnd,
@@ -165,6 +168,48 @@ describe("permissions and cancel", () => {
 		const cb = vi.fn();
 		await onStructuredPermissionsChanged(cb, f.deps);
 		expect(f.deps.listen).toHaveBeenCalledWith("skein://structured-permissions", cb);
+	});
+});
+
+describe("questions", () => {
+	it("lists questions", async () => {
+		const f = fakeDeps({ structured_questions: [] });
+		expect(await listStructuredQuestions(H1, f.deps)).toEqual([]);
+		expect(f.calls).toEqual([
+			{ command: "structured_questions", args: { harnessId: "h1", daemon: "da" } },
+		]);
+	});
+
+	it("answers by the question id", async () => {
+		const f = fakeDeps();
+		const answered = {
+			outcome: "answered" as const,
+			answers: [{ selected: ["a"], text: "n" }],
+		};
+		await answerStructuredQuestion(H1, "q_1", answered, f.deps);
+		await answerStructuredQuestion(H1, "q_2", { outcome: "declined" }, f.deps);
+		expect(f.calls).toEqual([
+			{
+				command: "structured_question_answer",
+				args: { harnessId: "h1", daemon: "da", questionId: "q_1", outcome: answered },
+			},
+			{
+				command: "structured_question_answer",
+				args: {
+					harnessId: "h1",
+					daemon: "da",
+					questionId: "q_2",
+					outcome: { outcome: "declined" },
+				},
+			},
+		]);
+	});
+
+	it("listens on the structured-questions event", async () => {
+		const f = fakeDeps();
+		const cb = vi.fn();
+		await onStructuredQuestionsChanged(cb, f.deps);
+		expect(f.deps.listen).toHaveBeenCalledWith("skein://structured-questions", cb);
 	});
 });
 

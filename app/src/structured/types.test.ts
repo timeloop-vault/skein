@@ -5,7 +5,9 @@ import { describe, expect, it } from "vitest";
 import type {
 	HarnessUpdate,
 	PendingDialog,
+	PendingQuestion,
 	PermissionAnswer,
+	QuestionAnswer,
 	StructuredStreamItem,
 } from "./types.ts";
 
@@ -89,6 +91,29 @@ const answers = [
 	{ outcome: "cancelled" },
 ] satisfies PermissionAnswer[];
 
+const pendingQuestion = {
+	id: "q_0123456789abcdef0123456789abcdef",
+	harnessId: "h",
+	roomId: "r",
+	toolCallId: "tc",
+	agentId: "a1",
+	agentType: "Explore",
+	openedAtMs: 5,
+	questions: [
+		{
+			header: "Auth",
+			question: "Which?",
+			multiSelect: true,
+			options: [{ label: "a", description: "d", preview: "p" }, { label: "b" }],
+		},
+	],
+} satisfies PendingQuestion;
+
+const questionAnswers = [
+	{ outcome: "answered", answers: [{ selected: ["a"], text: "n" }, { selected: [] }] },
+	{ outcome: "declined" },
+] satisfies QuestionAnswer[];
+
 const items = [
 	{ kind: "attached", sessionId: null, running: true, truncated: false },
 	{ kind: "started", seq: 1, sessionId: "s" },
@@ -102,6 +127,7 @@ describe("structured wire types", () => {
 		expect([chunk, toolUpdate, plan, usage, configOptions].length).toBe(5);
 		expect([dialog, minimalDialog].length).toBe(2);
 		expect(answers.length).toBe(2);
+		expect([pendingQuestion, ...questionAnswers].length).toBe(3);
 		expect(items.map((i) => i.kind)).toEqual(["attached", "started", "update", "ended", "live"]);
 	});
 });

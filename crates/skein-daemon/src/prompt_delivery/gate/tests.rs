@@ -1,9 +1,11 @@
 use super::*;
+use crate::harness_phase::HarnessActivity;
 
 fn phase(over: impl FnOnce(&mut PhaseFacts)) -> PhaseFacts {
     let mut p = PhaseFacts {
         phase: ActivityPhase::Waiting,
         question_open: false,
+        permission_is_question: false,
         delegation_deferred_at: None,
         authoritative: true,
         adapter_heard: true,
@@ -89,7 +91,45 @@ fn the_shell_check_comes_after_readiness_and_before_phase() {
 fn permission_has_its_own_reason() {
     let f = with_phase(|p| p.phase = ActivityPhase::Permission);
     assert_eq!(code(&f, "x"), RefusalCode::Permission);
-    assert!(reason(&f, "x").contains("permission dialog"));
+    assert_eq!(
+        reason(&f, "x"),
+        "the harness is waiting on a permission dialog"
+    );
+}
+
+#[test]
+fn a_question_holding_permission_is_named_in_both_gates() {
+    let f = with_phase(|p| {
+        p.phase = ActivityPhase::Permission;
+        p.permission_is_question = true;
+    });
+    assert_eq!(code(&f, "x"), RefusalCode::Permission);
+    assert_eq!(reason(&f, "x"), "the harness is waiting on a question");
+    let r = can_insert(&f).expect_err("refuse");
+    assert_eq!(r.code, RefusalCode::Permission);
+    assert_eq!(
+        r.reason,
+        "the harness is waiting on a question \u{2014} a dropped path could answer it"
+    );
+}
+
+/// Terminal and structured harnesses alike: the fact comes from the phase
+/// record's tool name, by the phase view's own rule.
+#[test]
+fn the_question_fact_follows_the_permission_tool() {
+    for (tool, want) in [
+        (Some("AskUserQuestion"), true),
+        (Some("Bash"), false),
+        (None, false),
+    ] {
+        let mut a = HarnessActivity::fresh(ActivityPhase::Permission, None, 0);
+        a.permission_tool = tool.map(str::to_owned);
+        assert_eq!(
+            PhaseFacts::from(&a).permission_is_question,
+            want,
+            "{tool:?}"
+        );
+    }
 }
 
 #[test]

@@ -38,6 +38,8 @@ scope, then the remote gate, then the handler.
     rows by the scope (`trusted_folders.rs`, #1134). A row outside it is only
     counted, and removing it answers the same `unknown_folder` as a missing key,
     so it cannot be probed for;
+  - `structured.questions` without a harness id claims nothing; the handler keeps only
+    rooms whose folder is in the scope (#1169). The per-harness form is not filtered;
   - `daemon.stop` is refused `local_only`;
   - the resolve-to-use gap (TOCTOU) is accepted.
 - `defaultCwd` answers a Remote origin with the workspace root, else

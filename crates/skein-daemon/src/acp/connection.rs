@@ -19,8 +19,9 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::wire::{
-    INVALID_PARAMS, Incoming, METHOD_NOT_FOUND, PermissionOutcome, PermissionRequest, error_msg,
-    notification_msg, parse_incoming, request_msg, result_msg,
+    ElicitationOutcome, ElicitationRequest, INVALID_PARAMS, Incoming, METHOD_NOT_FOUND,
+    PermissionOutcome, PermissionRequest, error_msg, notification_msg, parse_incoming, request_msg,
+    result_msg,
 };
 
 /// A longer line is a protocol error and closes the connection.
@@ -38,7 +39,7 @@ pub enum AcpError {
     },
     Protocol(String),
     Io(String),
-    /// A permission answer for a request that is not pending: already
+    /// An answer to an agent request that is not pending: already
     /// answered, withdrawn by the agent (`$/cancel_request`) or unknown.
     NotPending,
 }
@@ -51,7 +52,7 @@ impl fmt::Display for AcpError {
             Self::Rpc { code, message } => write!(f, "agent error {code}: {message}"),
             Self::Protocol(m) => write!(f, "protocol error: {m}"),
             Self::Io(m) => write!(f, "io error: {m}"),
-            Self::NotPending => write!(f, "no pending permission request with that id"),
+            Self::NotPending => write!(f, "no pending agent request with that id"),
         }
     }
 }
@@ -75,6 +76,11 @@ pub trait AcpHandler: Send {
     /// answers it `cancelled` at once.
     fn permission_requested(&mut self, request_id: Value, req: PermissionRequest) -> bool;
     fn permission_cancelled(&mut self, request_id: &Value);
+    /// `true`: answer later with [`Connection::answer_elicitation`], any
+    /// thread. `false`: nothing can take the form, and the connection answers
+    /// it `cancel` at once.
+    fn elicitation_requested(&mut self, req: &ElicitationRequest) -> bool;
+    fn elicitation_cancelled(&mut self, request_id: &Value);
     fn prompt_finished(&mut self, id: u64, result: Result<String, AcpError>);
     /// Called exactly once, after every unfinished prompt got its
     /// `prompt_finished(Err(Closed))`.
@@ -100,6 +106,8 @@ struct State {
     pending: HashMap<u64, Pending>,
     /// Agent request ids (serialized) of permission requests not yet answered.
     permissions: HashSet<String>,
+    /// The same for elicitations.
+    elicitations: HashSet<String>,
 }
 
 struct Shared {
@@ -297,6 +305,26 @@ impl Connection {
             .write(&result_msg(request_id, outcome.to_result()))
     }
 
+    /// Replies to an `elicitation/create`, with the errors of
+    /// [`answer_permission`](Self::answer_permission).
+    pub fn answer_elicitation(
+        &self,
+        request_id: &Value,
+        outcome: &ElicitationOutcome,
+    ) -> Result<(), AcpError> {
+        {
+            let mut st = lock(&self.shared.state);
+            if st.closed {
+                return Err(AcpError::Closed);
+            }
+            if !st.elicitations.remove(&request_id.to_string()) {
+                return Err(AcpError::NotPending);
+            }
+        }
+        self.shared
+            .write(&result_msg(request_id, outcome.to_result()))
+    }
+
     pub fn is_closed(&self) -> bool {
         lock(&self.shared.state).closed
     }
@@ -314,6 +342,7 @@ fn run_reader<R: Read>(
         let mut st = lock(&shared.state);
         st.closed = true;
         st.permissions.clear();
+        st.elicitations.clear();
         for (id, pending) in st.pending.drain() {
             match pending {
                 Pending::Blocking(tx, _) => {
@@ -443,11 +472,39 @@ fn route_request(
         }
         return;
     }
+    if method == "elicitation/create" {
+        route_elicitation(shared, handler, id, params);
+        return;
+    }
     tracing::debug!("acp: refused agent request {method}");
     reply(
         shared,
         &error_msg(&id, METHOD_NOT_FOUND, "method not found"),
     );
+}
+
+fn route_elicitation(shared: &Shared, handler: &mut dyn AcpHandler, id: Value, params: Value) {
+    let Ok(mut req) = serde_json::from_value::<ElicitationRequest>(params) else {
+        reply(shared, &error_msg(&id, INVALID_PARAMS, "invalid params"));
+        return;
+    };
+    // The message, schema and answer are agent or user text: never logged.
+    tracing::debug!(
+        "acp: elicitation/create {id}, tool call id present: {}",
+        req.tool_call_id.is_some()
+    );
+    let key = id.to_string();
+    req.id = id;
+    lock(&shared.state).elicitations.insert(key.clone());
+    if !handler.elicitation_requested(&req) {
+        // Removed first, so an answer already sent is not doubled.
+        let unanswered = lock(&shared.state).elicitations.remove(&key);
+        if unanswered {
+            tracing::info!("acp: answered an elicitation cancel, no session could take it");
+            let outcome = ElicitationOutcome::Cancel.to_result();
+            reply(shared, &result_msg(&req.id, outcome));
+        }
+    }
 }
 
 fn route_notification(shared: &Shared, handler: &mut dyn AcpHandler, method: &str, params: &Value) {
@@ -466,10 +523,19 @@ fn route_notification(shared: &Shared, handler: &mut dyn AcpHandler, method: &st
         }
         "$/cancel_request" => {
             let id = params.get("id").or_else(|| params.get("requestId"));
-            if let Some(id) = id
-                && lock(&shared.state).permissions.remove(&id.to_string())
-            {
-                handler.permission_cancelled(id);
+            if let Some(id) = id {
+                let key = id.to_string();
+                // Each lock ends with its statement: none is held in a callback.
+                let elicitation = lock(&shared.state).elicitations.remove(&key);
+                if elicitation {
+                    tracing::debug!("acp: the agent withdrew elicitation {id}");
+                    handler.elicitation_cancelled(id);
+                    return;
+                }
+                let permission = lock(&shared.state).permissions.remove(&key);
+                if permission {
+                    handler.permission_cancelled(id);
+                }
             }
         }
         _ => tracing::debug!("acp: ignored notification {method}"),

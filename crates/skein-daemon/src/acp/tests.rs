@@ -8,7 +8,10 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::support::{Event, Fake, Recorder, WAIT};
-use super::{AcpError, CloseReason, Connection, PermissionOutcome, update_parent_tool_use_id};
+use super::{
+    AcpError, CloseReason, Connection, ElicitationOutcome, ElicitationRequest, PermissionOutcome,
+    update_parent_tool_use_id,
+};
 
 fn perm_params(tool_call_id: &str) -> Value {
     json!({
@@ -206,7 +209,7 @@ fn permission_answered_cancelled_with_numeric_id() {
 
 #[test]
 fn a_permission_the_handler_refuses_is_answered_cancelled_at_once() {
-    let mut fake = Fake::refusing_permissions();
+    let mut fake = Fake::refusing_requests();
     fake.send(&agent_request(
         json!("req-9"),
         "session/request_permission",
@@ -293,6 +296,142 @@ fn malformed_permission_params_get_invalid_params() {
     fake.send(&agent_request(
         json!(3),
         "session/request_permission",
+        json!("nonsense"),
+    ));
+    assert_eq!(fake.read()["error"]["code"], -32602);
+}
+
+fn form_params() -> Value {
+    json!({
+        "mode": "form", "sessionId": "s1", "toolCallId": "toolu_q", "message": "Which DB?",
+        "requestedSchema": {"type": "object", "properties": {"q0": {"type": "string"}}}
+    })
+}
+
+fn elicitation(fake: &Fake) -> ElicitationRequest {
+    let Event::Elicitation(req) = fake.event() else {
+        panic!("expected an elicitation");
+    };
+    req
+}
+
+#[test]
+fn a_form_reaches_the_handler_with_its_fields() {
+    let mut fake = Fake::new();
+    fake.send(&agent_request(
+        json!("q-1"),
+        "elicitation/create",
+        form_params(),
+    ));
+    assert_eq!(
+        elicitation(&fake),
+        ElicitationRequest {
+            id: json!("q-1"),
+            session_id: "s1".into(),
+            tool_call_id: Some("toolu_q".into()),
+            message: "Which DB?".into(),
+            mode: "form".into(),
+            requested_schema: form_params()["requestedSchema"].clone(),
+        }
+    );
+    // Nothing is missing that the client requires: every field has a default.
+    fake.send(&agent_request(json!(2), "elicitation/create", json!({})));
+    assert_eq!(
+        elicitation(&fake),
+        ElicitationRequest {
+            id: json!(2),
+            session_id: String::new(),
+            tool_call_id: None,
+            message: String::new(),
+            mode: "form".into(),
+            requested_schema: Value::Null,
+        }
+    );
+}
+
+#[test]
+fn a_form_the_handler_refuses_is_answered_cancel_at_once() {
+    let mut fake = Fake::refusing_requests();
+    fake.send(&agent_request(
+        json!("q-2"),
+        "elicitation/create",
+        form_params(),
+    ));
+    let req = elicitation(&fake);
+    assert_eq!(
+        fake.read(),
+        json!({"jsonrpc": "2.0", "id": "q-2", "result": {"action": "cancel"}})
+    );
+    assert_eq!(
+        fake.conn
+            .answer_elicitation(&req.id, &ElicitationOutcome::Decline),
+        Err(AcpError::NotPending)
+    );
+}
+
+#[test]
+fn a_form_is_answered_once_with_each_outcome() {
+    let mut fake = Fake::new();
+    let content = json!({"q0": "postgres"});
+    let cases = [
+        (
+            ElicitationOutcome::Accept {
+                content: content.clone(),
+            },
+            json!({"action": "accept", "content": content}),
+        ),
+        (ElicitationOutcome::Decline, json!({"action": "decline"})),
+        (ElicitationOutcome::Cancel, json!({"action": "cancel"})),
+    ];
+    for (n, (outcome, result)) in cases.into_iter().enumerate() {
+        fake.send(&agent_request(
+            json!(n),
+            "elicitation/create",
+            form_params(),
+        ));
+        let id = elicitation(&fake).id;
+        // A form is not a permission request.
+        assert_eq!(
+            fake.conn
+                .answer_permission(&id, &PermissionOutcome::Cancelled),
+            Err(AcpError::NotPending)
+        );
+        fake.conn.answer_elicitation(&id, &outcome).unwrap();
+        assert_eq!(
+            fake.read(),
+            json!({"jsonrpc": "2.0", "id": n, "result": result})
+        );
+        assert_eq!(
+            fake.conn.answer_elicitation(&id, &outcome),
+            Err(AcpError::NotPending)
+        );
+    }
+}
+
+#[test]
+fn cancel_request_notification_cancels_a_pending_form() {
+    let mut fake = Fake::new();
+    fake.send(&agent_request(
+        json!(5),
+        "elicitation/create",
+        form_params(),
+    ));
+    let id = elicitation(&fake).id;
+    fake.send(&json!({"jsonrpc": "2.0", "method": "$/cancel_request", "params": {"requestId": 5}}));
+    assert_eq!(fake.event(), Event::ElicitationCancelled(json!(5)));
+    assert_eq!(
+        fake.conn
+            .answer_elicitation(&id, &ElicitationOutcome::Cancel),
+        Err(AcpError::NotPending)
+    );
+}
+
+#[test]
+fn malformed_elicitation_params_get_invalid_params() {
+    let mut fake = Fake::new();
+    fake.send(&agent_request(
+        json!(3),
+        "elicitation/create",
         json!("nonsense"),
     ));
     assert_eq!(fake.read()["error"]["code"], -32602);

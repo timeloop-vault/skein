@@ -6,6 +6,7 @@
 use std::sync::mpsc::{self, Receiver};
 
 use super::*;
+use crate::acp::ElicitationOutcome;
 use crate::harness_kind::HarnessKind;
 use crate::harness_runner::adapters::AttachSpec;
 
@@ -132,6 +133,9 @@ impl StructuredHandle for SlowStop {
             return Err(AcpError::NotPending);
         }
         self.inner.answer_permission(id, outcome)
+    }
+    fn answer_elicitation(&self, id: &Value, outcome: &ElicitationOutcome) -> Result<(), AcpError> {
+        self.inner.answer_elicitation(id, outcome)
     }
     fn cancel_turn(&self) -> Result<(), AcpError> {
         self.inner.cancel_turn()

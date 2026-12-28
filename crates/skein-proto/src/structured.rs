@@ -1,9 +1,15 @@
-//! Wire types of the structured Claude mode (#937): the permission dialogs a
-//! structured harness is waiting on and how a client answers one.
+//! Wire types of the structured Claude mode (#937): the permission dialogs and
+//! the questions (#1169) a structured harness is waiting on, and how a client
+//! answers them.
 //!
 //! `title` may carry text from the user's files: it travels only in the reply
 //! to `structured.permissions` and in the `permission_request` item of the
 //! `structured.attach` stream, never in the count event or a log line.
+//!
+//! Question text and options are agent-written and may carry text from the
+//! user's files too: they travel only in the reply to `structured.questions`
+//! and in the `question_request` stream item, never in the count event or a
+//! log line. The same holds for the `message` of a `form_declined` item.
 
 use serde::{Deserialize, Serialize};
 
@@ -96,4 +102,86 @@ pub enum PermissionAnswer {
     Selected { option_id: String },
     /// Dismiss the dialog without choosing.
     Cancelled,
+}
+
+/// One choice the agent offered for a question.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionOption {
+    pub label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Content to show beside the option (a mockup, a snippet).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview: Option<String>,
+}
+
+/// One question of an `AskUserQuestion` call.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionItem {
+    /// A short label for the question.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub header: Option<String>,
+    pub question: String,
+    pub multi_select: bool,
+    pub options: Vec<QuestionOption>,
+}
+
+/// The questions a structured harness is waiting on, from one tool call.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingQuestion {
+    /// The daemon's own id, `q_` and 32 hex characters; a client answers by
+    /// it. Never reused while the daemon runs. An address, not a credential.
+    pub id: String,
+    pub harness_id: String,
+    pub room_id: String,
+    pub tool_call_id: String,
+    /// The subagent that asked, as on [`PendingDialog`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_type: Option<String>,
+    pub opened_at_ms: i64,
+    pub questions: Vec<QuestionItem>,
+}
+
+/// The reply to one question.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionReply {
+    /// Labels of the chosen options.
+    #[serde(default)]
+    pub selected: Vec<String>,
+    /// A typed answer, or a note beside the choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// How a question closed. Never carries the answer itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum QuestionOutcome {
+    /// A client answered it.
+    Answered,
+    /// A client dismissed it.
+    Declined,
+    /// It closed without a client's answer: the agent withdrew it, the turn
+    /// was cancelled, or the session ended or was stopped.
+    Withdrawn,
+}
+
+/// A client's answer to one [`PendingQuestion`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(
+    tag = "outcome",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum QuestionAnswer {
+    /// One reply per question, in the order they were asked.
+    Answered { answers: Vec<QuestionReply> },
+    /// Dismiss the questions without answering.
+    Declined,
 }

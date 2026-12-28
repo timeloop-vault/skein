@@ -63,7 +63,7 @@ const QUESTION_TOOLS: &[&str] = &["AskUserQuestion"];
 /// tool name (opencode's) reads false even while a question is also open,
 /// because a real permission outranks it. `waiting`: opencode's open
 /// question. Any other phase: false.
-pub(super) fn is_question(a: &HarnessActivity) -> bool {
+pub(crate) fn is_question(a: &HarnessActivity) -> bool {
     match a.phase {
         ActivityPhase::Permission => a
             .permission_tool

@@ -1,5 +1,5 @@
 //! The callbacks of one structured session (#937, #938): permission requests,
-//! updates, prompt ends and the session's own end, bound to the start that made
+//! questions, updates, prompt ends and the session's own end, bound to the start that made
 //! it. See `structured.rs` for the locking rules these follow.
 
 use std::collections::BTreeMap;
@@ -12,7 +12,7 @@ use skein_proto::harness_update::HarnessUpdate;
 use super::structured::StructuredState;
 use super::structured_options::overlay_update;
 use super::structured_seam::StructuredHandle;
-use crate::acp::AcpError;
+use crate::acp::{AcpError, ElicitationRequest};
 use crate::harness_phase::PhaseService;
 use crate::structured::agent_gone::{is_agent_gone, log_fields};
 use crate::structured::events::{EndReason, PendingPermission, SessionEnd, SessionEvents};
@@ -22,6 +22,7 @@ pub(super) struct Hooks {
     pub(super) state: Arc<StructuredState>,
     pub(super) phase: Arc<PhaseService>,
     pub(super) harness_id: String,
+    pub(super) room_id: String,
     pub(super) seq: u64,
     /// An end that came before the entry was inserted.
     pub(super) early: Mutex<Option<SessionEnd>>,
@@ -97,6 +98,24 @@ impl SessionEvents for Hooks {
         let closed = self.closed.lock();
         if !*closed {
             self.state.sink().cancelled(&self.harness_id, request_id);
+        }
+    }
+
+    fn elicitation_requested(&self, request: &ElicitationRequest) -> bool {
+        let closed = self.closed.lock();
+        !*closed
+            && self
+                .state
+                .questions()
+                .requested(&self.harness_id, &self.room_id, request)
+    }
+
+    fn elicitation_cancelled(&self, request_id: &Value) {
+        let closed = self.closed.lock();
+        if !*closed {
+            self.state
+                .questions()
+                .cancelled(&self.harness_id, request_id);
         }
     }
 
@@ -190,7 +209,7 @@ impl SessionEvents for Hooks {
             );
         }
         self.phase.exited(&self.harness_id, end.exit_code);
-        self.state.sink().session_ended(&self.harness_id);
+        self.state.void_dialogs(&self.harness_id);
         // The end can be seen before the prompt's failure (by the process
         // waiter, the probe or a set-option), and that failure is dropped once
         // `closed` is set.

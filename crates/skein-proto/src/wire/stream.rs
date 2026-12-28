@@ -75,6 +75,8 @@ impl Request {
                 StructuredRequest::Attach { .. } => Some(StreamKind::Structured),
                 StructuredRequest::Permissions { .. }
                 | StructuredRequest::PermissionAnswer { .. }
+                | StructuredRequest::Questions { .. }
+                | StructuredRequest::QuestionAnswer { .. }
                 | StructuredRequest::CancelTurn { .. }
                 | StructuredRequest::SetConfigOption { .. }
                 | StructuredRequest::Detach { .. }

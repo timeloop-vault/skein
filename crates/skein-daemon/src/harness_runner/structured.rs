@@ -29,12 +29,12 @@ use super::started::{StartFacts, structured_start_kind};
 use super::structured_hooks::{Hooks, reap_in_background};
 use super::structured_options::{overlay_update, reapply, start_defaults};
 use super::structured_seam::{
-    FolderInspect, NoPermissionSink, RealLauncher, StructuredHandle, StructuredLauncher,
-    StructuredPermissionSink, TrustCheck,
+    FolderInspect, NoPermissionSink, NoQuestionSink, RealLauncher, StructuredHandle,
+    StructuredLauncher, StructuredPermissionSink, StructuredQuestionSink, TrustCheck,
 };
 use super::structured_trust::structured_cwd;
 use super::{EnsureRequest, HarnessRunner, RUNNER_ORIGIN};
-use crate::acp::{AcpError, PermissionOutcome};
+use crate::acp::{AcpError, ElicitationOutcome, PermissionOutcome};
 use crate::git::{IdentityCheck, check_identity};
 use crate::harness_argv::ProbeAnswer;
 use crate::harness_kind::HarnessKind;
@@ -97,6 +97,7 @@ pub(super) struct StructuredState {
     /// walks up to the filesystem root, and a test must stop at its temp dir.
     pub(super) inspect: Mutex<FolderInspect>,
     sink: Mutex<Arc<dyn StructuredPermissionSink>>,
+    questions: Mutex<Arc<dyn StructuredQuestionSink>>,
     /// Where the session's updates go for attached clients (#938).
     stream: Mutex<Arc<StructuredStream>>,
     /// The last start failure's message per harness, for the harness's view.
@@ -115,6 +116,7 @@ impl StructuredState {
             trust: Mutex::new(Arc::new(session_folder_trust)),
             inspect: Mutex::new(Arc::new(inspect_folder)),
             sink: Mutex::new(Arc::new(NoPermissionSink)),
+            questions: Mutex::new(Arc::new(NoQuestionSink)),
             stream: Mutex::new(Arc::new(StructuredStream::new())),
             failures: Mutex::new(HashMap::new()),
             next_seq: AtomicU64::new(1),
@@ -163,6 +165,18 @@ impl StructuredState {
         Arc::clone(&self.sink.lock())
     }
 
+    pub(super) fn questions(&self) -> Arc<dyn StructuredQuestionSink> {
+        Arc::clone(&self.questions.lock())
+    }
+
+    /// The session is gone: drop its questions and permission dialogs.
+    /// Questions first, so the phase never re-opens for one of them when the
+    /// last permission dialog goes.
+    pub(super) fn void_dialogs(&self, harness_id: &str) {
+        self.questions().session_ended(harness_id);
+        self.sink().session_ended(harness_id);
+    }
+
     pub(super) fn stream(&self) -> Arc<StructuredStream> {
         Arc::clone(&self.stream.lock())
     }
@@ -190,6 +204,32 @@ impl HarnessRunner {
         *self.structured.sink.lock() = sink;
     }
 
+    /// Bind where questions go (#1169); replaces the no-op.
+    pub fn set_structured_question_sink(&self, sink: Arc<dyn StructuredQuestionSink>) {
+        *self.structured.questions.lock() = sink;
+    }
+
+    /// Answer a structured session's pending elicitation.
+    ///
+    /// # Errors
+    /// As [`structured_answer`](Self::structured_answer).
+    pub fn structured_answer_elicitation(
+        &self,
+        harness_id: &str,
+        request_id: &Value,
+        outcome: &ElicitationOutcome,
+    ) -> Result<(), AnswerError> {
+        let handle = self.structured.handle_of(harness_id).ok_or_else(|| {
+            AnswerError::Failed("no structured session for this harness".to_owned())
+        })?;
+        handle
+            .answer_elicitation(request_id, outcome)
+            .map_err(|e| match e {
+                AcpError::NotPending => AnswerError::NotPending,
+                other => AnswerError::Failed(other.to_string()),
+            })
+    }
+
     /// Answer a structured session's pending permission request.
     ///
     /// # Errors
@@ -211,7 +251,9 @@ impl HarnessRunner {
             })
     }
 
-    /// Ask a structured session to stop the current turn.
+    /// Ask a structured session to stop the current turn, and close its open
+    /// questions. The adapter withdraws them too (`$/cancel_request`), but
+    /// Skein replies `cancel` itself so the store never depends on that.
     ///
     /// # Errors
     /// No session, or the connection is closed.
@@ -220,7 +262,9 @@ impl HarnessRunner {
             .structured
             .handle_of(harness_id)
             .ok_or_else(|| "no structured session for this harness".to_owned())?;
-        handle.cancel_turn().map_err(|e| e.to_string())
+        handle.cancel_turn().map_err(|e| e.to_string())?;
+        self.structured.questions().turn_cancelled(harness_id);
+        Ok(())
     }
 
     /// The harness has a structured session that has not ended.
@@ -444,6 +488,7 @@ impl HarnessRunner {
             state: Arc::clone(&self.structured),
             phase: Arc::clone(&self.phase),
             harness_id: id.to_owned(),
+            room_id: room_id.to_owned(),
             seq,
             early: Mutex::new(None),
             closed: Mutex::new(false),
@@ -472,7 +517,7 @@ impl HarnessRunner {
                 // updates, which must not be logged after the failure item.
                 hooks.close();
                 // No dialog may outlive a start that failed.
-                self.structured.sink().session_ended(id);
+                self.structured.void_dialogs(id);
                 return Err(self.structured_failed(id, room_id, &e.user_message()));
             }
         };
@@ -658,12 +703,12 @@ impl HarnessRunner {
         };
         // Close first: nothing the old reader thread still delivers (a
         // buffered permission request) reaches the sink after this returns,
-        // so the `session_ended` below clears everything, once and for good,
+        // so the `void_dialogs` below clears everything, once and for good,
         // and a restart's new session never sees an old one's dialog. A second
-        // `session_ended` after `stop` would be wrong in the background case:
+        // `void_dialogs` after `stop` would be wrong in the background case:
         // it could wipe the NEW session's dialogs.
         run.hooks.close();
-        self.structured.sink().session_ended(harness_id);
+        self.structured.void_dialogs(harness_id);
         if run.ended.is_none() {
             // A session that ended by itself reported its own end.
             self.structured

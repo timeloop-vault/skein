@@ -7,7 +7,7 @@ use serde_json::json;
 use skein_proto::Request;
 use skein_proto::harness_kind::HarnessKind;
 use skein_proto::request::*;
-use skein_proto::structured::PermissionAnswer;
+use skein_proto::structured::{PermissionAnswer, QuestionAnswer};
 use skein_proto::telemetry::{TelemetryGroupBy, TelemetryScope, TelemetryWindow};
 use tempfile::TempDir;
 
@@ -166,7 +166,16 @@ refused!(
         harness_id: s("h"),
         request_id: json!(1),
         outcome: PermissionAnswer::Cancelled,
-    }
+    },
+    StructuredRequest::Questions {
+        harness_id: Some(s("h")),
+    },
+    StructuredRequest::Questions { harness_id: None },
+    StructuredRequest::QuestionAnswer {
+        harness_id: s("h"),
+        question_id: s("q"),
+        outcome: QuestionAnswer::Declined,
+    },
 );
 refused!(workspaces_is_refused, Workspaces, WorkspacesRequest::List);
 refused!(

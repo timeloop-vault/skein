@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::{AcpError, AcpHandler, CloseReason, Connection, PermissionRequest};
+use super::{AcpError, AcpHandler, CloseReason, Connection, ElicitationRequest, PermissionRequest};
 
 pub(crate) const WAIT: Duration = Duration::from_secs(5);
 
@@ -19,11 +19,14 @@ pub(crate) enum Event {
     },
     Permission(Value, PermissionRequest),
     PermissionCancelled(Value),
+    Elicitation(ElicitationRequest),
+    ElicitationCancelled(Value),
     Prompt(u64, Result<String, AcpError>),
     Closed(CloseReason),
 }
 
-/// The flag is what `permission_requested` answers: whether it takes them.
+/// The flag is what `permission_requested` and `elicitation_requested` answer:
+/// whether it takes them.
 pub(crate) struct Recorder(Sender<Event>, bool);
 
 impl Recorder {
@@ -48,6 +51,13 @@ impl AcpHandler for Recorder {
     }
     fn permission_cancelled(&mut self, request_id: &Value) {
         let _ = self.0.send(Event::PermissionCancelled(request_id.clone()));
+    }
+    fn elicitation_requested(&mut self, req: &ElicitationRequest) -> bool {
+        let _ = self.0.send(Event::Elicitation(req.clone()));
+        self.1
+    }
+    fn elicitation_cancelled(&mut self, request_id: &Value) {
+        let _ = self.0.send(Event::ElicitationCancelled(request_id.clone()));
     }
     fn prompt_finished(&mut self, id: u64, result: Result<String, AcpError>) {
         let _ = self.0.send(Event::Prompt(id, result));
@@ -122,8 +132,8 @@ impl Fake {
         Self::with_limit(None)
     }
 
-    /// A handler that can take no permission request.
-    pub fn refusing_permissions() -> Fake {
+    /// A handler that can take no permission request and no elicitation.
+    pub fn refusing_requests() -> Fake {
         Self::build(None, false)
     }
 
@@ -131,10 +141,10 @@ impl Fake {
         Self::build(max_line, true)
     }
 
-    fn build(max_line: Option<usize>, takes_permissions: bool) -> Fake {
+    fn build(max_line: Option<usize>, takes_requests: bool) -> Fake {
         let (client_in, client_out, agent) = Agent::pipes();
         let (tx, events) = mpsc::channel();
-        let handler = Box::new(Recorder(tx, takes_permissions));
+        let handler = Box::new(Recorder(tx, takes_requests));
         let conn = match max_line {
             Some(max) => Connection::start_with_limit(client_in, client_out, handler, max),
             None => Connection::start(client_in, client_out, handler),

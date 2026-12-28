@@ -43,6 +43,7 @@ use crate::rooms_load::RoomsLoader;
 use crate::spawn_env::state::SpawnEnvState;
 use crate::stream_sink::StreamSink;
 use crate::structured::permissions::StructuredPermissions;
+use crate::structured::questions::StructuredQuestions;
 use crate::watcher::WatcherManager;
 
 mod agent_api;
@@ -158,6 +159,8 @@ pub struct Dispatcher {
     pub(crate) harness_runner: Arc<HarnessRunner>,
     /// The structured harnesses' open permission dialogs (the same `Arc`; #937).
     pub(crate) structured: Arc<StructuredPermissions>,
+    /// Their open questions (the same `Arc`; #1169).
+    pub(crate) questions: Arc<StructuredQuestions>,
     pub(crate) structured_stream: Arc<crate::structured::stream::StructuredStream>,
     /// The phase machine's service (the same `Arc`).
     pub(crate) phase: Arc<PhaseService>,
@@ -213,6 +216,7 @@ impl Dispatcher {
             preview_endpoint: d.preview_endpoint.clone(),
             harness_runner: Arc::clone(&d.harness_runner),
             structured: Arc::clone(&d.structured),
+            questions: Arc::clone(&d.questions),
             structured_stream: Arc::clone(&d.structured_stream),
             phase: Arc::clone(&d.phase),
             plan_usage: Arc::clone(&d.plan_usage),

@@ -3,7 +3,10 @@
 use serde_json::{Value, json};
 
 use super::*;
-use crate::structured::{PermissionOption, StructuredAttached, StructuredStreamItem};
+use crate::structured::{
+    PendingQuestion, PermissionOption, QuestionItem, QuestionOption, QuestionOutcome,
+    StructuredAttached, StructuredStreamItem,
+};
 
 fn pin<T>(value: &T, expected: &Value)
 where
@@ -220,6 +223,53 @@ fn skeins_own_updates_and_unknown_pin_their_forms() {
             request_id: json!("r"),
         },
         &json!({"sessionUpdate": "permission_resolved", "requestId": "r"}),
+    );
+    pin(
+        &HarnessUpdate::QuestionRequest {
+            question: PendingQuestion {
+                id: "q_7".into(),
+                harness_id: "h".into(),
+                room_id: "r".into(),
+                tool_call_id: "t".into(),
+                agent_id: None,
+                agent_type: None,
+                opened_at_ms: 9,
+                questions: vec![QuestionItem {
+                    header: None,
+                    question: "Which?".into(),
+                    multi_select: false,
+                    options: vec![QuestionOption {
+                        label: "A".into(),
+                        description: None,
+                        preview: None,
+                    }],
+                }],
+            },
+        },
+        &json!({"sessionUpdate": "question_request", "question": {
+            "id": "q_7", "harnessId": "h", "roomId": "r", "toolCallId": "t",
+            "openedAtMs": 9,
+            "questions": [{"question": "Which?", "multiSelect": false,
+                           "options": [{"label": "A"}]}]}}),
+    );
+    for (outcome, wire) in [
+        (QuestionOutcome::Answered, "answered"),
+        (QuestionOutcome::Declined, "declined"),
+        (QuestionOutcome::Withdrawn, "withdrawn"),
+    ] {
+        pin(
+            &HarnessUpdate::QuestionResolved {
+                id: "q_7".into(),
+                outcome,
+            },
+            &json!({"sessionUpdate": "question_resolved", "id": "q_7", "outcome": wire}),
+        );
+    }
+    pin(
+        &HarnessUpdate::FormDeclined {
+            message: "Retry?".into(),
+        },
+        &json!({"sessionUpdate": "form_declined", "message": "Retry?"}),
     );
     pin(
         &HarnessUpdate::Unknown {

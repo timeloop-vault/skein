@@ -36,6 +36,6 @@ pub use session::{
     new_session, resume_session, session_status, set_config_option, set_mode,
 };
 pub use wire::{
-    METHOD_NOT_FOUND, PROTOCOL_VERSION, PermissionOption, PermissionOutcome, PermissionRequest,
-    ToolCall, update_parent_tool_use_id,
+    ElicitationOutcome, ElicitationRequest, METHOD_NOT_FOUND, PROTOCOL_VERSION, PermissionOption,
+    PermissionOutcome, PermissionRequest, ToolCall, update_parent_tool_use_id,
 };

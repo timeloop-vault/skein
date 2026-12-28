@@ -8,6 +8,7 @@ use skein_proto::harness_update::ConfigOption;
 use super::options::{calls, list, map, notices, pick, save, saved, script, sets};
 use super::stream::{PromptFailsLauncher, Seen, labels, watch};
 use super::*;
+use crate::acp::ElicitationOutcome;
 use crate::harness_runner::SetConfigError;
 
 const AGENT_GONE: SessionEnd = SessionEnd {
@@ -393,6 +394,9 @@ impl StructuredHandle for Dying {
     }
     fn answer_permission(&self, id: &Value, outcome: &PermissionOutcome) -> Result<(), AcpError> {
         self.inner.answer_permission(id, outcome)
+    }
+    fn answer_elicitation(&self, id: &Value, outcome: &ElicitationOutcome) -> Result<(), AcpError> {
+        self.inner.answer_elicitation(id, outcome)
     }
     fn cancel_turn(&self) -> Result<(), AcpError> {
         self.inner.cancel_turn()

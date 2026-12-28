@@ -4,7 +4,7 @@
 // the JSON):
 //   crates/skein-proto/src/harness_update/mod.rs      HarnessUpdate, MessageChunk, ToolCall, ToolCallUpdate
 //   crates/skein-proto/src/harness_update/content.rs  ContentBlock, ToolCallContent, small enums
-//   crates/skein-proto/src/structured.rs              StructuredStreamItem, PendingDialog, PermissionAnswer
+//   crates/skein-proto/src/structured.rs              StructuredStreamItem, PendingDialog, PermissionAnswer, PendingQuestion, QuestionAnswer
 //   crates/skein-proto/src/folder_trust.rs            FolderTrustReport and its parts
 //
 // Optional Rust fields skipped when `None` are `field?: T` here. Fields that
@@ -140,6 +140,50 @@ export interface PendingDialog {
 
 export type PermissionAnswer = { outcome: "selected"; optionId: string } | { outcome: "cancelled" };
 
+export interface QuestionOption {
+	label: string;
+	description?: string;
+	/** Content to show beside the option (a mockup, a snippet). */
+	preview?: string;
+}
+
+export interface QuestionItem {
+	/** A short label for the question. */
+	header?: string;
+	question: string;
+	multiSelect: boolean;
+	options: QuestionOption[];
+}
+
+/** The questions of one tool call. */
+export interface PendingQuestion {
+	/** The daemon's own id (`q_` + 32 hex), never reused; a client answers by it. */
+	id: string;
+	harnessId: string;
+	roomId: string;
+	toolCallId: string;
+	agentId?: string;
+	agentType?: string;
+	openedAtMs: number;
+	questions: QuestionItem[];
+}
+
+export interface QuestionReply {
+	/** Labels of the chosen options. */
+	selected: string[];
+	/** A typed answer, or a note beside the choice. */
+	text?: string;
+}
+
+/** `answers` holds one reply per question, in the order they were asked. */
+export type QuestionAnswer =
+	| { outcome: "answered"; answers: QuestionReply[] }
+	| { outcome: "declined" };
+
+/** How a question closed. `withdrawn`: without a client's answer (the turn was
+ *  cancelled, the adapter withdrew it, or the session ended). */
+export type QuestionOutcome = "answered" | "declined" | "withdrawn";
+
 export interface ConfigOptionValue {
 	value: string;
 	name: string;
@@ -174,6 +218,13 @@ export type HarnessUpdate =
 	| { sessionUpdate: "permission_request"; dialog: PendingDialog }
 	/** Skein's own: the dialog with this JSON-RPC request id is gone. */
 	| { sessionUpdate: "permission_resolved"; requestId: string | number }
+	/** Skein's own: the agent asked the user questions (#1169). */
+	| { sessionUpdate: "question_request"; question: PendingQuestion }
+	/** Skein's own: the question with this `PendingQuestion.id` is gone. */
+	| { sessionUpdate: "question_resolved"; id: string; outcome: QuestionOutcome }
+	/** Skein's own: Skein cancelled a form request that is not a question;
+	 *  `message` is that form's own text. */
+	| { sessionUpdate: "form_declined"; message: string }
 	/** An ACP update Skein does not model, kept raw. */
 	| { sessionUpdate: "unknown"; tag: string; raw: JsonValue };
 
@@ -200,6 +251,10 @@ export interface StructuredPermissionsChanged {
 	/** The per-daemon event seq the event bus stamps on every payload. */
 	seq?: number;
 }
+
+/** Payload of `skein://structured-questions`: the same shape as the
+ *  permissions one. */
+export type StructuredQuestionsChanged = StructuredPermissionsChanged;
 
 export type FolderTrustState = "trusted" | "untrusted" | "unreadable";
 

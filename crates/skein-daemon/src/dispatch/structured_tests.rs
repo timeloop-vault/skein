@@ -1,6 +1,8 @@
 //! Dispatcher tests for the `structured` group's two stream commands (#938):
 //! `attach` takes a structured stream and replies the attach id, `detach`
-//! takes none. The dialog requests are covered by the permissions tests.
+//! takes none. The dialog and question requests are covered over a fake
+//! session in `harness_runner/tests/structured/` (`requests.rs`,
+//! `question_requests.rs`).
 
 use std::sync::Arc;
 

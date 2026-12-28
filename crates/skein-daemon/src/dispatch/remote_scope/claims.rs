@@ -204,11 +204,14 @@ fn structured(r: &StructuredRequest) -> Vec<Claim> {
         // A running session: harness ids, option ids and values. And the list
         // of trusted folders and its removal (#1134), which claim no path: the
         // client names none (a `key` is never read as one), and the handler
-        // filters the stored rows by the scope.
+        // filters the stored rows by the scope. The host-wide question list
+        // (#1169, no harness id) is filtered by the handler too.
         StructuredRequest::Attach { .. }
         | StructuredRequest::Detach { .. }
         | StructuredRequest::Permissions { .. }
         | StructuredRequest::PermissionAnswer { .. }
+        | StructuredRequest::Questions { .. }
+        | StructuredRequest::QuestionAnswer { .. }
         | StructuredRequest::CancelTurn { .. }
         | StructuredRequest::SetConfigOption { .. }
         | StructuredRequest::TrustedFolders

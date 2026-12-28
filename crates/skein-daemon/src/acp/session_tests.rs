@@ -47,7 +47,7 @@ fn initialize_then_new_session_sends_the_exact_json() {
     assert_eq!(
         req,
         json!({"jsonrpc": "2.0", "id": req["id"], "method": "initialize", "params": {
-            "protocolVersion": 1, "clientCapabilities": {},
+            "protocolVersion": 1, "clientCapabilities": {"elicitation": {"form": {}}},
             "clientInfo": {"name": "skein", "version": "0.2.0"}}})
     );
     fake.send(&json!({"jsonrpc": "2.0", "id": req["id"], "result": {

@@ -10,6 +10,7 @@ import { droppedOptionText } from "./sessionOptions.ts";
 import { ToolCallView } from "./ToolCallView.tsx";
 import { TranscriptContext } from "./TranscriptContext.ts";
 import type { TranscriptEntry } from "./transcript.ts";
+import { formDeclinedText } from "./transcriptDialogs.ts";
 
 type Of<T extends TranscriptEntry["type"]> = Extract<TranscriptEntry, { type: T }>;
 
@@ -213,6 +214,28 @@ export const TranscriptEntryView = ({
 				</Plain>
 			);
 		}
+		case "question": {
+			const first = entry.question.questions[0];
+			const more = entry.question.questions.length - 1;
+			return (
+				<Plain cls={`k-perm${entry.outcome ? " resolved" : " pending"}`} entry={entry} glyph="?">
+					<span className="sv-tool">question · </span>
+					<span className={entry.outcome ? "sv-target" : "sv-perm-wait"}>
+						{first?.header ?? first?.question}
+						{more > 0 ? ` +${more} more` : ""} · {entry.outcome ?? "waiting for you"}
+					</span>
+					{entry.question.agentType ? (
+						<span className="sv-dim"> · {entry.question.agentType}</span>
+					) : null}
+				</Plain>
+			);
+		}
+		case "formDeclined":
+			return (
+				<Plain cls="k-mode" entry={entry} glyph="·">
+					{formDeclinedText(entry.message)}
+				</Plain>
+			);
 		case "turn":
 			return <TurnSep e={entry} />;
 		case "unknown":

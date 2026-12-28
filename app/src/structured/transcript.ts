@@ -29,6 +29,7 @@ import {
 	startFailedCode,
 	startFailedMessage,
 } from "./skeinTags.ts";
+import { applyDialogUpdate, type DialogEntry } from "./transcriptDialogs.ts";
 import {
 	addChunk,
 	ensureCall,
@@ -45,7 +46,6 @@ import type {
 	Cost,
 	HarnessUpdate,
 	JsonValue,
-	PendingDialog,
 	PlanEntry,
 	StructuredStreamItem,
 	ToolCall,
@@ -65,12 +65,7 @@ export type TranscriptEntry =
 	| (EntryBase & { type: "tool"; toolCallId: string })
 	| (EntryBase & { type: "plan"; entries: PlanEntry[] })
 	| (EntryBase & { type: "mode"; modeId: string })
-	| (EntryBase & {
-			type: "permission";
-			requestId: string | number;
-			dialog: PendingDialog;
-			resolved: boolean;
-	  })
+	| (EntryBase & DialogEntry)
 	| (EntryBase & {
 			type: "turn";
 			stopReason: string;
@@ -283,24 +278,12 @@ function applyUpdate(s: TranscriptState, update: HarnessUpdate, nowMs: number): 
 			s.turnStartMs = undefined;
 			return;
 		}
-		case "permission_request": {
-			const at = stamp(s, nowMs);
-			push(s, undefined, (key) => ({
-				key,
-				...at,
-				type: "permission",
-				requestId: update.dialog.requestId,
-				dialog: update.dialog,
-				resolved: false,
-			}));
-			return;
-		}
+		case "permission_request":
 		case "permission_resolved":
-			s.entries = s.entries.map((e) =>
-				e.type === "permission" && e.requestId === update.requestId && !e.resolved
-					? { ...e, resolved: true }
-					: e,
-			);
+		case "question_request":
+		case "question_resolved":
+		case "form_declined":
+			applyDialogUpdate(s, update, nowMs);
 			return;
 		case "unknown": {
 			if (applyMarker(s, update.tag, update.raw) || QUIET_UNKNOWN_TAGS.has(update.tag)) return;

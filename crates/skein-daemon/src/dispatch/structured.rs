@@ -1,16 +1,20 @@
-//! The structured-mode group (#937): the open permission dialogs of a
-//! structured Claude harness, answering one, and stopping the turn. Errors
-//! read `<code>: <sentence>` so a client can branch on the code. Nothing here
-//! is an agent verb: an agent must never answer its own dialog. `attach` (#938)
-//! is the one command that takes a stream: the harness's update stream.
+//! The structured-mode group (#937): the open permission dialogs and
+//! `AskUserQuestion` questions (#1169) of a structured Claude harness,
+//! answering one, and stopping the turn. Errors read `<code>: <sentence>` so a
+//! client can branch on the code. The local client and a paired device may
+//! send these; a peer daemon may not (`peer_scope`), and nothing here is an
+//! agent verb: an agent must never answer its own dialog or question. `attach`
+//! (#938) is the one command that takes a stream: the harness's update stream.
 //! The list of trusted folders and its removal (#1134) are in
 //! `trusted_folders`.
 
+use std::collections::HashSet;
+
 use skein_proto::request::StructuredRequest;
-use skein_proto::structured::PermissionAnswer;
-use skein_proto::structured::StructuredAttached;
+use skein_proto::structured::{PendingQuestion, PermissionAnswer, StructuredAttached};
 use skein_proto::{RequestName, Response};
 
+use super::remote_scope::RemoteScope;
 use super::{
     ClientStream, ConnectionOrigin, Dispatcher, blocking, json, missing_stream, reject_stream,
     trusted_folders,
@@ -38,8 +42,35 @@ impl From<PermissionAnswer> for PermissionOutcome {
     }
 }
 
-/// `local` or `remote`, for a request about folder trust. `peer_scope` has
-/// refused a peer daemon already: folder trust is the user's decision.
+/// Every open question on this daemon. A remote client is shown those whose
+/// room's folder is in its scope (`remote_scope`); a room that is gone or has
+/// no folder is not.
+async fn every_question(d: &Dispatcher, remote: bool) -> Result<Vec<PendingQuestion>, String> {
+    let mut questions = d.questions.pending_all();
+    if !remote || questions.is_empty() {
+        return Ok(questions);
+    }
+    let db = std::sync::Arc::clone(&d.db);
+    let root = d.workspaces.root().map(std::path::Path::to_path_buf);
+    // Blocking: sqlite, and the disk for the scope.
+    blocking(move || {
+        let scope = RemoteScope::load(&db, root.as_deref())?;
+        let rooms: HashSet<&str> = questions.iter().map(|q| q.room_id.as_str()).collect();
+        let mut reached = HashSet::new();
+        for room_id in rooms {
+            if let Some(cwd) = db.room_by_id(room_id)?.and_then(|r| r.cwd)
+                && scope.check_scoped(&cwd).is_ok()
+            {
+                reached.insert(room_id.to_owned());
+            }
+        }
+        questions.retain(|q| reached.contains(&q.room_id));
+        Ok(questions)
+    })
+    .await
+}
+
+/// `local` or `remote`: `peer_scope` has refused a peer daemon already.
 fn origin_label(origin: &ConnectionOrigin) -> Result<&'static str, String> {
     match origin {
         ConnectionOrigin::Local => Ok("local"),
@@ -92,6 +123,31 @@ pub(super) async fn dispatch(
             blocking(move || {
                 permissions
                     .answer(&harness_id, &request_id, &outcome)
+                    .map_err(|e| e.to_string())
+            })
+            .await?;
+            json(&())
+        }
+        StructuredRequest::Questions { harness_id } => {
+            reject_stream(name, stream.as_ref())?;
+            let Some(harness_id) = harness_id else {
+                return json(&every_question(d, origin_label(origin)? == "remote").await?);
+            };
+            structured_harness(d, &harness_id)?;
+            json(&d.questions.pending(&harness_id))
+        }
+        StructuredRequest::QuestionAnswer {
+            harness_id,
+            question_id,
+            outcome,
+        } => {
+            reject_stream(name, stream.as_ref())?;
+            structured_harness(d, &harness_id)?;
+            let questions = std::sync::Arc::clone(&d.questions);
+            // Blocking: the answer is a write to the adapter's pipe.
+            blocking(move || {
+                questions
+                    .answer(&harness_id, &question_id, outcome)
                     .map_err(|e| e.to_string())
             })
             .await?;
@@ -198,16 +254,22 @@ pub(super) async fn dispatch(
 pub(super) fn yields(request: &StructuredRequest) -> bool {
     match request {
         StructuredRequest::PermissionAnswer { .. }
+        | StructuredRequest::QuestionAnswer { .. }
         | StructuredRequest::CancelTurn { .. }
         | StructuredRequest::SetConfigOption { .. }
         // Both read the folder from disk, and an accept starts the session.
         | StructuredRequest::FolderTrust { .. }
         | StructuredRequest::FolderTrustAccept { .. }
-        // Sqlite, and the disk for a remote client's scope.
+        // Sqlite, and the disk for a remote client's scope. The host-wide
+        // question list is filtered the same way.
+        | StructuredRequest::Questions { harness_id: None }
         | StructuredRequest::TrustedFolders
         | StructuredRequest::TrustedFolderRemove { .. } => true,
         // Attach and detach only take the stream's own mutex; nothing awaits.
         StructuredRequest::Permissions { .. }
+        | StructuredRequest::Questions {
+            harness_id: Some(_),
+        }
         | StructuredRequest::Attach { .. }
         | StructuredRequest::Detach { .. } => false,
     }

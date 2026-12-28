@@ -43,6 +43,22 @@ requests in `../dispatch/structured.rs`.
   when the pin moves.
 - A log line about a failed prompt, probe or set-option carries `log_fields` (kind and
   code), never the ACP error's message: it is outside text.
+- A structured harness is in `permission` while a permission dialog **or** a question is
+  open and is released only when neither is: both stores move the phase through
+  `dialog_phase.rs`, never `PhaseService` directly. A permission's marking outranks a
+  question's. No transcript row or keystroke ends this `permission`.
+- On a turn cancel the adapter withdraws open questions (`$/cancel_request`); Skein still
+  closes them itself (a `cancel` reply each), so the store never depends on that arriving.
+- A form that is not a question (or is over the question limits) is cancelled at once, with
+  a `form_declined` stream item. Question and form text never reach a log or a count event.
+- A client knows a question only by the daemon's `q_` id (never reused, not a credential).
+  The adapter's request id restarts at 0 each session and never goes on the wire.
+- `question_resolved` says `answered`, `declined` or `withdrawn`, never the answer. Closed
+  ids outlive the session (64 per harness, nothing else drops them).
+- The first answer to a question wins; only one reply per question reaches the adapter.
+- The ACP client declares only `elicitation.form` and serves only `session/request_permission` and
+  `elicitation/create`; any other agent request gets -32601. A form nothing takes is answered
+  `cancel`, never left open.
 - Do not advertise `clientCapabilities._meta.jetbrains.air`: it turns a killed turn into
   a success and strips tool names and raw input.
 - The permission mode is set to `default` at every start; left alone, a new session asks nothing.
