@@ -329,8 +329,18 @@ fn content_blocks_pin_their_forms() {
             data: "d".into(),
             mime_type: "image/png".into(),
             uri: None,
+            size: None,
         },
         &json!({"type": "image", "data": "d", "mimeType": "image/png"}),
+    );
+    pin(
+        &ContentBlock::Image {
+            data: String::new(),
+            mime_type: "image/png".into(),
+            uri: None,
+            size: Some(3),
+        },
+        &json!({"type": "image", "data": "", "mimeType": "image/png", "size": 3}),
     );
     pin(
         &ContentBlock::Audio {

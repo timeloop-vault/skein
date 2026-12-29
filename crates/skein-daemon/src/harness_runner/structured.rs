@@ -20,6 +20,7 @@ use std::time::Instant;
 use parking_lot::Mutex;
 use serde_json::Value;
 use skein_proto::harness_update::{ContentBlock, HarnessUpdate, MessageChunk};
+use skein_proto::request::PromptImage;
 use skein_proto::rooms::{Harness, Room};
 
 use super::adapters::AttachSpec;
@@ -34,11 +35,12 @@ use super::structured_seam::{
 };
 use super::structured_trust::structured_cwd;
 use super::{EnsureRequest, HarnessRunner, RUNNER_ORIGIN};
-use crate::acp::{AcpError, ElicitationOutcome, PermissionOutcome};
+use crate::acp::{AcpError, ElicitationOutcome, PermissionOutcome, has_text_block};
 use crate::git::{IdentityCheck, check_identity};
 use crate::harness_argv::ProbeAnswer;
 use crate::harness_kind::HarnessKind;
 use crate::harness_phase::ClientPhaseInput;
+use crate::prompt_delivery::images::decoded_len;
 use crate::structured::agent_gone::{is_agent_gone, log_fields};
 use crate::structured::brings::inspect_folder;
 use crate::structured::events::{SessionEnd, SessionEvents};
@@ -762,12 +764,37 @@ impl HarnessRunner {
     }
 }
 
+/// The user's message as the stream shows it: the text, then each image
+/// without its data (#1170). The chunks share one (absent) message id, so a
+/// client joins them into one message.
+fn user_echo(text: &str, images: &[PromptImage]) -> Vec<HarnessUpdate> {
+    let text = has_text_block(text, images).then(|| ContentBlock::Text {
+        text: text.to_owned(),
+    });
+    let images = images.iter().map(|i| ContentBlock::Image {
+        data: String::new(),
+        mime_type: i.mime_type.clone(),
+        uri: None,
+        size: Some(decoded_len(&i.data)),
+    });
+    text.into_iter()
+        .chain(images)
+        .map(|content| {
+            HarnessUpdate::UserMessageChunk(MessageChunk {
+                content,
+                message_id: None,
+                parent_tool_call_id: None,
+            })
+        })
+        .collect()
+}
+
 impl crate::prompt_delivery::StructuredPort for HarnessRunner {
     fn live(&self, harness_id: &str) -> bool {
         self.structured_live(harness_id)
     }
 
-    fn send_prompt(&self, harness_id: &str, text: &str) -> bool {
+    fn send_prompt(&self, harness_id: &str, text: &str, images: Vec<PromptImage>) -> bool {
         if !self.structured_live(harness_id) {
             return false;
         }
@@ -783,17 +810,10 @@ impl crate::prompt_delivery::StructuredPort for HarnessRunner {
         };
         // The adapter does not echo a prompt back as an update; published
         // first, so the agent's first update can never precede it.
-        let echo = HarnessUpdate::UserMessageChunk(MessageChunk {
-            content: ContentBlock::Text {
-                text: text.to_owned(),
-            },
-            message_id: None,
-            parent_tool_call_id: None,
-        });
-        if !hooks.open_turn(echo) {
+        if !hooks.open_turn(user_echo(text, &images)) {
             return false;
         }
-        if let Err(e) = handle.send_prompt(text) {
+        if let Err(e) = handle.send_prompt(text, images) {
             let (error, code) = log_fields(&e);
             tracing::warn!(
                 harness = %harness_id,

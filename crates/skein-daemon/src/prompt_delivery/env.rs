@@ -1,6 +1,8 @@
 //! Every fact the send machine reads and every effect it has, behind one
 //! trait: tests fake it, the delivery driver implements it.
 
+use skein_proto::request::PromptImage;
+
 use super::context_nudge::{Mark, pick_body};
 use super::facts::GateFacts;
 pub use super::shared::MailFacts;
@@ -78,9 +80,9 @@ pub trait DeliveryEnv {
     fn draft(&self, harness_id: &str) -> DraftState;
     /// Write to the PTY. `false` when the write failed.
     fn write_pty(&mut self, harness_id: &str, bytes: &[u8]) -> bool;
-    /// Send `text` to a structured harness (#937) as one prompt. `false`
-    /// when it could not be sent.
-    fn send_structured(&mut self, harness_id: &str, text: &str) -> bool;
+    /// Send `text` and `images` (#1170) to a structured harness (#937) as
+    /// one prompt. `false` when it could not be sent.
+    fn send_structured(&mut self, harness_id: &str, text: &str, images: Vec<PromptImage>) -> bool;
     /// The daemon records its own submit (`PhaseService::prompt_submitted`;
     /// formerly TS `notePromptSubmitted`).
     fn note_prompt_submitted(&mut self, harness_id: &str);

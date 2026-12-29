@@ -260,7 +260,11 @@ impl Rig {
 
     /// The worker has handled everything sent before this call.
     fn barrier(&self) {
-        assert!(self.handle.send_manual("no-such-harness", "x").is_err());
+        assert!(
+            self.handle
+                .send_manual("no-such-harness", "x", Vec::new())
+                .is_err()
+        );
     }
 
     fn wait_for_writes(&self, n: usize) {
@@ -449,7 +453,7 @@ impl super::StructuredPort for LiveSession {
     fn live(&self, _: &str) -> bool {
         true
     }
-    fn send_prompt(&self, _: &str, _: &str) -> bool {
+    fn send_prompt(&self, _: &str, _: &str, _: Vec<skein_proto::request::PromptImage>) -> bool {
         true
     }
 }

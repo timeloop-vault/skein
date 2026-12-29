@@ -10,21 +10,39 @@
 // that is not lag is not retried until the phase next changes: the note says so
 // and the user can unqueue (×) to edit.
 //
+// Pasted images (#1170) are part of the message: every state carries them beside
+// the text, and they change only in a draft. While one is still being prepared
+// the draft cannot be submitted, so a message never leaves without its image.
+//
 // A session end returns a queued message to the draft: nothing may send it to a
 // later session by itself. A send already under way is left to finish, and only
 // its refusal returns the text to the draft.
 
+import { countRefusal, type PromptImage } from "./promptImages.ts";
 import { turnEnd } from "./promptLogic.ts";
 import { SESSION_ENDED, type TranscriptState } from "./transcript.ts";
 
-export type HeldState =
-	| { kind: "draft"; text: string }
-	| { kind: "queued"; text: string; error?: string }
-	/** `sessionOver`: the session ended during the send, so no retry. */
-	| { kind: "sending"; text: string; sessionOver?: true };
+/** What is being typed or held: the text and the pasted images. */
+interface Message {
+	text: string;
+	images: PromptImage[];
+}
+
+export type HeldState = Message &
+	/** `preparing`: pasted images not yet added; absent when none. */
+	(
+		| { kind: "draft"; preparing?: number }
+		| { kind: "queued"; error?: string }
+		/** `sessionOver`: the session ended during the send, so no retry. */
+		| { kind: "sending"; sessionOver?: true }
+	);
 
 export type HeldEvent =
 	| { type: "edit"; text: string }
+	| { type: "addImage"; image: PromptImage }
+	| { type: "removeImage"; id: string }
+	| { type: "prepareStarted" }
+	| { type: "prepareEnded" }
 	// `canSend` false (no session, harness exited): the text stays where it is.
 	| { type: "submit"; turnActive: boolean; canSend?: boolean }
 	| { type: "unqueue" }
@@ -34,40 +52,70 @@ export type HeldEvent =
 	| { type: "sendResult"; ok: true }
 	| { type: "sendResult"; ok: false; reason: string };
 
-export const emptyHeld: HeldState = { kind: "draft", text: "" };
+export const emptyHeld: HeldState = { kind: "draft", text: "", images: [] };
+
+/** Whether there is anything to send: an image alone is a message. */
+export function hasContent({ text, images }: HeldState): boolean {
+	return text.trim() !== "" || images.length > 0;
+}
+
+export function preparingCount(state: HeldState): number {
+	return state.kind === "draft" ? (state.preparing ?? 0) : 0;
+}
+
+/** Whether a submit would take the message: a draft with something in it and no
+ *  image still on its way. */
+export function canSubmit(state: HeldState): boolean {
+	return state.kind === "draft" && hasContent(state) && preparingCount(state) === 0;
+}
 
 export function reduceHeld(state: HeldState, event: HeldEvent): HeldState {
+	const { text, images } = state;
+	const draft: HeldState = { kind: "draft", text, images };
+	const sending: HeldState = { kind: "sending", text, images };
 	switch (event.type) {
 		case "edit":
-			return state.kind === "draft" ? { kind: "draft", text: event.text } : state;
+			return state.kind === "draft" ? { ...state, text: event.text } : state;
+		case "addImage":
+			return state.kind === "draft" && countRefusal(images.length) === null
+				? { ...state, images: [...images, event.image] }
+				: state;
+		case "removeImage":
+			return state.kind === "draft" && images.some((i) => i.id === event.id)
+				? { ...state, images: images.filter((i) => i.id !== event.id) }
+				: state;
+		case "prepareStarted": {
+			const preparing = preparingCount(state);
+			return state.kind === "draft" && countRefusal(images.length + preparing) === null
+				? { ...state, preparing: preparing + 1 }
+				: state;
+		}
+		case "prepareEnded": {
+			const preparing = preparingCount(state);
+			if (preparing === 0) return state;
+			return preparing === 1 ? draft : { kind: "draft", text, images, preparing: preparing - 1 };
+		}
 		case "submit":
-			if (state.kind !== "draft" || state.text.trim() === "" || event.canSend === false)
-				return state;
-			return event.turnActive
-				? { kind: "queued", text: state.text }
-				: { kind: "sending", text: state.text };
+			if (!canSubmit(state) || event.canSend === false) return state;
+			return event.turnActive ? { kind: "queued", text, images } : sending;
 		case "unqueue":
-			return state.kind === "queued" ? { kind: "draft", text: state.text } : state;
+			return state.kind === "queued" ? draft : state;
 		case "turnEnded":
 			if (state.kind !== "queued") return state;
 			return event.stopReason === "cancelled" || event.stopReason === SESSION_ENDED
-				? { kind: "draft", text: state.text }
-				: { kind: "sending", text: state.text };
+				? draft
+				: sending;
 		case "phaseSafe":
 			// Only a message that was refused is retried: a queued one with no
 			// error still waits for its turn to end.
-			return state.kind === "queued" && state.error !== undefined
-				? { kind: "sending", text: state.text }
-				: state;
+			return state.kind === "queued" && state.error !== undefined ? sending : state;
 		case "sessionEnded":
-			if (state.kind === "queued") return { kind: "draft", text: state.text };
+			if (state.kind === "queued") return draft;
 			return state.kind === "sending" ? { ...state, sessionOver: true } : state;
 		case "sendResult":
 			if (state.kind !== "sending") return state;
 			if (event.ok) return emptyHeld;
-			return state.sessionOver
-				? { kind: "draft", text: state.text }
-				: { kind: "queued", text: state.text, error: event.reason };
+			return state.sessionOver ? draft : { kind: "queued", text, images, error: event.reason };
 	}
 }
 

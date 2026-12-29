@@ -86,6 +86,7 @@ fn image_block() {
             data: "AAA".into(),
             mime_type: "image/png".into(),
             uri: Some("file:///a.png".into()),
+            size: None,
         }
     );
     assert_eq!(
@@ -94,6 +95,7 @@ fn image_block() {
             data: "AAA".into(),
             mime_type: "image/png".into(),
             uri: None,
+            size: None,
         }
     );
 }

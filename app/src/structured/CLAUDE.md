@@ -12,7 +12,11 @@ describes it; keep that doc in step.
   once per animation frame), `skeinTags.ts`, `claudeRows.ts` (Claude Code's own
   texts: cancel marker, filler reply, stopped call).
 - Header pickers: `sessionOptions.ts`, `pickState.ts`, `OptionPicker.tsx`.
-  Prompt box: `heldPrompt.ts`, `usePromptHold.ts`. Permission:
+  Prompt box: `heldPrompt.ts`, `usePromptHold.ts`. Pasted images (#1170):
+  `promptImages.ts` (pure: limits, refusals, label), `prepareImage.ts` (browser
+  calls only), `useImagePaste.ts`, `ImageStrip.tsx`. Submit is blocked while an
+  image is being prepared (`canSubmit`, `heldPrompt.ts`). The transcript shows an image as a label, never a picture: the
+  daemon's per-session log is small. Permission:
   `PermissionDock.tsx`. Questions (#1169): `QuestionDock.tsx`,
   `QuestionStep.tsx`, `questionDraft.ts` (pure). `transcriptDialogs.ts` is the
   transcript side of permission and question items. Trust card (#1120): `TrustCard.tsx`, `TrustBrings.tsx`,

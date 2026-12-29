@@ -89,7 +89,11 @@ impl StructuredHandle for PromptFails {
     fn is_live(&self) -> bool {
         self.0.is_live()
     }
-    fn send_prompt(&self, _: &str) -> Result<u64, AcpError> {
+    fn send_prompt(
+        &self,
+        _: &str,
+        _: Vec<skein_proto::request::PromptImage>,
+    ) -> Result<u64, AcpError> {
         Err(AcpError::Closed)
     }
     fn answer_permission(&self, id: &Value, outcome: &PermissionOutcome) -> Result<(), AcpError> {
@@ -132,7 +136,7 @@ fn a_session_streams_started_prompt_updates_turn_end_and_one_stop() {
     assert_eq!(labels(&seen), ["started adapter-1"]);
 
     let port: &dyn StructuredPort = &**fx.runner();
-    assert!(port.send_prompt("h1", "fix it"));
+    assert!(port.send_prompt("h1", "fix it", Vec::new()));
     assert_eq!(state.handle(0).prompts.lock().clone(), ["fix it"]);
     agent_chunk(&state.events(0), "on it");
     state
@@ -243,7 +247,7 @@ fn a_prompt_that_fails_to_send_publishes_the_user_chunk_then_an_error_turn() {
     fx.runner().reconcile_now();
 
     let port: &dyn StructuredPort = &**fx.runner();
-    assert!(!port.send_prompt("h1", "hello"));
+    assert!(!port.send_prompt("h1", "hello", Vec::new()));
     assert_eq!(
         labels(&seen),
         ["started adapter-1", "user hello", "turn error"]

@@ -20,6 +20,10 @@ pub enum ContentBlock {
         mime_type: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         uri: Option<String>,
+        /// Decoded byte count, set where Skein left `data` out (a user's
+        /// image in the transcript, #1170).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        size: Option<u64>,
     },
     Audio {
         data: String,

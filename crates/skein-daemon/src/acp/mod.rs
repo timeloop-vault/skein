@@ -12,24 +12,33 @@
 //!
 //! Framing is newline-delimited JSON-RPC 2.0: one JSON object per line, `\n`
 //! terminated, no headers. [`Connection`] runs one reader thread
-//! (`skein-acp-read`) that routes responses to the callers waiting for them
-//! and hands notifications and agent requests to an [`AcpHandler`].
+//! (`skein-acp-read`, fed by `skein-acp-pump`) that routes responses to the
+//! callers waiting for them and hands notifications and agent requests to an
+//! [`AcpHandler`], and one writer thread (`skein-acp-write`) that alone writes
+//! to the agent, so a caller never blocks on the pipe.
 //!
 //! Message bodies are private data (prompts, file contents, tool output).
 //! They are never logged, at any level: a malformed line is reported by its
 //! length only.
 
 mod connection;
+mod reader;
 mod session;
 mod wire;
+mod writer;
 
+#[cfg(test)]
+mod image_tests;
 #[cfg(test)]
 mod session_tests;
 #[cfg(test)]
 pub(crate) mod support;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod writer_tests;
 
+pub(crate) use connection::has_text_block;
 pub use connection::{AcpError, AcpHandler, CloseReason, Connection, Reply};
 pub use session::{
     ExistingSession, InitializeReply, NewSession, SessionStarted, initialize, load_session,

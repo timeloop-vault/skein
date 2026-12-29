@@ -22,7 +22,8 @@ export type JsonValue =
 
 export type ContentBlock =
 	| { type: "text"; text: string }
-	| { type: "image"; data: string; mimeType: string; uri?: string }
+	/** A user's image has empty `data` and its decoded byte count in `size`. */
+	| { type: "image"; data: string; mimeType: string; uri?: string; size?: number }
 	| { type: "audio"; data: string; mimeType: string }
 	| {
 			type: "resource_link";

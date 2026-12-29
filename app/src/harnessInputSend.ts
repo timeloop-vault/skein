@@ -20,10 +20,23 @@ import type { HarnessKind } from "./types.ts";
 /// Ask the daemon to send `body` to the harness `key` as a manual prompt (the
 /// review Nudge button, a prompt-library item). The daemon re-checks its own
 /// gate; the `useSendGateHint` a caller rendered is only a display hint.
-export async function sendPrompt(key: HarnessKey, body: string): Promise<GateResult> {
+/// `images` (#1170) is left out of the command when there are none.
+export async function sendPrompt(
+	key: HarnessKey,
+	body: string,
+	images?: readonly { mimeType: string; data: string }[],
+): Promise<GateResult> {
 	try {
 		const { daemon, harnessId } = splitHarnessKey(key);
-		return mapDeliveryResult(await invoke("harness_send_prompt", { daemon, harnessId, body }));
+		const wire = images?.map(({ mimeType, data }) => ({ mimeType, data }));
+		return mapDeliveryResult(
+			await invoke("harness_send_prompt", {
+				daemon,
+				harnessId,
+				body,
+				...(wire?.length ? { images: wire } : {}),
+			}),
+		);
 	} catch (err) {
 		return mapDeliveryError(err);
 	}

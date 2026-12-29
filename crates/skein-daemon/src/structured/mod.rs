@@ -33,6 +33,8 @@ pub(crate) mod trust;
 #[cfg(test)]
 mod agent_gone_tests;
 #[cfg(test)]
+mod image_replay_tests;
+#[cfg(test)]
 mod permissions_tests;
 #[cfg(test)]
 mod probe_tests;

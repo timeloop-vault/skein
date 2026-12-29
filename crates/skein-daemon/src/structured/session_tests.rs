@@ -365,7 +365,7 @@ fn a_withdrawn_permission_is_reported() {
 fn prompt_text_goes_out_unchanged_and_finishes() {
     let (mut agent, session, rx) = live("s1");
     let text = "line one\nline two\n\n  indented";
-    let id = session.send_prompt(text).unwrap();
+    let id = session.send_prompt(text, Vec::new()).unwrap();
     let req = agent.read();
     assert_eq!(req["method"], "session/prompt");
     assert_eq!(req["params"]["sessionId"], "s1");
@@ -477,7 +477,7 @@ fn stop_ends_once_and_is_idempotent() {
         "only once"
     );
     assert!(!session.is_live());
-    assert!(session.send_prompt("x").is_err());
+    assert!(session.send_prompt("x", Vec::new()).is_err());
 }
 
 #[test]
@@ -556,7 +556,7 @@ fn stop_returns_and_ends_once_while_a_write_is_stuck_on_a_full_pipe() {
     // The agent reads nothing from here on: 4 MiB cannot fit in any pipe.
     let sender = {
         let session = Arc::clone(&session);
-        std::thread::spawn(move || session.send_prompt(&"x".repeat(4 << 20)))
+        std::thread::spawn(move || session.send_prompt(&"x".repeat(4 << 20), Vec::new()))
     };
     write_began
         .recv_timeout(WAIT)

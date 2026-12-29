@@ -285,7 +285,9 @@ async fn an_open_question_holds_back_prompts_and_mail_until_it_is_answered() {
     assert!(view.question, "what makes a client say \"has a question\"");
 
     // A typed or queued prompt, then mail and its "deliver now".
-    let refused = delivery.send_manual("h1", "fix it").unwrap_err();
+    let refused = delivery
+        .send_manual("h1", "fix it", Vec::new())
+        .unwrap_err();
     assert_eq!(refused.code, RefusalCode::Permission);
     assert_eq!(refused.reason, "the harness is waiting on a question");
     mail(&fx);

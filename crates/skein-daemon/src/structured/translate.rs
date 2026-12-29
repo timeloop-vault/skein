@@ -29,6 +29,7 @@ use skein_proto::harness_update::{
 };
 
 use crate::acp::update_parent_tool_use_id;
+use crate::prompt_delivery::images::decoded_len;
 use crate::structured::config_options::parse_config_options;
 
 #[cfg(test)]
@@ -47,7 +48,7 @@ pub fn translate(tag: &str, update: &Value) -> HarnessUpdate {
 
 fn modelled(tag: &str, update: &Value) -> Option<HarnessUpdate> {
     Some(match tag {
-        "user_message_chunk" => HarnessUpdate::UserMessageChunk(chunk(update)?),
+        "user_message_chunk" => HarnessUpdate::UserMessageChunk(user_chunk(update)?),
         "agent_message_chunk" => HarnessUpdate::AgentMessageChunk(chunk(update)?),
         "agent_thought_chunk" => HarnessUpdate::AgentThoughtChunk(chunk(update)?),
         "tool_call" => HarnessUpdate::ToolCall(tool_call(update)?),
@@ -170,6 +171,19 @@ fn chunk(update: &Value) -> Option<MessageChunk> {
         message_id: wire.message_id,
         parent_tool_call_id: parent(update),
     })
+}
+
+/// A user's chunk. A resume replays their images in full, so the data is
+/// dropped here, before the capped update log (#1170).
+fn user_chunk(update: &Value) -> Option<MessageChunk> {
+    let mut chunk = chunk(update)?;
+    if let ContentBlock::Image { data, size, .. } = &mut chunk.content
+        && !data.is_empty()
+    {
+        *size = Some(decoded_len(data));
+        *data = String::new();
+    }
+    Some(chunk)
 }
 
 fn tool_call(update: &Value) -> Option<ToolCall> {

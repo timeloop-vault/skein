@@ -3,6 +3,25 @@
 
 use serde::{Deserialize, Serialize};
 
+/// One image sent along with a prompt (#1170), structured harnesses only.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PromptImage {
+    pub mime_type: String,
+    /// Base64, without a `data:` prefix.
+    pub data: String,
+}
+
+/// Never prints the image itself: requests and events are Debug-logged.
+impl std::fmt::Debug for PromptImage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PromptImage")
+            .field("mime_type", &self.mime_type)
+            .field("data_len", &self.data.len())
+            .finish()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -11,7 +30,12 @@ use serde::{Deserialize, Serialize};
 )]
 pub enum DeliveryRequest {
     /// `harness_send_prompt`.
-    SendPrompt { harness_id: String, body: String },
+    SendPrompt {
+        harness_id: String,
+        body: String,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<PromptImage>,
+    },
     /// `harness_gate_check`; `mode` is the daemon's `GateMode`.
     GateCheck {
         harness_id: String,

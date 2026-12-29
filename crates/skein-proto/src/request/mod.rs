@@ -40,7 +40,7 @@ pub mod workspaces;
 pub use crate::peer::PeerRequest;
 pub use agent_api::AgentApiRequest;
 pub use daemon::DaemonRequest;
-pub use delivery::DeliveryRequest;
+pub use delivery::{DeliveryRequest, PromptImage};
 pub use design::DesignRequest;
 pub use devices::DevicesRequest;
 pub use fs::FsRequest;

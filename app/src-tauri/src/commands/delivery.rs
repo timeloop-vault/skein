@@ -5,7 +5,7 @@
 //! `skein-daemon`'s `dispatch/delivery.rs`. All forward with `call_json`.
 
 use skein_proto::Request;
-use skein_proto::request::DeliveryRequest;
+use skein_proto::request::{DeliveryRequest, PromptImage};
 
 use super::link::{DaemonArg, call_json};
 
@@ -13,14 +13,20 @@ fn delivery(request: DeliveryRequest) -> Request {
     Request::Delivery(request)
 }
 
-/// Sends a prompt the user composed into the harness's PTY.
+/// Sends a prompt the user composed to the harness. `images` (#1170) are for
+/// structured harnesses only; absent means none.
 #[tauri::command]
 pub(crate) async fn harness_send_prompt(
     harness_id: String,
     body: String,
+    images: Option<Vec<PromptImage>>,
     daemon: DaemonArg,
 ) -> Result<serde_json::Value, String> {
-    let request = DeliveryRequest::SendPrompt { harness_id, body };
+    let request = DeliveryRequest::SendPrompt {
+        harness_id,
+        body,
+        images: images.unwrap_or_default(),
+    };
     call_json(&daemon, delivery(request)).await
 }
 

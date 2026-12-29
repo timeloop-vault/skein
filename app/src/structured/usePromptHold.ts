@@ -9,12 +9,15 @@ import {
 	emptyHeld,
 	type HeldEvent,
 	type HeldState,
+	hasContent,
+	preparingCount,
 	reduceHeld,
 	returnNotice,
 	type StreamMarks,
 	shouldSend,
 	streamEvents,
 } from "./heldPrompt.ts";
+import { countRefusal, LOCKED_REFUSAL, type PromptImage } from "./promptImages.ts";
 import { isSafePhase } from "./promptLogic.ts";
 
 export interface PromptHold {
@@ -23,6 +26,16 @@ export interface PromptHold {
 	 *  draft, or when it cannot be sent yet. */
 	notice: string | null;
 	edit: (text: string) => void;
+	/** The state as of now, ahead of the render (a paste reads it). */
+	current: () => HeldState;
+	/** One pasted image is being prepared; submit waits for `prepareEnded`. */
+	prepareStarted: () => void;
+	prepareEnded: () => void;
+	/** Sets the notice instead when the image can't be taken. */
+	addImage: (image: PromptImage) => void;
+	removeImage: (id: string) => void;
+	/** Show why something was not done (a refused paste). */
+	showNotice: (text: string) => void;
 	/** Enter: send now, or queue when a turn is running. */
 	submit: (canSend?: boolean) => void;
 	unqueue: () => void;
@@ -51,8 +64,11 @@ export function usePromptHold(
 			setHeld(next);
 			const returned = returnNotice(prev, next, event);
 			if (returned !== null) setNotice(returned);
+			// The box is editable again, so "can't add images now" is no longer true.
+			else if (prev.kind !== "draft" && next.kind === "draft")
+				setNotice((n) => (n === LOCKED_REFUSAL ? null : n));
 			if (shouldSend(prev, next)) {
-				sendPrompt(harnessKey, next.text)
+				sendPrompt(harnessKey, next.text, next.images)
 					.then((r) =>
 						apply(
 							r.ok
@@ -99,10 +115,32 @@ export function usePromptHold(
 			},
 			[apply],
 		),
+		current: useCallback(() => ref.current, []),
+		prepareStarted: useCallback(() => apply({ type: "prepareStarted" }), [apply]),
+		prepareEnded: useCallback(() => apply({ type: "prepareEnded" }), [apply]),
+		addImage: useCallback(
+			(image: PromptImage) => {
+				const h = ref.current;
+				const refused = h.kind === "draft" ? countRefusal(h.images.length) : LOCKED_REFUSAL;
+				if (refused !== null) setNotice(refused);
+				else apply({ type: "addImage", image });
+			},
+			[apply],
+		),
+		removeImage: useCallback(
+			(id: string) => {
+				setNotice(null);
+				apply({ type: "removeImage", id });
+			},
+			[apply],
+		),
+		showNotice: useCallback((text: string) => setNotice(text), []),
 		submit: useCallback(
 			(canSend = true) => {
 				const h = ref.current;
-				const drafting = h.kind === "draft" && h.text.trim() !== "";
+				// Not a submit yet: a refusal notice stays up.
+				if (preparingCount(h) > 0) return;
+				const drafting = h.kind === "draft" && hasContent(h);
 				setNotice(!canSend && drafting ? "Can't send yet · the message is kept as a draft" : null);
 				apply({ type: "submit", turnActive: turnActiveRef.current, canSend });
 			},

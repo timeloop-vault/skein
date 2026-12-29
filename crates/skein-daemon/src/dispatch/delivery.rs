@@ -81,8 +81,12 @@ async fn blocking_send(
 pub(super) async fn dispatch(d: &Dispatcher, request: DeliveryRequest) -> Response {
     let handle = d.delivery.clone();
     match request {
-        DeliveryRequest::SendPrompt { harness_id, body } => {
-            json(&blocking_send(handle, move |h| h.send_manual(&harness_id, &body)).await?)
+        DeliveryRequest::SendPrompt {
+            harness_id,
+            body,
+            images,
+        } => {
+            json(&blocking_send(handle, move |h| h.send_manual(&harness_id, &body, images)).await?)
         }
         DeliveryRequest::GateCheck {
             harness_id,

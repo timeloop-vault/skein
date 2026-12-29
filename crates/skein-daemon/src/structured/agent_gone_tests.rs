@@ -76,7 +76,7 @@ fn quiet(rx: &Receiver<Ev>) {
 
 /// Send a prompt and answer it with `error`; returns the prompt's id.
 fn fail_prompt(agent: &mut Agent, session: &StructuredSession, error: &Value) -> u64 {
-    let id = session.send_prompt("go").unwrap();
+    let id = session.send_prompt("go", Vec::new()).unwrap();
     let req = agent.read();
     assert_eq!(req["method"], "session/prompt");
     agent.send(&json!({"jsonrpc": "2.0", "id": req["id"], "error": error}));
@@ -137,7 +137,7 @@ fn another_prompt_error_leaves_the_session_live_for_the_next_prompt() {
         quiet(&rx);
         assert!(session.is_live(), "{error}");
     }
-    let id = session.send_prompt("again").unwrap();
+    let id = session.send_prompt("again", Vec::new()).unwrap();
     let req = agent.read();
     reply(&mut agent, &req, &json!({"stopReason": "end_turn"}));
     let ev = next(&rx);
@@ -150,7 +150,7 @@ fn another_prompt_error_leaves_the_session_live_for_the_next_prompt() {
 #[test]
 fn a_cancelled_turn_changes_nothing() {
     let (mut agent, session, rx) = live("s1");
-    let id = session.send_prompt("go").unwrap();
+    let id = session.send_prompt("go", Vec::new()).unwrap();
     let req = agent.read();
     session.cancel_turn().unwrap();
     assert_eq!(agent.read()["method"], "session/cancel");

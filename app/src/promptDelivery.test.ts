@@ -51,6 +51,17 @@ describe("sendPrompt / deliverMailNow", () => {
 		expect(r).toEqual({ ok: false, reason: "turn running" });
 	});
 
+	it("sendPrompt sends images' type and data, and omits an empty list", async () => {
+		invoke.mockResolvedValue({ ok: true });
+		await sendPrompt(hk("h1"), "", []);
+		expect(invoke.mock.calls[0]?.[1]).not.toHaveProperty("images");
+		const image = { id: "a", mimeType: "image/png", data: "AAAA" };
+		await sendPrompt(hk("h1"), "", [image]);
+		expect(invoke.mock.calls[1]?.[1]).toHaveProperty("images", [
+			{ mimeType: "image/png", data: "AAAA" },
+		]);
+	});
+
 	it("sendPrompt maps a rejected invoke to a refusal", async () => {
 		invoke.mockImplementation(() => Promise.reject(new Error("no such command")));
 		expect(await sendPrompt(hk("h1"), "x")).toEqual({ ok: false, reason: "no such command" });

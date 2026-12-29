@@ -7,12 +7,12 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use skein_proto::request::{DeliveryRequest, PhaseRequest};
+use skein_proto::request::{DeliveryRequest, PhaseRequest, PromptImage};
 use skein_proto::{Reply, Request, Response};
 use tempfile::TempDir;
 
-use super::Dispatcher;
 use super::test_support::test_dispatcher;
+use super::{Dispatcher, RequestContext};
 use crate::transport::{DaemonLink, InProcessLink};
 
 fn dispatcher() -> (TempDir, Arc<Dispatcher>) {
@@ -108,6 +108,7 @@ async fn the_send_commands_share_the_refusal_shape() {
             Request::Delivery(DeliveryRequest::SendPrompt {
                 harness_id: "nope".into(),
                 body: "hi".into(),
+                images: Vec::new(),
             }),
             None,
         )
@@ -164,4 +165,34 @@ async fn the_sync_requests_complete_under_request_now() {
         report: 1,
     }));
     assert_eq!(facts, Value::Null);
+}
+
+fn send_image(mime_type: &str) -> Request {
+    Request::Delivery(DeliveryRequest::SendPrompt {
+        harness_id: "nope".into(),
+        body: String::new(),
+        images: vec![PromptImage {
+            mime_type: mime_type.into(),
+            data: "QUJD".into(),
+        }],
+    })
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paired_device_may_send_images_and_a_peer_may_not() {
+    let (_data, d) = dispatcher();
+    let device = RequestContext::remote(Some(1), "device".into());
+    // The deliverer's own answers: the request was let through, images and all.
+    let reply = json_of(
+        d.dispatch_with(device.clone(), send_image("image/bmp"), None)
+            .await,
+    );
+    assert_eq!(reply["code"], json!("badImage"), "{reply}");
+    let reply = json_of(d.dispatch_with(device, send_image("image/png"), None).await);
+    assert_eq!(reply["ok"], json!(false), "{reply}");
+    assert_ne!(reply["code"], json!("badImage"), "{reply}");
+
+    let peer = RequestContext::peer(Some(1), "peer".into(), Some("cred".into()));
+    let refused = d.dispatch_with(peer, send_image("image/png"), None).await;
+    assert_eq!(refused, Err("peer_scope".to_owned()));
 }

@@ -74,8 +74,9 @@ port.
   forces re-pairing. A different key is never trusted automatically.
 - **A device token is a full login (D1).** Whoever holds a paired device's
   token can run commands on the host as the daemon's user. A harness is an
-  agent with a shell, so there is no narrower grant. Revoking the device is
-  the one control that matters (section 8).
+  agent with a shell, so there is no narrower grant. A paired device can also
+  list and answer an agent's questions. Revoking the device is the one control
+  that matters (section 8).
 - **A daemon link is optional.** It has its own token, kept in an owner-only
   file, not in the keychain. It lets the host send mail to your computer and
   list your rooms. See "Link the two daemons".
@@ -174,8 +175,8 @@ shows how mail travels over it.
 - An agent there can send text that your agents read and may act on. It can
   wake a waiting agent. Agents are told that mail is content, not a command.
   That lowers the risk but does not remove it.
-- The link cannot sign off, answer permission prompts, or open your files,
-  terminals or settings.
+- The link cannot sign off, answer permission prompts, list or answer an
+  agent's questions, or open your files, terminals or settings.
 
 The same holds in the other direction.
 

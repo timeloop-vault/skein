@@ -425,6 +425,7 @@ fn manual_replies_at_paste_time_and_skips_the_draft_check() {
     let manual = |body: &str| DeliveryEvent::Manual {
         harness_id: ID.into(),
         body: body.into(),
+        images: Vec::new(),
     };
     assert_eq!(
         handle(&mut c, &mut e, manual("review please"), 0),
@@ -445,6 +446,7 @@ fn manual_is_refused_off_a_stopping_point_and_while_a_send_is_in_flight() {
     let manual = DeliveryEvent::Manual {
         harness_id: ID.into(),
         body: "x".into(),
+        images: Vec::new(),
     };
     let Reply::Manual(Err(r)) = handle(&mut c, &mut e, manual.clone(), 0) else {
         panic!("expected a refusal");
@@ -467,6 +469,7 @@ fn a_mail_nudge_waits_out_an_in_flight_manual_send_then_goes() {
     let manual = DeliveryEvent::Manual {
         harness_id: ID.into(),
         body: "x".into(),
+        images: Vec::new(),
     };
     handle(&mut c, &mut e, manual, 0);
     handle(&mut c, &mut e, ev_mail(), 50);

@@ -1,7 +1,6 @@
 //! Connection tests against a fake agent.
 
 use std::io::{ErrorKind, PipeWriter, Write, pipe};
-use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread;
 use std::time::Duration;
 
@@ -70,7 +69,7 @@ fn rpc_error_reply_is_an_error() {
 #[test]
 fn prompt_finishes_after_other_traffic_and_does_not_block() {
     let mut fake = Fake::new();
-    let id = fake.conn.send_prompt("s1", "hello").unwrap();
+    let id = fake.conn.send_prompt("s1", "hello", Vec::new()).unwrap();
     let sent = fake.read();
     assert_eq!(sent["method"], "session/prompt");
     assert_eq!(sent["id"], id);
@@ -88,8 +87,8 @@ fn prompt_finishes_after_other_traffic_and_does_not_block() {
 #[test]
 fn two_queued_prompts_finish_in_order() {
     let mut fake = Fake::new();
-    let a = fake.conn.send_prompt("s1", "one").unwrap();
-    let b = fake.conn.send_prompt("s1", "two").unwrap();
+    let a = fake.conn.send_prompt("s1", "one", Vec::new()).unwrap();
+    let b = fake.conn.send_prompt("s1", "two", Vec::new()).unwrap();
     assert!(b > a);
     fake.read();
     fake.read();
@@ -102,8 +101,8 @@ fn two_queued_prompts_finish_in_order() {
 #[test]
 fn prompt_error_and_missing_stop_reason() {
     let mut fake = Fake::new();
-    let a = fake.conn.send_prompt("s1", "x").unwrap();
-    let b = fake.conn.send_prompt("s1", "y").unwrap();
+    let a = fake.conn.send_prompt("s1", "x", Vec::new()).unwrap();
+    let b = fake.conn.send_prompt("s1", "y", Vec::new()).unwrap();
     fake.read();
     fake.read();
     fake.send(&json!({"jsonrpc": "2.0", "id": a, "error": {"code": -1, "message": "boom"}}));
@@ -170,7 +169,7 @@ fn permission_is_held_then_answered_selected_with_string_id_echoed() {
     assert_eq!(req.parent_tool_use_id(), Some("toolu_parent"));
     assert_eq!(req.tool_name(), Some("Bash"));
     // Other traffic flows while the request is held.
-    let prompt = fake.conn.send_prompt("s1", "x").unwrap();
+    let prompt = fake.conn.send_prompt("s1", "x", Vec::new()).unwrap();
     assert_eq!(fake.read()["id"], prompt);
     fake.conn
         .answer_permission(&id, &PermissionOutcome::Selected("allow".into()))
@@ -443,8 +442,8 @@ fn eof_fails_blocked_request_finishes_prompts_and_closes_once() {
     let c = fake.conn.clone();
     let t = thread::spawn(move || c.request("slow", json!({}), WAIT));
     fake.read();
-    let a = fake.conn.send_prompt("s1", "a").unwrap();
-    let b = fake.conn.send_prompt("s1", "b").unwrap();
+    let a = fake.conn.send_prompt("s1", "a", Vec::new()).unwrap();
+    let b = fake.conn.send_prompt("s1", "b", Vec::new()).unwrap();
     fake.read();
     fake.read();
     fake.hang_up();
@@ -463,22 +462,19 @@ fn eof_fails_blocked_request_finishes_prompts_and_closes_once() {
         fake.conn.request("x", json!({}), WAIT),
         Err(AcpError::Closed)
     );
-    assert_eq!(fake.conn.send_prompt("s1", "x"), Err(AcpError::Closed));
+    assert_eq!(
+        fake.conn.send_prompt("s1", "x", Vec::new()),
+        Err(AcpError::Closed)
+    );
 }
 
-/// A writer whose agent exits during the write: it closes the agent's output,
-/// waits until the reader has reported the prompt, then fails.
-struct DiesOnWrite {
-    agent_out: Option<PipeWriter>,
-    events: Receiver<Event>,
-    reported: Sender<Event>,
-}
+/// A writer whose agent exits during the write: it closes the agent's output
+/// and fails.
+struct DiesOnWrite(Option<PipeWriter>);
 
 impl Write for DiesOnWrite {
     fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
-        self.agent_out = None;
-        let event = self.events.recv_timeout(WAIT).expect("a report");
-        let _ = self.reported.send(event);
+        self.0 = None;
         Err(ErrorKind::BrokenPipe.into())
     }
 
@@ -488,21 +484,23 @@ impl Write for DiesOnWrite {
 }
 
 #[test]
-fn a_failed_prompt_write_the_reader_already_reported_is_not_an_error_too() {
+fn a_prompt_whose_write_fails_as_the_agent_exits_is_reported_once() {
     let (client_in, agent_out) = pipe().expect("pipe");
     let (handler, events) = Recorder::channel();
-    let (reported, report) = mpsc::channel();
-    let writer = DiesOnWrite {
-        agent_out: Some(agent_out),
-        events,
-        reported,
-    };
-    let conn = Connection::start(client_in, writer, handler);
+    let conn = Connection::start(client_in, DiesOnWrite(Some(agent_out)), handler);
 
-    let id = conn.send_prompt("s1", "a").expect("reported by the reader");
-    assert_eq!(
-        report.try_recv(),
-        Ok(Event::Prompt(id, Err(AcpError::Closed)))
+    let id = conn.send_prompt("s1", "a", Vec::new()).expect("queued");
+    // Whichever comes first: the failed write or the end of the output.
+    let mut seen = Vec::new();
+    while let Ok(event) = events.recv_timeout(WAIT) {
+        seen.push(event);
+    }
+    assert!(
+        matches!(
+            seen.as_slice(),
+            [Event::Prompt(reported, Err(_)), Event::Closed(CloseReason::Eof)] if *reported == id
+        ),
+        "{seen:?}"
     );
 }
 
@@ -517,7 +515,7 @@ fn request_times_out_and_a_late_reply_is_ignored() {
     fake.send(&json!({"jsonrpc": "2.0", "id": req["id"], "result": {}}));
     fake.send(&json!({"jsonrpc": "2.0", "id": 9999, "result": {}}));
     // Still healthy afterwards.
-    let a = fake.conn.send_prompt("s1", "a").unwrap();
+    let a = fake.conn.send_prompt("s1", "a", Vec::new()).unwrap();
     fake.read();
     fake.send(&json!({"jsonrpc": "2.0", "id": a, "result": {"stopReason": "end_turn"}}));
     assert_eq!(fake.event(), Event::Prompt(a, Ok("end_turn".into())));

@@ -39,7 +39,7 @@ const GIT_ENV: [&str; 8] = [
     "GIT_PREFIX",
 ];
 
-const POLL: Duration = Duration::from_millis(25);
+pub(super) const POLL: Duration = Duration::from_millis(25);
 
 fn same_key(a: &std::ffi::OsStr, b: &str) -> bool {
     if cfg!(windows) {

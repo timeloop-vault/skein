@@ -3,6 +3,7 @@
 // the state copy `applyItem` made, replacing each list they change.
 
 import { isFillerReply, isInterruptMarker } from "./claudeRows.ts";
+import { imageLabel } from "./promptImages.ts";
 import type { TextEntryType, TranscriptEntry, TranscriptState } from "./transcript.ts";
 import type { ContentBlock, ToolCall, ToolCallUpdate } from "./types.ts";
 
@@ -13,6 +14,8 @@ function blockText(block: ContentBlock): string {
 			return block.text;
 		case "resource_link":
 			return block.title ?? block.name;
+		case "image":
+			return imageLabel(block.mimeType, block.size);
 		default:
 			return `[${block.type}]`;
 	}
@@ -104,6 +107,7 @@ export function addChunk(
 	const parent = chunk.parentToolCallId;
 	if (parent !== undefined) ensureCall(s, parent, nowMs);
 	const text = blockText(chunk.content);
+	const isImage = chunk.content.type === "image";
 	const inHistory = s.history !== null;
 	const last = lastOf(s, parent);
 	// History and live never join, and history messages join only by id.
@@ -114,7 +118,10 @@ export function addChunk(
 		(last.history === true) === inHistory &&
 		(!inHistory || chunk.messageId !== undefined)
 	) {
-		replaceLast(s, parent, { ...last, text: last.text + text });
+		// An image's label has a line of its own.
+		const apart = (isImage || last.endsWithImage) && last.text !== "" && !text.startsWith("\n");
+		const joined = `${last.text}${apart && !last.text.endsWith("\n") ? "\n" : ""}${text}`;
+		replaceLast(s, parent, { ...last, text: joined, endsWithImage: isImage });
 		return;
 	}
 	// Claude Code's own rows are in the transcript it resumes from, never live.
@@ -140,6 +147,7 @@ export function addChunk(
 		...at,
 		type,
 		text,
+		...(isImage ? { endsWithImage: true } : {}),
 		...(chunk.messageId !== undefined ? { messageId: chunk.messageId } : {}),
 		...(inHistory ? { history: true } : {}),
 	}));

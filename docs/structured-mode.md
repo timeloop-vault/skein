@@ -603,9 +603,89 @@ Mail, nudges and prompt-library items go through the same one deliverer as
 for a PTY. A prompt is still refused while a permission dialog or a question
 is open (see "Questions", which also gives the reason text), or the harness is not at a safe stopping point. Only the
 terminal-settle and paste-mode rules are skipped for a structured harness
-(there is no PTY output); the text goes out as one
+(there is no PTY output); the prompt goes out as one
 `session/prompt` (`prompt_delivery/structured_port.rs`). A file drop is
 refused: there is no terminal to insert into.
+
+An accepted send means that the prompt is queued, in order, for the adapter,
+not that the adapter has read it. The prompt box empties then. If the adapter
+dies at that moment, the turn ends with an error and the message is not given
+back. Waiting for the write instead would let one stuck adapter hold up
+delivery to every harness.
+
+### Pasting an image
+
+An image pasted into the structured view's prompt box goes with the message
+(#1170). Pasting is the only way in: dropping an image file is not supported,
+and mail, nudges and prompt-library items carry text only.
+
+- **Formats:** PNG, JPEG, GIF and WebP, the ones Claude and the adapter take.
+  A screenshot is normally PNG.
+- **At most 5 per message.**
+- **5 MB of base64 each** (5,000,000 characters). That is the limit of Amazon
+  Bedrock, the lowest of the hosts Claude runs on.
+- **Scaled to 2576 px on the long side.** No model uses more, and past 20
+  images in one API request each must be under 3000 px. An image within both
+  limits is sent with its bytes unchanged.
+- **Re-encoding.** An image over either limit is drawn again in its own format,
+  and as JPEG (on white, since JPEG has no transparency) if that is still over
+  5 MB. A GIF drawn again becomes a PNG of its first frame, so it loses its
+  animation. Where the webview cannot write the format, the image takes the
+  type of what was written.
+- **Text wins.** A clipboard with both text and an image pastes the text only:
+  Word and Excel add a picture of what was copied.
+- **An image alone is a message.** No text is needed.
+- **Submit waits.** While a pasted image is being prepared the message cannot
+  be sent or queued, so it never leaves without it.
+- **A refusal is a notice and leaves the text alone:** another format, a sixth
+  image, over 5 MB after scaling, an unreadable image, or a paste while a
+  message is waiting to send.
+
+The box shows a thumbnail of each image, with a button to remove it while the
+message is a draft. A held message that returns to the draft returns with its
+images. They are in the view's memory only.
+
+```mermaid
+sequenceDiagram
+    participant V as Prompt box
+    participant D as skeind deliverer
+    participant S as Update stream
+    participant A as claude-agent-acp
+    participant C as Claude
+    V->>V: 1 paste, check and scale
+    V->>D: 2 sendPrompt (body, images)
+    D->>D: 3 check the images, then the send gate
+    D->>S: 4 echo: text, then images without data
+    S-->>V: user_message_chunk, shown as text and labels
+    D->>A: 5 session/prompt: text block, then image blocks
+    A->>C: 6 the prompt
+```
+
+Caption: a prompt with an image, from the paste to Claude. Renders this
+section, `app/src/structured/useImagePaste.ts`,
+`prompt_delivery/send.rs` and `harness_runner/structured.rs`; non-normative,
+the text is authoritative.
+
+1. The view takes the pasted files, checks type and count, and scales or
+   re-encodes what is over a limit (`promptImages.ts`, `prepareImage.ts`).
+2. `sendPrompt`, in the `delivery` group, carries `images` beside `body`, each
+   a `mimeType` and base64 `data`. Protocol 18 has it, without a bump of its
+   own, because no release had carried 18. A remote room takes the same path.
+3. skeind checks count, type, size and base64 again
+   (`prompt_delivery/images.rs`): it is the authority, not the view. It then
+   applies the send gate. A harness that is not structured is refused images.
+4. The adapter does not echo a live prompt, so skeind publishes it, before
+   sending. An image in it has `data` empty and `size` set to its byte count:
+   the update log is 4 MiB, and a few full images would push older messages
+   out. The view shows a label, such as "Image · PNG · 420 KB", never the
+   picture.
+5. One `session/prompt`: a text block, then the image blocks. With images and
+   blank text there is no text block.
+6. The adapter hands the prompt to Claude Code.
+
+A resumed session replays the user's messages with the images in full.
+`structured/translate.rs` empties `data` and sets `size` before they reach the
+log, so history shows the same labels.
 
 ### Stop, restart, switch
 
@@ -643,11 +723,12 @@ flowchart LR
     AD -->|"2 stdout closes"| END
     AD -->|"3 agent-gone error to a prompt or set option"| END
     AD -->|"4 session/status probe, every 10 s"| END
+    AD -->|"5 probe cannot be written"| END
     END --> HK["Hooks::ended"]
     HK --> UI["phase exited, ended on the stream, adapter reaped"]
 ```
 
-Caption: the four ways a session ends without being stopped, and the one path
+Caption: the five ways a session ends without being stopped, and the one path
 they share. Renders this section, `structured/events.rs`,
 `structured/probe.rs` and `harness_runner/structured_hooks.rs`;
 non-normative, the text is authoritative.
@@ -661,6 +742,10 @@ non-normative, the text is authoritative.
 4. The liveness probe (`structured/probe.rs`) sends `session/status` every
    10 s for the life of the session. Only `open` is healthy. Any other status,
    or an agent-gone error, ends the session with reason `exited`.
+5. The probe cannot be written, because the adapter's stdin is closed or
+   broken while the process lives. The reason is `disconnected`. The probe
+   first waits a moment, so that an adapter that is exiting ends as 1, with its
+   exit code.
 
 **The rule for a client:** every end that is not a stop is preceded by exactly
 one `turn_ended` for each open turn: `error` when skeind closes it, or the
@@ -680,8 +765,9 @@ restart are unchanged: they close the hooks first, and the stream says
 - A prompt error that is not agent-gone leaves the session alive. Every failed
   prompt, one whose send fails at once included, logs a warning with the error
   kind and code, never the adapter's message text, which is outside text.
-- A probe that times out or fails another way does not end the session. An
-  adapter without `session/status` logs one warning and is not probed.
+- A probe whose write fails ends the session (5 above). A probe that times out
+  or fails another way does not. An adapter without `session/status` logs one
+  warning and is not probed.
 
 Measured on Linux with adapter 0.117.0 and Claude Code 2.1.358, with SIGKILL
 on the Claude Code child only: mid-turn the prompt failed with `-32603` within
@@ -845,7 +931,7 @@ prompt comes from the adapter.
 
 | `sessionUpdate` | Source | Meaning |
 | :-- | :-- | :-- |
-| `user_message_chunk` | ACP type; live: Skein, history: the adapter | the user's prompt; a live one is synthesised by the daemon, a replayed one comes from `session/load` |
+| `user_message_chunk` | ACP type; live: Skein, history: the adapter | the user's prompt; a live one is synthesised by the daemon, a replayed one comes from `session/load`. An image in either has its type and `size` and empty `data` (see "Pasting an image") |
 | `agent_message_chunk` | ACP | a chunk of the agent's reply |
 | `agent_thought_chunk` | ACP | a chunk of its reasoning |
 | `tool_call` | ACP | a tool call as first announced (`parentToolCallId` ties it to a subagent's `Agent` call) |
@@ -945,13 +1031,14 @@ A harness whose record says `frontEnd: structured` shows
 - **Prompt box** (`PromptBox.tsx`): type and hold. Enter during a turn does
   not interrupt it: the message is held and sent when the turn ends. Cancel
   or Esc (while a turn runs and no completion list is open) asks the session
-  to stop the turn (`cancelTurn`). A held message goes back to the draft,
-  with a notice, when its turn was cancelled or the session was stopped
+  to stop the turn (`cancelTurn`). Images can be pasted into it (see
+  "Pasting an image"). A held message goes back to the draft,
+  with its images and a notice, when its turn was cancelled or the session was stopped
   ("session ended"). That also holds when the session died, although its turn
   ends with `error` first: a send already under way that is then refused
   returns to the draft too, so a held message is never sent by itself after a
   restart. A send the view cannot make (no session, or the session has ended)
-  keeps the text as a draft.
+  keeps the message as a draft.
 
 ```mermaid
 flowchart LR
@@ -1668,6 +1755,33 @@ On 2026-12-28, adapter 0.117.0, questions (#1169):
   pick plus typed text; the release to `waiting` for a turn that ended while a
   dialog was still open (added after the run, covered by tests).
 
+Images in a prompt (#1170), on Linux, 2026-12-29, adapter 0.117.0, Claude Code
+2.1.358, model Haiku:
+
+- skeind in an isolated profile, driven by a throwaway client, over its local
+  socket and as a paired device over TLS and WebSocket (loopback, not a second
+  machine). Each image held a random code that Claude had to read back.
+  - A PNG with text over both connections; over the remote one also JPEG, GIF,
+    WebP and an image without text. Claude read the codes. A few came back with
+    one look-alike character wrong, and were exact with a clearer alphabet.
+  - Five images of 4.5 MB base64 each over the remote connection: the send was
+    answered after 1 to 3 s.
+  - Six images, `image/bmp` and an image over the size limit were refused with
+    their messages, and the session kept working.
+  - After a stop and a resume, 27 replayed images carried `size` and no data,
+    the whole log was 29 kB and `truncated` was false. All chunks of one prompt
+    came directly after each other with the same `messageId`; the live echo has
+    none.
+  - With the adapter stopped (SIGSTOP) and five large images sent to it, the send
+    was answered after 1.3 s and a second structured harness kept answering.
+    After SIGCONT the first turn finished.
+- The real prompt box in headless Chrome 159 on a test page with stubbed Tauri
+  commands: pasting a PNG and a text with Ctrl+V; the other types, refusals and
+  corrupt files with a synthetic paste event; scaling; the five-image limit;
+  removing one; the held message in each way it returns to the draft.
+- Not checked live: pasting in the app itself, so WebView2, WKWebView and
+  WebKitGTK with a real screenshot tool; a remote host on another machine.
+
 ## Limits
 
 - The view's own limits are listed under "The structured view".
@@ -1741,7 +1855,7 @@ On 2026-12-28, adapter 0.117.0, questions (#1169):
 - A prompt sent before the session is ready is refused with the code
   `notReady` and "this harness's session isn't ready yet". Nothing is sent
   to the adapter or logged to the update stream, and skeind does not hold it
-  and send it when the session comes up: the view keeps the text as a draft
+  and send it when the session comes up: the view keeps the message as a draft
   and the user sends it again.
 - After a failed start the phase reads `exited`. The reason is in the
   daemon log, on the harness's update stream (the view shows it) and in the
@@ -1802,7 +1916,8 @@ On 2026-12-28, adapter 0.117.0, questions (#1169):
 - `crates/skein-proto/src/rooms.rs` (`FrontEnd`, `Harness.front_end`),
   `room_commands.rs` (`SetHarnessFrontEnd`), `structured.rs` and
   `request/structured.rs` (the wire types and requests, questions included),
-  `harness_update/` (`HarnessUpdate`, #939) and `StructuredStreamItem`.
+  `harness_update/` (`HarnessUpdate`, #939) and `StructuredStreamItem`;
+  `request/delivery.rs` (`sendPrompt` and `PromptImage`, #1170).
 - `crates/skein-daemon/src/acp/` the ACP client: newline-delimited
   JSON-RPC over any `Read`/`Write`, no process, no harness knowledge.
   `connection.rs` can run a hook on the read thread when a reply is routed
@@ -1832,6 +1947,9 @@ On 2026-12-28, adapter 0.117.0, questions (#1169):
   `forget_dropped_options`); `structured/stream.rs` `session_started_overlaid`
   and `option_dropped`; `harness_phase/structured_permission.rs` the phase
   side; `prompt_delivery/structured_port.rs` the prompt port;
+  `prompt_delivery/images.rs` the image checks; `user_echo` in
+  `harness_runner/structured.rs` and `user_chunk` in `structured/translate.rs`
+  drop image data from the stream;
   `room_store/commands.rs` the front-end command.
 - App side: `app/src-tauri/src/commands/structured.rs` (the twelve commands),
   `socket_link/forward.rs` (the stream arm), `app/src/structured/`
@@ -1841,10 +1959,12 @@ On 2026-12-28, adapter 0.117.0, questions (#1169):
   operations, `transcriptDialogs.ts` its permission and question rows,
   `skeinTags.ts` Skein's own tags; `QuestionDock.tsx`, `QuestionStep.tsx` and
   `questionDraft.ts` the question dock; `TrustCard.tsx`,
-  `TrustBrings.tsx`, `trustCard.ts` and `trust.css` the trust card);
+  `TrustBrings.tsx`, `trustCard.ts` and `trust.css` the trust card;
+  `promptImages.ts`, `prepareImage.ts`, `useImagePaste.ts`, `ImageStrip.tsx`
+  and `imageStrip.css` pasted images);
   `app/src/settings/pages/TrustedFoldersPage.tsx` (the Settings page);
   `app/src/useSetFrontEnd.ts` and
   `paletteItems.ts` the switch.
-- Issues: #937 (this), #938 (the structured view and its stream), #939 (the normalized harness update type), #946 (history on resume), #963 (saved session options), #964 (a start that did not show), #974 (the start event), #1150 (a dead Claude Code), #1094 (the folder trust check), #1120 (the trust card), #1169 (questions). Recon:
+- Issues: #937 (this), #938 (the structured view and its stream), #939 (the normalized harness update type), #946 (history on resume), #963 (saved session options), #964 (a start that did not show), #974 (the start event), #1150 (a dead Claude Code), #1094 (the folder trust check), #1120 (the trust card), #1169 (questions), #1170 (pasted images). Recon:
   [structured-harness-recon.md](structured-harness-recon.md). The agent API
   side: [agent-api.md](agent-api.md).
