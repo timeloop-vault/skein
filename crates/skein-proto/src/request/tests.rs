@@ -371,10 +371,33 @@ fn delivery_requests_round_trip_with_camel_case_fields() {
     let v = round_trip(&facts);
     assert_eq!(v["request"]["userInputSeq"], 3);
     assert_eq!(facts.name(), "delivery.clientFacts");
-    round_trip(&Request::Delivery(DeliveryRequest::SendPrompt {
-        harness_id: "h".into(),
-        body: "b".into(),
-    }));
+    // A text prompt's form carries no `images` (#1170).
+    assert_eq!(
+        round_trip(&Request::Delivery(DeliveryRequest::SendPrompt {
+            harness_id: "h".into(),
+            body: "b".into(),
+            images: Vec::new(),
+        })),
+        json!({"group": "delivery", "request": {"type": "sendPrompt", "harnessId": "h",
+            "body": "b"}})
+    );
+    let image = PromptImage {
+        mime_type: "image/png".into(),
+        data: "QUJD".into(),
+    };
+    assert_eq!(
+        format!("{image:?}"),
+        r#"PromptImage { mime_type: "image/png", data_len: 4 }"#
+    );
+    assert_eq!(
+        round_trip(&Request::Delivery(DeliveryRequest::SendPrompt {
+            harness_id: "h".into(),
+            body: String::new(),
+            images: vec![image],
+        })),
+        json!({"group": "delivery", "request": {"type": "sendPrompt", "harnessId": "h",
+            "body": "", "images": [{"mimeType": "image/png", "data": "QUJD"}]}})
+    );
     round_trip(&Request::Delivery(DeliveryRequest::MailDeliverNow {
         harness_id: "h".into(),
     }));

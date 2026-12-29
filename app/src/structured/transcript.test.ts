@@ -172,7 +172,28 @@ describe("chunks", () => {
 				content: { type: "image", data: "", mimeType: "image/png" },
 			}),
 		]);
-		expect(s.entries[0]).toMatchObject({ type: "user", text: "[image]" });
+		expect(s.entries[0]).toMatchObject({ type: "user", text: "Image · PNG" });
+	});
+
+	it("puts an image's label on its own line when it merges with text", () => {
+		const image = (size: number): HarnessUpdate => ({
+			sessionUpdate: "user_message_chunk",
+			content: { type: "image", data: "", mimeType: "image/png", size },
+		});
+		const say = (t: string): HarnessUpdate => ({ sessionUpdate: "user_message_chunk", ...text(t) });
+		const s = run([
+			attached(),
+			upd(say("look ")),
+			upd(say("here")),
+			upd(image(430_080)),
+			upd(image(512)),
+			upd(say("and")),
+			upd(say(" this")),
+		]);
+		expect(s.entries).toHaveLength(1);
+		expect(s.entries[0]).toMatchObject({
+			text: "look here\nImage · PNG · 420 KB\nImage · PNG · 512 B\nand this",
+		});
 	});
 });
 
@@ -400,10 +421,11 @@ describe("session end mid-turn", () => {
 		expect(s.lastStopReason).toBe(SESSION_ENDED);
 		const reason = turnEnd(before.turnActive, s.turnActive, s.lastStopReason);
 		expect(reason).toBe(SESSION_ENDED);
-		const queued: HeldState = { kind: "queued", text: "hi" };
+		const queued: HeldState = { kind: "queued", text: "hi", images: [] };
 		expect(reduceHeld(queued, { type: "turnEnded", stopReason: reason ?? "" })).toEqual({
 			kind: "draft",
 			text: "hi",
+			images: [],
 		});
 	});
 	it("started during a turn marks it too", () => {
@@ -418,13 +440,13 @@ describe("session death with a queued message (#1163)", () => {
 		run([attached(), upd({ sessionUpdate: "user_message_chunk", ...text("x") })]);
 	const turnError = () => upd({ sessionUpdate: "turn_ended", stopReason: "error" });
 	const ended = (): StructuredStreamItem => ({ kind: "ended", seq: ++seq, reason: "exit" });
-	const queued: HeldState = { kind: "queued", text: "hi" };
+	const queued: HeldState = { kind: "queued", text: "hi", images: [] };
 	const refused: HeldEvent = { type: "sendResult", ok: false, reason: "no session" };
 	/** What one render feeds the hold. */
 	const commit = (held: HeldState, prev: TranscriptState, next: TranscriptState): HeldState =>
 		streamEvents(prev, next).reduce(reduceHeld, held);
 	const staysDraft = (h: HeldState) => {
-		expect(h).toEqual({ kind: "draft", text: "hi" });
+		expect(h).toEqual({ kind: "draft", text: "hi", images: [] });
 		const after = reduceHeld(h, { type: "phaseSafe" });
 		expect(after).toBe(h);
 		expect(shouldSend(h, after)).toBe(false);
@@ -434,7 +456,7 @@ describe("session death with a queued message (#1163)", () => {
 		const s0 = midTurn();
 		const s1 = run([turnError()], s0);
 		let h = commit(queued, s0, s1);
-		expect(h).toEqual({ kind: "sending", text: "hi" });
+		expect(h).toEqual({ kind: "sending", text: "hi", images: [] });
 		h = commit(h, s1, run([ended()], s1));
 		staysDraft(reduceHeld(h, refused));
 	});
@@ -466,8 +488,8 @@ describe("session death with a queued message (#1163)", () => {
 });
 
 describe("returnNotice (#1163)", () => {
-	const queued: HeldState = { kind: "queued", text: "hi" };
-	const sending: HeldState = { kind: "sending", text: "hi" };
+	const queued: HeldState = { kind: "queued", text: "hi", images: [] };
+	const sending: HeldState = { kind: "sending", text: "hi", images: [] };
 	const notice = (prev: HeldState, event: HeldEvent) =>
 		returnNotice(prev, reduceHeld(prev, event), event);
 	const ENDED = "session ended · message kept as a draft";

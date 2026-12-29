@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use skein_proto::harness_kind::HarnessKind;
+use skein_proto::request::PromptImage;
 
 use super::context_nudge::Mark;
 use super::env::{ContextSettings, DeliveryEnv, DraftState, MailFacts, UnreadMail};
@@ -23,6 +24,8 @@ pub struct Fake {
     pub write_ok: bool,
     /// Every `send_structured` text, in order (#937).
     pub structured: Vec<String>,
+    /// The images of each of those calls (#1170).
+    pub structured_images: Vec<Vec<PromptImage>>,
     pub structured_ok: bool,
     pub submitted: u32,
     pub recovered: u32,
@@ -77,6 +80,7 @@ pub fn fake(kind: HarnessKind) -> Fake {
         writes: Vec::new(),
         write_ok: true,
         structured: Vec::new(),
+        structured_images: Vec::new(),
         structured_ok: true,
         submitted: 0,
         recovered: 0,
@@ -135,9 +139,10 @@ impl DeliveryEnv for Fake {
         }
         self.write_ok
     }
-    fn send_structured(&mut self, _: &str, text: &str) -> bool {
+    fn send_structured(&mut self, _: &str, text: &str, images: Vec<PromptImage>) -> bool {
         if self.structured_ok {
             self.structured.push(text.to_owned());
+            self.structured_images.push(images);
         }
         self.structured_ok
     }

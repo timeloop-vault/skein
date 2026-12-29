@@ -36,6 +36,8 @@ pub enum RefusalCode {
     Busy,
     /// A "deliver now" with no undelivered mail to deliver.
     NothingToDeliver,
+    /// A prompt's images are not accepted here (#1170).
+    BadImage,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

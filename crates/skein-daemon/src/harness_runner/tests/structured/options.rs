@@ -35,8 +35,12 @@ impl StructuredHandle for Scripted {
     fn is_live(&self) -> bool {
         self.0.is_live()
     }
-    fn send_prompt(&self, text: &str) -> Result<u64, AcpError> {
-        self.0.send_prompt(text)
+    fn send_prompt(
+        &self,
+        text: &str,
+        images: Vec<skein_proto::request::PromptImage>,
+    ) -> Result<u64, AcpError> {
+        self.0.send_prompt(text, images)
     }
     fn answer_permission(&self, id: &Value, outcome: &PermissionOutcome) -> Result<(), AcpError> {
         self.0.answer_permission(id, outcome)

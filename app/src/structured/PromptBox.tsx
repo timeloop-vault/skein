@@ -6,9 +6,12 @@ import { type KeyboardEvent, useLayoutEffect, useRef, useState } from "react";
 import type { HarnessKey } from "../daemonKeys.ts";
 import { useHarnessActivity } from "../useHarnessActivity.ts";
 import { cancelStructuredTurn } from "./api.ts";
+import { canSubmit, preparingCount } from "./heldPrompt.ts";
+import { ImageStrip } from "./ImageStrip.tsx";
 import { isSlashInput, slashMatches } from "./promptLogic.ts";
 import type { TranscriptState } from "./transcript.ts";
 import type { AvailableCommand } from "./types.ts";
+import { useImagePaste } from "./useImagePaste.ts";
 import { usePromptHold } from "./usePromptHold.ts";
 import "./prompt.css";
 
@@ -34,6 +37,7 @@ export const PromptBox = ({ harnessKey, state }: Props) => {
 	const [cancelError, setCancelError] = useState<string | null>(null);
 	const area = useRef<HTMLTextAreaElement>(null);
 	const { held } = hold;
+	const onPaste = useImagePaste(hold);
 
 	const busy = state.turnActive;
 	const disabledHint =
@@ -113,6 +117,12 @@ export const PromptBox = ({ harnessKey, state }: Props) => {
 					? "Enter queue · Esc cancel turn"
 					: "Enter send · Shift+Enter newline";
 	const refusal = held.kind === "queued" ? held.error : undefined;
+	// A locked box takes no typing; it is empty when only images were queued.
+	const placeholder = locked
+		? ""
+		: busy
+			? "Type the next message"
+			: "Message claude · / for commands";
 
 	return (
 		<div className="sv-pwrap">
@@ -163,15 +173,21 @@ export const PromptBox = ({ harnessKey, state }: Props) => {
 						)}
 					</div>
 				) : null}
+				<ImageStrip
+					images={held.images}
+					preparing={preparingCount(held)}
+					onRemove={held.kind === "draft" ? hold.removeImage : null}
+				/>
 				<div className="sv-pin">
 					<textarea
 						ref={area}
 						className="sv-ta"
 						rows={1}
 						value={held.text}
-						placeholder={busy ? "Type the next message" : "Message claude · / for commands"}
+						placeholder={placeholder}
 						onChange={(e) => change(e.target.value)}
 						onKeyDown={onKeyDown}
+						onPaste={onPaste}
 						readOnly={locked}
 						spellCheck={false}
 					/>
@@ -200,7 +216,7 @@ export const PromptBox = ({ harnessKey, state }: Props) => {
 						<button
 							type="button"
 							className="sv-send"
-							disabled={disabledHint !== null || locked || held.text.trim() === ""}
+							disabled={disabledHint !== null || !canSubmit(held)}
 							onClick={() => hold.submit(disabledHint === null)}
 						>
 							Send

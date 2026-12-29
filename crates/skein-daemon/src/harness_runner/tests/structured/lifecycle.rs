@@ -125,8 +125,12 @@ impl StructuredHandle for SlowStop {
     fn is_live(&self) -> bool {
         self.inner.is_live()
     }
-    fn send_prompt(&self, text: &str) -> Result<u64, AcpError> {
-        self.inner.send_prompt(text)
+    fn send_prompt(
+        &self,
+        text: &str,
+        images: Vec<skein_proto::request::PromptImage>,
+    ) -> Result<u64, AcpError> {
+        self.inner.send_prompt(text, images)
     }
     fn answer_permission(&self, id: &Value, outcome: &PermissionOutcome) -> Result<(), AcpError> {
         if self.not_pending {

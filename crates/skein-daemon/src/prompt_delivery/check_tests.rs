@@ -27,6 +27,7 @@ fn manual(body: &str) -> DeliveryEvent {
     DeliveryEvent::Manual {
         harness_id: "h".into(),
         body: body.into(),
+        images: Vec::new(),
     }
 }
 

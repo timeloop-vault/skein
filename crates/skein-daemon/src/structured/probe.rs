@@ -15,6 +15,7 @@ use crate::acp::{AcpError, Connection, METHOD_NOT_FOUND, Reply, session_status};
 
 use super::agent_gone::{is_agent_gone, log_fields};
 use super::events::{Core, EndReason};
+use super::process;
 
 /// How often a real session is probed.
 pub(crate) const INTERVAL: Duration = Duration::from_secs(10);
@@ -22,6 +23,9 @@ pub(crate) const INTERVAL: Duration = Duration::from_secs(10);
 const OPEN: &str = "open";
 /// How much of any other status is logged: it is outside text.
 const LOGGED_STATUS_CHARS: usize = 32;
+/// How long a failed write waits for the session to end by itself: an adapter
+/// that just exited is still to be reaped, and that end carries its exit code.
+const EXIT_GRACE: Duration = process::POLL.saturating_mul(10);
 
 /// The probe a session is started with.
 #[derive(Debug, Clone)]
@@ -67,8 +71,7 @@ impl Probe {
     }
 
     /// Wake the thread and wait for it. Returns at once on the probe thread
-    /// itself (an `ended` it delivered may call `stop`). Call it only once a
-    /// write blocked on the adapter's pipe has been freed.
+    /// itself (an `ended` it delivered may call `stop`).
     pub(super) fn join(&self) {
         self.core.wake_probe();
         let thread = self
@@ -118,6 +121,19 @@ fn run(
                 return;
             }
             Err(AcpError::Closed) => return,
+            // Stdin is broken: no prompt can reach the adapter again. Unless it
+            // is exiting, it lives on and nothing else ends the session.
+            Err(AcpError::Io(_)) => {
+                if !sleep(rx, EXIT_GRACE) {
+                    return;
+                }
+                tracing::warn!(
+                    harness = %harness,
+                    "structured: cannot write to the adapter, ending the session"
+                );
+                core.end(None, EndReason::Disconnected);
+                return;
+            }
             Err(e) if is_agent_gone(&e) => {
                 let (error, rpc_code) = log_fields(&e);
                 tracing::warn!(

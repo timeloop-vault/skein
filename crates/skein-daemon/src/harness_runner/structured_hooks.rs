@@ -54,16 +54,19 @@ impl Hooks {
         *self.open_turns.lock() = 0;
     }
 
-    /// Publish a prompt's `echo` and count its turn, before the prompt is
+    /// Publish a prompt's `echo` chunks and count its one turn, before the prompt is
     /// sent (its end can be reported before the send returns). False, with
     /// nothing published, once the session is over.
-    pub(super) fn open_turn(&self, echo: HarnessUpdate) -> bool {
+    pub(super) fn open_turn(&self, echo: Vec<HarnessUpdate>) -> bool {
         let closed = self.closed.lock();
         if *closed {
             return false;
         }
         *self.open_turns.lock() += 1;
-        self.state.stream().publish(&self.harness_id, echo);
+        // Under `closed`, as `update` is: no agent update can come between.
+        for update in echo {
+            self.state.stream().publish(&self.harness_id, update);
+        }
         true
     }
 

@@ -6,9 +6,11 @@
 use std::collections::BTreeMap;
 
 use skein_proto::harness_kind::HarnessKind;
+use skein_proto::request::PromptImage;
 
 use super::env::{DeliveryEnv, DraftState};
 use super::gate::{GateMode, Refusal, RefusalCode, at_safe_stopping_point, can_insert, can_send};
+use super::images;
 use super::paste::{SUBMIT, paste_bytes};
 use super::submit_retry::{
     RetryDecision, RetryInput, SUBMIT_GAP_MS, SUBMIT_RETRY_SCHEDULE_MS, decide_submit_retry,
@@ -144,8 +146,26 @@ impl Sender {
         opts: SendOpts,
         now_ms: i64,
     ) -> SendStart {
+        self.begin_with_images(env, harness_id, body, Vec::new(), opts, now_ms)
+    }
+
+    /// [`begin`](Self::begin) for a prompt that may carry images (#1170):
+    /// checked here, and refused for a harness that is not structured.
+    pub fn begin_with_images(
+        &mut self,
+        env: &mut dyn DeliveryEnv,
+        harness_id: &str,
+        body: &str,
+        images: Vec<PromptImage>,
+        opts: SendOpts,
+        now_ms: i64,
+    ) -> SendStart {
         if self.flights.contains_key(harness_id) {
             return refused(RefusalCode::Busy, "a prompt is already being delivered");
+        }
+        if let Err(r) = images::check(&images) {
+            tracing::info!(harness_id, reason = %r.reason, "sendPrompt refused (#1170)");
+            return SendStart::Refused(r);
         }
         let facts = env.gate_facts(harness_id, now_ms);
         if let Err(r) = can_send(&facts, body) {
@@ -160,7 +180,13 @@ impl Sender {
             return refused(RefusalCode::DraftHeld, reason);
         }
         if facts.structured {
-            return self.begin_structured(env, harness_id, body, opts, now_ms);
+            return self.begin_structured(env, harness_id, body, images, opts, now_ms);
+        }
+        if !images.is_empty() {
+            return refused(
+                RefusalCode::BadImage,
+                "images can only be sent in structured mode",
+            );
         }
         let Some(token) = env.spawn_token(harness_id) else {
             return refused(
@@ -205,12 +231,13 @@ impl Sender {
         env: &mut dyn DeliveryEnv,
         harness_id: &str,
         body: &str,
+        images: Vec<PromptImage>,
         opts: SendOpts,
         now_ms: i64,
     ) -> SendStart {
         // Same ESC strip as a paste; newlines stay newlines.
         let text = body.replace('\u{1b}', "");
-        if !env.send_structured(harness_id, &text) {
+        if !env.send_structured(harness_id, &text, images) {
             return refused(
                 RefusalCode::NotReady,
                 "sending to this harness's session failed",

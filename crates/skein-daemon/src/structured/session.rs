@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 use skein_proto::harness_update::ConfigOption;
+use skein_proto::request::PromptImage;
 
 use crate::acp::{
     AcpError, Connection, ElicitationOutcome, ExistingSession, NewSession, PermissionOutcome,
@@ -166,7 +167,7 @@ fn reported_agent(raw: &Value) -> Option<&str> {
         .find_map(|k| entry.get(k).and_then(Value::as_str))
 }
 
-/// A writer that can be closed from outside, because the connection's reader
+/// A writer that can be closed from outside, because the connection's writer
 /// thread keeps the writer it was given alive until the connection ends.
 #[derive(Clone)]
 struct CloseableWriter(Arc<Mutex<Option<Box<dyn Write + Send>>>>);
@@ -383,13 +384,13 @@ impl StructuredSession {
         !self.stopped.load(Ordering::SeqCst) && !self.core.is_done() && !self.conn.is_closed()
     }
 
-    /// Send a prompt without waiting; the text goes out unchanged. Returns
+    /// Queue a prompt without waiting; text and images go out unchanged. Returns
     /// the id `prompt_finished` reports.
     ///
     /// # Errors
     /// [`AcpError::Closed`] once the connection is gone.
-    pub fn send_prompt(&self, text: &str) -> Result<u64, AcpError> {
-        self.conn.send_prompt(&self.session_id, text)
+    pub fn send_prompt(&self, text: &str, images: Vec<PromptImage>) -> Result<u64, AcpError> {
+        self.conn.send_prompt(&self.session_id, text, images)
     }
 
     /// Answer a `permission_requested`.
@@ -464,8 +465,8 @@ impl StructuredSession {
         // Never blocks (see `close`). Every write or read that is blocked on
         // the adapter's pipes returns once `kill` below has ended the adapter
         // and its tree: the pipe's other end is then gone (stdin writes fail
-        // with a broken pipe, the reader sees EOF), so neither the reader
-        // thread's own `reply` writes nor a client's write can outlive it.
+        // with a broken pipe, the reader sees EOF), so neither the writer
+        // thread nor the reading one can outlive it.
         self.writer.close();
         {
             let mut process = lock(&self.process);
@@ -478,7 +479,7 @@ impl StructuredSession {
             }
         }
         self.core.end(None, EndReason::Stopped);
-        // After the kill, which frees a probe blocked writing to the adapter.
+        // Woken by `begin_stop`; a probe never blocks on the pipe.
         if let Some(probe) = &self.probe {
             probe.join();
         }

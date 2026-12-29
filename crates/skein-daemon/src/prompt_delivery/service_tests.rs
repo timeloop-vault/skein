@@ -144,8 +144,13 @@ impl super::env::DeliveryEnv for Counting {
     fn write_pty(&mut self, i: &str, b: &[u8]) -> bool {
         self.inner.write_pty(i, b)
     }
-    fn send_structured(&mut self, i: &str, t: &str) -> bool {
-        self.inner.send_structured(i, t)
+    fn send_structured(
+        &mut self,
+        i: &str,
+        t: &str,
+        m: Vec<skein_proto::request::PromptImage>,
+    ) -> bool {
+        self.inner.send_structured(i, t, m)
     }
     fn note_prompt_submitted(&mut self, i: &str) {
         self.inner.note_prompt_submitted(i);
@@ -318,8 +323,13 @@ fn a_call_that_expired_before_the_worker_reached_it_is_skipped() {
             self.writes.fetch_add(1, Ordering::SeqCst);
             self.inner.write_pty(i, b)
         }
-        fn send_structured(&mut self, i: &str, t: &str) -> bool {
-            self.inner.send_structured(i, t)
+        fn send_structured(
+            &mut self,
+            i: &str,
+            t: &str,
+            m: Vec<skein_proto::request::PromptImage>,
+        ) -> bool {
+            self.inner.send_structured(i, t, m)
         }
         fn note_prompt_submitted(&mut self, i: &str) {
             self.inner.note_prompt_submitted(i);

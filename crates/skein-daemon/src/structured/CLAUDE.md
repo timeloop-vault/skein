@@ -35,6 +35,10 @@ requests in `../dispatch/structured.rs`.
 - The adapter stays alive when its Claude Code child dies and starts no other, so
   `probe.rs` and `agent_gone.rs` end the session (`docs/structured-mode.md`, "When the
   agent is gone").
+- Nothing writes to the adapter's stdin but the connection's writer thread (`../acp/writer.rs`):
+  a prompt can be megabytes and the one prompt deliverer must never block on a pipe. A failed
+  write makes the connection mute, and the probe then ends the session, after a short wait so
+  that an adapter that is exiting is still reported with its exit code.
 - The probe interval is an argument of `StructuredSession::start`. The real launcher
   passes the default; pipe tests get no probe unless they ask.
 - `stop()` must never wait on the probe's sleep or reply: a stop or an end wakes it

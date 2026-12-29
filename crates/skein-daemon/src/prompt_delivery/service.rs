@@ -21,6 +21,8 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, channel, sync_channel};
 use std::time::{Duration, Instant};
 
+use skein_proto::request::PromptImage;
+
 use super::core::{DeliveryCore, DeliveryEvent, Reply};
 use super::env::{DeliveryEnv, DraftState, MailFacts};
 use super::gate::{GateMode, Refusal, RefusalCode};
@@ -87,16 +89,23 @@ impl DeliveryHandle {
 
     /// A review nudge or prompt-library item: pasted and submitted if the
     /// gate allows, with no draft check, no hold and no retry. Blocks until
-    /// the paste is written (not until the submit).
+    /// the paste is written (not until the submit). `images` (#1170) go with
+    /// the prompt to a structured harness.
     ///
     /// # Errors
     /// The gate's refusal, or `Busy` / `NotReady` when the worker does not
     /// answer in time or is gone.
-    pub fn send_manual(&self, harness_id: &str, body: &str) -> Result<(), Refusal> {
+    pub fn send_manual(
+        &self,
+        harness_id: &str,
+        body: &str,
+        images: Vec<PromptImage>,
+    ) -> Result<(), Refusal> {
         match self.call(
             DeliveryEvent::Manual {
                 harness_id: harness_id.to_owned(),
                 body: body.to_owned(),
+                images,
             },
             CALL_TIMEOUT,
         )? {

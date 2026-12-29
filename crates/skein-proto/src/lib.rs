@@ -62,5 +62,7 @@ pub use wire::{Endpoint, FrameHeader, FrameKind, RemoteEndpoint, WireError};
 /// release carried 17. #963 added `Harness.session_options` the same way, and
 /// #1134 the `structured` requests `trustedFolders` and `trustedFolderRemove`.
 /// 18 since #1169: the `structured` requests `questions` and `questionAnswer`
-/// and the `question_request`, `question_resolved` and `form_declined` updates.
+/// and the `question_request`, `question_resolved` and `form_declined` updates;
+/// #1170 added `images` on the delivery request `sendPrompt` and `size` on the
+/// image content block to 18 without a bump, because no release carried 18.
 pub const PROTO_VERSION: u32 = 18;

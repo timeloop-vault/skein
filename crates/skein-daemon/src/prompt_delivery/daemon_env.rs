@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use skein_proto::harness_kind::HarnessKind;
+use skein_proto::request::PromptImage;
 
 use super::context_nudge::Mark;
 use super::env::{ContextSettings, DeliveryEnv, DraftState, UnreadMail};
@@ -158,8 +159,8 @@ impl DeliveryEnv for DaemonEnv {
         ok
     }
 
-    fn send_structured(&mut self, harness_id: &str, text: &str) -> bool {
-        let ok = self.structured.send_prompt(harness_id, text);
+    fn send_structured(&mut self, harness_id: &str, text: &str, images: Vec<PromptImage>) -> bool {
+        let ok = self.structured.send_prompt(harness_id, text, images);
         if ok {
             // A structured send is paste and submit in one: the composer
             // tracker hears the submit, which leaves nothing in the draft.

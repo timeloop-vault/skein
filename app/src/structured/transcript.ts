@@ -61,7 +61,14 @@ interface EntryBase {
 export type TextEntryType = "user" | "agent" | "thought";
 
 export type TranscriptEntry =
-	| (EntryBase & { type: TextEntryType; text: string; messageId?: string; history?: boolean })
+	| (EntryBase & {
+			type: TextEntryType;
+			text: string;
+			messageId?: string;
+			history?: boolean;
+			/** The text ends with an image's label: what follows goes on a new line. */
+			endsWithImage?: boolean;
+	  })
 	| (EntryBase & { type: "tool"; toolCallId: string })
 	| (EntryBase & { type: "plan"; entries: PlanEntry[] })
 	| (EntryBase & { type: "mode"; modeId: string })

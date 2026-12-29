@@ -33,7 +33,7 @@ fn a_prompt_sent_before_the_session_is_ready_is_refused_and_not_remembered() {
         let refused = fx
             .daemon
             .delivery
-            .send_manual("h1", "fix it")
+            .send_manual("h1", "fix it", Vec::new())
             .expect_err("no session yet");
         assert_eq!(refused.code, RefusalCode::NotReady);
         assert_eq!(refused.reason, "this harness's session isn't ready yet");
@@ -55,7 +55,7 @@ fn a_prompt_sent_before_the_session_is_ready_is_refused_and_not_remembered() {
     // `NotInjected`; the second send goes through the delivery port, which is
     // what the deliverer calls once the gate has passed.
     let port: &dyn StructuredPort = &**fx.runner();
-    assert!(port.send_prompt("h1", "fix it"));
+    assert!(port.send_prompt("h1", "fix it", Vec::new()));
     assert_eq!(*state.handle(0).prompts.lock(), ["fix it"]);
     assert_eq!(labels(&seen), ["started adapter-1", "user fix it"]);
 }

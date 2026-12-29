@@ -28,6 +28,7 @@ mod folder_trust;
 mod folder_trust_removal;
 mod folder_trust_start;
 mod gate;
+mod images;
 mod lifecycle;
 mod options;
 mod options_overlay;
@@ -45,6 +46,8 @@ struct FakeHandle {
     stops: AtomicUsize,
     cancels: AtomicUsize,
     prompts: Mutex<Vec<String>>,
+    /// The images of each of those prompts (#1170).
+    images: Mutex<Vec<Vec<skein_proto::request::PromptImage>>>,
     /// When set, `send_prompt` signals on the sender, waits for the receiver,
     /// then fails.
     prompt_gate: Mutex<Option<(std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<()>)>>,
@@ -87,8 +90,13 @@ impl StructuredHandle for Arc<FakeHandle> {
     fn is_live(&self) -> bool {
         !self.dead.load(Ordering::SeqCst)
     }
-    fn send_prompt(&self, text: &str) -> Result<u64, AcpError> {
+    fn send_prompt(
+        &self,
+        text: &str,
+        images: Vec<skein_proto::request::PromptImage>,
+    ) -> Result<u64, AcpError> {
         self.prompts.lock().push(text.to_owned());
+        self.images.lock().push(images);
         if let Some((started, release)) = self.prompt_gate.lock().take() {
             started.send(()).unwrap();
             release.recv().unwrap();
@@ -424,7 +432,12 @@ fn a_session_that_ends_by_itself_reads_as_exited_and_stays_down() {
     assert_eq!(a.exit_code, Some(2));
     assert!(!fx.runner().structured_live("h1"));
     assert!(!StructuredPort::live(&**fx.runner(), "h1"));
-    assert!(!StructuredPort::send_prompt(&**fx.runner(), "h1", "hi"));
+    assert!(!StructuredPort::send_prompt(
+        &**fx.runner(),
+        "h1",
+        "hi",
+        Vec::new()
+    ));
     assert!(fx.runner().structured_info("h1").unwrap().ended.is_some());
     assert_eq!(*sink.0.lock(), ["ended h1"]);
     // The adapter is reaped off the callback's thread.
@@ -629,14 +642,14 @@ fn the_delivery_port_reaches_the_session() {
     let (fx, state) = structured_fixture();
     let port: &dyn StructuredPort = &**fx.runner();
     assert!(!port.live("h1"));
-    assert!(!port.send_prompt("h1", "early"));
+    assert!(!port.send_prompt("h1", "early", Vec::new()));
     fx.runner().reconcile_now();
     assert!(port.live("h1"));
-    assert!(port.send_prompt("h1", "hello\nthere"));
+    assert!(port.send_prompt("h1", "hello\nthere", Vec::new()));
     assert_eq!(*state.handle(0).prompts.lock(), ["hello\nthere"]);
     fx.runner().stop_harness("h1");
     assert!(!port.live("h1"));
-    assert!(!port.send_prompt("h1", "late"));
+    assert!(!port.send_prompt("h1", "late", Vec::new()));
     assert_eq!(state.handle(0).prompts.lock().len(), 1);
 }
 

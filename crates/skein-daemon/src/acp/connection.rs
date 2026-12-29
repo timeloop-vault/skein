@@ -1,8 +1,10 @@
-//! The connection: one reader thread, a mutex-guarded writer and the table of
-//! requests waiting for a reply.
+//! The connection: the calls, and the table of requests waiting for a reply.
+//! `reader.rs` routes what arrives; `writer.rs` owns the agent's stdin, so no
+//! call ever blocks on the pipe: an agent that stops reading holds only its
+//! own writer thread.
 //!
 //! Locking: the state lock is never held while a handler callback runs or
-//! while a message is written, so a handler may call back into the
+//! while a message is queued, so a handler may call back into the
 //! [`Connection`] from inside any callback (answer a permission, send a
 //! prompt, cancel). The one thing it must not do is the blocking
 //! [`Connection::request`]: callbacks run on the reader thread, which is the
@@ -10,22 +12,29 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::thread::ThreadId;
 use std::time::Duration;
 
 use serde_json::{Value, json};
+use skein_proto::request::PromptImage;
 
+use super::reader::{Input, run_pump, run_reader};
 use super::wire::{
-    ElicitationOutcome, ElicitationRequest, INVALID_PARAMS, Incoming, METHOD_NOT_FOUND,
-    PermissionOutcome, PermissionRequest, error_msg, notification_msg, parse_incoming, request_msg,
-    result_msg,
+    ElicitationOutcome, ElicitationRequest, PermissionOutcome, PermissionRequest, notification_msg,
+    request_msg, result_msg,
 };
+use super::writer::{Kind, Queue, run_writer};
 
 /// A longer line is a protocol error and closes the connection.
 const MAX_LINE_BYTES: usize = 16 * 1024 * 1024;
+
+/// How long a call without its own timeout waits to hear that its line was
+/// written. After that the line stays queued and the call reports success.
+const WRITE_WAIT: Duration = Duration::from_secs(2);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AcpError {
@@ -95,41 +104,33 @@ type OnReply = Box<dyn FnOnce() + Send>;
 /// What a waiting caller gets.
 pub type Reply = Result<Value, AcpError>;
 
-enum Pending {
+pub(super) enum Pending {
     Blocking(Sender<Reply>, Option<OnReply>),
     Prompt,
 }
 
 #[derive(Default)]
-struct State {
-    closed: bool,
-    pending: HashMap<u64, Pending>,
+pub(super) struct State {
+    pub(super) closed: bool,
+    pub(super) pending: HashMap<u64, Pending>,
     /// Agent request ids (serialized) of permission requests not yet answered.
-    permissions: HashSet<String>,
+    pub(super) permissions: HashSet<String>,
     /// The same for elicitations.
-    elicitations: HashSet<String>,
+    pub(super) elicitations: HashSet<String>,
 }
 
-struct Shared {
-    writer: Mutex<Box<dyn Write + Send>>,
-    state: Mutex<State>,
+pub(super) struct Shared {
+    pub(super) state: Mutex<State>,
+    /// The reader thread, which never waits for a write.
+    pub(super) reader: OnceLock<ThreadId>,
     next_id: AtomicU64,
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Shared {
-    fn write(&self, msg: &Value) -> Result<(), AcpError> {
-        let mut line = serde_json::to_vec(msg).map_err(|e| AcpError::Protocol(e.to_string()))?;
-        line.push(b'\n');
-        let mut w = lock(&self.writer);
-        w.write_all(&line)
-            .and_then(|()| w.flush())
-            .map_err(|e| AcpError::Io(e.to_string()))
-    }
-
     fn register(&self, pending: Pending) -> Result<u64, AcpError> {
         let mut st = lock(&self.state);
         if st.closed {
@@ -147,11 +148,24 @@ impl Shared {
     }
 }
 
+/// Whether a prompt has a text block: always without images, and with images
+/// only when the text is not blank.
+pub(crate) fn has_text_block(text: &str, images: &[PromptImage]) -> bool {
+    images.is_empty() || !text.trim().is_empty()
+}
+
 /// A cheap handle (clones share the connection). The reader thread owns the
 /// handler, so a handler holding a clone is fine: both go away at close.
+///
+/// Every message goes out in the order of the calls that sent it. The writer
+/// is dropped (the agent's stdin closed) once the connection closes or the
+/// last handle is dropped, after what was queued before.
 #[derive(Clone)]
 pub struct Connection {
     shared: Arc<Shared>,
+    /// Only the handles hold this: the threads have weak references.
+    queue: Arc<Queue>,
+    write_wait: Duration,
 }
 
 impl Connection {
@@ -173,21 +187,66 @@ impl Connection {
         R: Read + Send + 'static,
         W: Write + Send + 'static,
     {
+        Self::start_with(reader, writer, handler, max_line, WRITE_WAIT)
+    }
+
+    pub(super) fn start_with<R, W>(
+        reader: R,
+        writer: W,
+        handler: Box<dyn AcpHandler>,
+        max_line: usize,
+        write_wait: Duration,
+    ) -> Connection
+    where
+        R: Read + Send + 'static,
+        W: Write + Send + 'static,
+    {
         let shared = Arc::new(Shared {
-            writer: Mutex::new(Box::new(writer)),
             state: Mutex::new(State::default()),
+            reader: OnceLock::new(),
             next_id: AtomicU64::new(1),
         });
-        let thread_shared = Arc::clone(&shared);
-        let spawned = std::thread::Builder::new()
-            .name("skein-acp-read".into())
-            .spawn(move || run_reader(&thread_shared, reader, handler, max_line));
-        if let Err(e) = spawned {
+        let (queue, jobs) = Queue::new();
+        let queue = Arc::new(queue);
+        // One line at a time: the agent is read no faster than it is handled.
+        let (input, inputs) = mpsc::sync_channel::<Input>(1);
+        let (writer_shared, unsent) = (Arc::clone(&shared), input.clone());
+        let (reader_shared, replies) = (Arc::clone(&shared), Arc::downgrade(&queue));
+        // In this order: a later thread is not started when one is missing.
+        let started = spawn("skein-acp-write", move || {
+            run_writer(&writer_shared, writer, &jobs, &unsent);
+        }) && spawn("skein-acp-pump", move || {
+            run_pump(reader, &input, max_line);
+        }) && spawn("skein-acp-read", move || {
+            run_reader(&reader_shared, &replies, &inputs, handler);
+        });
+        if !started {
             // No reader means no replies: fail every call instead of hanging.
-            tracing::error!("acp: reader thread did not start: {e}");
             lock(&shared.state).closed = true;
         }
-        Connection { shared }
+        Connection {
+            shared,
+            queue,
+            write_wait,
+        }
+    }
+
+    /// Queues `msg` and waits, at most `write_wait`, to hear that it was
+    /// written. On the reader thread it does not wait at all.
+    fn write(&self, msg: &Value) -> Result<(), AcpError> {
+        let (tx, rx) = mpsc::channel();
+        self.queue.push(msg, Kind::Plain(Some(tx)))?;
+        if self.shared.reader.get() == Some(&std::thread::current().id()) {
+            return Ok(());
+        }
+        match rx.recv_timeout(self.write_wait) {
+            Ok(result) => result,
+            Err(RecvTimeoutError::Timeout) => {
+                tracing::warn!("acp: the agent is not reading, a message stays queued");
+                Ok(())
+            }
+            Err(RecvTimeoutError::Disconnected) => Err(AcpError::Closed),
+        }
     }
 
     /// Sends a request and waits for its reply. Not for use from a handler
@@ -227,7 +286,9 @@ impl Connection {
 
     /// The same over the caller's own channel, so that the caller can end the
     /// wait by sending on it. A reply that loses the race with the timeout
-    /// stays in the channel.
+    /// stays in the channel. `timeout` covers the time the request waits to be
+    /// written, and a failed write arrives on the channel too. A request that
+    /// timed out before its turn to be written is never sent.
     pub(super) fn request_on(
         &self,
         method: &str,
@@ -238,7 +299,10 @@ impl Connection {
         on_reply: Option<OnReply>,
     ) -> Result<Value, AcpError> {
         let id = self.shared.register(Pending::Blocking(tx, on_reply))?;
-        if let Err(e) = self.shared.write(&request_msg(id, method, params)) {
+        if let Err(e) = self
+            .queue
+            .push(&request_msg(id, method, params), Kind::Request(id))
+        {
             self.shared.unregister(id);
             return Err(e);
         }
@@ -252,19 +316,33 @@ impl Connection {
         }
     }
 
-    /// Sends a `session/prompt` and returns its request id at once; the
-    /// result arrives through [`AcpHandler::prompt_finished`]. An error means
-    /// nothing will be reported there: a failed write whose prompt the reader
-    /// already took (the agent exited) is `Ok`, the reader's report standing.
-    pub fn send_prompt(&self, session_id: &str, text: &str) -> Result<u64, AcpError> {
+    /// Queues a `session/prompt` and returns its request id at once, without
+    /// waiting for the write; the result arrives through
+    /// [`AcpHandler::prompt_finished`]. An error means nothing will be
+    /// reported there. `Ok` means exactly one report, which is
+    /// `Err(AcpError::Io)` when the write failed.
+    pub fn send_prompt(
+        &self,
+        session_id: &str,
+        text: &str,
+        images: Vec<PromptImage>,
+    ) -> Result<u64, AcpError> {
         let id = self.shared.register(Pending::Prompt)?;
-        let params = json!({
-            "sessionId": session_id,
-            "prompt": [{"type": "text", "text": text}],
-        });
+        let mut blocks = Vec::with_capacity(images.len() + 1);
+        if has_text_block(text, &images) {
+            blocks.push(json!({"type": "text", "text": text}));
+        }
+        // The data is moved, not copied: it can be megabytes.
+        blocks.extend(images.into_iter().map(|i| {
+            let mut block = json!({"type": "image", "mimeType": i.mime_type});
+            block["data"] = Value::String(i.data);
+            block
+        }));
+        let mut params = json!({"sessionId": session_id});
+        params["prompt"] = Value::Array(blocks);
         if let Err(e) = self
-            .shared
-            .write(&request_msg(id, "session/prompt", params))
+            .queue
+            .push(&request_msg(id, "session/prompt", params), Kind::Prompt(id))
             && self.shared.unregister(id)
         {
             return Err(e);
@@ -272,11 +350,15 @@ impl Connection {
         Ok(id)
     }
 
+    /// # Errors
+    /// Closed, or the write failed. `Ok` when written, or when the agent is
+    /// not reading: after a short wait the message stays queued, to go out in
+    /// its turn.
     pub fn notify(&self, method: &str, params: Value) -> Result<(), AcpError> {
         if lock(&self.shared.state).closed {
             return Err(AcpError::Closed);
         }
-        self.shared.write(&notification_msg(method, params))
+        self.write(&notification_msg(method, params))
     }
 
     /// `session/cancel`, a notification: the pending prompt resolves with
@@ -287,6 +369,8 @@ impl Connection {
 
     /// Replies to a `session/request_permission`. Errors when that request is
     /// not pending: already answered, cancelled by the agent, or unknown.
+    /// `Ok` when written, or still queued behind a write the agent is not
+    /// reading (as for [`notify`](Self::notify)).
     pub fn answer_permission(
         &self,
         request_id: &Value,
@@ -301,8 +385,7 @@ impl Connection {
                 return Err(AcpError::NotPending);
             }
         }
-        self.shared
-            .write(&result_msg(request_id, outcome.to_result()))
+        self.write(&result_msg(request_id, outcome.to_result()))
     }
 
     /// Replies to an `elicitation/create`, with the errors of
@@ -321,8 +404,7 @@ impl Connection {
                 return Err(AcpError::NotPending);
             }
         }
-        self.shared
-            .write(&result_msg(request_id, outcome.to_result()))
+        self.write(&result_msg(request_id, outcome.to_result()))
     }
 
     pub fn is_closed(&self) -> bool {
@@ -330,220 +412,10 @@ impl Connection {
     }
 }
 
-fn run_reader<R: Read>(
-    shared: &Shared,
-    reader: R,
-    mut handler: Box<dyn AcpHandler>,
-    max_line: usize,
-) {
-    let reason = read_loop(shared, reader, handler.as_mut(), max_line);
-    let mut unfinished = Vec::new();
-    {
-        let mut st = lock(&shared.state);
-        st.closed = true;
-        st.permissions.clear();
-        st.elicitations.clear();
-        for (id, pending) in st.pending.drain() {
-            match pending {
-                Pending::Blocking(tx, _) => {
-                    let _ = tx.send(Err(AcpError::Closed));
-                }
-                Pending::Prompt => unfinished.push(id),
-            }
-        }
+fn spawn(name: &str, run: impl FnOnce() + Send + 'static) -> bool {
+    let spawned = std::thread::Builder::new().name(name.into()).spawn(run);
+    if let Err(e) = &spawned {
+        tracing::error!("acp: {name} did not start: {e}");
     }
-    unfinished.sort_unstable();
-    for id in unfinished {
-        handler.prompt_finished(id, Err(AcpError::Closed));
-    }
-    tracing::debug!("acp: connection closed: {reason:?}");
-    handler.closed(reason);
-}
-
-fn read_loop<R: Read>(
-    shared: &Shared,
-    reader: R,
-    handler: &mut dyn AcpHandler,
-    max_line: usize,
-) -> CloseReason {
-    let mut reader = BufReader::new(reader);
-    let mut buf = Vec::new();
-    loop {
-        buf.clear();
-        let limit = u64::try_from(max_line)
-            .unwrap_or(u64::MAX)
-            .saturating_add(1);
-        match (&mut reader).take(limit).read_until(b'\n', &mut buf) {
-            Ok(0) => return CloseReason::Eof,
-            Ok(_) => {}
-            Err(e) => return CloseReason::Error(format!("read failed: {e}")),
-        }
-        let complete = buf.last() == Some(&b'\n');
-        if complete {
-            buf.pop();
-        }
-        if buf.len() > max_line {
-            return CloseReason::Error(format!("line longer than {max_line} bytes"));
-        }
-        if buf.last() == Some(&b'\r') {
-            buf.pop();
-        }
-        if buf.iter().all(u8::is_ascii_whitespace) {
-            continue;
-        }
-        if let Some(msg) = parse_incoming(&buf) {
-            route(shared, handler, msg);
-        } else {
-            tracing::debug!("acp: skipped a malformed line of {} bytes", buf.len());
-        }
-    }
-}
-
-fn route(shared: &Shared, handler: &mut dyn AcpHandler, msg: Incoming) {
-    match msg {
-        Incoming::Response { id, outcome } => route_response(shared, handler, &id, outcome),
-        Incoming::Request { id, method, params } => {
-            route_request(shared, handler, id, &method, params);
-        }
-        Incoming::Notification { method, params } => {
-            route_notification(shared, handler, &method, &params);
-        }
-    }
-}
-
-fn route_response(
-    shared: &Shared,
-    handler: &mut dyn AcpHandler,
-    id: &Value,
-    outcome: Result<Value, (i64, String)>,
-) {
-    let pending = id
-        .as_u64()
-        .and_then(|id| lock(&shared.state).pending.remove(&id));
-    let result = outcome.map_err(|(code, message)| AcpError::Rpc { code, message });
-    match (pending, id.as_u64()) {
-        (Some(Pending::Blocking(tx, on_reply)), _) => {
-            if result.is_ok()
-                && let Some(on_reply) = on_reply
-            {
-                on_reply();
-            }
-            let _ = tx.send(result);
-        }
-        (Some(Pending::Prompt), Some(id)) => {
-            let stop = result.and_then(|v| {
-                v.get("stopReason")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned)
-                    .ok_or_else(|| AcpError::Protocol("prompt reply has no stopReason".into()))
-            });
-            handler.prompt_finished(id, stop);
-        }
-        _ => tracing::debug!("acp: ignored a response for an unknown request id"),
-    }
-}
-
-fn route_request(
-    shared: &Shared,
-    handler: &mut dyn AcpHandler,
-    id: Value,
-    method: &str,
-    params: Value,
-) {
-    if method == "session/request_permission" {
-        match serde_json::from_value::<PermissionRequest>(params) {
-            Ok(req) => {
-                let reply_id = id.clone();
-                let key = id.to_string();
-                lock(&shared.state).permissions.insert(key.clone());
-                if !handler.permission_requested(id, req) {
-                    // Removed first, so an answer already sent is not doubled.
-                    let unanswered = lock(&shared.state).permissions.remove(&key);
-                    if unanswered {
-                        tracing::info!(
-                            "acp: answered a permission request cancelled, no session could take it"
-                        );
-                        let outcome = PermissionOutcome::Cancelled.to_result();
-                        reply(shared, &result_msg(&reply_id, outcome));
-                    }
-                }
-            }
-            Err(_) => reply(shared, &error_msg(&id, INVALID_PARAMS, "invalid params")),
-        }
-        return;
-    }
-    if method == "elicitation/create" {
-        route_elicitation(shared, handler, id, params);
-        return;
-    }
-    tracing::debug!("acp: refused agent request {method}");
-    reply(
-        shared,
-        &error_msg(&id, METHOD_NOT_FOUND, "method not found"),
-    );
-}
-
-fn route_elicitation(shared: &Shared, handler: &mut dyn AcpHandler, id: Value, params: Value) {
-    let Ok(mut req) = serde_json::from_value::<ElicitationRequest>(params) else {
-        reply(shared, &error_msg(&id, INVALID_PARAMS, "invalid params"));
-        return;
-    };
-    // The message, schema and answer are agent or user text: never logged.
-    tracing::debug!(
-        "acp: elicitation/create {id}, tool call id present: {}",
-        req.tool_call_id.is_some()
-    );
-    let key = id.to_string();
-    req.id = id;
-    lock(&shared.state).elicitations.insert(key.clone());
-    if !handler.elicitation_requested(&req) {
-        // Removed first, so an answer already sent is not doubled.
-        let unanswered = lock(&shared.state).elicitations.remove(&key);
-        if unanswered {
-            tracing::info!("acp: answered an elicitation cancel, no session could take it");
-            let outcome = ElicitationOutcome::Cancel.to_result();
-            reply(shared, &result_msg(&req.id, outcome));
-        }
-    }
-}
-
-fn route_notification(shared: &Shared, handler: &mut dyn AcpHandler, method: &str, params: &Value) {
-    match method {
-        "session/update" => {
-            let session_id = params.get("sessionId").and_then(Value::as_str);
-            let update = params.get("update");
-            let tag = update
-                .and_then(|u| u.get("sessionUpdate"))
-                .and_then(Value::as_str);
-            if let (Some(session_id), Some(update), Some(tag)) = (session_id, update, tag) {
-                handler.session_update(session_id, tag, update);
-            } else {
-                tracing::debug!("acp: skipped a session/update without session or tag");
-            }
-        }
-        "$/cancel_request" => {
-            let id = params.get("id").or_else(|| params.get("requestId"));
-            if let Some(id) = id {
-                let key = id.to_string();
-                // Each lock ends with its statement: none is held in a callback.
-                let elicitation = lock(&shared.state).elicitations.remove(&key);
-                if elicitation {
-                    tracing::debug!("acp: the agent withdrew elicitation {id}");
-                    handler.elicitation_cancelled(id);
-                    return;
-                }
-                let permission = lock(&shared.state).permissions.remove(&key);
-                if permission {
-                    handler.permission_cancelled(id);
-                }
-            }
-        }
-        _ => tracing::debug!("acp: ignored notification {method}"),
-    }
-}
-
-fn reply(shared: &Shared, msg: &Value) {
-    if let Err(e) = shared.write(msg) {
-        tracing::debug!("acp: could not answer an agent request: {e}");
-    }
+    spawned.is_ok()
 }

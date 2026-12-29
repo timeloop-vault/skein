@@ -34,7 +34,8 @@ export const StructuredView = ({ room, harness, visible }: Props) => {
 			<div className="sv-dock-slot">
 				<PermissionDock harness={harness.key} />
 				<QuestionDock harness={harness.key} />
-				<PromptBox harnessKey={harness.key} state={state} />
+				{/* Keyed: a draft and its images belong to one harness. */}
+				<PromptBox key={harness.key} harnessKey={harness.key} state={state} />
 			</div>
 		</div>
 	);

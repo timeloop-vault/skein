@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use serde_json::Value;
 use skein_proto::harness_update::ConfigOption;
+use skein_proto::request::PromptImage;
 
 use crate::acp::{AcpError, ElicitationOutcome, ElicitationRequest, PermissionOutcome};
 use crate::spawn_settings::SpawnSettings;
@@ -71,7 +72,7 @@ pub trait StructuredHandle: Send + Sync {
     fn is_live(&self) -> bool;
     /// # Errors
     /// The connection is gone.
-    fn send_prompt(&self, text: &str) -> Result<u64, AcpError>;
+    fn send_prompt(&self, text: &str, images: Vec<PromptImage>) -> Result<u64, AcpError>;
     /// # Errors
     /// The request is not pending, or the connection is closed.
     fn answer_permission(
@@ -116,8 +117,8 @@ impl StructuredHandle for StructuredSession {
         StructuredSession::is_live(self)
     }
 
-    fn send_prompt(&self, text: &str) -> Result<u64, AcpError> {
-        StructuredSession::send_prompt(self, text)
+    fn send_prompt(&self, text: &str, images: Vec<PromptImage>) -> Result<u64, AcpError> {
+        StructuredSession::send_prompt(self, text, images)
     }
 
     fn answer_permission(

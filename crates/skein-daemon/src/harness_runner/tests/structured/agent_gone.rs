@@ -135,7 +135,7 @@ fn prompting(prompts: &[&str]) -> (Fx, Arc<FakeState>, Seen) {
 }
 
 fn send(fx: &Fx, text: &str) -> bool {
-    StructuredPort::send_prompt(&**fx.runner(), "h1", text)
+    StructuredPort::send_prompt(&**fx.runner(), "h1", text, Vec::new())
 }
 
 #[test]
@@ -323,7 +323,9 @@ fn a_send_that_fails_after_a_stop_publishes_no_turn_end() {
     let (release, hold) = std::sync::mpsc::channel();
     *state.handle(0).prompt_gate.lock() = Some((started, hold));
     let runner = Arc::clone(fx.runner());
-    let sender = std::thread::spawn(move || StructuredPort::send_prompt(&*runner, "h1", "hello"));
+    let sender = std::thread::spawn(move || {
+        StructuredPort::send_prompt(&*runner, "h1", "hello", Vec::new())
+    });
     in_send
         .recv_timeout(Duration::from_secs(5))
         .expect("sending");
@@ -385,8 +387,12 @@ impl StructuredHandle for Dying {
         self.die(DiesIn::LiveCheck);
         live
     }
-    fn send_prompt(&self, text: &str) -> Result<u64, AcpError> {
-        let id = self.inner.send_prompt(text)?;
+    fn send_prompt(
+        &self,
+        text: &str,
+        images: Vec<skein_proto::request::PromptImage>,
+    ) -> Result<u64, AcpError> {
+        let id = self.inner.send_prompt(text, images)?;
         if self.die(DiesIn::Send) {
             return Err(gone_error());
         }

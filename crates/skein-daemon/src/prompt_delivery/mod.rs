@@ -17,6 +17,11 @@ pub mod daemon_env;
 pub mod env;
 pub mod facts;
 pub mod gate;
+#[cfg(test)]
+mod image_delivery_tests;
+pub mod images;
+#[cfg(test)]
+mod images_tests;
 pub mod mail;
 pub mod mail_nudge;
 pub mod mail_retry;

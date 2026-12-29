@@ -4,6 +4,8 @@
 //! `next_deadline`. Pure and clock-injected; because everything runs through
 //! `&mut self`, deliveries are serialized (TS `runSerialized`) for free.
 
+use skein_proto::request::PromptImage;
+
 use super::context_flow::ContextFlow;
 use super::env::DeliveryEnv;
 use super::gate::{GateMode, Refusal};
@@ -32,7 +34,12 @@ pub enum DeliveryEvent {
     DeliverNow { harness_id: String },
     /// A review nudge / prompt-library item: not automatic, so no draft
     /// check, no hold, no retry.
-    Manual { harness_id: String, body: String },
+    Manual {
+        harness_id: String,
+        body: String,
+        /// #1170; structured harnesses only.
+        images: Vec<PromptImage>,
+    },
     /// Read-only: would the gate allow this now? Writes and records nothing.
     Check {
         harness_id: String,
@@ -110,11 +117,19 @@ impl DeliveryCore {
                         .deliver_now(&mut self.sender, env, &harness_id, now_ms),
                 )
             }
-            DeliveryEvent::Manual { harness_id, body } => {
-                match self
-                    .sender
-                    .begin(env, &harness_id, &body, SendOpts::default(), now_ms)
-                {
+            DeliveryEvent::Manual {
+                harness_id,
+                body,
+                images,
+            } => {
+                match self.sender.begin_with_images(
+                    env,
+                    &harness_id,
+                    &body,
+                    images,
+                    SendOpts::default(),
+                    now_ms,
+                ) {
                     SendStart::Refused(r) => Reply::Manual(Err(r)),
                     SendStart::Pasted => Reply::Manual(Ok(())),
                 }

@@ -5,6 +5,7 @@
 use std::io::{PipeWriter, Write, pipe};
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
@@ -12,6 +13,7 @@ use serde_json::{Value, json};
 
 use super::events::{Core, EndReason};
 use super::probe::ProbeSpec;
+use super::process;
 use super::session::{Open, StructuredSession};
 use super::session_tests::{Ev, next, recorder};
 use crate::acp::AcpError;
@@ -25,12 +27,19 @@ const PROMPTLY: Duration = Duration::from_secs(2);
 
 /// The client's writer: one channel message per line.
 struct Lines {
+    /// Once set, every write fails.
+    broken: Arc<AtomicBool>,
     tx: Sender<Value>,
     buf: Vec<u8>,
 }
 
 impl Write for Lines {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        if self.broken.load(Ordering::SeqCst) {
+            // `null` on the wire: a write has failed.
+            let _ = self.tx.send(Value::Null);
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
         self.buf.extend_from_slice(bytes);
         while let Some(end) = self.buf.iter().position(|b| *b == b'\n') {
             let line: Vec<u8> = self.buf.drain(..=end).collect();
@@ -45,9 +54,11 @@ impl Write for Lines {
 }
 
 struct Peer {
+    broken: Arc<AtomicBool>,
     wire: Receiver<Value>,
     /// `None` once hung up.
     out: Option<PipeWriter>,
+    core: Arc<Core>,
 }
 
 impl Peer {
@@ -101,11 +112,14 @@ impl Peer {
 fn start(interval: Option<Duration>) -> (Peer, StructuredSession, Receiver<Ev>) {
     let (reader, out) = pipe().expect("pipe");
     let (tx, wire) = mpsc::channel();
+    let broken = Arc::new(AtomicBool::new(false));
     let writer = Lines {
+        broken: Arc::clone(&broken),
         tx,
         buf: Vec::new(),
     };
     let (core, events): (Arc<Core>, _) = recorder();
+    let session_core = Arc::clone(&core);
     let handle = std::thread::spawn(move || {
         let open = Open {
             cwd: Path::new("/work/room"),
@@ -132,8 +146,10 @@ fn start(interval: Option<Duration>) -> (Peer, StructuredSession, Receiver<Ev>) 
         }
     });
     let mut peer = Peer {
+        broken,
         wire,
         out: Some(out),
+        core: session_core,
     };
     for (method, result) in [
         ("initialize", json!({"protocolVersion": 1})),
@@ -193,6 +209,40 @@ fn a_probe_answer_ends_the_session(answer: impl FnOnce(&mut Peer, &Value)) {
     peer.nothing_is_sent();
     no_event(&events);
     assert!(!session.is_live());
+    session.stop();
+    no_event(&events);
+}
+
+#[test]
+fn a_probe_that_cannot_be_written_ends_the_session_as_disconnected() {
+    let (mut peer, session, events) = probed();
+    // With one probe waiting for its answer, the next write is the first to fail.
+    let req = peer.probe();
+    peer.broken.store(true, Ordering::SeqCst);
+    peer.reply(&req, &json!({"status": "open"}));
+    // The adapter's stdout stays open: only the failed write says anything.
+    expect_end(&events, EndReason::Disconnected);
+    assert!(!session.is_live());
+    session.stop();
+    no_event(&events);
+}
+
+#[test]
+fn a_session_that_ends_just_after_a_failed_write_keeps_its_own_reason() {
+    let (mut peer, session, events) = probed();
+    let req = peer.probe();
+    peer.broken.store(true, Ordering::SeqCst);
+    peer.reply(&req, &json!({"status": "open"}));
+    assert_eq!(peer.read(), Value::Null);
+    // The probe has the failure by now, and the reap is still to come.
+    let early = events.recv_timeout(process::POLL * 2);
+    assert!(early.is_err(), "{early:?}");
+    peer.core.end(Some(1), EndReason::Exited);
+    let ev = next(&events);
+    assert!(
+        matches!(&ev, Ev::Ended(end) if end.reason == EndReason::Exited && end.exit_code == Some(1)),
+        "{ev:?}"
+    );
     session.stop();
     no_event(&events);
 }
@@ -273,7 +323,7 @@ fn a_late_probe_answer_after_a_prompt_ended_the_session_adds_no_end() {
         let (mut peer, session, events) = probed();
         // Unanswered, so the probe thread sends nothing more meanwhile.
         let probe = peer.probe();
-        let id = session.send_prompt("go").unwrap();
+        let id = session.send_prompt("go", Vec::new()).unwrap();
         let prompt = peer.read();
         assert_eq!(prompt["method"], "session/prompt");
         peer.fail(&prompt, &resource_not_found());
@@ -311,7 +361,7 @@ fn the_connection_closing_during_a_probe_ends_the_session_once() {
 #[test]
 fn a_prompt_in_flight_is_probed_and_keeps_its_own_result() {
     let (mut peer, session, events) = probed();
-    let id = session.send_prompt("go").unwrap();
+    let id = session.send_prompt("go", Vec::new()).unwrap();
     let prompt = peer.after_probes();
     assert_eq!(prompt["method"], "session/prompt");
     for _ in 0..3 {

@@ -112,6 +112,7 @@ refused!(
     DeliveryRequest::SendPrompt {
         harness_id: s("h"),
         body: s("hi"),
+        images: Vec::new(),
     }
 );
 refused!(
