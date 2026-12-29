@@ -365,12 +365,17 @@ impl PhaseService {
         });
     }
 
-    pub fn opencode_attached(&self, id: &str) {
+    /// `sidecar`: the adapter subscribes to a v2 sidecar, not to the TUI's
+    /// own server (#1199).
+    pub fn opencode_attached(&self, id: &str, sidecar: bool) {
         self.with_for(id, |s, now| {
             s.opencode
                 .entry(id.to_owned())
                 .or_default()
                 .attached(&mut s.machine, id, now);
+            if sidecar {
+                s.machine.mark_sidecar_adapter(id);
+            }
         });
     }
 

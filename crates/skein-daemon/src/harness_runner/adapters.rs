@@ -160,7 +160,8 @@ impl Adapters {
             sidecar_generation: spec.sidecar_generation,
             rejoin: !spec.fresh_process,
         };
-        self.phase.opencode_attached(spec.harness_id);
+        self.phase
+            .opencode_attached(spec.harness_id, spec.sidecar_generation.is_some());
         let sink = OpencodePhaseSink {
             service: Arc::clone(&self.phase),
             harness_id: spec.harness_id.to_owned(),

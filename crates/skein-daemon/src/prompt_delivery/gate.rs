@@ -10,7 +10,8 @@ use skein_proto::harness_kind::HarnessKind;
 use super::facts::{GateFacts, PhaseFacts};
 use crate::harness_phase::ActivityPhase;
 
-/// How long the PTY must stay quiet after the launch signal (`LAUNCH_QUIET_MS`).
+/// How long the PTY must stay quiet after the launch signal, or after the
+/// spawn for a sidecar adapter (`LAUNCH_QUIET_MS`).
 pub const LAUNCH_QUIET_MS: i64 = 1500;
 /// Upper bound on waiting for quiet (`LAUNCH_READY_CAP_MS`).
 pub const LAUNCH_READY_CAP_MS: i64 = 15_000;
@@ -71,8 +72,22 @@ pub fn at_safe_stopping_point(p: &PhaseFacts) -> bool {
 }
 
 /// `launchSettled`: true when nothing about the launch should hold a paste.
+///
+/// A sidecar adapter (#1199) is heard before the TUI has drawn, and a paste
+/// sent then is silently lost: the terminal must be in paste mode and quiet,
+/// or the cap since the spawn must have passed.
 #[must_use]
-fn launch_settled(p: &PhaseFacts, last_output_at: Option<i64>, now_ms: i64) -> bool {
+fn launch_settled(
+    p: &PhaseFacts,
+    last_output_at: Option<i64>,
+    bracketed_paste: bool,
+    now_ms: i64,
+) -> bool {
+    if let Some(spawned) = p.sidecar_spawned_at {
+        let quiet_since = spawned.max(last_output_at.unwrap_or(spawned));
+        return (bracketed_paste && now_ms - quiet_since >= LAUNCH_QUIET_MS)
+            || now_ms - spawned >= LAUNCH_READY_CAP_MS;
+    }
     if p.adapter_heard {
         return true;
     }
@@ -221,7 +236,7 @@ pub fn can_send(facts: &GateFacts, body: &str) -> Result<(), Refusal> {
         // as one structured call, newlines and all.
         return Ok(());
     }
-    if !launch_settled(p, facts.last_output_at, facts.now_ms) {
+    if !launch_settled(p, facts.last_output_at, facts.bracketed_paste, facts.now_ms) {
         return refuse(
             RefusalCode::Settling,
             "the harness is still settling after launch (#404)",

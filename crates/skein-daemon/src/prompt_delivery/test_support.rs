@@ -55,6 +55,7 @@ pub fn sendable_phase() -> PhaseFacts {
         delegation_deferred_at: None,
         authoritative: true,
         adapter_heard: true,
+        sidecar_spawned_at: None,
         adapter_silent: false,
         launch_signal_at: None,
         injected: true,

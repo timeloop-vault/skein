@@ -14,6 +14,10 @@ is the real environment (PTY behind `PtyPort`); `structured_port.rs` sends
 - A structured harness (#937): a prompt goes out as one `session/prompt`, the launch-settle and
   paste-mode rules are skipped, and the gate treats the record as running its tool whatever
   `launch` says.
+- A sidecar adapter (opencode v2's own `opencode serve`) is heard before the TUI runs, and the
+  TUI silently drops a paste sent before its prompt box is drawn, which is after paste mode
+  turns on. So it needs paste mode and launch quiet, or the ready cap since spawn; a held
+  mail nudge goes out by the ordinary mail retry (#1199).
 - Reading a message is deliberately NOT evidence that a nudge was delivered; only
   phase evidence is (`mail_settle.rs`, #388, #404).
 - `DeliveryHandle`: the phase listener runs under the phase lock and may only use

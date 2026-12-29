@@ -57,6 +57,14 @@ impl PhaseMachine {
         }
     }
 
+    /// #1199: the attached adapter listens to a sidecar, not to the TUI
+    /// (see [`HarnessActivity::sidecar_adapter`]). Does not emit.
+    pub fn mark_sidecar_adapter(&mut self, id: &str) {
+        if let Some(cur) = self.store.get_mut(id) {
+            cur.sidecar_adapter = true;
+        }
+    }
+
     /// The L2c adapter delivered an event: call before translating
     /// every one. Disarms the silent-adapter watchdog for this spawn,
     /// and if the watchdog had already given up (a false alarm: say the
