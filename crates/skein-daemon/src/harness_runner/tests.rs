@@ -40,6 +40,7 @@ mod refusals;
 mod room_gate;
 mod shell_tail;
 mod shutdown;
+mod sidecar_adapter;
 mod spawned_at;
 mod started;
 mod stops;

@@ -15,7 +15,10 @@ use crate::harness_phase::sinks::{ClaudePhaseSink, Tee};
 use crate::harness_phase::types::ActivityPhase;
 use crate::harness_phase::{ScreenReading, SessionSwitch, SupervisorFacts};
 use crate::harness_work_hermes::HermesWorkEvent;
+use crate::prompt_delivery::facts::{GateFacts, PhaseFacts};
+use crate::prompt_delivery::gate::{LAUNCH_READY_CAP_MS, RefusalCode, can_send};
 use crate::stream_sink::StreamSink;
+use skein_proto::harness_kind::HarnessKind;
 
 const T0: i64 = 1_000_000;
 
@@ -49,6 +52,10 @@ impl Rig {
 
     fn spawn(&self, id: &str) {
         self.svc.spawned(id, "room-1", false);
+    }
+
+    fn spawn_injected(&self, id: &str) {
+        self.svc.spawned(id, "room-1", true);
     }
 
     fn phase(&self, id: &str) -> ActivityPhase {
@@ -103,13 +110,56 @@ fn claude_events_reach_the_machine_through_the_translator() {
 fn opencode_events_reach_the_machine() {
     let r = Rig::new();
     r.spawn("h");
-    r.svc.opencode_attached("h");
+    r.svc.opencode_attached("h", false);
     r.svc.opencode_event("h", &OpencodeEvent::SessionBusy);
     assert_eq!(r.phase("h"), ActivityPhase::Running);
     r.svc.opencode_event("h", &OpencodeEvent::SessionIdle);
     assert_eq!(r.phase("h"), ActivityPhase::Waiting);
     r.svc.opencode_detached("h");
     assert!(!r.svc.get("h").unwrap().authoritative);
+}
+
+/// The gate's answer after an opencode attach and its connect events, with
+/// the terminal drawing right now.
+fn opencode_first_send(r: &Rig, sidecar: bool) -> Result<(), RefusalCode> {
+    r.svc.opencode_attached("h", sidecar);
+    r.svc.opencode_event("h", &OpencodeEvent::Connected);
+    r.svc
+        .opencode_event("h", &OpencodeEvent::SessionBaselineIdle);
+    let now = r.now.load(Ordering::SeqCst);
+    let facts = GateFacts {
+        kind: HarnessKind::Opencode,
+        pty_live: true,
+        structured: false,
+        structured_live: false,
+        runs_its_tool: true,
+        phase: r.svc.get("h").as_ref().map(PhaseFacts::from),
+        last_output_at: Some(now),
+        bracketed_paste: true,
+        now_ms: now,
+    };
+    can_send(&facts, "x").map_err(|r| r.code)
+}
+
+#[test]
+fn a_sidecar_attach_holds_the_first_send_and_a_respawn_resets_it() {
+    let r = Rig::new();
+    r.spawn_injected("h");
+    assert_eq!(opencode_first_send(&r, true), Err(RefusalCode::Settling));
+    r.advance(LAUNCH_READY_CAP_MS);
+    assert_eq!(opencode_first_send(&r, true), Ok(()));
+    r.spawn_injected("h");
+    assert_eq!(opencode_first_send(&r, true), Err(RefusalCode::Settling));
+    // A respawn drops the flag too: a v1 process is not held.
+    r.spawn_injected("h");
+    assert_eq!(opencode_first_send(&r, false), Ok(()));
+}
+
+#[test]
+fn a_tui_hosted_attach_does_not_hold_the_first_send() {
+    let r = Rig::new();
+    r.spawn_injected("h");
+    assert_eq!(opencode_first_send(&r, false), Ok(()));
 }
 
 #[test]
@@ -267,7 +317,7 @@ fn forget_clears_everything() {
     let r = Rig::new();
     r.spawn("h");
     r.svc.claude_attached("h");
-    r.svc.opencode_attached("h");
+    r.svc.opencode_attached("h", false);
     r.svc.hermes_attached("h", Some("s1".into()));
     r.svc.claude_event(
         "h",

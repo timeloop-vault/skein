@@ -9,6 +9,7 @@ fn phase(over: impl FnOnce(&mut PhaseFacts)) -> PhaseFacts {
         delegation_deferred_at: None,
         authoritative: true,
         adapter_heard: true,
+        sidecar_spawned_at: None,
         adapter_silent: false,
         launch_signal_at: None,
         injected: true,
@@ -378,6 +379,58 @@ mod settling {
     #[test]
     fn is_unaffected_once_the_adapter_has_heard() {
         let f = launching(Some(SIGNAL + 200), SIGNAL + 200, true);
+        assert_eq!(can_send(&f, "x"), Ok(()));
+    }
+}
+
+/// #1199: opencode v2's adapter is heard before its TUI has drawn.
+mod sidecar {
+    use super::*;
+
+    const SPAWNED: i64 = 1_000_000;
+
+    fn v2(last_output_at: Option<i64>, now_ms: i64, bracketed_paste: bool) -> GateFacts {
+        let mut f = with_phase(|p| p.sidecar_spawned_at = Some(SPAWNED));
+        f.kind = HarnessKind::Opencode;
+        f.last_output_at = last_output_at;
+        f.bracketed_paste = bracketed_paste;
+        f.now_ms = now_ms;
+        f
+    }
+
+    #[test]
+    fn a_heard_sidecar_adapter_holds_while_output_is_recent() {
+        let now = SPAWNED + 200 + LAUNCH_QUIET_MS - 1;
+        let f = v2(Some(SPAWNED + 200), now, true);
+        assert_eq!(code(&f, "x"), RefusalCode::Settling);
+    }
+
+    #[test]
+    fn quiet_output_without_paste_mode_is_not_enough() {
+        let f = v2(Some(SPAWNED + 200), SPAWNED + 200 + LAUNCH_QUIET_MS, false);
+        assert_eq!(code(&f, "x"), RefusalCode::Settling);
+        let f = v2(None, SPAWNED + LAUNCH_READY_CAP_MS - 1, false);
+        assert_eq!(code(&f, "x"), RefusalCode::Settling);
+    }
+
+    #[test]
+    fn paste_mode_and_quiet_output_settle_it() {
+        let f = v2(Some(SPAWNED + 200), SPAWNED + 200 + LAUNCH_QUIET_MS, true);
+        assert_eq!(can_send(&f, "x"), Ok(()));
+    }
+
+    #[test]
+    fn the_cap_ends_the_hold_for_good() {
+        let now = SPAWNED + LAUNCH_READY_CAP_MS;
+        assert_eq!(can_send(&v2(Some(now - 1), now, false), "x"), Ok(()));
+        let later = now + 3_600_000;
+        assert_eq!(can_send(&v2(Some(later), later, false), "x"), Ok(()));
+    }
+
+    #[test]
+    fn a_tui_hosted_adapter_is_not_held() {
+        let mut f = v2(Some(SPAWNED), SPAWNED, false);
+        f.phase.as_mut().unwrap().sidecar_spawned_at = None;
         assert_eq!(can_send(&f, "x"), Ok(()));
     }
 }

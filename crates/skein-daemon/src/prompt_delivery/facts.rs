@@ -18,6 +18,9 @@ pub struct PhaseFacts {
     pub delegation_deferred_at: Option<i64>,
     pub authoritative: bool,
     pub adapter_heard: bool,
+    /// `Some(spawn time)` when the adapter listens to a sidecar (#1199):
+    /// the launch then settles by the terminal, not by `adapter_heard`.
+    pub sidecar_spawned_at: Option<i64>,
     pub adapter_silent: bool,
     pub launch_signal_at: Option<i64>,
     pub injected: bool,
@@ -32,6 +35,7 @@ impl From<&HarnessActivity> for PhaseFacts {
             delegation_deferred_at: a.delegation_deferred_at,
             authoritative: a.authoritative,
             adapter_heard: a.adapter_heard,
+            sidecar_spawned_at: a.sidecar_adapter.then_some(a.spawned_at),
             adapter_silent: a.adapter_silent,
             launch_signal_at: a.launch_signal_at,
             injected: a.injected,

@@ -83,7 +83,7 @@ fn a_respawn_drops_the_stored_screen_reading_and_keeps_the_meta() {
 fn an_opencode_event_after_detach_changes_nothing() {
     let (s, _) = svc();
     s.spawned("h", "room-1", false);
-    s.opencode_attached("h");
+    s.opencode_attached("h", false);
     s.opencode_detached("h");
     s.opencode_event("h", &OpencodeEvent::SessionBusy);
     assert_eq!(phase(&s, "h"), ActivityPhase::Spawning);
@@ -93,7 +93,7 @@ fn an_opencode_event_after_detach_changes_nothing() {
 fn an_opencode_event_after_a_restart_without_a_new_attach_changes_nothing() {
     let (s, _) = svc();
     s.spawned("h", "room-1", false);
-    s.opencode_attached("h");
+    s.opencode_attached("h", false);
     s.spawned("h", "room-1", false);
     s.opencode_event("h", &OpencodeEvent::SessionBusy);
     assert_eq!(phase(&s, "h"), ActivityPhase::Spawning);

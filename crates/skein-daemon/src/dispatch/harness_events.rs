@@ -157,7 +157,9 @@ pub(super) async fn dispatch(
                 .harness_runner
                 .opencode_target(&harness_id)
                 .is_some_and(|t| t.is_rejoin(port, sidecar_generation));
-            d.harness_runner.phase().opencode_attached(&harness_id);
+            d.harness_runner
+                .phase()
+                .opencode_attached(&harness_id, sidecar_generation.is_some());
             // Not on the blocking pool: the manager calls `tokio::spawn`
             // internally for the SSE reader, which needs a runtime context.
             json(&opencode_events_attach_impl(

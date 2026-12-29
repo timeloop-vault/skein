@@ -159,6 +159,39 @@ async fn the_other_requests_refuse_a_stream() {
     assert_eq!(err, "hermesActions.detach does not take a stream");
 }
 
+/// #1199: the client's attach tells the phase machine whether the adapter
+/// listens to a sidecar, which the delivery gate reads.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_sidecar_opencode_attach_flags_the_record() {
+    let (_dir, d) = dispatcher();
+    let phase = d.harness_runner.phase();
+    for (generation, expected) in [(Some(3), true), (None, false)] {
+        phase.spawned("h", "r", false);
+        let request = Request::HarnessEvents(HarnessEventsRequest::OpencodeAttach {
+            harness_id: "h".into(),
+            room_id: "r".into(),
+            cwd: "w".into(),
+            port: 1,
+            session_id: None,
+            sidecar_generation: generation,
+        });
+        // No sidecar is live, so the v2 attach errs after the phase machine
+        // was told.
+        let reply = d
+            .dispatch(
+                request,
+                Some(ClientStream::Opencode(Box::new(OpencodeSink))),
+            )
+            .await;
+        assert_eq!(reply.is_err(), generation.is_some());
+        assert_eq!(
+            phase.get("h").unwrap().sidecar_adapter,
+            expected,
+            "generation {generation:?}"
+        );
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn detaching_an_unknown_harness_answers_null() {
     let (_dir, d) = dispatcher();

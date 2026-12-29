@@ -141,6 +141,10 @@ pub struct HarnessActivity {
     /// Has the L2c adapter delivered at least one event since spawn?
     /// Proof it is reading the right file / stream. #259.
     pub adapter_heard: bool,
+    /// #1199: the attached adapter listens to a sidecar server (opencode
+    /// v2), not to the TUI, so `adapter_heard` says nothing about the
+    /// terminal having drawn. Set at attach, reset on every spawn.
+    pub sidecar_adapter: bool,
     /// When the user first pressed Enter while an attached adapter had
     /// still said nothing: arms the silent-adapter watchdog. `None`
     /// until then. #259. A seam submit can replace a typed Enter's
@@ -308,6 +312,7 @@ impl HarnessActivity {
             permission_agent_id: None,
             question_open: false,
             adapter_heard: false,
+            sidecar_adapter: false,
             prompt_submitted_at: None,
             armed_by_typing: false,
             adapter_silent: false,
