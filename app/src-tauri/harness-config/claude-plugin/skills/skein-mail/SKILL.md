@@ -93,16 +93,16 @@ that is full.
 `create_room` — nothing more. Closing means archiving: the worktree,
 the branch and the room record all stay, and the user can reopen it
 from the archived-rooms list any time. Call it once you've read the
-room is done — signed off, and nothing left in flight — rather than
-leaving a finished room open for the user to close by hand.
+room is done — signed off where required, and nothing left in flight —
+rather than leaving a finished room open for the user to close by hand.
 
-You can only close a room you created, never your own room, and never
-one that isn't signed off (or whose sign-off is stale for its current
-HEAD) — each of those refuses with a reason naming which. `archive_room`
-is not a real tool here; it exists only to point you back at
-`close_room`. There is still no way to delete a room or its worktree.
+You can only close a room you created, never your own room. While the
+target room's project requires a sign-off, the target must also be signed
+off for its current HEAD. A refusal names which of these is missing.
+`archive_room` is not a real tool here; it exists only to point you back
+at `close_room`. There is still no way to delete a room or its worktree.
 
-A kill switch (`allowAgentRoomClosing`) and a rate cap (5 close attempts
+The Rooms tools switch in Settings and a rate cap (5 close attempts
 a minute from this room) can refuse the call the same way `create_room`'s
 do — report the reason rather than retrying.
 
@@ -132,13 +132,14 @@ refuses outright once a room already holds 8 harnesses.
 ## Watching a delegated room
 
 If your own context gets compacted, `list_rooms { created_by: "me" }`
-rebuilds your table of rooms you opened in one call — no need to
-replay mail: each entry carries its `lead_harness_id`, `lifecycle`,
-and `last_status` (the last thing that room told you). `get_room {
-room }` reads a child's sign-off (approved / stale / none) straight
-from Skein, which is more trustworthy than the child's own word for
-it. A `lifecycle` or `phase` of `"unknown"` means exactly that — Skein
-could not check, not that the room is idle.
+rebuilds your table of rooms you opened in one call — no need to replay
+mail: each entry carries its `lead_harness_id`, `lifecycle`, and
+`last_status` (the last thing that room told you). `get_room { room }`
+reads a child's sign-off (approved / stale / none) straight from Skein,
+which is more trustworthy than the child's own word for it. Read its
+`required` first: false means no sign-off is needed, not that the work
+was approved. A `lifecycle` or `phase` of `"unknown"` means exactly that
+— Skein could not check, not that the room is idle.
 
 `last_status` is one line — enough to rebuild the table, not the
 conversation. For the full thread with a room you're picking back up,

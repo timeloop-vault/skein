@@ -56,6 +56,7 @@ import { ReviewFileSection } from "./ReviewFileSection.tsx";
 import { ReviewHeader } from "./ReviewHeader.tsx";
 import { ReviewLevelThreads } from "./ReviewLevelThreads.tsx";
 import { SignoffConfirm, type SignoffIntent, SignoffNotice } from "./SignoffControl.tsx";
+import { signoffRequired } from "./signoff.ts";
 import type { DesignLink } from "./Thread.tsx";
 import {
 	useAgentWrites,
@@ -136,6 +137,12 @@ export const ReviewPane = ({
 		busy: signoffBusy,
 		set: setSignoffState,
 	} = useSignoff(room, cwd, visible, nonce, data?.headSha);
+	// Drop an open confirmation, so it does not come back if sign-off
+	// is required again.
+	const required = signoffRequired(signoff);
+	useEffect(() => {
+		if (!required) setSignoffIntent(undefined);
+	}, [required]);
 
 	// #238: the Nudge button — see `useReviewNudge`.
 	const { activeCapabilities, nudge, nudgeGate, nudgeDisabledReason, onNudge } = useReviewNudge(

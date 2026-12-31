@@ -1,5 +1,6 @@
 //! Cross-room listing (#356): `list_rooms`, `get_room` and `list_harnesses`.
 
+use crate::spawn_settings::SpawnSettings;
 use std::sync::Arc;
 
 use super::auth::Caller;
@@ -227,7 +228,7 @@ async fn assert_get_room_signoff_matches_review_status(
     state: &AgentApiState,
     caller: &Caller,
 ) {
-    let status = verbs::review_status(&f.db, caller).unwrap();
+    let status = verbs::review_status(&f.db, caller, &SpawnSettings::default()).unwrap();
     let room_out = verbs::get_room(
         state,
         &verbs::GetRoomArgs {

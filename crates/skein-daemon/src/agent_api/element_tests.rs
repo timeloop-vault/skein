@@ -2,6 +2,7 @@
 //! a comment made on the design pane, and that its replies round-trip to
 //! both of the reviewer's read paths.
 
+use crate::spawn_settings::SpawnSettings;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -348,7 +349,7 @@ fn replies_and_addressing_reach_both_of_the_reviewers_read_paths() {
 fn review_status_counts_an_element_thread_and_addressing_adjusts_it() {
     let f = fixture();
     hero(&f);
-    let s = verbs::review_status(&f.db, &caller(&f)).unwrap();
+    let s = verbs::review_status(&f.db, &caller(&f), &SpawnSettings::default()).unwrap();
     assert_eq!((s.unresolved_count, s.unaddressed_count), (1, 1));
 
     verbs::mark_addressed(
@@ -361,11 +362,11 @@ fn review_status_counts_an_element_thread_and_addressing_adjusts_it() {
         },
     )
     .unwrap();
-    let s = verbs::review_status(&f.db, &caller(&f)).unwrap();
+    let s = verbs::review_status(&f.db, &caller(&f), &SpawnSettings::default()).unwrap();
     assert_eq!((s.unresolved_count, s.unaddressed_count), (1, 0));
 
     f.db.set_review_thread_resolved("e1", Some(2), 2).unwrap();
-    let s = verbs::review_status(&f.db, &caller(&f)).unwrap();
+    let s = verbs::review_status(&f.db, &caller(&f), &SpawnSettings::default()).unwrap();
     assert_eq!((s.unresolved_count, s.unaddressed_count), (0, 0));
 }
 

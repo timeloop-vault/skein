@@ -7,6 +7,7 @@
 import type { HarnessKey, RoomKey } from "../daemonKeys";
 import type { ActivityPhase } from "../harnessActivityTypes";
 import { isSuperseded, type ParsedStatusLine, parseStatusLine } from "../reportedStatus/model";
+import { signoffRequired } from "../review/signoff";
 import { groupDisplayName, groupRooms, type StripSegment } from "../roomGroups";
 import type { HarnessKind, Room, Status } from "../types";
 
@@ -34,6 +35,8 @@ export interface SignoffSnapshot {
 	stale: boolean;
 	unresolvedCount: number;
 	unaddressedCount: number;
+	/// Missing means required (`signoffRequired`).
+	required?: boolean;
 }
 
 export interface RoomSnapshot {
@@ -170,8 +173,10 @@ export function roomAttention(snap: RoomSnapshot): RoomAttention {
 		};
 	}
 
-	const approvedCurrent = signoff?.approved === true && !signoff.stale;
-	if (signoff?.approved && signoff.stale && !busy) {
+	// Null when the room needs no sign-off: its record then ranks nothing.
+	const verdict = signoffRequired(signoff) ? signoff : null;
+	const approvedCurrent = verdict?.approved === true && !verdict.stale;
+	if (verdict?.approved && verdict.stale && !busy) {
 		return {
 			rank: "review",
 			reason: "sign-off stale",

@@ -136,7 +136,7 @@ pub(super) async fn api_status(
     headers: HeaderMap,
 ) -> Response {
     with_caller(&state, &headers, Notify::Never, |caller| {
-        verbs::review_status(&state.db, caller).and_then(json_of)
+        verbs::review_status(&state.db, caller, &state.spawn_settings()).and_then(json_of)
     })
 }
 

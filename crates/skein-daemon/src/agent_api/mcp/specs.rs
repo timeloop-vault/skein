@@ -117,11 +117,14 @@ pub fn tool_specs() -> Vec<Value> {
             "title": "Is the review signed off?",
             "description":
                 "Whether the reviewer has approved this work — the gate to check \
-                 BEFORE you merge, push, or open a pull request. `approved` is \
-                 true only when the reviewer signed off on the exact commit HEAD \
-                 points at now; if you have committed since, it reads `stale` and \
-                 you must ask them to look again. You cannot grant a sign-off; \
-                 only the reviewer can. When approved, land the branch the way \
+                 BEFORE you merge, push, or open a pull request. Check `required` \
+                 first. If it is false, no sign-off is needed for this project, but \
+                 that is not an approval: get the user's OK in chat. Otherwise \
+                 `approved` is true only when the reviewer signed off on the exact \
+                 commit HEAD points at now; if you have committed since, it reads \
+                 `stale` and you must ask them to look again. You cannot grant a \
+                 sign-off; only the reviewer can, and only the user can change \
+                 whether one is required. When approved, land the branch the way \
                  this repository lands branches.",
             "inputSchema": {
                 "type": "object",
@@ -241,8 +244,9 @@ pub fn tool_specs() -> Vec<Value> {
                  The room opens in the background: it does not take over the user's \
                  screen, and its dot only draws their attention once they look. After \
                  it exists you can reach it again with send_message, addressed to the \
-                 harnessId or roomId this call returns. Once it is signed off, close_room \
-                 can archive it — that is the only way to close a room, and there is no \
+                 harnessId or roomId this call returns. Once the work is done, close_room can \
+                 archive it; that needs a sign-off where the user's setting requires one. \
+                 Archiving is the only way to close a room, and there is no \
                  way to destroy one at all; that stays the user's decision. Omit any \
                  argument you have no reason to set; Skein fills it with the user's \
                  own defaults. The result may carry `baseBehindUpstream`: the base \
@@ -313,9 +317,10 @@ pub fn tool_specs() -> Vec<Value> {
             "description":
                 "Archives a room this room opened with create_room — nothing more. \
                  Only the room that created it may close it: never a room closing \
-                 itself, and never a room you did not open. It also refuses unless \
-                 the target's reviewer sign-off is approved for its current HEAD — \
-                 missing or stale both refuse, naming which. Closing means \
+                 itself, and never a room you did not open. While the target's \
+                 project requires a review sign-off, it also refuses unless that \
+                 sign-off is approved for its current HEAD — missing or stale both \
+                 refuse, naming which. Only the user can change that setting. Closing means \
                  archiving, exactly like the user's own close: the worktree, the \
                  branch and the room record all stay, and the user can reopen it \
                  from the archived-rooms list at any time. This is not deletion, \
@@ -379,8 +384,7 @@ pub fn tool_specs() -> Vec<Value> {
             "description":
                 "Stops a harness in your own room (never itself), or in a room you \
                  opened with create_room — never any other room. Refuses on the \
-                 room's only harness (close_room is the verb for that, once it's \
-                 signed off), on a harness with an open permission dialog, and on \
+                 room's only harness (close_room is the verb for that), on a harness with an open permission dialog, and on \
                  unsaved Files buffers. Closing mid-turn is allowed — the reply \
                  names the phase it was in when it went. Shares its call budget \
                  with open_harness (10 combined per minute).",

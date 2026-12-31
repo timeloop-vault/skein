@@ -30,6 +30,7 @@ import {
 	approvePrompt,
 	type SignoffStatus,
 	short,
+	signoffRequired,
 	signoffState,
 	staleExplanation,
 	withdrawPrompt,
@@ -61,9 +62,9 @@ export const SignoffControl = ({
 	pending: SignoffIntent | undefined;
 	onRequest: (intent: SignoffIntent | undefined) => void;
 }) => {
-	// A room with no repository has no commit to approve, so the
-	// control is absent rather than present-and-broken.
-	if (!status?.canSignOff) return null;
+	// A room with no repository has no commit to approve, and one that
+	// needs no sign-off has nothing to ask: the control is absent.
+	if (!status?.canSignOff || !signoffRequired(status)) return null;
 
 	// Clicking the button again closes the confirmation it opened —
 	// the same affordance both ways, so it never becomes a trap.
@@ -134,7 +135,7 @@ export const SignoffConfirm = ({
 	onConfirm: (approved: boolean) => void;
 	onCancel: () => void;
 }) => {
-	if (!pending || !status) return null;
+	if (!pending || !status || !signoffRequired(status)) return null;
 	const approving = pending === "approve";
 	const prompt = approving ? approvePrompt(status) : withdrawPrompt();
 

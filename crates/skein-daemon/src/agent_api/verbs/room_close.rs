@@ -1,4 +1,5 @@
-//! `close_room` (#411): archiving a room its caller created, once signed off.
+//! `close_room` (#411): archiving a room its caller created, once signed off
+//! where its project requires that.
 
 use std::time::Duration;
 
@@ -12,6 +13,8 @@ use super::review::signoff_block;
 use super::{VerbError, VerbResult, internal};
 use crate::agent_api::auth::Caller;
 use crate::agent_api::state::AgentApiState;
+use crate::db::{Database, Room};
+use crate::spawn_settings::signoff_required;
 
 /// How many `close_room` attempts (successful or refused past this
 /// point) one calling room may make in [`CLOSE_ROOM_WINDOW`] — the same
@@ -65,7 +68,7 @@ fn log_close_room_outcome(caller_room: &str, target_room: &str, outcome: &str) {
 }
 
 /// Archive a room this room created, once it is signed off on its
-/// current HEAD (#411) — the narrow amendment to D9 recorded in
+/// current HEAD if the target's project requires a sign-off (#411) — the narrow amendment to D9 recorded in
 /// `crates/skein-daemon/src/agent_api/CLAUDE.md`: closing a room is
 /// archiving it, and archiving is
 /// reversible (the worktree, the branch and the room record all stay;
@@ -75,7 +78,8 @@ fn log_close_room_outcome(caller_room: &str, target_room: &str, outcome: &str) {
 /// Guards run in order, cheapest first: the Settings kill switch, a
 /// per-calling-room rate cap, then a chain of facts about the TARGET
 /// room that must all hold before anything is asked of the frontend —
-/// unknown, self, not the creator, archived, not signed off, a stale
+/// unknown, self, not the creator, archived, and (only while
+/// [`signoff_required`] says so for the target) not signed off or a stale
 /// sign-off. Only once every one of those passes does this ask the
 /// daemon to archive it in the room store, exactly like the user's own
 /// close (no confirm dialog, refusing on unsaved Files buffers).
@@ -149,9 +153,37 @@ pub async fn close_room(
         )));
     }
 
+    // Not computed at all when off, so no read error here can block the close.
+    if signoff_required(&state.spawn_settings(), target) {
+        refuse_unless_signed_off(db, caller, target)?;
+    }
+
+    let closed_by = AgentClosedBy {
+        room_id: caller.room_id.clone(),
+        harness_id: caller.harness_id.clone(),
+    };
+    match archive(state, &target.id, &closed_by).await {
+        Ok(archived) => {
+            log_close_room_outcome(&caller.room_id, room_id, "ok");
+            Ok(CloseRoomOut {
+                room_id: target.id.clone(),
+                archived,
+                closed_by,
+            })
+        }
+        Err(err) => {
+            log_close_room_outcome(&caller.room_id, room_id, err.message());
+            Err(err)
+        }
+    }
+}
+
+/// The sign-off check of [`close_room`]: approved for the current HEAD.
+fn refuse_unless_signed_off(db: &Database, caller: &Caller, target: &Room) -> VerbResult<()> {
+    let room_id = target.id.as_str();
     let signed_off = match target.cwd.as_deref() {
         None => None,
-        Some(cwd) => Some(signoff_block(db, &target.id, cwd)?),
+        Some(cwd) => Some(signoff_block(db, &target.id, cwd, true)?),
     };
     match signed_off {
         Some(s) if s.approved => {}
@@ -173,25 +205,7 @@ pub async fn close_room(
             )));
         }
     }
-
-    let closed_by = AgentClosedBy {
-        room_id: caller.room_id.clone(),
-        harness_id: caller.harness_id.clone(),
-    };
-    match archive(state, &target.id, &closed_by).await {
-        Ok(archived) => {
-            log_close_room_outcome(&caller.room_id, room_id, "ok");
-            Ok(CloseRoomOut {
-                room_id: target.id.clone(),
-                archived,
-                closed_by,
-            })
-        }
-        Err(err) => {
-            log_close_room_outcome(&caller.room_id, room_id, err.message());
-            Err(err)
-        }
-    }
+    Ok(())
 }
 
 /// The checks the webview used to make (unknown, already archived, unsaved

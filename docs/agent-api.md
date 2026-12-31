@@ -320,6 +320,7 @@ to read before merging, pushing, or opening a pull request.
 
 ```json
 {
+  "required": true,
   "approved": false,
   "stale": true,
   "approved_sha": "4196f17e…",
@@ -331,7 +332,28 @@ to read before merging, pushing, or opening a pull request.
 }
 ```
 
-`approved` is the only field a decision should read, and it is true
+Read `required` first. It says whether the room's project requires a
+sign-off, which the user sets on the Settings → Review page: the
+"Require sign-off" switch (`signoffRequired` in `settings.json`, default
+on), and per project use default, on or off
+(`projects.<key>.signoffRequired`). A project is a repository recognised
+by its root commits (`repoIdentity.rootCommits`, one `root:<sha>` key
+each): all copies of a repository on a daemon, forks included, share one
+setting, and where its keys disagree, required wins. Whenever the room has
+no recorded repo identity (no git, a shallow clone, a repository without
+commits, or not looked at yet), the key is the folder
+(`path:<repoRoot, else cwd>`). An "on" stored for the folder still applies
+once the room has an identity; an "off" does not. The daemon that owns the
+room decides.
+
+When `required` is `false`, `approved` and `stale` are both `false`,
+`approved_sha`, `approved_ms`, `note` and `commits_since_signoff` are
+absent, and `guidance` says that a sign-off is not required, that this is
+not an approval, and that the agent must get the user's OK in chat before
+it merges, pushes or opens a pull request. The rest of this section
+describes `required: true`.
+
+`approved` is then the field a decision reads, and it is true
 **only when the sign-off names the commit HEAD points at now**. A
 sign-off approves a commit, not a room: an agent that commits after
 being approved invalidates its own clearance, which is `stale`. That is
@@ -794,8 +816,8 @@ the identical string unchanged:
 | `caller_unknown` | `close_harness` | closing a harness in the caller's own room with no `X-Skein-Harness` identity — there is no way to prove the target isn't itself |
 | `not_in_scope` | `open_harness`, `close_harness` | the target room is neither the caller's own nor one it created |
 | `archived` | `close_room`, `open_harness`, `close_harness` | the target room is already archived |
-| `not_signed_off` | `close_room` | the target has no approved reviewer sign-off |
-| `stale_signoff` | `close_room` | the target's sign-off was approved against an earlier HEAD |
+| `not_signed_off` | `close_room` | the target requires a sign-off and has no approved one |
+| `stale_signoff` | `close_room` | the target requires a sign-off and its own was approved against an earlier HEAD |
 | `unsaved_files` | `close_room`, `close_harness` | a `files` harness in scope has dirty buffers (names listed) |
 | `last_harness` | `close_harness` | the target is the room's only harness — use `close_room` instead |
 | `permission_open` | `close_harness` | the target harness is in phase `permission` — a human-facing dialog is open |
@@ -822,7 +844,10 @@ chain of facts about the *target* room that must all hold before
 anything changes — it exists, it isn't the caller's own room, the
 caller is the room named in its `createdBy`, it isn't already archived,
 and its reviewer sign-off is approved and not stale for its current
-HEAD. Only then does the daemon archive it in the room store (origin
+HEAD. That last check is skipped when the target room's project does not
+require a sign-off (see `review_status`); every other guard, the rate
+limit and unsaved files included, still applies. Only then does the
+daemon archive it in the room store (origin
 `daemon-agent`), exactly like the user's own close — no confirm dialog,
 and no webview needed (#734). The one thing only a client can know is
 whether a `files` harness holds unsaved buffers, so when the room has
@@ -843,7 +868,8 @@ HTTP route: `POST /api/rooms/{room_id}/close`, no body.
 
 A branch's work already sitting on the base branch (squash-merge
 included) was considered as a second "landed" path alongside sign-off,
-but did not ship with #411 — sign-off is the only condition today.
+but did not ship with #411 — sign-off, where required, is the only
+condition on the work itself today.
 
 `close_room` belongs to the `rooms` tool group (see "Tool groups"). Rate cap: 5 calls per
 calling room per rolling minute, its own bucket, separate from
@@ -1398,7 +1424,8 @@ with `harness_id`, `url` (its link), `name`, `kind`, `agent`, `session_id` and i
 `phase`, `outstanding_subagents` and `outstanding_background_tasks`
 (#448, below) — and a `signoff` block: the **same sign-off `review_status`
 returns**, produced by the same function, so `get_room` can never
-report a different answer than that room would give about itself.
+report a different answer than that room would give about itself. That
+includes `required`, resolved for the room being read.
 `signoff_unavailable` (with `signoff` then absent) explains why there
 is none: the room has no worktree, or it is on a linked daemon.
 
@@ -1785,6 +1812,9 @@ another's. The dialogs of a structured harness (#937) are answered only
 through the daemon's `structured` requests, which are not agent verbs;
 see [structured-mode.md](structured-mode.md).
 
+Nor can an agent change whether a sign-off is required: no agent verb
+writes that setting.
+
 Nor can an agent trust a folder for a structured session (#1120).
 Trusting a folder lets its hooks, environment settings and MCP servers
 run, so the user answers it in the structured view of the harness.
@@ -1805,12 +1835,13 @@ the decision `close_room` actually makes is smaller than tearing
 anything down. It is still guarded hard: only the room named in the
 target's `createdBy` may call it, never a room closing itself, and only
 once that room's own reviewer sign-off is approved for its current
-HEAD — the one fact Skein already owns about whether the work is
-done. `open_harness`/`close_harness` extend the same *whose decision*
-line one level down: a room may add or stop a harness in itself or in
-a room it created, never in any other room, and never the harness
-making the call. See "Closing a room, and controlling harnesses"
-above for all three.
+HEAD — the one fact Skein already owns about whether the work is done.
+Where the user has turned the requirement off for that room's project,
+this last condition does not apply. `open_harness`/`close_harness`
+extend the same *whose decision* line one level down: a room may add or
+stop a harness in itself or in a room it created, never in any other
+room, and never the harness making the call. See "Closing a room, and
+controlling harnesses" above for all three.
 
 `archive_room` stays refused **by name** in `tools/call`, the same
 three-way treatment as `resolve`/`approve` above, but now points the

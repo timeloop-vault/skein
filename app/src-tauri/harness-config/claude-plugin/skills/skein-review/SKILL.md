@@ -51,7 +51,12 @@ sign-off; nothing grants one.
 
 ## Before landing a branch
 
-Call **`review_status`** and read `approved`. It is true **only when
+Call **`review_status`** and read `required` first. When it is false,
+the user has turned sign-off off for this project: that is **not an
+approval**, so get the user's OK in chat before you merge, push or open
+a pull request. You cannot change that setting.
+
+When `required` is true, read `approved`. It is true **only when
 the sign-off names the commit `HEAD` points at now** — a sign-off
 approves a commit, not a room, so committing after being approved
 invalidates your own clearance and `stale` becomes true. `guidance`
@@ -60,11 +65,12 @@ says the same thing in words.
 If `approved` is false, do not merge, push or open a pull request. Say
 what is outstanding and let the reviewer decide.
 
-If it is true, **Skein does not land the branch — you do.** Which merge
-strategy, which forge, and what a PR body looks like are things this
-repository already states: read `.claude/skills/` and `CLAUDE.md` and
-follow them. Skein owns only the one fact that lives nowhere else,
-which is whether the human said yes.
+Once you have that approval, or the user's OK where none is required,
+**Skein does not land the branch — you do.** Which merge strategy, which
+forge, and what a PR body looks like are things this repository already
+states: read `.claude/skills/` and `CLAUDE.md` and follow them. Skein
+owns only the one fact that lives nowhere else, which is whether the
+human signed off.
 
 ## Watching a delegated room
 

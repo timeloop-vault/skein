@@ -14,7 +14,8 @@ use crate::peer_ids::qualify;
 use crate::peer_rooms::clean;
 
 const NO_SIGNOFF: &str = "a sign-off is not shared between linked daemons; \
-     only the machine that holds the room can say whether it is signed off";
+     only the machine that holds the room knows whether one is required and \
+     whether it is signed off";
 
 /// One open room of a linked daemon.
 pub(super) async fn room(

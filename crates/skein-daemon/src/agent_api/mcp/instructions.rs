@@ -13,9 +13,11 @@ const REVIEW: &str = "Review: use list_comments to see the reviewer's outstandin
      reply, and use mark_addressed once you have made the change (give \
      the commit sha when you have one). You cannot resolve threads: the \
      reviewer closes them after reading your reply. Before you merge, \
-     push, or open a pull request, call review_status — it says whether \
-     the reviewer has signed off on the commit you are about to land. \
-     You cannot sign off yourself.";
+     push, or open a pull request, call review_status and check `required` \
+     first. If true, it says whether the reviewer has signed off on the \
+     commit you are about to land. If false, no sign-off is needed, but \
+     get the user's OK in chat. You cannot sign off yourself, and only the \
+     user can change that setting.";
 
 const MAIL: &str = "Mail: send_message sends a short message to another harness — give \
      `to` as a harness id or a room id, which is routed to that room's \
@@ -37,8 +39,9 @@ const MAIL: &str = "Mail: send_message sends a short message to another harness 
 const ROOMS: &str = "Rooms: create_room opens a real Skein room and spawns a real agent \
      in it, in the background — not a simulation. Give it a prompt and \
      that agent starts working unattended the moment it exists. \
-     close_room archives a room you created, once its reviewer sign-off is \
-     approved for its current HEAD — that is the only way to close one: \
+     close_room archives a room you created; while its project requires a \
+     review sign-off (only the user can change that), only once it is \
+     approved for its current HEAD. That is the only way to close one: \
      you cannot close your own room, and you cannot otherwise destroy \
      one at all. Archiving keeps the worktree, the branch and the room \
      record; the user can reopen it any time. open_harness adds a \

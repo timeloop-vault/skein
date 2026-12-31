@@ -16,6 +16,7 @@
 //! prototype: a `PATH` you've broken can be repaired without launching
 //! the app that won't start.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,8 @@ pub mod env_profile;
 pub use env_profile::EnvProfile;
 pub mod priority;
 pub use priority::ChildPriority;
+pub mod projects;
+pub use projects::{ProjectSettings, SentKeys, project_keys, signoff_required};
 
 /// Lives beside `skein.db` in `Paths::data_dir`, so the three build
 /// profiles stay isolated from each other exactly like the database.
@@ -139,13 +142,18 @@ pub struct SpawnSettings {
     /// (even empty) = the daemon owns it. A wholesale settings save that
     /// states no value keeps the stored one (see `spawn_settings_save_impl`).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub default_agents: Option<std::collections::BTreeMap<String, String>>,
+    pub default_agents: Option<BTreeMap<String, String>>,
     /// Where the experimental structured-mode ACP adapter
     /// (`claude-agent-acp`, #937) lives, when it is not on the harness
     /// `PATH`. Edited by hand in `settings.json`: there is no UI, and a
     /// wholesale settings save never changes it (see `spawn_settings_store`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub structured_adapter_path: Option<String>,
+    /// Whether a review sign-off is required, unless the project says
+    /// otherwise. Read it through `signoff_required`.
+    pub signoff_required: bool,
+    /// Per-project overrides, keyed by `project_keys`.
+    pub projects: BTreeMap<String, ProjectSettings>,
 }
 
 impl Default for SpawnSettings {
@@ -170,6 +178,8 @@ impl Default for SpawnSettings {
             context_limits: Vec::new(),
             default_agents: None,
             structured_adapter_path: None,
+            signoff_required: true,
+            projects: BTreeMap::new(),
         }
     }
 }

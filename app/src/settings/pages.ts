@@ -13,6 +13,7 @@ export type SettingsPageId =
 	| "agents"
 	| "context"
 	| "tools"
+	| "review"
 	| "environment"
 	| "trustedFolders"
 	| "status";
@@ -48,6 +49,7 @@ export const SETTINGS_PAGES: readonly SettingsPageDef[] = [
 	{ id: "agents", label: "Agents", group: "daemon" },
 	{ id: "context", label: "Context", group: "daemon" },
 	{ id: "tools", label: "Tools", group: "daemon" },
+	{ id: "review", label: "Review", group: "daemon" },
 	{ id: "environment", label: "Environment", group: "daemon" },
 	{ id: "trustedFolders", label: "Trusted folders", group: "daemon" },
 	{ id: "status", label: "Status", group: "daemon" },

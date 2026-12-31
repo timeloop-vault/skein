@@ -38,6 +38,7 @@
 //! | `mcp_protocol_tests.rs` | the MCP envelope: initialize, notifications, refused tools, unknown methods |
 //! | `open_harness_tests.rs` | `open_harness` (#411): guards and happy paths |
 //! | `refusal_tests.rs` | the refusal-by-name set (approve, resolve, destroy, `archive_room`) and the tool list |
+//! | `signoff_required_tests.rs` | the three sign-off verbs with the requirement turned off |
 //! | `review_tests.rs` | `review_status`, replies, `mark_addressed`, listing; hosts `git_repo_with_commit` |
 //! | `room_listing_tests.rs` | `list_rooms`, `get_room` and `list_harnesses` (#356) |
 //! | `token_tests.rs` | tokens and scoping: a room token reaches exactly one room |

@@ -38,6 +38,11 @@ Module map: the doc comment of `../review_surface.rs`.
 - **An agent cannot grant one.** It reads it through `review_status`; write names are refused in
   `agent_api`.
 - Unresolved threads never block; the counts travel with the status so the reviewer decides.
+- Whether a sign-off is required is a user setting (default, plus per project), resolved only
+  by `../spawn_settings/projects.rs`. No agent path writes it. A project is its root commits,
+  so all copies of a repo on a daemon, forks included, share one setting. The folder is the key
+  whenever the room has no recorded repo identity (no git, shallow clone, no commits, or not
+  looked at yet). An On stored for the folder still applies once it has one; an Off does not.
 - **Skein performs no git mutations.** It does not commit, merge, push or open pull requests:
   strategy, forge and PR shape are in the repo's own `.claude/skills/` and `CLAUDE.md`, and the
   agent reads them. Skein owns only whether the human said yes. #229 tried landing and was reverted.

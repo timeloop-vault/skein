@@ -1,5 +1,6 @@
 import { StatusDot } from "../components.tsx";
 import type { HarnessKey, RoomKey } from "../daemonKeys.ts";
+import { signoffRequired } from "../review/signoff.ts";
 import type { Status } from "../types.ts";
 import type { CCRow as CCRowData, HarnessSnapshot } from "./model.ts";
 import { relativeTime } from "./relativeTime.ts";
@@ -34,6 +35,7 @@ export function CCRowView({
 		snap.lastStatus?.createdMs ?? 0,
 	);
 	const so = snap.signoff;
+	const verdict = signoffRequired(so) ? so : null;
 	const drivingText = snap.offline
 		? "not connected"
 		: lead
@@ -86,8 +88,8 @@ export function CCRowView({
 					{so && so.unresolvedCount > 0 ? (
 						<span className="cc-threads">{so.unresolvedCount} open</span>
 					) : null}
-					{so?.approved ? <span className="cc-badge cc-signed">signed off</span> : null}
-					{so?.stale ? <span className="cc-badge cc-stale">stale</span> : null}
+					{verdict?.approved ? <span className="cc-badge cc-signed">signed off</span> : null}
+					{verdict?.stale ? <span className="cc-badge cc-stale">stale</span> : null}
 				</span>
 				<span className="cc-cell">
 					{lastActive > 0 ? (

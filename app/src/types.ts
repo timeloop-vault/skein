@@ -33,6 +33,7 @@ export type {
 	PathSource,
 	ProbeReport,
 	ProgramReport,
+	ProjectSettings,
 	SpawnSettings,
 	SpawnSettingsPayload,
 	ToolGroups,

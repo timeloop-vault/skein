@@ -6,11 +6,13 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use skein_proto::request::ReviewSurfaceRequest as R;
+use skein_proto::rooms::Room;
 use skein_proto::{Reply, Request, Response};
 use tempfile::TempDir;
 
 use super::Dispatcher;
 use super::test_support::test_dispatcher;
+use crate::spawn_settings::ProjectSettings;
 
 /// A repository with one commit and a database beside it. git2, never a
 /// spawned `git` (a hook's `GIT_DIR` would redirect it).
@@ -183,6 +185,50 @@ async fn signoff_status_and_set_round_trip() {
     )
     .await;
     assert_eq!(set["approved"], true);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn signoff_status_reports_whether_the_project_requires_one() {
+    let (_tmp, d, cwd) = fixture();
+    let required = |room_id: &str| {
+        let r = R::SignoffStatus {
+            room_id: room_id.into(),
+            cwd: cwd.clone(),
+        };
+        let d = Arc::clone(&d);
+        async move { ok(&d, r).await["required"].clone() }
+    };
+    d.db.save_all(&[room("r1", &cwd)]).unwrap();
+    assert_eq!(required("r1").await, true);
+
+    d.spawn_env.settings.write().projects.insert(
+        format!("path:{cwd}"),
+        ProjectSettings {
+            signoff_required: Some(false),
+            name: None,
+        },
+    );
+    assert_eq!(required("r1").await, false);
+    assert_eq!(required("unknown").await, true);
+    let set = ok(
+        &d,
+        R::SetSignoff {
+            room_id: "r1".into(),
+            cwd: cwd.clone(),
+            approved: true,
+            note: None,
+        },
+    )
+    .await;
+    assert_eq!(set["required"], false);
+}
+
+fn room(id: &str, cwd: &str) -> Room {
+    serde_json::from_value(json!({
+        "id": id, "name": id, "task": "", "status": "idle", "badge": 0,
+        "harnesses": [], "activeHarnessId": "", "cwd": cwd,
+    }))
+    .unwrap()
 }
 
 #[tokio::test(flavor = "multi_thread")]

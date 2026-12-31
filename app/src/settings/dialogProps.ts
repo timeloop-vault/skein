@@ -3,10 +3,12 @@
 
 import type { VersionNoticeMode } from "../claudeVersion.ts";
 import type { DefaultAgents } from "../prefs.ts";
-import type { Density, HarnessKind, SpawnSettings, Theme } from "../types.ts";
+import type { Density, HarnessKind, Room, SpawnSettings, Theme } from "../types.ts";
 import type { SettingsPageId } from "./pages.ts";
 
 export interface SettingsDialogProps {
+	/** Every daemon's rooms, open and archived (the Review page's projects). */
+	rooms: readonly Room[];
 	theme: Theme;
 	density: Density;
 	fontSize: number;

@@ -354,7 +354,12 @@ fn a_whole_settings_save_cannot_erase_or_change_the_path() {
         degraded: parking_lot::RwLock::new(None),
     };
     // What the current UI sends back: no such field.
-    let saved = spawn_settings_store(&st, SpawnSettings::default()).unwrap();
+    let saved = spawn_settings_store(
+        &st,
+        SpawnSettings::default(),
+        crate::spawn_settings::SentKeys::of(&serde_json::Value::Null),
+    )
+    .unwrap();
     assert_eq!(saved.structured_adapter_path.as_deref(), Some("/opt/acp"));
     assert_eq!(
         st.snapshot().structured_adapter_path.as_deref(),

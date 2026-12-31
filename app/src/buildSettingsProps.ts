@@ -20,7 +20,7 @@ export function buildSettingsProps(
 	agentCwd: string,
 	onClose: () => void,
 	globalCcShortcutFailed = false,
-): SettingsDialogProps {
+): Omit<SettingsDialogProps, "rooms"> {
 	return {
 		theme: s.theme,
 		density: s.density,

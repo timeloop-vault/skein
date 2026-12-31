@@ -3,6 +3,7 @@ import {
 	approvePrompt,
 	type SignoffStatus,
 	short,
+	signoffRequired,
 	signoffState,
 	staleExplanation,
 	withdrawPrompt,
@@ -47,6 +48,28 @@ describe("signoffState", () => {
 	it("reads a missing status as unapproved rather than throwing", () => {
 		// The control renders before the first fetch returns.
 		expect(signoffState(undefined)).toBe("none");
+	});
+});
+
+describe("signoffRequired", () => {
+	it.each([
+		["status not loaded", undefined, true],
+		["no snapshot", null, true],
+		["field missing", status(), true],
+		["required", status({ required: true }), true],
+		["not required", status({ required: false }), false],
+	] as const)("%s", (_name, s, expected) => {
+		expect(signoffRequired(s)).toBe(expected);
+	});
+
+	it.each([
+		["none", {}],
+		["approved", { approved: true, approvedSha: "abc" }],
+		["stale", { stale: true, approvedSha: "abc" }],
+	] as const)("reads a %s sign-off as none when not required", (_name, over) => {
+		const s = status({ ...over, required: false });
+		expect(signoffState(s, "abc")).toBe("none");
+		expect(signoffState(s, "def")).toBe("none");
 	});
 });
 

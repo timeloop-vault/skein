@@ -297,9 +297,9 @@ pub async fn call_tool(
     if DESTROY_ALIASES.contains(&name) {
         let message = if name == "archive_room" {
             "archiving is close_room, with its rules: only the room that \
-             opened this room with create_room may archive it, and only \
-             once it is signed off on its current HEAD. Call close_room \
-             instead."
+             opened this room with create_room may archive it, and while \
+             its project requires a sign-off, only once it is signed off on \
+             its current HEAD. Call close_room instead."
         } else {
             "destroying a room is the user's decision, not yours. Skein \
              performs no git mutations and closes nothing on its own — \
@@ -329,7 +329,7 @@ pub async fn call_tool(
         "get_diff" => to_value(verbs::get_diff(db, caller, &parse(args)?)?),
         "reply" => to_value(verbs::reply(db, caller, &parse(args)?)?),
         "mark_addressed" => to_value(verbs::mark_addressed(db, caller, &parse(args)?)?),
-        "review_status" => to_value(verbs::review_status(db, caller)?),
+        "review_status" => to_value(verbs::review_status(db, caller, &state.spawn_settings())?),
         "skein_info" => to_value(verbs::skein_info(state)),
         "context_status" => to_value(verbs::context_status(db, caller, &state.spawn_settings())?),
         "send_message" => {
