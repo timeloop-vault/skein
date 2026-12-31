@@ -24,6 +24,8 @@ a picture shows updates it in the same change.
 - `personal-instructions-design.md`: personal instructions (the user's own
   rules, added to harnesses at start), decisions and live test results; design,
   not built
+- `agent-messages-design.md`: the right-pane Messages tab (what agents post for the
+  user to read), decisions and implementation steps; design, not built
 - `backlog.md`: parked ideas; read before adding to any plan
 
 ## Current: skeind design (epic #575; "as built" sections win)
@@ -69,7 +71,7 @@ a picture shows updates it in the same change.
 ## Folders and pictures
 
 - `design/`: design handoff bundles (`skein`, `skein-files-pillar`,
-  `skein-structured-view`), read-only reference
+  `skein-structured-view`, `skein-agent-messages`), read-only reference
 - `design-fixtures/`: static pages to test the `design` harness by hand
 - `explainers/`: single-file HTML (inline CSS and SVG, light and dark, no
   network): `skeind-remote-mode.html`, `hosts-pairing.html`,
