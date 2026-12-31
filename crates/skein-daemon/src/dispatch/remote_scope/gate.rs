@@ -59,7 +59,7 @@ async fn check(d: &Dispatcher, request: &Request) -> Result<(), String> {
     }
     let db = std::sync::Arc::clone(&d.db);
     let store = std::sync::Arc::clone(&d.rooms);
-    let root = d.workspaces.root().map(std::path::Path::to_path_buf);
+    let root = d.workspaces.root();
     if Dispatcher::yields(request) {
         blocking(move || check_paths(&db, &store, root.as_deref(), &paths)).await
     } else {

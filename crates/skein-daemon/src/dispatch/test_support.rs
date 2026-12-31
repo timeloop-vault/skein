@@ -70,9 +70,10 @@ fn test_dispatcher_with(
     listening: bool,
     workspaces: Workspaces,
 ) -> Arc<Dispatcher> {
-    let daemon = test_daemon(data_dir)
-        .with_listen(listening.then(|| std::net::SocketAddr::from(([127, 0, 0, 1], 7443))))
-        .with_workspaces(workspaces);
+    let daemon = test_daemon(data_dir).with_workspaces(workspaces);
+    daemon
+        .accept
+        .fake_listening(listening.then(|| std::net::SocketAddr::from(([127, 0, 0, 1], 7443))));
     Arc::new(Dispatcher::from_daemon(&daemon))
 }
 

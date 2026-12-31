@@ -38,7 +38,8 @@ a picture shows updates it in the same change.
 - `skeind-p3b-design.md`: daemon-to-daemon link, partly built (#586)
 - `skeind-p4-design.md`: approvals while unattended, not built (#587)
 - `skeind-one-per-machine-design.md`: one skeind per machine, accepting
-  connections as a setting; design, not built (#1204)
+  connections as a setting (#1204); only that setting is built (#1208, "Step 1
+  as built")
 - `mobile-client-design.md`: the mobile client (Android first), decisions M1
   to M12, not built (#1171, #1172)
 - `skeind-crates.md`: how the server side left the app (#580)
@@ -76,6 +77,7 @@ a picture shows updates it in the same change.
 - `explainers/`: single-file HTML (inline CSS and SVG, light and dark, no
   network): `skeind-remote-mode.html`, `hosts-pairing.html`,
   `daemon-owned-terminal.html`, `mail-between-daemons.html`,
+  `accept-connections.html` (the accept setting, #1208),
   `settings-redesign.html` (mockup, #1035). The doc each renders stays
   authoritative.
 - `skeind-scenarios.html` and `skeind/*.svg`: skeind scenario pictures

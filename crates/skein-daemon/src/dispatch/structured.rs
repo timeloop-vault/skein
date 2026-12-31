@@ -51,7 +51,7 @@ async fn every_question(d: &Dispatcher, remote: bool) -> Result<Vec<PendingQuest
         return Ok(questions);
     }
     let db = std::sync::Arc::clone(&d.db);
-    let root = d.workspaces.root().map(std::path::Path::to_path_buf);
+    let root = d.workspaces.root();
     // Blocking: sqlite, and the disk for the scope.
     blocking(move || {
         let scope = RemoteScope::load(&db, root.as_deref())?;
@@ -226,7 +226,7 @@ pub(super) async fn dispatch(
             reject_stream(name, stream.as_ref())?;
             let remote = origin_label(origin)? == "remote";
             let db = std::sync::Arc::clone(&d.db);
-            let root = d.workspaces.root().map(std::path::Path::to_path_buf);
+            let root = d.workspaces.root();
             // Blocking: sqlite, and the disk for a remote client's scope.
             let folders =
                 blocking(move || trusted_folders::list(&db, root.as_deref(), remote)).await?;
@@ -236,7 +236,7 @@ pub(super) async fn dispatch(
             reject_stream(name, stream.as_ref())?;
             let origin = origin_label(origin)?;
             let db = std::sync::Arc::clone(&d.db);
-            let root = d.workspaces.root().map(std::path::Path::to_path_buf);
+            let root = d.workspaces.root();
             blocking(move || {
                 trusted_folders::remove(&db, root.as_deref(), origin == "remote", &key)?;
                 tracing::info!(origin, "structured: folder trust removed");

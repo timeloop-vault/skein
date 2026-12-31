@@ -17,11 +17,14 @@ use axum::extract::State;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
+use skein_proto::accept::{DEVICE_PAIRED_EVENT, DevicePaired};
 use skein_proto::devices::{PairRequest, PairResponse};
 
 use super::refusal::rate_limited;
 use super::upgrade::UpgradeCtx;
-use crate::devices::RedeemRefusal;
+use crate::devices::{PairedDevice, RedeemRefusal};
+use crate::event_seq::SeqEventSink;
+use crate::event_sink::emit;
 
 /// The largest request body; the real one is a code and a short name.
 const MAX_BODY: usize = 4096;
@@ -65,6 +68,7 @@ async fn handle(ctx: &UpgradeCtx, method: Method, body: Body) -> Response {
     };
     let devices = ctx.devices.clone();
     let limiter = Arc::clone(&ctx.limiter);
+    let shared = Arc::clone(&ctx.shared);
     // Detached on purpose: hyper drops this handler when the peer closes or the
     // header watchdog fires, and a redeem that already spent the pairing must
     // still record with the limiter and be logged. The handler only awaits the
@@ -82,6 +86,7 @@ async fn handle(ctx: &UpgradeCtx, method: Method, body: Body) -> Response {
             Ok(Ok(paired)) => {
                 limiter.record_success(peer.ip());
                 tracing::info!(%peer, device_id = %paired.device_id, "device paired");
+                announce_paired(&shared.events, &paired);
                 Outcome::Paired(paired)
             }
             Ok(Err(
@@ -138,9 +143,20 @@ async fn handle(ctx: &UpgradeCtx, method: Method, body: Body) -> Response {
     }
 }
 
+/// Tells the clients, with the id and the stored name only.
+fn announce_paired(events: &SeqEventSink, paired: &PairedDevice) {
+    let payload = DevicePaired {
+        device_id: paired.device_id.clone(),
+        name: paired.name.clone(),
+    };
+    if let Err(e) = emit(events, DEVICE_PAIRED_EVENT, &payload) {
+        tracing::warn!(error = %e, "device-paired was not delivered");
+    }
+}
+
 /// What the detached redeem task found; the handler turns it into an answer.
 enum Outcome {
-    Paired(crate::devices::PairedDevice),
+    Paired(PairedDevice),
     Refused,
     InvalidName,
     Failed,

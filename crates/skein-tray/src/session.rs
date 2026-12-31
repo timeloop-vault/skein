@@ -5,8 +5,9 @@
 use std::time::Duration;
 
 use skein_client::{Client, ConnectError};
+use skein_proto::accept::AcceptStatus;
 use skein_proto::lifecycle::DaemonStatus;
-use skein_proto::request::DaemonRequest;
+use skein_proto::request::{AcceptRequest, DaemonRequest};
 use skein_proto::wire::{ClientKind, Endpoint, Hello};
 use skein_proto::{Reply, Request, RunningHarness};
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -25,6 +26,9 @@ const CLOSED: &str = "daemon connection closed";
 pub enum Update {
     /// The harnesses the daemon reports running.
     Status(Vec<RunningHarness>),
+    /// Whether the daemon accepts connections, read after each polled status;
+    /// `None` when either read got no usable answer.
+    Accept(Option<AcceptStatus>),
     /// A one-line problem for the menu, such as a refused stop.
     Notice(String),
     /// The connection is gone. Always the last update, sent once.
@@ -86,6 +90,45 @@ async fn read_status(client: &Client, timeout: Duration) -> StatusRead {
     }
 }
 
+/// Decodes the reply of an accept `Status` request.
+fn accept_of(reply: Reply) -> Result<AcceptStatus, String> {
+    let Reply::Json(value) = reply else {
+        return Err("unexpected reply to an accept request".to_owned());
+    };
+    serde_json::from_value(value).map_err(|e| format!("unreadable accept status: {e}"))
+}
+
+/// Reads the accept status now. Only the first failure of a run of them is a
+/// warning (`failing`), so the poll does not fill the log.
+async fn read_accept(
+    client: &Client,
+    timeout: Duration,
+    failing: &mut bool,
+) -> Option<AcceptStatus> {
+    let request = client.request(Request::Accept(AcceptRequest::Status));
+    let read = match tokio::time::timeout(timeout, request).await {
+        Err(_) => Err(format!("no answer within {timeout:?}")),
+        Ok(reply) => reply.and_then(accept_of),
+    };
+    match read {
+        Ok(accept) => {
+            *failing = false;
+            Some(accept)
+        }
+        Err(e) => {
+            if e != CLOSED {
+                if *failing {
+                    tracing::debug!("accept status failed: {e}");
+                } else {
+                    tracing::warn!("accept status failed: {e}");
+                    *failing = true;
+                }
+            }
+            None
+        }
+    }
+}
+
 /// Sends the stop request and reports what came back.
 async fn stop(client: &Client, timeout: Duration, on_update: &mut impl FnMut(Update)) {
     let request = client.request(Request::Daemon(DaemonRequest::Stop));
@@ -138,6 +181,7 @@ async fn run_with_timeout(
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     // Whether the unresponsive notice is already out, so it is sent once.
     let mut unresponsive = false;
+    let mut accept_failing = false;
     let reason = loop {
         tokio::select! {
             () = &mut closed => break "the daemon socket closed",
@@ -149,14 +193,17 @@ async fn run_with_timeout(
                 StatusRead::Running(running) => {
                     unresponsive = false;
                     on_update(Update::Status(running));
+                    let accept = read_accept(&client, timeout, &mut accept_failing).await;
+                    on_update(Update::Accept(accept));
                 }
                 StatusRead::TimedOut => {
+                    on_update(Update::Accept(None));
                     if !unresponsive {
                         unresponsive = true;
                         on_update(Update::Notice("The Skein daemon is not answering".to_owned()));
                     }
                 }
-                StatusRead::Failed => {}
+                StatusRead::Failed => on_update(Update::Accept(None)),
             }
         }
     };
@@ -182,6 +229,17 @@ mod tests {
         let running = running_of(reply).unwrap();
         assert_eq!(running.len(), 1);
         assert_eq!(running[0].harness_name, "Shell");
+    }
+
+    #[test]
+    fn an_accept_reply_decodes_and_anything_else_is_an_error() {
+        let reply = Reply::Json(json!({
+            "enabled": false, "port": 7443, "state": "off",
+            "setByStartCommand": false, "workspaceRootSetByStartCommand": false,
+            "connectedDevices": 0,
+        }));
+        assert_eq!(accept_of(reply).unwrap().port, 7443);
+        assert!(accept_of(Reply::Json(json!({"nope": 1}))).is_err());
     }
 
     #[test]

@@ -1,9 +1,10 @@
-//! The host commands `skeind pair`, `skeind devices` (#977), `skeind peers` (#1108) and
-//! `skeind update` (#994): a `cli`
+//! The host commands `skeind pair`, `skeind devices` (#977), `skeind peers` (#1108),
+//! `skeind accept` (#1208) and `skeind update` (#994): a `cli`
 //! client of the running daemon over its local socket. They take no instance
 //! lock, set up no logging and build no daemon: connect, send one request,
 //! print, exit. The pairing string is a secret and goes to stdout only.
 
+mod accept;
 mod parse;
 mod render;
 mod stdout_check;
@@ -19,6 +20,7 @@ use skein_proto::request::{DevicesRequest, PeersRequest};
 use skein_proto::wire::{ClientKind, Endpoint, Hello};
 use skein_proto::{Reply, Request};
 
+pub use accept::AcceptAction;
 pub use parse::{is_subcommand, parse};
 
 const PAIRING_NOT_WRITTEN: &str =
@@ -82,6 +84,8 @@ pub enum Action {
     PeersRevoke {
         daemon_id: String,
     },
+    /// `skeind accept on|off|status` (#1208).
+    Accept(AcceptAction),
     /// `skeind update [--version X]` (#994).
     Update {
         version: Option<String>,
@@ -201,6 +205,7 @@ pub async fn run(inv: Invocation) -> Result<(), CliError> {
         ),
         // Handled above, before connecting.
         Action::Update { .. } => return Ok(()),
+        Action::Accept(action) => return Ok(accept::run(&client, action).await?),
         Action::List => (Request::Devices(DevicesRequest::List), Kind::List),
         Action::Revoke { device_id } => (
             Request::Devices(DevicesRequest::Revoke {

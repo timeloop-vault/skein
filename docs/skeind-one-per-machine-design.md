@@ -1,6 +1,7 @@
 # One skeind per machine (#1204)
 
-Status: design, not built. Issue #1204, covered by epic #1207. Dated
+Status: step 1, accepting connections as a setting (#1208), is built; the rest
+is design, not built. Issue #1204, covered by epic #1207. Dated
 2026-12-31. Decisions are labelled O1 to O16; each says who made it.
 
 A computer runs one skeind. The app, tray, command line and other computers all
@@ -531,6 +532,35 @@ this design does not edit it. #1218 makes the change. The places:
 
 One-way automatic with reviewed incoming can remain as a policy, but the split
 no longer justifies it.
+
+## Step 1 as built (#1208)
+
+What differs from or adds to O8 and O9. User view:
+[explainers/accept-connections.html](explainers/accept-connections.html).
+
+- The setting is `<data_dir>/accept.json`, written by temp file and rename. A
+  missing file is the defaults (off); an unreadable one is off with an error.
+- A listener that cannot be set up under the setting is retried every 5 s and
+  never stops the daemon from starting.
+- Wire: `accept` requests `status` and `set`, protocol 19. `set` refuses with
+  `address_required`, `invalid_address`, `invalid_port`,
+  `invalid_workspace_root: <why>`, `set_by_start_command`,
+  `windows_not_supported`, `save_failed: <why>` or `superseded`; remote and
+  linked origins get `local_only`. Off closes the listener even when saving
+  fails. A `set` still waiting when a later one has begun to commit is refused
+  `superseded`, so an older change cannot undo a newer one.
+- Events: `skein://accept-changed` has an empty payload on purpose, because
+  remote devices receive events and the status is local only; a local client
+  reads it again. `skein://device-paired` carries the device's id and name.
+- While `--listen` is given, changes to on/off, address and port are refused
+  `set_by_start_command` (`--workspace-root` likewise for the root). A
+  `--listen` address that cannot be bound still fails the start.
+- The tray shows a line only while accepting or waiting, and counts the
+  paired devices connected now. It has no new icon state.
+- `skeind accept off` does not ask for a confirmation; it prints the names of
+  the devices that were connected.
+- Not in this step: the Settings page and status bar (#1210), and listening on
+  Windows (#1209).
 
 ## Questions from the brief
 

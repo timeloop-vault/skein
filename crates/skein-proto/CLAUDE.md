@@ -16,7 +16,7 @@ and no server behaviour (defaulting, validation and storage stay in skein-daemon
 - `structured.rs`, `harness_update/` (`HarnessUpdate`, tagged `sessionUpdate`: ACP's variant
   names plus Skein's own and `unknown {tag, raw}`, #938/#939), `streams.rs`, `events.rs`
   (event seq, #757), `peer.rs`/`peers.rs` (daemon links, #1107), `design_fetch.rs`,
-  `devices.rs`, `telemetry.rs`, `plan_usage.rs`, `folder_trust.rs`, `workspaces.rs`.
+  `devices.rs`, `accept.rs`, `telemetry.rs`, `plan_usage.rs`, `folder_trust.rs`, `workspaces.rs`.
 
 ## Rules
 
@@ -61,6 +61,7 @@ and no server behaviour (defaulting, validation and storage stay in skein-daemon
 | 16 | `design` fetch: meta + 1 MiB chunk as bytes (#992) |
 | 17 | `telemetry` rollup (#344); daemon links: `peer`/`peers` groups, `ClientKind::Daemon`, `Capability::Peer`, `Hello.daemonId`, `Refused.code`, `daemonId` on createdBy/closedBy (#1107); folderTrust, folderTrustAccept (#1120); `Harness.sessionOptions` (#963); trustedFolders, trustedFolderRemove (#1134) |
 | 18 | `structured` questions (`harnessId` optional: absent = every harness), questionAnswer (by `questionId`); `PendingQuestion` (daemon-made `id`, `harnessId`, `roomId`); `question_request`, `question_resolved` (`id`, `outcome`), `form_declined` updates (#1169); delivery `sendPrompt.images` (`PromptImage`), `size` on the image content block (#1170) |
+| 19 | `accept` group: status, set; `skein://accept-changed`, `skein://device-paired` (#1208) |
 
 No bump: `PairRequest`/`PairResponse`, the bodies of `POST /pair` (#979), and
 `Endpoint::Remote` (#980).

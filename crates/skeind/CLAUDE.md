@@ -1,7 +1,7 @@
 # skeind
 
 The daemon binary (#795): a thin `main` over skein-daemon. `args.rs`, `run.rs` (start order),
-`lock_wait.rs`, `net.rs` (network listener), `seams.rs`, `shutdown.rs`, `signals.rs`,
+`lock_wait.rs`, `seams.rs`, `shutdown.rs`, `signals.rs`,
 `logging.rs`, `cli/` (host commands), `update/` (`skeind update`).
 
 ## Running and start order
@@ -9,8 +9,8 @@ The daemon binary (#795): a thin `main` over skein-daemon. `args.rs`, `run.rs` (
 - `--identifier`, `--data-dir`, `--resource-dir`, `--log-dir` (#798) are required with no
   default, so nothing starts a daemon against a real profile by accident. Optional:
   `--workspace-root` (#981), `--link-scheme` (#1093, for room links), `--listen <addr:port>`
-  (#978, flag only, no env fallback, the app never passes it; without it `skeind pair` is
-  refused `not_listening`).
+  (#978, flag only, no env fallback, the app never passes it; it overrides the
+  `skeind accept` setting, and with neither on `skeind pair` is refused `not_listening`).
 - Order in `run.rs`: take `<data-dir>/skeind.lock` before anything opens `skein.db` (#798): two
   daemons on one database erase each other's rooms. Then logging, signal handlers, claim the
   socket, bind the listener, build, serve, start the rooms (#800). The socket is claimed before
@@ -29,7 +29,7 @@ The daemon binary (#795): a thin `main` over skein-daemon. `args.rs`, `run.rs` (
 
 ## Host commands and update
 
-- `pair`, `devices` (#977), `peers` (#1108) and `update` are clients of the local socket. They
+- `pair`, `devices` (#977), `peers` (#1108), `accept` (#1208) and `update` are clients of the local socket. They
   take no instance lock and build no daemon; they find it by `--identifier`/`--data-dir` or
   `SKEIND_IDENTIFIER`/`SKEIND_DATA_DIR`. The pairing string is a secret: stdout only.
 - `skeind update` (#994): nothing downloaded is trusted or run before its signature verifies.

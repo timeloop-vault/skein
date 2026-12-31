@@ -249,6 +249,29 @@ fn refusal_messages() {
     assert!(refusal_message("local_only").contains("local socket"));
     let nl = refusal_message("not_listening");
     assert!(nl.contains("not listening") && nl.contains("--listen <addr:port>"));
+    assert!(nl.contains("`skeind accept on`"));
+    let none = refusal_message("address_required");
+    assert!(none.contains("--address") && none.contains("VPN"), "{none}");
+    for code in [
+        "invalid_address",
+        "invalid_port",
+        "set_by_start_command",
+        "windows_not_supported",
+    ] {
+        assert!(!refusal_message(code).contains('_'), "{code}");
+    }
+    assert_eq!(
+        refusal_message("invalid_workspace_root: not a folder"),
+        "the workspace root cannot be used: not a folder"
+    );
+    assert_eq!(
+        refusal_message("superseded"),
+        "a newer change was started meanwhile; nothing was changed by this one"
+    );
+    assert_eq!(
+        refusal_message("save_failed: disk full"),
+        "the daemon could not save the setting: disk full"
+    );
     assert_eq!(
         refusal_message("tls_identity_unavailable: disk full"),
         "the daemon has no TLS identity to pair with: disk full"

@@ -158,7 +158,7 @@ fn browse_refuses_relative_missing_and_file_paths() {
 #[test]
 fn browse_refuses_a_dotdot_escape() {
     let (dir, ws) = rig();
-    let root = ws.root().unwrap().to_path_buf();
+    let root = ws.root().unwrap();
     fs::create_dir_all(root.join("a")).unwrap();
     // `<root>/a/../..` is the root's parent, which exists.
     let escape = root.join("a").join("..").join("..");
@@ -227,7 +227,7 @@ fn browse_omits_a_symlink_to_outside_and_refuses_to_enter_it() {
     fs::create_dir_all(root.join("inside")).unwrap();
     fs::create_dir_all(&outside).unwrap();
     let ws = Workspaces::configure(&root).unwrap();
-    let canon_root = ws.root().unwrap().to_path_buf();
+    let canon_root = ws.root().unwrap();
     if !symlink_dir(&outside, &canon_root.join("link-out"))
         || !symlink_dir(&canon_root.join("inside"), &canon_root.join("link-in"))
     {
@@ -257,4 +257,20 @@ fn list_does_not_follow_a_symlinked_directory() {
         return;
     }
     assert_eq!(ws.list().entries.len(), 0);
+}
+
+#[test]
+fn a_clone_follows_an_installed_root() {
+    let (_first, ws) = rig();
+    let clone = ws.clone();
+    let second = TempDir::new().unwrap();
+    checkout(&second.path().join("repo"));
+    let root = dunce::canonicalize(second.path()).unwrap();
+    ws.install_canonical(Some(root.clone()));
+    assert_eq!(clone.root(), Some(root));
+    assert_eq!(names(&clone), ["repo"]);
+
+    ws.install_canonical(None);
+    assert_eq!(clone.root(), None);
+    assert_eq!(clone.list().root, None);
 }

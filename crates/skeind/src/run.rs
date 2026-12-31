@@ -82,7 +82,7 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     // The network listener (#978), only when asked for: bound and keyed
     // before the daemon is built, so a busy port or a bad key stops the start.
     let net = match args.listen {
-        Some(addr) => Some(crate::net::prepare(addr, &args.data_dir).await?),
+        Some(addr) => Some(skein_daemon::accept::net::prepare(addr, &args.data_dir).await?),
         None => None,
     };
 
@@ -104,8 +104,7 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         transport,
         tokio::runtime::Handle::current(),
     )?
-    .with_workspaces(workspaces)
-    .with_listen(net.as_ref().map(crate::net::PreparedNet::addr));
+    .with_workspaces(workspaces);
 
     // Before anything serves: a stop request must never be refused.
     let mut stop_requests = d.lifecycle.listen();
@@ -117,7 +116,9 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
         daemon_id: d.identity.daemon_id.clone(),
         host_name: d.identity.host_name.clone(),
     };
-    let net_server = net.map(|n| n.serve(Arc::clone(&link), info(), &d));
+    // #978, #1208: `--listen`'s listener when given, else what the accept
+    // setting says. Before the socket serves; never waits for a bind.
+    d.accept.start(Arc::clone(&link), info(), net);
     let server = claimed
         .attach(Arc::clone(&link), info(), Arc::clone(&d.event_seq))
         .with_clients(Arc::clone(&d.clients));
@@ -154,5 +155,5 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
     };
     // `signals` stays alive to the end of `run`, so a second signal during
     // the shutdown is swallowed, not handed to the default action.
-    shutdown::run(Stop { reason }, d, close_socket, serving, net_server).await
+    shutdown::run(Stop { reason }, d, close_socket, serving).await
 }

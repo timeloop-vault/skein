@@ -52,6 +52,7 @@ pub fn run(args: &Args, endpoint: Endpoint) -> u8 {
         label: args.label.clone(),
         running: None,
         notice: None,
+        accept: None,
     };
     let mut tray: Option<TrayIcon> = None;
     let code = event_loop.run_return(|event, _, flow| {

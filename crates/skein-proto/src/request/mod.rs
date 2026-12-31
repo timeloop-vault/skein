@@ -10,6 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 
+pub mod accept;
 pub mod agent_api;
 pub mod daemon;
 pub mod delivery;
@@ -38,6 +39,7 @@ pub mod todos;
 pub mod workspaces;
 
 pub use crate::peer::PeerRequest;
+pub use accept::AcceptRequest;
 pub use agent_api::AgentApiRequest;
 pub use daemon::DaemonRequest;
 pub use delivery::{DeliveryRequest, PromptImage};
@@ -93,6 +95,7 @@ pub enum Request {
     Structured(StructuredRequest),
     Workspaces(WorkspacesRequest),
     Devices(DevicesRequest),
+    Accept(AcceptRequest),
     Telemetry(TelemetryRequest),
     Peers(PeersRequest),
     Peer(PeerRequest),
@@ -149,6 +152,7 @@ impl Request {
             Self::Structured(r) => RequestName::new("structured", r.name()),
             Self::Workspaces(r) => RequestName::new("workspaces", r.name()),
             Self::Devices(r) => RequestName::new("devices", r.name()),
+            Self::Accept(r) => RequestName::new("accept", r.name()),
             Self::Telemetry(r) => RequestName::new("telemetry", r.name()),
             Self::Peers(r) => RequestName::new("peers", r.name()),
             Self::Peer(r) => RequestName::new("peer", r.name()),

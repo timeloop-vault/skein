@@ -1,7 +1,7 @@
 //! The gate in `dispatch_with` (#982): the few cases that prove the wiring.
 //! The per-family table of requests is a later step.
 
-use skein_proto::request::{DaemonRequest, FsRequest};
+use skein_proto::request::{AcceptRequest, DaemonRequest, FsRequest};
 use skein_proto::{Request, Response};
 use tempfile::TempDir;
 
@@ -32,6 +32,22 @@ async fn remote_daemon_stop_is_local_only_and_nothing_stops() {
     let r = as_remote(&d, Request::Daemon(DaemonRequest::Stop)).await;
     assert_eq!(r.unwrap_err(), "local_only");
     assert!(!d.lifecycle.is_stopping());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn remote_accept_is_local_only() {
+    let tmp = TempDir::new().unwrap();
+    let d = test_dispatcher(&tmp.path().join("data"));
+    let set = AcceptRequest::Set {
+        enabled: Some(false),
+        address: None,
+        port: None,
+        workspace_root: None,
+    };
+    for request in [AcceptRequest::Status, set] {
+        let r = as_remote(&d, Request::Accept(request)).await;
+        assert_eq!(r.unwrap_err(), "local_only");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

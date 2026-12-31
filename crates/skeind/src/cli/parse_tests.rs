@@ -326,3 +326,78 @@ fn update_takes_the_host_variables_and_no_positionals() {
     assert!(run("pair", &["--version", "1"], &env).is_err());
     assert!(run("devices", &["--version", "1"], &env).is_err());
 }
+
+fn accept(args: &[&str]) -> Result<Action, String> {
+    let all: Vec<&str> = ID.iter().chain(args).copied().collect();
+    run("accept", &all, &[]).map(|c| match c {
+        Command::Cli(i) => i.action,
+        other => panic!("not a cli invocation: {other:?}"),
+    })
+}
+
+fn on(address: Option<&str>, port: Option<u16>, root: Option<&str>) -> Action {
+    Action::Accept(AcceptAction::On {
+        address: address.map(str::to_owned),
+        port,
+        workspace_root: root.map(str::to_owned),
+    })
+}
+
+#[test]
+fn accept_status_off_and_bare() {
+    for args in [&[][..], &["status"]] {
+        assert_eq!(accept(args).unwrap(), Action::Accept(AcceptAction::Status));
+    }
+    assert_eq!(accept(&["off"]).unwrap(), Action::Accept(AcceptAction::Off));
+}
+
+#[test]
+fn accept_on_takes_its_flags() {
+    assert_eq!(accept(&["on"]).unwrap(), on(None, None, None));
+    assert_eq!(
+        accept(&["--port", "8000", "on", "--address", "::1"]).unwrap(),
+        on(Some("::1"), Some(8000), None)
+    );
+    assert_eq!(
+        accept(&["on", "--no-workspace-root"]).unwrap(),
+        on(None, None, Some(""))
+    );
+}
+
+#[test]
+fn a_relative_workspace_root_is_made_absolute() {
+    let want = std::env::current_dir().unwrap().join("ws");
+    assert_eq!(
+        accept(&["on", "--workspace-root", "ws"]).unwrap(),
+        on(None, None, want.to_str())
+    );
+}
+
+#[test]
+fn accept_bad_input_is_an_error() {
+    let cases: [(&[&str], &str); 12] = [
+        (&["maybe"], "unknown argument"),
+        (&["on", "now"], "unexpected argument"),
+        (&["on", "--nope"], "unknown argument"),
+        (&["on", "--address"], "needs a value"),
+        (&["on", "--port", "x"], "port number"),
+        (&["on", "--port", "65536"], "port number"),
+        (&["on", "--port", "1", "--port", "2"], "given twice"),
+        (
+            &["on", "--no-workspace-root", "--no-workspace-root"],
+            "given twice",
+        ),
+        (
+            &["on", "--workspace-root", "a", "--no-workspace-root"],
+            "exclude",
+        ),
+        (&["off", "--port", "1"], "only for `accept on`"),
+        (&["status", "--no-workspace-root"], "only for `accept on`"),
+        (&["--address", "::1"], "only for `accept on`"),
+    ];
+    for (args, want) in cases {
+        let e = accept(args).unwrap_err();
+        assert!(e.contains(want), "{args:?}: {e}");
+    }
+    assert!(run("devices", &["--port", "1"], &[]).is_err());
+}

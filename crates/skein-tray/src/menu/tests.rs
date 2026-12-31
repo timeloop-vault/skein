@@ -1,3 +1,4 @@
+use skein_proto::accept::{AcceptState, AcceptStatus};
 use skein_proto::harness_kind::HarnessKind;
 
 use super::*;
@@ -17,6 +18,7 @@ fn state(running: Option<Vec<RunningHarness>>, notice: Option<&str>) -> TrayStat
         label: "Skein (local)".into(),
         running,
         notice: notice.map(Into::into),
+        accept: None,
     }
 }
 
@@ -149,4 +151,74 @@ fn action_ids_round_trip() {
     }
     assert_eq!(Action::from_id("nope"), None);
     assert_ne!(Action::OpenSkein.as_id(), Action::StopDaemon.as_id());
+}
+
+fn accepting(state: AcceptState, address: &str, connected_devices: u32) -> AcceptStatus {
+    AcceptStatus {
+        enabled: state != AcceptState::Off,
+        address: Some(address.into()),
+        port: 7443,
+        workspace_root: None,
+        state,
+        listening: (state == AcceptState::Listening).then(|| format!("{address}:7443")),
+        error: None,
+        workspace_root_error: None,
+        set_by_start_command: false,
+        workspace_root_set_by_start_command: false,
+        unsupported: None,
+        connected_devices,
+    }
+}
+
+fn with_accept(accept: AcceptStatus) -> TrayState {
+    TrayState {
+        accept: Some(accept),
+        ..state(Some(vec![]), Some("Stop refused"))
+    }
+}
+
+fn assert_line(accept: AcceptStatus, line: &str) {
+    let s = with_accept(accept);
+    let menu = build(&s);
+    assert_eq!(menu[2], label("No harnesses running"));
+    assert_eq!(menu[3], label(line));
+    assert_eq!(menu[4], label("Stop refused"));
+    assert_eq!(
+        tooltip(&s),
+        format!("Skein (local): No harnesses running\n{line}")
+    );
+}
+
+#[test]
+fn listening_names_the_address_and_the_devices() {
+    for (devices, text) in [
+        (0, "no devices connected"),
+        (1, "1 device connected"),
+        (3, "3 devices connected"),
+    ] {
+        assert_line(
+            accepting(AcceptState::Listening, "10.0.0.2", devices),
+            &format!("Accepting connections on 10.0.0.2:7443, {text}"),
+        );
+    }
+}
+
+#[test]
+fn retrying_names_the_address_it_waits_for() {
+    assert_line(
+        accepting(AcceptState::Retrying, "10.0.0.2", 0),
+        "Waiting to accept connections on 10.0.0.2:7443",
+    );
+    assert_line(
+        accepting(AcceptState::Retrying, "fd00::2", 0),
+        "Waiting to accept connections on [fd00::2]:7443",
+    );
+}
+
+#[test]
+fn off_adds_no_line() {
+    let s = with_accept(accepting(AcceptState::Off, "10.0.0.2", 0));
+    let unknown = state(Some(vec![]), Some("Stop refused"));
+    assert_eq!(build(&s), build(&unknown));
+    assert_eq!(tooltip(&s), tooltip(&unknown));
 }

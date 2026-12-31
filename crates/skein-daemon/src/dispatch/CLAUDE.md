@@ -18,7 +18,8 @@ path per command. Streaming commands get a typed `ClientStream` beside the reque
 scope, then the remote gate, then the handler.
 
 - **Peer** (#1108) may send the `peer` group and nothing else (`peer_scope`); nobody
-  else may send it (`peer_only`). `mailDeliver` is handled (`../peer_mail/receive.rs`,
+  else may send it (`peer_only`). The `accept` group (#1208) is local only: Remote
+  and Peer both get `local_only`. `mailDeliver` is handled (`../peer_mail/receive.rs`,
   #1111; `internal` without an agent API), as are the four listing commands
   (`../peer_rooms/serve.rs`, #1113); every other `peer` command is still
   `not_implemented`. A transport that acts before dispatch (opening a stream) calls `check` first.

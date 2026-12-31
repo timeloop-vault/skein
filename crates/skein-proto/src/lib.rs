@@ -7,6 +7,7 @@
 //! storage) stays in `skein-daemon`, which re-exports these at their
 //! original paths. The types are versioned as a set by [`PROTO_VERSION`].
 
+pub mod accept;
 pub mod design_fetch;
 pub mod devices;
 pub mod events;
@@ -65,4 +66,6 @@ pub use wire::{Endpoint, FrameHeader, FrameKind, RemoteEndpoint, WireError};
 /// and the `question_request`, `question_resolved` and `form_declined` updates;
 /// #1170 added `images` on the delivery request `sendPrompt` and `size` on the
 /// image content block to 18 without a bump, because no release carried 18.
-pub const PROTO_VERSION: u32 = 18;
+/// 19 since #1208: the `accept` request group (`status`, `set`), its reply and
+/// the `skein://accept-changed` and `skein://device-paired` events.
+pub const PROTO_VERSION: u32 = 19;

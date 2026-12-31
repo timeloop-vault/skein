@@ -3,8 +3,9 @@
 //! stream check.
 //!
 //! A [`ConnectionOrigin::Peer`] connection may send the `peer` group and
-//! nothing else (`peer_scope`); no other origin may send it (`peer_only`), so
-//! its caller is always an authenticated peer daemon. This is the one rule: a
+//! nothing else (`peer_scope`, except the `accept` group, which answers
+//! `local_only` to every non-local origin, #1208); no other origin may send
+//! the `peer` group (`peer_only`), so its caller is always an authenticated peer daemon. This is the one rule: a
 //! transport that acts on a decoded request before dispatching it (opening a
 //! stream) calls [`check`] first.
 
@@ -14,13 +15,15 @@ use super::ConnectionOrigin;
 
 /// A peer asked for something outside the `peer` group.
 pub(crate) const PEER_SCOPE: &str = "peer_scope";
+/// A peer asked for the `accept` group, which is the local owner's (#1208).
+const LOCAL_ONLY: &str = "local_only";
 /// Someone who is not a peer asked for the `peer` group.
 const PEER_ONLY: &str = "peer_only";
 
 /// Whether `origin` may send `request`. Pure; [`check`] is this plus the log.
 ///
 /// # Errors
-/// `peer_scope` or `peer_only`.
+/// `peer_scope`, `local_only` or `peer_only`.
 fn allow(origin: &ConnectionOrigin, request: &Request) -> Result<(), &'static str> {
     let from_peer = match origin {
         ConnectionOrigin::Local | ConnectionOrigin::Remote { .. } => false,
@@ -54,10 +57,12 @@ fn allow(origin: &ConnectionOrigin, request: &Request) -> Result<(), &'static st
         | Request::Structured(_)
         | Request::Workspaces(_)
         | Request::Devices(_)
+        | Request::Accept(_)
         | Request::Telemetry(_)
         | Request::Peers(_) => false,
     };
     match (from_peer, for_peer) {
+        (true, false) if matches!(request, Request::Accept(_)) => Err(LOCAL_ONLY),
         (true, false) => Err(PEER_SCOPE),
         (false, true) => Err(PEER_ONLY),
         (true, true) | (false, false) => Ok(()),
@@ -68,7 +73,7 @@ fn allow(origin: &ConnectionOrigin, request: &Request) -> Result<(), &'static st
 /// the request and the code (and a peer's ids), never the payload.
 ///
 /// # Errors
-/// The bare refusal code, `peer_scope` or `peer_only`.
+/// The bare refusal code, `peer_scope`, `local_only` or `peer_only`.
 pub(crate) fn check(origin: &ConnectionOrigin, request: &Request) -> Result<(), String> {
     allow(origin, request).map_err(|code| {
         let name = request.name_parts();

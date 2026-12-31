@@ -103,6 +103,7 @@ impl Request {
             | Self::PlanUsage(_)
             | Self::Workspaces(_)
             | Self::Devices(_)
+            | Self::Accept(_)
             | Self::Telemetry(_)
             | Self::Peers(_)
             | Self::Peer(_)
