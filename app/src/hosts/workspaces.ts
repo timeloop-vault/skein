@@ -3,6 +3,8 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import type { DaemonId } from "../daemonKeys";
+import type { HostOs } from "../daemonState.ts";
+import { comparablePath, pathsIgnoreCase } from "../newRoomHosts/hostPaths.ts";
 
 export interface WorkspaceEntry {
 	path: string;
@@ -57,16 +59,25 @@ const trimSeps = (p: string): string => {
 const norm = (p: string): string => p.replace(/\\/g, "/");
 
 /** The parent folder of `path`, staying at or under `root`; null at the root
- *  or outside it. String-only: the host's path style may differ from ours. */
-export function parentWithinRoot(root: string, path: string): string | null {
+ *  or outside it. String-only: the host's path style may differ from ours.
+ *  Case and the verbatim prefix are ignored only for a Windows daemon
+ *  (`pathsIgnoreCase`, `comparablePath`). The result keeps the spelling of
+ *  `path`, except that a verbatim spelling of the root returns `root`'s. */
+export function parentWithinRoot(root: string, path: string, os?: HostOs): string | null {
 	const r = trimSeps(root);
 	const p = trimSeps(path);
-	const rn = norm(r);
-	const pn = norm(p);
-	if (pn === rn || !pn.startsWith(rn.endsWith("/") ? rn : `${rn}/`)) return null;
+	const ignoreCase = pathsIgnoreCase(os, root);
+	const plain = (s: string): string => norm(trimSeps(comparablePath(s, ignoreCase)));
+	const fold = (s: string): string => (ignoreCase ? s.toLowerCase() : s);
+	const rn = plain(r);
+	const rf = fold(rn);
+	const pf = fold(plain(p));
+	if (pf === rf || !pf.startsWith(rf.endsWith("/") ? rf : `${rf}/`)) return null;
 	const cut = Math.max(p.lastIndexOf("/"), p.lastIndexOf("\\"));
 	if (cut < 0) return null;
 	const parent = p.slice(0, cut);
-	if (norm(parent).length < rn.length) return r;
-	return parent === "" ? r : parent;
+	if (parent === "") return r;
+	const length = plain(parent).length;
+	const verbatim = comparablePath(parent, ignoreCase) !== parent;
+	return length < rn.length || (verbatim && length === rn.length) ? r : parent;
 }

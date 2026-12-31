@@ -5,7 +5,8 @@ use std::time::Duration;
 
 use skein_proto::PROTO_VERSION;
 use skein_proto::wire::{
-    Endpoint, FrameKind, Hello, HelloReply, parse_hello_reply, peek_proto_version, refused_message,
+    Endpoint, FrameKind, Hello, HelloReply, HostOs, parse_hello_reply, peek_proto_version,
+    refused_message,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -21,6 +22,8 @@ pub struct DaemonInfo {
     pub instance_id: String,
     pub daemon_id: String,
     pub host_name: String,
+    /// `None` when the daemon did not say.
+    pub os: Option<HostOs>,
 }
 
 /// Opens the endpoint's stream and handshakes.
@@ -134,12 +137,14 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
             instance_id,
             daemon_id,
             host_name,
+            os,
             ..
         }) => Ok(DaemonInfo {
             build,
             instance_id,
             daemon_id,
             host_name,
+            os,
         }),
         // Same version on both sides (checked above), so a code names why.
         Ok(HelloReply::Refused {

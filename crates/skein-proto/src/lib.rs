@@ -67,5 +67,7 @@ pub use wire::{Endpoint, FrameHeader, FrameKind, RemoteEndpoint, WireError};
 /// #1170 added `images` on the delivery request `sendPrompt` and `size` on the
 /// image content block to 18 without a bump, because no release carried 18.
 /// 19 since #1208: the `accept` request group (`status`, `set`), its reply and
-/// the `skein://accept-changed` and `skein://device-paired` events.
+/// the `skein://accept-changed` and `skein://device-paired` events; #1209 added
+/// `os` (`HostOs`) on the hello reply `HelloReply::Ok` to 19 without a bump,
+/// because no release carried 19.
 pub const PROTO_VERSION: u32 = 19;

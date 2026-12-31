@@ -178,10 +178,45 @@ fn hello_reply_ok_json_is_pinned() {
         instance_id: "abc123".into(),
         daemon_id: "d-1".into(),
         host_name: "box".into(),
+        os: None,
     };
     let literal = r#"{"status":"ok","protoVersion":6,"build":"0.2.9","instanceId":"abc123","daemonId":"d-1","hostName":"box"}"#;
     assert_eq!(serde_json::to_string(&reply).unwrap(), literal);
     assert_eq!(parse_hello_reply(literal.as_bytes()).unwrap(), reply);
+}
+
+fn reply_os(literal: &str) -> Option<HostOs> {
+    match parse_hello_reply(literal.as_bytes()).unwrap() {
+        HelloReply::Ok { os, .. } => os,
+        refused @ HelloReply::Refused { .. } => panic!("{refused:?}"),
+    }
+}
+
+#[test]
+fn hello_reply_without_os_is_unknown() {
+    let older = r#"{"status":"ok","protoVersion":18,"build":"b","instanceId":"i"}"#;
+    assert_eq!(reply_os(older), None);
+}
+
+#[test]
+fn hello_reply_os_round_trips() {
+    let reply = HelloReply::Ok {
+        proto_version: 18,
+        build: "b".into(),
+        instance_id: "i".into(),
+        daemon_id: "d".into(),
+        host_name: "h".into(),
+        os: Some(HostOs::Windows),
+    };
+    let literal = r#"{"status":"ok","protoVersion":18,"build":"b","instanceId":"i","daemonId":"d","hostName":"h","os":"windows"}"#;
+    assert_eq!(serde_json::to_string(&reply).unwrap(), literal);
+    assert_eq!(parse_hello_reply(literal.as_bytes()).unwrap(), reply);
+}
+
+#[test]
+fn hello_reply_unknown_os_is_other() {
+    let newer = r#"{"status":"ok","protoVersion":18,"build":"b","instanceId":"i","os":"plan9"}"#;
+    assert_eq!(reply_os(newer), Some(HostOs::Other));
 }
 
 #[test]

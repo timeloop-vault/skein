@@ -230,7 +230,12 @@ export const useNewRoomForm = ({
 	const branchProblem =
 		fieldProblem ??
 		(isRepo
-			? worktreeRootProblem({ remoteRoot: host.remoteRoot, branchMode, worktreePath })
+			? worktreeRootProblem({
+					remoteRoot: host.remoteRoot,
+					remoteOs: host.remoteOs,
+					branchMode,
+					worktreePath,
+				})
 			: null);
 	// The last two path segments, e.g. `skein-wt/fix-x` — the card is too
 	// narrow for the full absolute path, which still shows in the field's

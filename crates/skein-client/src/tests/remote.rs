@@ -32,6 +32,7 @@ async fn client_over_pump() -> (
         instance_id: "i".into(),
         daemon_id: "d".into(),
         host_name: "h".into(),
+        os: None,
     };
     (Client::from_stream_with(app, info, reason), server.unwrap())
 }

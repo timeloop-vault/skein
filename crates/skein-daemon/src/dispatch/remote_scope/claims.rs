@@ -11,7 +11,7 @@ use skein_proto::Request;
 use skein_proto::request::{
     DesignRequest, FsRequest, GitRequest, HarnessEventsRequest, HermesActionsRequest,
     HermesProfileRequest, ResumeRequest, ReviewRequest, ReviewSurfaceRequest, RoomsRequest,
-    RunnerRequest, SpawnEnvRequest, StructuredRequest,
+    RunnerRequest, SpawnEnvRequest, StructuredRequest, WorkspacesRequest,
 };
 use skein_proto::room_commands::RoomCommand;
 use skein_proto::rooms::Harness;
@@ -114,8 +114,7 @@ pub(crate) fn claims(request: &Request) -> Result<Vec<Claim>, &'static str> {
         // Pure string work on the records it is given: no disk is read or
         // written, it only builds argv.
         Request::HarnessArgv(_) => Ok(vec![]),
-        // The workspaces group checks its own root (#981).
-        Request::Workspaces(_) => Ok(vec![]),
+        Request::Workspaces(r) => Ok(workspaces(r)),
         // The devices group checks its own origin (#977).
         Request::Devices(_) => Ok(vec![]),
         // Only the owner at the local socket may read or change what this
@@ -496,6 +495,15 @@ fn hermes_profile(r: &HermesProfileRequest) -> Vec<Claim> {
             vec![id(profile)]
         }
         HermesProfileRequest::ListProfiles => vec![],
+    }
+}
+
+/// `browse` checks the root itself (#981); the claim runs the Windows screen
+/// before the handler's first look at the disk.
+fn workspaces(r: &WorkspacesRequest) -> Vec<Claim> {
+    match r {
+        WorkspacesRequest::List => vec![],
+        WorkspacesRequest::Browse { path } => vec![root(path)],
     }
 }
 

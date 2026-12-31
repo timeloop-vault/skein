@@ -1,6 +1,7 @@
 // The options of the New room host picker (#990). Pure: no React, no Tauri.
 
 import type { DaemonId } from "../daemonKeys.ts";
+import type { HostOs } from "../daemonState.ts";
 
 export type HostWorkspace =
 	| { kind: "loading" }
@@ -15,6 +16,8 @@ export interface HostOption {
 	disabled: boolean;
 	reason?: string;
 	root?: string;
+	/** The host's system; absent when it did not say. */
+	os?: HostOs;
 }
 
 export interface PairedHostInput {
@@ -22,6 +25,7 @@ export interface PairedHostInput {
 	name: string;
 	/** Connected right now (the presence model says `live`). */
 	live: boolean;
+	os?: HostOs;
 }
 
 export interface HostOptionsInput {
@@ -48,7 +52,7 @@ function remoteOption(h: PairedHostInput, ws: HostWorkspace | undefined): HostOp
 		case "error":
 			return { ...base, disabled: true, reason: ws.message };
 		case "root":
-			return { ...base, disabled: false, root: ws.root };
+			return { ...base, disabled: false, root: ws.root, ...(h.os ? { os: h.os } : {}) };
 	}
 }
 

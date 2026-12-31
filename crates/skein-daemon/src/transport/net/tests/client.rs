@@ -95,6 +95,7 @@ async fn a_paired_token_with_the_right_key_connects_and_the_handler_sees_the_dev
     let client = connect(&net, &token).await;
     assert_eq!(client.daemon_id(), "daemon-under-test");
     assert_eq!(client.host_name(), "host-under-test");
+    assert_eq!(client.os(), Some(skein_proto::wire::HostOs::current()));
     let answer = tokio::time::timeout(WAIT, client.request(read("a")))
         .await
         .unwrap();

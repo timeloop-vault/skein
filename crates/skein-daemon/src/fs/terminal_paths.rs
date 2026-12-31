@@ -8,11 +8,15 @@
 //! room folders; an out-of-room candidate is never touched on disk (no stat,
 //! no canonicalize: a UNC or device path would make the host reach out). Only
 //! a candidate that passes goes on to the canonical check, which still stops
-//! a symlink or junction inside a room that points outside.
+//! a symlink or junction inside a room that points outside. On Windows the
+//! candidate is screened for links to a share or device before that
+//! (`screen_on_disk`), since following one contacts its server.
 
 use std::path::{Component, Path, PathBuf, Prefix};
 
 use crate::db::Database;
+use crate::win_path;
+use crate::workspaces::scope::screen_on_disk;
 
 use super::ensure_room_scope;
 
@@ -58,6 +62,8 @@ struct Roots {
     /// Canonical cwds only; a cwd that does not canonicalize is skipped, as
     /// `ensure_room_scope` does.
     canonical: Vec<PathBuf>,
+    /// The share paths a candidate may go through (Windows link screen).
+    screen: Vec<win_path::Key>,
 }
 
 impl Roots {
@@ -79,7 +85,15 @@ impl Roots {
                 canonical.push(canon);
             }
         }
-        Self { lexical, canonical }
+        let screen = lexical
+            .iter()
+            .filter_map(|r| r.to_str().and_then(win_path::key))
+            .collect();
+        Self {
+            lexical,
+            canonical,
+            screen,
+        }
     }
 
     /// The candidate's path when it is lexically inside a room, exists, and
@@ -96,6 +110,7 @@ impl Roots {
         if !path.is_absolute() || !lexically_in_roots(&path, &self.lexical) {
             return None;
         }
+        screen_on_disk(path.to_str()?, &self.screen).ok()?;
         // Fails for a path that does not exist, so it doubles as the check.
         let canon = std::fs::canonicalize(&path).ok()?;
         self.canonical

@@ -517,6 +517,7 @@ impl Supervisor {
         ))));
         let closed = client.closed();
         let build = client.build().to_owned();
+        let os = client.os();
         *inner.client.lock() = Some(client);
         // The host may have been removed while this connected: `shut_down`
         // sets the flag before it clears the link, so either it clears what
@@ -543,6 +544,7 @@ impl Supervisor {
             instance_id,
             build,
             generation,
+            os,
         };
         Ok((state, Box::pin(closed)))
     }

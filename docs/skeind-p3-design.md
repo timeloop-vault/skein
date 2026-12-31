@@ -1329,6 +1329,75 @@ rule 1 and rule 2, a test that a symlink under the workspace root
 pointing outside it is refused for `CreateRoom`, and a test that a local
 origin still accepts a folder outside every room.
 
+### On Windows
+
+Looking at a path can itself act: a share path makes Windows contact the
+server, and can hand it the user's credentials. So a remote path is checked as
+a string before the disk is touched.
+
+```mermaid
+flowchart TB
+  send["1. Remote client sends a path"] --> root{"2. Workspace-root rule with no root?"}
+  root -->|"no"| str{"3. String screen, no disk"}
+  str -->|"passes"| lnk{"4. Link screen, part by part"}
+  lnk -->|"passes"| res{"5. Resolve to canonical form"}
+  res -->|"resolved"| cmp{"6. Inside the allowed folders?"}
+  cmp -->|"yes"| run["7. Handler runs"]
+
+  root -->|"yes"| nws["no_workspace_root"]
+  str -->|"not a full path"| na["not_absolute"]
+  str -->|"device, odd verbatim, other share"| ors["outside_remote_scope"]
+  lnk -->|"link to a refused place"| ors
+  lnk -->|"cannot walk"| io["not_found or an io code"]
+  res -->|"cannot resolve"| io
+  cmp -->|"no, scope rule with a root"| ors
+  cmp -->|"no, scope rule, no root"| nws
+  cmp -->|"no, workspace-root rule"| ows["outside_workspace_root"]
+```
+
+Caption: one path of a remote request on Windows. Renders this subsection and
+`check_scoped` / `check_root` in `dispatch/remote_scope/`; the text is
+authoritative and the figure non-normative.
+
+1. The gate reads the path from a remote request, and builds the scope: the
+   workspace root and the stored room folders. Stored folders are not screened,
+   because the local user stored them. A review file path is first turned into
+   its own key (`not_relative`).
+2. A workspace-root path (rule 2) with no root configured is refused
+   `no_workspace_root` at once.
+3. The string screen (`win_path::pre_disk`). A relative, rooted (`\x`) or
+   drive-relative (`C:x`) path is `not_absolute`. A drive path passes. A share
+   path (`\\server\share`, `\\?\UNC\...`) passes only under a room folder or
+   the root on that share. A device path (`\\.\...`, `//?/...`) and any other
+   `\\?\` shape never pass. A `\\?\` name that is empty, `.`, `..` or holds `/`
+   never passes, nor does a `..` above the drive or share. These are
+   `outside_remote_scope`.
+4. The link screen (`win_path::screen_links`) walks the path from its drive or
+   share, looking each part up by its literal (`\\?\`) spelling. Each link's
+   target is read and screened as in step 3 before anything follows it
+   (`outside_remote_scope`), and a raw NT target (`\Device\...`,
+   `\GLOBAL??\...`) is refused the same way. A mounted volume is followed as a
+   folder. More than 32 links is `unreadable`. A folder name ending in `.` or a
+   space in a plain path is `not_found`. The walk ends at the first missing
+   part.
+5. The path is resolved as on every system: the OS canonicalizes it, or its
+   deepest existing ancestor. A new name ending in `.` or a space, or holding a
+   separator, is `not_found`, because Windows would use another name.
+6. The resolved path is compared part by part, ignoring the `\\?\` prefix and
+   ASCII case only (`workspaces::scope::is_under`). Canonicalization keeps the
+   prefix on long and device-like names. A path with no drive or share, such as a
+   volume GUID, is compared as it is. Rule 1 (the scope rule) allows a room
+   folder or the root, else `outside_remote_scope`, or `no_workspace_root` with
+   no root. Rule 2 allows the root only, else `outside_workspace_root`.
+7. The handler runs once every path of the request has passed.
+
+This is still the D12 hygiene, not a boundary: a token is a login (D1), and the
+gap between resolving and using a path is accepted. `workspaces.browse` goes
+through the same screen, and leaves out a link entry the screen refuses. One
+known limit: a room reached through a link to a share folder above the room is
+refused when the path is spelled through the link, because the link's target is
+not under a scope root.
+
 ## What stays client-local
 
 OS notifications, the clipboard, the opener (for URLs), the app updater,
@@ -1691,7 +1760,9 @@ devices. Nothing listens on the network yet. `PROTO_VERSION` is 14.
   needs them. The files are `<data_dir>/tls/skeind-key.pem` and
   `<data_dir>/tls/skeind-cert.pem`. The key file is owner-only
   (`skein-pipe` `create_owner_only_file` and `file_is_owner_only` on
-  Windows, mode 0600 elsewhere). The key hash is the SHA-256 of the
+  Windows, mode 0600 elsewhere). The Windows check compares accounts by
+  SID, so one Windows writes as an alias (SYSTEM, say) passes for its own
+  file. The key hash is the SHA-256 of the
   certificate's public key (SPKI), lowercase hex.
 - `skein-daemon` `dispatch/context.rs`: `ConnectionOrigin`
   (`Local` or `Remote {device_id}`), `RequestContext` and
@@ -1760,10 +1831,6 @@ can be yet. `revoke` is allowed from any origin (D11).
 - The `skeind pair` error when the daemon runs without `--listen`. No
   `--listen` exists yet, so the command opens a pairing regardless.
 - Any UI.
-- On Windows the owner-only check compares the SDDL text with the account's
-  SID string, so an account Windows renders as an alias (a service account
-  such as SYSTEM) would have its own key file refused. Windows hosts are not
-  in this phase (D8), so this waits for the slice that adds them.
 
 ## Slice 3 as built (#978)
 
@@ -2594,9 +2661,12 @@ in the ordinary error reply.
     and checks the paths.
   - Tests: `tests.rs` (the scope itself, links, filesystem-root rooms),
     `gate_tests.rs` (the wiring in `dispatch_with`), `family_tests.rs` (one
-    refusal per path-carrying request), `rooms_tests.rs` (room commands,
+    refusal per path-carrying request), `win_tests.rs` (Windows path shapes on
+    disk), `rooms_tests.rs` (room commands,
     worktrees, stored rooms, the local origin), `review_path_tests.rs` (the
     review path rule, `request_now`) and `id_tests.rs` (`invalid_id`).
+- `skein-daemon` `win_path.rs` and `win_path/links.rs`: the Windows string
+  and link screens.
 - `skein-daemon` `workspaces/scope.rs`: `canonical_absolute` and `io_code`,
   the canonicalize step and its io-to-code mapping. `workspaces/browse.rs`
   and `remote_scope` both call it, so the folder browser and the gate
@@ -2673,8 +2743,10 @@ Figure: the gate in `dispatch_with`. Renders this section and
   name used.
 - A dangling link is refused, never read as a plain name: `symlink_metadata`
   finds it, and the canonicalize then fails with the io code.
-- "Under" is component-wise (`Path::starts_with`), so `/srv/work/ab` is not
-  under `/srv/work/a`.
+- "Under" is component-wise (`workspaces::scope::is_under`), so `/srv/work/ab`
+  is not under `/srv/work/a`.
+- Windows screens the path string and its links before any of this: "Files and
+  path scope", "On Windows".
 - The stored room folders are resolved the same way, so a folder that is gone
   (an archived room whose worktree was removed) still counts as scope. A room
   folder that resolves to a filesystem root (`/`, `C:\`, a UNC share root:
@@ -2760,12 +2832,12 @@ decides.
 | Code | When |
 |---|---|
 | `local_only` | `daemon.stop` from a remote origin. |
-| `not_absolute` | A claimed path is not absolute; also a room patch whose `cwd` is neither a string nor null. |
+| `not_absolute` | A claimed path is not absolute (on Windows also rooted or drive-relative); also a room patch whose `cwd` is neither a string nor null. |
 | `not_relative` | A review path (the review and reviewSurface `path`, a thread's `filePath`) that `relative_key` does not accept (outside the worktree, a `..` segment), or, for `accept` and `reject`, that is not its own key (a `\`, an absolute path). |
 | `invalid_id` | An id that would become a file name is `.`, `..`, or contains `/`, `\`, `:` or a NUL. An empty id is left to the handler. |
 | `no_workspace_root` | Rule 2 with no workspace root configured; rule 1 with no root when the path is under no room. |
 | `outside_workspace_root` | Rule 2, the path resolves outside the root. |
-| `outside_remote_scope` | Rule 1 with a root configured, the path is under no room and not under the root. |
+| `outside_remote_scope` | Rule 1 with a root configured, the path is under no room and not under the root. On Windows also a path or link target the screens refuse, under either rule. |
 | `not_found` | The path or its ancestors cannot be found, a dangling link, a `..` in a path that does not exist, or a non-name component in the tail. |
 | `not_a_directory`, `permission_denied`, `unreadable` | The io failure while resolving (`workspaces::scope::io_code`), and any database error from the room list as its own message. |
 

@@ -1,4 +1,5 @@
-//! The Windows implementation: token, SID and security-descriptor calls.
+//! Token, SID and security-descriptor calls, and the creation of the pipe
+//! and of owner-only files. `acl` judges who a descriptor lets in.
 
 use std::ffi::c_void;
 use std::fs::File;
@@ -12,7 +13,7 @@ use windows::Win32::Foundation::{HANDLE, HLOCAL, LocalFree};
 use windows::Win32::Security::Authorization::{
     ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertSidToStringSidW,
     ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
-    SE_FILE_OBJECT, SE_KERNEL_OBJECT, SE_OBJECT_TYPE,
+    SE_KERNEL_OBJECT, SE_OBJECT_TYPE,
 };
 use windows::Win32::Security::{
     DACL_SECURITY_INFORMATION, EqualSid, GetTokenInformation, OWNER_SECURITY_INFORMATION,
@@ -26,7 +27,7 @@ use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::core::{PCWSTR, PWSTR};
 
 /// Frees a `LocalAlloc`-family allocation on drop, on every path.
-struct LocalMem(*mut c_void);
+pub(crate) struct LocalMem(pub(crate) *mut c_void);
 
 impl Drop for LocalMem {
     fn drop(&mut self) {
@@ -54,7 +55,7 @@ impl Drop for OwnedHandle {
     }
 }
 
-fn wide(s: &str) -> Vec<u16> {
+pub(crate) fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
@@ -68,7 +69,7 @@ fn take_pwstr(p: PWSTR) -> io::Result<String> {
 
 /// The current user's token-user record, in a buffer the caller keeps
 /// alive; the returned `PSID` points into it.
-fn token_user() -> io::Result<(Vec<u64>, PSID)> {
+pub(crate) fn token_user() -> io::Result<(Vec<u64>, PSID)> {
     let mut token = HANDLE::default();
     // SAFETY: GetCurrentProcess is a pseudo-handle needing no close;
     // `token` is a valid out pointer.
@@ -154,6 +155,24 @@ pub fn create_server(name: &str, first_instance: bool) -> io::Result<NamedPipeSe
     unsafe { options.create_with_security_attributes_raw(name, owner_only.as_raw()) }
 }
 
+/// The security descriptor that `sddl` describes, freed with the guard.
+pub(crate) fn descriptor_from_sddl(sddl: &str) -> io::Result<LocalMem> {
+    let sddl = wide(sddl);
+    let mut sd = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: `sddl` is a NUL-terminated wide string that outlives the
+    // call; `sd` is a valid out pointer, freed by the returned guard.
+    unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            PCWSTR(sddl.as_ptr()),
+            SDDL_REVISION_1,
+            &raw mut sd,
+            None,
+        )
+    }
+    .map_err(io::Error::from)?;
+    Ok(LocalMem(sd.0))
+}
+
 /// A security descriptor naming the current user as owner with a PROTECTED
 /// DACL holding exactly one ACE: full access for that SID. The descriptor is
 /// freed on drop, so it must outlive every call that reads the attributes.
@@ -165,21 +184,7 @@ struct OwnerOnly {
 impl OwnerOnly {
     fn new() -> io::Result<Self> {
         let sid = current_user_sid()?;
-        let sddl = wide(&format!("O:{sid}D:P(A;;GA;;;{sid})"));
-
-        let mut sd = PSECURITY_DESCRIPTOR::default();
-        // SAFETY: `sddl` is a NUL-terminated wide string that outlives the
-        // call; `sd` is a valid out pointer, freed by the guard below.
-        unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                PCWSTR(sddl.as_ptr()),
-                SDDL_REVISION_1,
-                &raw mut sd,
-                None,
-            )
-        }
-        .map_err(io::Error::from)?;
-        let guard = LocalMem(sd.0);
+        let sd = descriptor_from_sddl(&format!("O:{sid}D:P(A;;GA;;;{sid})"))?;
 
         Ok(Self {
             attrs: SECURITY_ATTRIBUTES {
@@ -188,7 +193,7 @@ impl OwnerOnly {
                 lpSecurityDescriptor: sd.0,
                 bInheritHandle: false.into(),
             },
-            _sd: guard,
+            _sd: sd,
         })
     }
 
@@ -239,53 +244,17 @@ pub fn create_owner_only_file(path: &Path) -> io::Result<File> {
     Ok(unsafe { File::from_raw_handle(handle.0) })
 }
 
-/// Whether `path` is owner-only: its owner is the current user and its DACL
-/// is protected (inherits nothing) and consists solely of allow ACEs for the
-/// current user's SID.
-///
-/// Compared through the SDDL string, as the pipe tests do: the descriptor is
-/// rendered by Windows itself, so there is no hand-rolled ACL walking (and no
-/// more unsafe code) to get wrong. Anything unexpected (an extra ACE, a deny
-/// ACE, an object ACE, an inheritance flag on the DACL, another owner, an
-/// alias such as `WD` or `SY` instead of the SID) reads as not owner-only.
-///
-/// # Errors
-/// The file could not be opened for reading its security information, or
-/// that information could not be read.
-pub fn file_is_owner_only(path: &Path) -> io::Result<bool> {
-    let sid = current_user_sid()?;
-    // Read-only open that shares everything, so it works beside other users
-    // of the file; GENERIC_READ includes READ_CONTROL.
-    let file = File::open(path)?;
-    let sec = object_security(&file, SE_FILE_OBJECT)?;
-    let sddl = sddl_of(&sec)?;
-    Ok(sddl_is_owner_only(&sddl, &sid))
-}
-
-/// The pure part of [`file_is_owner_only`]: is this SDDL (owner + DACL) the
-/// owner-only shape for `sid`?
-pub(crate) fn sddl_is_owner_only(sddl: &str, sid: &str) -> bool {
-    let Some(aces) = sddl.strip_prefix(&format!("O:{sid}D:P")) else {
-        return false;
-    };
-    let Some(inner) = aces.strip_prefix('(').and_then(|a| a.strip_suffix(')')) else {
-        return false;
-    };
-    inner.split(")(").all(|ace| {
-        let fields: Vec<&str> = ace.split(';').collect();
-        // type;flags;rights;object guid;inherit guid;trustee
-        fields.len() == 6 && fields[0] == "A" && fields[5] == sid
-    })
-}
-
 /// The security information of a kernel object: its owner SID and its DACL,
 /// held in the descriptor `GetSecurityInfo` allocated.
-struct ObjectSecurity {
-    sd: LocalMem,
+pub(crate) struct ObjectSecurity {
+    pub(crate) sd: LocalMem,
     owner: PSID,
 }
 
-fn object_security(handle: &impl AsRawHandle, kind: SE_OBJECT_TYPE) -> io::Result<ObjectSecurity> {
+pub(crate) fn object_security(
+    handle: &impl AsRawHandle,
+    kind: SE_OBJECT_TYPE,
+) -> io::Result<ObjectSecurity> {
     let mut owner = PSID::default();
     let mut sd = PSECURITY_DESCRIPTOR::default();
     // SAFETY: the raw handle is valid for the borrow; the out pointers are
@@ -313,17 +282,22 @@ fn object_security(handle: &impl AsRawHandle, kind: SE_OBJECT_TYPE) -> io::Resul
 /// # Errors
 /// The handle's security information could not be read or converted.
 pub fn pipe_dacl_sddl(handle: &impl AsRawHandle) -> io::Result<String> {
-    sddl_of(&object_security(handle, SE_KERNEL_OBJECT)?)
+    let sec = object_security(handle, SE_KERNEL_OBJECT)?;
+    // SAFETY: `sec` keeps its descriptor alive for the call.
+    unsafe { sddl_of(PSECURITY_DESCRIPTOR(sec.sd.0)) }
 }
 
-/// The owner and DACL of `sec` as an SDDL string.
-fn sddl_of(sec: &ObjectSecurity) -> io::Result<String> {
+/// The owner and DACL of `sd` as an SDDL string.
+///
+/// # Safety
+/// `sd` must point to a valid security descriptor for the whole call.
+pub(crate) unsafe fn sddl_of(sd: PSECURITY_DESCRIPTOR) -> io::Result<String> {
     let mut out = PWSTR::null();
-    // SAFETY: `sec.sd` is a valid descriptor kept alive by `sec`; `out` is
+    // SAFETY: `sd` is a valid descriptor (the caller's contract); `out` is
     // a valid out pointer that take_pwstr frees.
     unsafe {
         ConvertSecurityDescriptorToStringSecurityDescriptorW(
-            PSECURITY_DESCRIPTOR(sec.sd.0),
+            sd,
             SDDL_REVISION_1,
             DACL_SECURITY_INFORMATION | OWNER_SECURITY_INFORMATION,
             &raw mut out,

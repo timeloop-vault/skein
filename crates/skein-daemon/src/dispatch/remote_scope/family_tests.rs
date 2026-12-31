@@ -501,3 +501,29 @@ async fn design_fetch_claims_no_path_and_the_handler_refuses_traversal() {
         );
     }
 }
+
+#[test]
+fn browse_claims_its_path_under_the_workspace_root_rule() {
+    use super::claims::{Claim, claims};
+
+    let browse = request(group("workspaces", "browse", json!({"path": "/p"})));
+    assert_eq!(claims(&browse), Ok(vec![Claim::Root("/p".into())]));
+    let list = request(group("workspaces", "list", json!({})));
+    assert_eq!(claims(&list), Ok(vec![]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_remote_browse_is_held_to_the_workspace_root() {
+    let e = env();
+    let browse = |path: &Path| group("workspaces", "browse", json!({"path": s(path)}));
+    assert!(remote(&e.d, browse(&e.root)).await.is_ok());
+    for (path, want) in [
+        (e.outside.clone(), "outside_workspace_root"),
+        // The gate answers before the handler: no existence oracle.
+        (e.outside.join("missing"), "outside_workspace_root"),
+        (e.root.join("missing"), "not_found"),
+    ] {
+        let r = remote(&e.d, browse(&path)).await;
+        assert_eq!(r.unwrap_err(), want, "{}", path.display());
+    }
+}

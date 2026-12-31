@@ -2,6 +2,7 @@
 // host paths are strings from another machine.
 
 import type { DaemonId } from "../daemonKeys.ts";
+import type { HostOs } from "../daemonState.ts";
 import type { HostOption } from "./hostOptions.ts";
 import { isUnderRoot, worktreeOutsideRootMessage } from "./hostPaths.ts";
 
@@ -20,18 +21,21 @@ export function startingFolder(input: {
 	if (option === undefined || option.isLocal) return last || localDefault;
 	const root = option.root;
 	if (root === undefined) return "";
-	return last && isUnderRoot(root, last) ? last : root;
+	return last && isUnderRoot(root, last, option.os) ? last : root;
 }
 
 /** The worktree proposal falls outside a remote host's workspace root. */
 export function worktreeRootProblem(input: {
 	remoteRoot: string | undefined;
+	remoteOs?: HostOs | undefined;
 	branchMode: "worktree" | "current";
 	worktreePath: string;
 }): string | null {
-	const { remoteRoot, branchMode, worktreePath } = input;
+	const { remoteRoot, remoteOs, branchMode, worktreePath } = input;
 	if (remoteRoot === undefined || branchMode !== "worktree" || worktreePath === "") return null;
-	return isUnderRoot(remoteRoot, worktreePath) ? null : worktreeOutsideRootMessage(remoteRoot);
+	return isUnderRoot(remoteRoot, worktreePath, remoteOs)
+		? null
+		: worktreeOutsideRootMessage(remoteRoot);
 }
 
 export const HOST_GONE = "This host is no longer available.";

@@ -408,3 +408,16 @@ fn filesystem_root_detection_table() {
         assert!(!is_filesystem_root(Path::new(r"\\srv\share\a")));
     }
 }
+
+/// Windows trims the dot, so canonicalizing alone accepts the path: only the
+/// link screen refuses it.
+#[cfg(windows)]
+#[test]
+fn a_candidate_goes_through_the_link_screen() {
+    let (_dir, room) = tree();
+    let roots = roots(&[&room]);
+    assert!(roots.resolve(&room, None, r"sub\shot.png").is_some());
+    let dotted = room.join(r"sub.\shot.png");
+    assert!(std::fs::canonicalize(&dotted).is_ok());
+    assert_eq!(roots.resolve(&room, None, r"sub.\shot.png"), None);
+}

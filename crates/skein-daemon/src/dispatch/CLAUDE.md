@@ -28,6 +28,18 @@ scope, then the remote gate, then the handler.
   - paths are canonicalized by the OS, so `..`, symlinks and junctions cannot step
     out; a not-yet-existing path resolves through its deepest existing ancestor; a
     dangling link is refused;
+  - on Windows a requested share or device path is screened as a string BEFORE
+    any disk access (`../win_path.rs`; looking at a share contacts its server): a
+    share only under a room or the root on it, a device path never;
+  - then it is walked part by part, looked up by the literal (`\\?\`) spelling,
+    and a link whose target fails that screen, or is a raw NT path (`\Device\`),
+    is refused before anything follows it. A mounted volume (a `Volume{GUID}`
+    root target) counts as a folder;
+  - anything that follows links in a client's path goes through that screen
+    first (`workspaces::scope::screen_on_disk`);
+  - on Windows compare resolved paths with `workspaces::scope::is_under`, which
+    ignores the `\\?\` prefix `dunce` keeps on long and device-like names, and
+    ASCII case only;
   - a room folder that is a filesystem root is not part of the scope (it would open
     the whole disk);
   - ids that become file names are checked (`invalid_id`);
@@ -54,8 +66,8 @@ scope, then the remote gate, then the handler.
 ## Files for remote clients
 
 - `fs.resolvePaths` (#991, `../fs/terminal_paths.rs`): a lexical check against room
-  folders BEFORE any disk access (no stat of a UNC or device path), then
-  canonicalize and check again. `null` outside every room, for a filesystem-root
+  folders BEFORE any disk access (no stat of a UNC or device path), then (on
+  Windows) the link screen, then canonicalize and check again. `null` outside every room, for a filesystem-root
   room, and past 64 candidates. It claims only `cwd`; the handler nulls the rest.
 - `design.fetch` (#992, `design_fetch.rs`): one 1 MiB page of one preview file as
   `Reply::Bytes`, not a stream, served by the loopback route's own logic
@@ -63,4 +75,6 @@ scope, then the remote gate, then the handler.
   client detects a change by digest.
 - `workspaces` (#981, `../workspaces/`): optional root (`--workspace-root`), read
   only. `list` = main checkouts (`.git` is a directory, depth 3, cap 500), `browse` =
-  sub-folders under the root. Refusals are bare codes.
+  sub-folders under the root. Refusals are bare codes. `browse` claims its path
+  (the workspace-root rule), so the gate screens it, and it screens a link entry
+  before following it.

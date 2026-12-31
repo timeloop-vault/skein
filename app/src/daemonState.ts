@@ -8,9 +8,12 @@
 // the old connection are dead). A reload re-reads every snapshot and
 // re-attaches the terminals, so the reload is the re-sync.
 
+/// The system a daemon runs on (#1209); absent = the daemon did not say.
+export type HostOs = "windows" | "macos" | "linux" | "other";
+
 export type DaemonState =
 	| { state: "connecting" }
-	| { state: "connected"; instanceId: string; build: string; generation: number }
+	| { state: "connected"; instanceId: string; build: string; generation: number; os?: HostOs }
 	| { state: "reconnecting" }
 	| { state: "mismatch"; kind: "protocol" | "build"; daemon: string; app: string }
 	| { state: "stopped"; reason: string }

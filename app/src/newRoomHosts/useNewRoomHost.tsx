@@ -86,6 +86,7 @@ export const useNewRoomHost = ({
 		showField: showHostPicker(options) || problem !== null,
 		problem,
 		remoteRoot,
+		remoteOs: selected?.os,
 		isRemote,
 		pickHost,
 		openRemoteBrowse: () => setBrowseOpen(true),

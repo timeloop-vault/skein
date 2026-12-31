@@ -57,6 +57,39 @@ describe("hostFolderModel", () => {
 		expect(currentFolder(s)).toBe("/ws");
 	});
 
+	it("ignores path case on a Windows host", () => {
+		const s = run(
+			initialState("c:\\Work\\Repo"),
+			{ type: "listLoaded", root: "C:\\work", entries: [], truncated: false, os: "windows" },
+			{ type: "showBrowse" },
+		);
+		expect(currentFolder(s)).toBe("c:\\Work\\Repo");
+		expect(upTarget(s)).toBe("c:\\Work");
+	});
+
+	it("browses a verbatim path under a Windows root and goes up to the root", () => {
+		let s = run(
+			initialState("\\\\?\\C:\\work\\aux\\sub"),
+			{ type: "listLoaded", root: "C:\\work", entries: [], truncated: false, os: "windows" },
+			{ type: "showBrowse" },
+		);
+		expect(currentFolder(s)).toBe("\\\\?\\C:\\work\\aux\\sub");
+		s = run(s, { type: "up" });
+		expect(currentFolder(s)).toBe("\\\\?\\C:\\work\\aux");
+		s = run(s, { type: "up" });
+		expect(currentFolder(s)).toBe("C:\\work");
+		expect(upTarget(s)).toBeNull();
+	});
+
+	it("keeps path case on a Linux host", () => {
+		const s = run(
+			initialState("/Work/a"),
+			{ type: "listLoaded", root: "/work", entries: [], truncated: false, os: "linux" },
+			{ type: "showBrowse" },
+		);
+		expect(currentFolder(s)).toBe("/work");
+	});
+
 	it("showBrowse does nothing without a root", () => {
 		const s = run(loaded(undefined, null), { type: "showBrowse" });
 		expect(s.view).toBe("workspaces");

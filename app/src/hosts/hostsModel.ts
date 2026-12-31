@@ -2,7 +2,7 @@
 // daemon-state events to the list, and the status line of a host. The Rust
 // side is the authority on every rule here; these only keep the form honest.
 
-import type { DaemonState, DaemonStatePayload, RefusedReason } from "../daemonState.ts";
+import type { DaemonState, DaemonStatePayload, HostOs, RefusedReason } from "../daemonState.ts";
 import type { HostView } from "./types.ts";
 
 export function validateAddress(raw: string): string | null {
@@ -77,6 +77,11 @@ export function applyDaemonState(hosts: HostView[], p: DaemonStatePayload): Host
 	const out = hosts.slice();
 	out[i] = { ...host, state: next };
 	return out;
+}
+
+/** The system a host's daemon runs on; known only while it is connected. */
+export function hostOs(host: HostView | undefined): HostOs | undefined {
+	return host?.state?.state === "connected" ? host.state.os : undefined;
 }
 
 export interface HostStatus {

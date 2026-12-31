@@ -1,6 +1,7 @@
 //! What the app knows about its connection to skeind, as the webview sees it.
 
 use serde::Serialize;
+use skein_proto::wire::HostOs;
 
 /// Why the app refuses to use a daemon it reached.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -54,6 +55,9 @@ pub(crate) enum DaemonState {
         instance_id: String,
         build: String,
         generation: u64,
+        /// The daemon's system, from its hello; absent = unknown.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        os: Option<HostOs>,
     },
     Reconnecting,
     /// A daemon answered but the app will not use it; no link is installed.
@@ -130,13 +134,14 @@ mod tests {
                 DaemonState::Connected {
                     instance_id: "i".into(),
                     build: "b".into(),
-                    generation: 2
+                    generation: 2,
+                    os: Some(HostOs::Windows),
                 }
             ))
             .unwrap(),
             json!({
                 "daemonId": "d1", "isLocal": false, "state": "connected",
-                "instanceId": "i", "build": "b", "generation": 2
+                "instanceId": "i", "build": "b", "generation": 2, "os": "windows"
             })
         );
         // A mismatch keeps its own `daemon` field next to the envelope's.
@@ -172,7 +177,8 @@ mod tests {
             wire(&DaemonState::Connected {
                 instance_id: "i".into(),
                 build: "b".into(),
-                generation: 2
+                generation: 2,
+                os: None,
             }),
             json!({"state": "connected", "instanceId": "i", "build": "b", "generation": 2})
         );

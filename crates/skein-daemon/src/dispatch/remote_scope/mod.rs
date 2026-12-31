@@ -11,8 +11,26 @@
 //! The resolve -> use gap (TOCTOU) is accepted, as in `workspaces::browse`:
 //! exploiting it needs write access inside the scope.
 //!
-//! On Windows a not-yet-existing segment ending in `.` or a space is refused
-//! `not_found`: Win32 trims it, so the name compared is not the name used.
+//! On Windows:
+//! - A requested path is screened as a string (`win_path::pre_disk`) before
+//!   the disk is touched, because looking at a share path contacts its server.
+//!   A share path passes only under a room folder or the root on that share;
+//!   device paths, other `\\?\` forms, and a `\\?\` path that would mean
+//!   something else without the prefix (`..`, `/` in a name) never pass. All
+//!   are refused `outside_remote_scope`. [`RemoteScope::new`] resolves the
+//!   stored room folders unscreened: the local user stored them.
+//! - A requested path is then walked part by part (`win_path::screen_links`),
+//!   and a link whose target would not pass that screen is refused before
+//!   anything follows it: following one to a share contacts its server. So is
+//!   a target in the NT namespace (`\Device\...`). A mounted volume counts
+//!   as a folder. Each lookup uses the literal (`\\?\`) spelling.
+//! - `workspaces.browse` claims its path, so it takes the same screen, and it
+//!   screens a link in the listed folder before following it.
+//! - Comparison ignores the `\\?\` prefix and ASCII case only
+//!   (`workspaces::scope::is_under`).
+//! - A not-yet-existing segment ending in `.` or a space, or holding a
+//!   separator, is refused `not_found`: the name compared is not the name
+//!   used.
 //!
 //! A room folder that resolves to a filesystem root (`/`, `C:\`, a UNC share
 //! root) is not part of the scope: it would make the whole disk reachable.
@@ -45,12 +63,15 @@ mod rooms_tests;
 mod tests;
 #[cfg(test)]
 mod trust_tests;
+#[cfg(all(test, windows))]
+mod win_tests;
 
 use std::path::{Component, Path, PathBuf};
 
 use crate::db::Database;
 use crate::review::{abs_path, relative_key};
-use crate::workspaces::scope::{canonical_absolute, io_code};
+use crate::win_path;
+use crate::workspaces::scope::{canonical_absolute, io_code, is_under, screen_on_disk};
 
 pub(super) use gate::gate;
 
@@ -76,6 +97,13 @@ const GATE_CODES: [&str; 11] = [
 pub(crate) struct RemoteScope {
     root: Option<PathBuf>,
     rooms: Vec<PathBuf>,
+    /// The share paths a Windows request may look at: under the root or a room
+    /// folder, as resolved or as stored.
+    screen: Vec<win_path::Key>,
+}
+
+fn win_key(path: &Path) -> Option<win_path::Key> {
+    path.to_str().and_then(win_path::key)
 }
 
 impl RemoteScope {
@@ -86,14 +114,28 @@ impl RemoteScope {
     /// against the daemon's own cwd. One that resolves to a filesystem root
     /// is skipped too: it would widen the scope to the whole disk.
     pub(crate) fn new(root: Option<&Path>, room_cwds: &[String]) -> Self {
+        let mut rooms = Vec::new();
+        let mut screen: Vec<_> = root.and_then(win_key).into_iter().collect();
+        for cwd in room_cwds {
+            let Ok(folder) = resolve(cwd) else { continue };
+            let bare_root = cfg!(windows) && win_key(&folder).is_some_and(|k| k.is_root());
+            if folder.file_name().is_none() || bare_root {
+                continue;
+            }
+            screen.extend(win_key(&folder));
+            screen.extend(win_path::key(cwd));
+            rooms.push(folder);
+        }
         Self {
             root: root.map(Path::to_path_buf),
-            rooms: room_cwds
-                .iter()
-                .filter_map(|c| resolve(c).ok())
-                .filter(|p| p.file_name().is_some())
-                .collect(),
+            rooms,
+            screen,
         }
+    }
+
+    /// [`screen_on_disk`] with this scope's share paths.
+    fn screen(&self, path: &str) -> Result<(), String> {
+        Ok(screen_on_disk(path, &self.screen)?)
     }
 
     /// The scope as stored now: `root` and every stored room's folder.
@@ -109,9 +151,10 @@ impl RemoteScope {
     /// # Errors
     /// A refusal code, see the module docs.
     pub(crate) fn check_scoped(&self, path: &str) -> Result<PathBuf, String> {
+        self.screen(path)?;
         let resolved = resolve(path)?;
-        let under_room = self.rooms.iter().any(|r| resolved.starts_with(r));
-        let under_ws = self.root.as_ref().is_some_and(|r| resolved.starts_with(r));
+        let under_room = self.rooms.iter().any(|r| is_under(&resolved, r));
+        let under_ws = self.root.as_ref().is_some_and(|r| is_under(&resolved, r));
         if under_room || under_ws {
             Ok(resolved)
         } else if self.root.is_none() {
@@ -152,8 +195,9 @@ impl RemoteScope {
     /// [`Self::check_scoped`].
     pub(crate) fn check_root(&self, path: &str) -> Result<PathBuf, String> {
         let root = self.root.as_deref().ok_or("no_workspace_root")?;
+        self.screen(path)?;
         let resolved = resolve(path)?;
-        if resolved.starts_with(root) {
+        if is_under(&resolved, root) {
             Ok(resolved)
         } else {
             Err("outside_workspace_root".into())
@@ -161,12 +205,13 @@ impl RemoteScope {
     }
 }
 
-/// Windows only: Win32 trims a trailing `.` or space from a name, so a name
-/// that has one is not the name that would be used. Never true elsewhere.
-fn win32_trims(name: &std::ffi::OsStr) -> bool {
+/// Windows only: would Win32 read this name as another once it sits in a plain
+/// path? It trims a trailing `.` or space, and splits at a `/` that a `\\?\`
+/// path holds inside one name. Never true elsewhere.
+fn win32_rereads(name: &std::ffi::OsStr) -> bool {
     cfg!(windows) && {
         let s = name.to_string_lossy();
-        s.ends_with('.') || s.ends_with(' ')
+        s.ends_with('.') || s.ends_with(' ') || s.contains(['/', '\\'])
     }
 }
 
@@ -201,7 +246,7 @@ fn resolve(path: &str) -> Result<PathBuf, String> {
                 for component in tail.components() {
                     match component {
                         Component::Normal(name) => {
-                            if win32_trims(name) {
+                            if win32_rereads(name) {
                                 return Err("not_found".into());
                             }
                             resolved.push(name);

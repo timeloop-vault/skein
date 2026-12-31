@@ -25,8 +25,8 @@ pub use endpoint::{Endpoint, RemoteEndpoint};
 pub use error::WireError;
 pub use frame::{FrameHeader, FrameKind, HEADER_LEN, MAX_FRAME_LEN, MAX_HELLO_LEN};
 pub use hello::{
-    Capability, ClientKind, Hello, HelloReply, ProtoVersionProbe, parse_hello, parse_hello_reply,
-    peek_proto_version, refused_message, refused_reply,
+    Capability, ClientKind, Hello, HelloReply, HostOs, ProtoVersionProbe, parse_hello,
+    parse_hello_reply, peek_proto_version, refused_message, refused_reply,
 };
 pub use response::{decode_response, encode_response};
 pub use stream::{

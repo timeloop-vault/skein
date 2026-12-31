@@ -2,6 +2,7 @@
 // are the HOST's paths: compared and cut as strings only (`parentWithinRoot`),
 // never normalized or looked up on the local disk.
 
+import type { HostOs } from "../daemonState";
 import { type BrowseEntry, parentWithinRoot, type WorkspaceEntry } from "../hosts/workspaces";
 import { isUnderRoot } from "../newRoomHosts/hostPaths";
 
@@ -28,10 +29,18 @@ export interface PickerState {
 	browse: BrowseState;
 	/** Where Browse starts when it is under the root. */
 	initialPath: string | undefined;
+	/** The host's system, from when the list loaded; decides path case. */
+	os: HostOs | undefined;
 }
 
 export type PickerAction =
-	| { type: "listLoaded"; root: string | null; entries: WorkspaceEntry[]; truncated: boolean }
+	| {
+			type: "listLoaded";
+			root: string | null;
+			entries: WorkspaceEntry[];
+			truncated: boolean;
+			os?: HostOs | undefined;
+	  }
 	| { type: "listRefused"; message: string }
 	| { type: "showWorkspaces" }
 	| { type: "showBrowse" }
@@ -45,6 +54,7 @@ export const initialState = (initialPath?: string): PickerState => ({
 	list: { status: "loading" },
 	browse: { status: "idle" },
 	initialPath,
+	os: undefined,
 });
 
 export { isUnderRoot };
@@ -61,7 +71,7 @@ export const currentFolder = (state: PickerState): string | null =>
 export const upTarget = (state: PickerState): string | null => {
 	const root = rootOf(state);
 	const path = currentFolder(state);
-	return root === null || path === null ? null : parentWithinRoot(root, path);
+	return root === null || path === null ? null : parentWithinRoot(root, path, state.os);
 };
 
 const open = (path: string): BrowseState => ({ status: "loading", path });
@@ -71,6 +81,7 @@ export function pickerReducer(state: PickerState, action: PickerAction): PickerS
 		case "listLoaded":
 			return {
 				...state,
+				os: action.os,
 				list: {
 					status: "loaded",
 					root: action.root,
@@ -87,7 +98,7 @@ export function pickerReducer(state: PickerState, action: PickerAction): PickerS
 			if (root === null) return state;
 			if (state.browse.status !== "idle") return { ...state, view: "browse" };
 			const start =
-				state.initialPath !== undefined && isUnderRoot(root, state.initialPath)
+				state.initialPath !== undefined && isUnderRoot(root, state.initialPath, state.os)
 					? state.initialPath
 					: root;
 			return { ...state, view: "browse", browse: open(start) };
