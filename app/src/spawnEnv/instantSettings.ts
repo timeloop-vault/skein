@@ -10,6 +10,8 @@ export const INSTANT_KEYS = [
 	"injectOpencodeConfig",
 	"injectHermesConfig",
 	"toolGroups",
+	"signoffRequired",
+	"projects",
 ] as const;
 
 export type InstantKey = (typeof INSTANT_KEYS)[number];

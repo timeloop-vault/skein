@@ -9,6 +9,7 @@ use skein_proto::request::ReviewSurfaceRequest;
 use skein_proto::{Reply, Response};
 
 use super::{Dispatcher, arg, blocking, json};
+use crate::db::Database;
 use crate::design::entries::room_root;
 use crate::event_sink;
 use crate::review::{REVIEW_CHANGED_EVENT, ReviewChanged, now_ms};
@@ -20,8 +21,9 @@ use crate::review_surface::dto::NewThread;
 use crate::review_surface::element::{SeenInput, element_threads_impl, seen_impl};
 use crate::review_surface::image::image_bytes_impl;
 use crate::review_surface::query::{file_impl, scope_impl};
-use crate::review_surface::signoff;
+use crate::review_surface::signoff::{self, SignoffStatus};
 use crate::review_surface::write::add_thread_impl;
+use crate::spawn_settings::{SpawnSettings, signoff_required};
 
 /// An optional scope: absent or null is the branch scope.
 fn opt_scope(command: &str, value: Option<Value>) -> Result<Scope, String> {
@@ -29,6 +31,21 @@ fn opt_scope(command: &str, value: Option<Value>) -> Result<Scope, String> {
         None | Some(Value::Null) => Ok(Scope::default()),
         Some(v) => arg(command, "scope", v),
     }
+}
+
+/// Resolve `required` from the stored room; an unknown room gets the default.
+fn with_requirement(
+    db: &Database,
+    settings: &SpawnSettings,
+    room_id: &str,
+    mut status: SignoffStatus,
+) -> Result<SignoffStatus, String> {
+    status.required = db
+        .room_by_id(room_id)?
+        .map_or(settings.signoff_required, |room| {
+            signoff_required(settings, &room)
+        });
+    Ok(status)
 }
 
 pub(super) async fn dispatch(d: &Dispatcher, request: ReviewSurfaceRequest) -> Response {
@@ -173,19 +190,37 @@ pub(super) async fn dispatch(d: &Dispatcher, request: ReviewSurfaceRequest) -> R
             json(&blocking(move || set_base_impl(&db, &room_id, &cwd, &base_ref, now_ms())).await?)
         }
         ReviewSurfaceRequest::SignoffStatus { room_id, cwd } => {
-            json(&blocking(move || signoff::status_impl(&db, &room_id, &cwd)).await?)
+            let settings = d.spawn_env.snapshot();
+            json(
+                &blocking(move || {
+                    let status = signoff::status_impl(&db, &room_id, &cwd)?;
+                    with_requirement(&db, &settings, &room_id, status)
+                })
+                .await?,
+            )
         }
         ReviewSurfaceRequest::SetSignoff {
             room_id,
             cwd,
             approved,
             note,
-        } => json(
-            &blocking(move || {
-                signoff::set_impl(&db, &room_id, &cwd, approved, note.as_deref(), now_ms())
-            })
-            .await?,
-        ),
+        } => {
+            let settings = d.spawn_env.snapshot();
+            json(
+                &blocking(move || {
+                    let status = signoff::set_impl(
+                        &db,
+                        &room_id,
+                        &cwd,
+                        approved,
+                        note.as_deref(),
+                        now_ms(),
+                    )?;
+                    with_requirement(&db, &settings, &room_id, status)
+                })
+                .await?,
+            )
+        }
     }
 }
 

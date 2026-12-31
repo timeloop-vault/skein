@@ -23,12 +23,14 @@ const base = (over: Partial<SpawnSettings> = {}): SpawnSettings =>
 	}) as unknown as SpawnSettings;
 
 describe("instantSettings", () => {
-	it("lists the injection switches and tool groups", () => {
+	it("lists the injection switches, tool groups and sign-off settings", () => {
 		expect([...INSTANT_KEYS]).toEqual([
 			"injectClaudePlugin",
 			"injectOpencodeConfig",
 			"injectHermesConfig",
 			"toolGroups",
+			"signoffRequired",
+			"projects",
 		]);
 	});
 

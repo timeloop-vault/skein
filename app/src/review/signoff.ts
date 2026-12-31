@@ -42,6 +42,9 @@ export interface SignoffStatus {
 	unaddressedCount: number;
 	/** False for a room with no repository: nothing to sign off on. */
 	canSignOff: boolean;
+	/** False when this room needs no sign-off. An older daemon omits it,
+	 *  which means required. Read it through `signoffRequired`. */
+	required?: boolean;
 }
 
 export const fetchSignoff = (room: RoomKey, cwd: string): Promise<SignoffStatus> =>
@@ -65,6 +68,12 @@ export const setSignoff = (
 /// The short sha, for a control that has one line to say it in.
 export const short = (sha: string | undefined): string => sha?.slice(0, 8) ?? "";
 
+/// Whether sign-off applies at all. Only an explicit `false` turns it
+/// off: a status not loaded yet, or one from an older daemon, is
+/// required. Takes the Control Center's snapshot too.
+export const signoffRequired = (s: { required?: boolean } | null | undefined): boolean =>
+	s?.required !== false;
+
 /// What the control reads as. Three states, because "approved" and
 /// "approved, but not of this code" are different answers and
 /// collapsing them is exactly the lie the head_sha column exists to
@@ -76,8 +85,11 @@ export type SignoffState = "none" | "approved" | "stale";
 /// stale: a commit in a linked worktree touches no watched file and so
 /// triggers no refetch (#563). A known, different HEAD wins over the
 /// fetched `approved`; an unknown one trusts the status.
+///
+/// A room that needs no sign-off reads as "none" whatever it recorded
+/// earlier, so no lapse is shown and no land or lapsed nudge is picked.
 export const signoffState = (s: SignoffStatus | undefined, headSha?: string): SignoffState => {
-	if (!s) return "none";
+	if (!s || !signoffRequired(s)) return "none";
 	if (s.approved) {
 		return headSha !== undefined && s.approvedSha !== undefined && headSha !== s.approvedSha
 			? "stale"

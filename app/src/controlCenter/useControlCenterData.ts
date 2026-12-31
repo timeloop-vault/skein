@@ -15,7 +15,7 @@ import { harnessDisplayStatus } from "../harnessActivityLabels.ts";
 import type { HarnessActivity } from "../harnessActivityTypes.ts";
 import { reportedStatus } from "../reportedStatus/store.ts";
 import { useReportedStatuses } from "../reportedStatus/useReportedStatus.ts";
-import { fetchSignoff } from "../review/signoff.ts";
+import { fetchSignoff, signoffRequired } from "../review/signoff.ts";
 import { subagents } from "../subagents.ts";
 import type { Harness, Room } from "../types.ts";
 import {
@@ -91,6 +91,7 @@ async function fetchRoom(room: Room): Promise<Remote> {
 						stale: s.stale,
 						unresolvedCount: s.unresolvedCount,
 						unaddressedCount: s.unaddressedCount,
+						required: signoffRequired(s),
 					}),
 					() => null,
 				)

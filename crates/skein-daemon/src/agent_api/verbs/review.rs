@@ -13,6 +13,7 @@ use crate::db::{Database, ReviewAddressedRow, ReviewCommentRow, ReviewThreadRow}
 use crate::review::now_ms;
 use crate::review_surface::Scope;
 use crate::review_surface::query::{file_impl, scope_snapshot, scope_summary};
+use crate::spawn_settings::{SpawnSettings, signoff_required};
 
 /// Rendered diff text is capped so a whole-branch `get_diff` on a large
 /// change cannot swallow the agent's context. Truncation is reported,
@@ -206,6 +207,9 @@ pub struct AddressedOut {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub struct StatusOut {
+    /// False = the user turned the requirement off for this project. It
+    /// is not an approval.
+    pub required: bool,
     /// The reviewer approved, and HEAD is still what they approved.
     /// The only field a "may I land?" decision should read.
     pub approved: bool,
@@ -491,13 +495,23 @@ pub fn mark_addressed(
 ///
 /// `approved` is deliberately the only field a decision should read.
 /// The rest is context for the message the agent writes afterwards.
-pub fn review_status(db: &Database, caller: &Caller) -> VerbResult<StatusOut> {
+pub fn review_status(
+    db: &Database,
+    caller: &Caller,
+    settings: &SpawnSettings,
+) -> VerbResult<StatusOut> {
     let Some(cwd) = caller.cwd.as_deref() else {
         return Err(VerbError::Unavailable(
             "this room has no worktree, so there is nothing to sign off on".into(),
         ));
     };
-    signoff_block(db, &caller.room_id, cwd)
+    let required = db
+        .room_by_id(&caller.room_id)
+        .map_err(internal)?
+        .map_or(settings.signoff_required, |room| {
+            signoff_required(settings, &room)
+        });
+    signoff_block(db, &caller.room_id, cwd, required)
 }
 
 /// The sign-off, as an agent reads it — shared by [`review_status`]
@@ -508,9 +522,36 @@ pub fn review_status(db: &Database, caller: &Caller) -> VerbResult<StatusOut> {
 /// is a real difference between "no worktree" and "worktree, but not a
 /// repository", and only `status_impl` (via `can_sign_off`) knows the
 /// second one.
-pub(super) fn signoff_block(db: &Database, room_id: &str, cwd: &str) -> VerbResult<StatusOut> {
+///
+/// `required` is the caller's [`signoff_required`] for the room. When it is
+/// false the approval fields are left out, whatever is stored.
+pub(super) fn signoff_block(
+    db: &Database,
+    room_id: &str,
+    cwd: &str,
+    required: bool,
+) -> VerbResult<StatusOut> {
     let s = crate::review_surface::signoff::status_impl(db, room_id, cwd)
         .map_err(VerbError::Internal)?;
+
+    if !required {
+        return Ok(StatusOut {
+            required: false,
+            approved: false,
+            stale: false,
+            approved_sha: None,
+            head_sha: s.head_sha,
+            approved_ms: None,
+            note: None,
+            commits_since_signoff: None,
+            unresolved_count: s.unresolved_count,
+            unaddressed_count: s.unaddressed_count,
+            guidance: "A sign-off is not required for this project: the user turned that \
+                       setting off. This is not an approval. Before you merge, push or open \
+                       a pull request, get the user's OK in chat. Address any outstanding \
+                       comments first.",
+        });
+    }
 
     // Said in words, not just flags. A model reading `approved: false,
     // stale: true` has to infer why; this tells it, in the same place
@@ -528,6 +569,7 @@ pub(super) fn signoff_block(db: &Database, room_id: &str, cwd: &str) -> VerbResu
     };
 
     Ok(StatusOut {
+        required: true,
         approved: s.approved,
         stale: s.stale,
         approved_sha: s.approved_sha,

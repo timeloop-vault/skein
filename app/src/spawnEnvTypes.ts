@@ -39,6 +39,14 @@ export interface ToolGroups {
 	design: boolean;
 }
 
+/** Per-project overrides (mirrors the daemon's `projects` map values). */
+export interface ProjectSettings {
+	/** Absent = use the default `signoffRequired`. */
+	signoffRequired?: boolean;
+	/** Display only: the folder name when the choice was made. */
+	name?: string;
+}
+
 export interface SpawnSettings {
 	schema: number;
 	/** Default `--agent` per harness kind (#248, daemon-owned since #730).
@@ -78,6 +86,11 @@ export interface SpawnSettings {
 	/** Per-agent context limits (#843); first matching pattern wins, no match
 	 *  uses `contextThreshold`. Absent = none. */
 	contextLimits?: ContextLimitRule[] | null;
+	/** Whether landing work needs the reviewer's sign-off, unless a project
+	 *  says otherwise. Absent (an older daemon) = true. */
+	signoffRequired?: boolean;
+	/** Keyed by `signoffProjectKeys`. Absent = none. */
+	projects?: Record<string, ProjectSettings>;
 }
 
 export interface SpawnSettingsPayload {

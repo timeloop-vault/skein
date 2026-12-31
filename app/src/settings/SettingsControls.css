@@ -135,6 +135,10 @@
 	background: var(--bg-3);
 	color: var(--fg-0);
 }
+.set-seg button:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
 
 .set-status {
 	display: flex;

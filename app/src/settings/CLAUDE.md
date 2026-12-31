@@ -25,8 +25,10 @@ The Settings dialog (#1036, epic #1035; mockup in
   (`useEnvDraft.ts`) with Save / Discard (`EnvSaveBar.tsx`, `Env*Card.tsx`);
   first dismissal warns, second discards. Lists expand one entry in place
   (`EnvListRow.tsx`, `envLists.ts`, #1049); PATH is one textarea.
-- Instant controls (Tools page `SettingsTools.tsx`, "What Skein injects"
-  `SettingsInjection.tsx`): save on toggle via `../spawnEnv/useInstantSetting.ts`
+- Instant controls (Tools page `SettingsTools.tsx`, Review page
+  `SettingsReview.tsx` (model: `../spawnEnv/signoffSettings.ts`), "What Skein
+  injects" `SettingsInjection.tsx`): save on toggle via
+  `../spawnEnv/useInstantSetting.ts`
   (load, patch one field, whole-settings save in the write queue; refused while
   `settings.json` is unreadable).
 - The Environment save takes those instant fields and the Context values from a

@@ -8,13 +8,15 @@ use skein_proto::Response;
 use skein_proto::request::SpawnEnvRequest;
 
 use super::{ConnectionOrigin, Dispatcher, blocking, json, spawn_guarded};
+use crate::event_sink;
+use crate::review::{REVIEW_CHANGED_EVENT, ReviewChanged};
 use crate::spawn_env::default_agents::{default_agent_set_impl, default_agents_import_impl};
 use crate::spawn_env::lookups::{
     claude_cli_version_impl, default_cwd_impl, default_shell_impl, opencode_cli_version_impl,
     spawn_settings_save_impl,
 };
 use crate::spawn_env::state::spawn_settings_payload;
-use crate::spawn_settings::SpawnSettings;
+use crate::spawn_settings::{SentKeys, SpawnSettings, signoff_required};
 use crate::workspaces::path_string;
 
 pub(super) async fn dispatch(
@@ -26,11 +28,17 @@ pub(super) async fn dispatch(
     match request {
         SpawnEnvRequest::SettingsLoad => json(&spawn_settings_payload(&spawn_env)),
         SpawnEnvRequest::SettingsSave { settings } => {
+            let sent = SentKeys::of(&settings);
             // The message a bad argument carried when Tauri decoded it.
             let settings: SpawnSettings = serde_json::from_value(settings).map_err(|e| {
                 format!("invalid args `settings` for command `spawn_settings_save`: {e}")
             })?;
-            json(&blocking(move || spawn_settings_save_impl(&spawn_env, settings)).await?)
+            let before = spawn_env.snapshot();
+            let after = std::sync::Arc::clone(&spawn_env);
+            let reply =
+                blocking(move || spawn_settings_save_impl(&spawn_env, settings, sent)).await?;
+            notify_signoff_changes(d, &before, &after.snapshot());
+            json(&reply)
         }
         SpawnEnvRequest::DefaultAgentsImport { default_agents } => {
             json(&blocking(move || default_agents_import_impl(&spawn_env, default_agents)).await?)
@@ -76,6 +84,29 @@ pub(super) async fn dispatch(
         }
         SpawnEnvRequest::DefaultShell => json(&default_shell_impl(&spawn_env)),
         SpawnEnvRequest::DefaultCwd => json(&default_cwd(d, origin)?),
+    }
+}
+
+/// Refresh the review pane of every open room whose sign-off requirement the
+/// save changed.
+pub(super) fn notify_signoff_changes(
+    d: &Dispatcher,
+    before: &SpawnSettings,
+    after: &SpawnSettings,
+) {
+    for room in d.rooms.rooms_if_loaded().unwrap_or_default() {
+        if room.archived.is_none()
+            && signoff_required(before, &room) != signoff_required(after, &room)
+            && let Err(e) = event_sink::emit(
+                d.events.as_ref(),
+                REVIEW_CHANGED_EVENT,
+                &ReviewChanged {
+                    room_id: room.id.clone(),
+                },
+            )
+        {
+            tracing::warn!(room_id = room.id, error = %e, "spawn settings: review-changed emit failed");
+        }
     }
 }
 

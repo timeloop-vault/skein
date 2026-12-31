@@ -14,6 +14,7 @@ import { HostsPage } from "./pages/HostsPage.tsx";
 import { KeyboardPage } from "./pages/KeyboardPage.tsx";
 import { NotificationsPage } from "./pages/NotificationsPage.tsx";
 import { NudgesPage } from "./pages/NudgesPage.tsx";
+import { ReviewPage } from "./pages/ReviewPage.tsx";
 import { RoomsPage } from "./pages/RoomsPage.tsx";
 import { StatusPage } from "./pages/StatusPage.tsx";
 import { ToolsPage } from "./pages/ToolsPage.tsx";
@@ -44,6 +45,7 @@ export const PAGE_RENDERERS: Record<SettingsPageId, (a: PageRenderArgs) => React
 	agents: () => <AgentsPage />,
 	context: () => <ContextPage />,
 	tools: () => <ToolsPage />,
+	review: ({ props }) => <ReviewPage rooms={props.rooms} />,
 	environment: ({ envBanner }) => <EnvironmentPage envBanner={envBanner} />,
 	trustedFolders: () => <TrustedFoldersPage />,
 	status: () => <StatusPage />,

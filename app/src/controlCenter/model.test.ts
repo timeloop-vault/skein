@@ -300,6 +300,44 @@ describe("roomAttention", () => {
 	});
 });
 
+describe("roomAttention and whether sign-off is required", () => {
+	const records = {
+		none: {},
+		approved: { approved: true },
+		stale: { approved: true, stale: true },
+	};
+	const rank = (over: Partial<SignoffSnapshot>, body?: string) =>
+		roomAttention(
+			snap("r", {
+				harnesses: [h("idle")],
+				signoff: signoff(over),
+				lastStatus: body ? status(body) : null,
+			}),
+		);
+
+	it.each(Object.entries(records))("ignores a %s record when not required", (_name, record) => {
+		for (const unresolvedCount of [0, 3]) {
+			const over = { ...record, unresolvedCount, required: false };
+			expect(rank(over).rank).toBe("idle");
+			expect(rank(over, "status: review — look").reason).toBe(
+				unresolvedCount > 0 ? "ready for review, 3 open threads" : "ready for review",
+			);
+		}
+	});
+
+	it.each([
+		["missing", {}],
+		["true", { required: true }],
+	] as const)("keeps the sign-off ranks when required is %s", (_name, flag) => {
+		for (const unresolvedCount of [0, 3]) {
+			const extra = { ...flag, unresolvedCount };
+			expect(rank({ ...records.stale, ...extra }).reason).toBe("sign-off stale");
+			expect(rank({ ...records.approved, ...extra }, "status: review — look").rank).toBe("idle");
+			expect(rank({ ...records.none, ...extra }, "status: review — look").rank).toBe("review");
+		}
+	});
+});
+
 describe("roomLastActivity", () => {
 	it("takes the max across harnesses and status", () => {
 		const s = snap("r", {

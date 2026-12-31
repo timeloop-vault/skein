@@ -69,7 +69,9 @@ another way (a raw `rm -rf` on the worktree, say). Lists in `mcp.rs`.
   most guarded verb (group switch, 5 per minute per calling room, 20 open agent-opened rooms per
   repo group).
 - `close_room` (#411) only archives, only by the room named in the target's `createdBy`, never
-  itself, and only when the target's sign-off is approved for its **current HEAD**.
+  itself, and, while the target's project requires a sign-off (`spawn_settings::signoff_required`),
+  only when that sign-off is approved for its **current HEAD**. No verb may ever write that setting:
+  only the user changes it, or an agent could remove its own gate.
 - `open_harness` / `close_harness` act only on the caller's room or rooms it created;
   `close_harness` never on the calling harness.
 - Only design verbs (`design.*`, refused `no_client` with no client) and `files.dirty` (unsaved

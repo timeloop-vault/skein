@@ -2,7 +2,7 @@
 //! version probes, the settings save and the default shell / cwd lookups.
 
 use super::state::{SpawnEnvState, SpawnSettingsPayload, home_dir, spawn_settings_payload};
-use crate::spawn_settings::SpawnSettings;
+use crate::spawn_settings::{SentKeys, SpawnSettings};
 
 /// Persist `settings` and make them live, without the re-probe. Split
 /// out so the merge rule is testable without a login-shell probe.
@@ -13,11 +13,14 @@ use crate::spawn_settings::SpawnSettings;
 /// copy of the map may be stale. The write lock is held across the file
 /// write so a concurrent default-agents import cannot interleave.
 ///
+/// A key `sent` says the client left out keeps its stored value too.
+///
 /// # Errors
 /// The settings file could not be written.
 pub fn spawn_settings_store(
     spawn_env: &SpawnEnvState,
     mut settings: SpawnSettings,
+    sent: SentKeys,
 ) -> Result<SpawnSettings, String> {
     let mut stored = spawn_env.settings.write();
     settings.default_agents.clone_from(&stored.default_agents);
@@ -25,6 +28,7 @@ pub fn spawn_settings_store(
     settings
         .structured_adapter_path
         .clone_from(&stored.structured_adapter_path);
+    sent.keep_unsent(&mut settings, &stored);
     crate::spawn_settings::save(&spawn_env.data_dir, &settings)?;
     *stored = settings.clone();
     Ok(settings)
@@ -38,8 +42,9 @@ pub fn spawn_settings_store(
 pub fn spawn_settings_save_impl(
     spawn_env: &SpawnEnvState,
     settings: SpawnSettings,
+    sent: SentKeys,
 ) -> Result<SpawnSettingsPayload, String> {
-    let settings = spawn_settings_store(spawn_env, settings)?;
+    let settings = spawn_settings_store(spawn_env, settings, sent)?;
     // A successful save replaces whatever was unreadable before.
     *spawn_env.degraded.write() = None;
     crate::pty::reprobe(spawn_env.data_dir.clone(), settings);

@@ -26,6 +26,7 @@ describe("settings pages", () => {
 			"agents",
 			"context",
 			"tools",
+			"review",
 			"environment",
 			"trustedFolders",
 			"status",

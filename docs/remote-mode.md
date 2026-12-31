@@ -272,7 +272,9 @@ daemon, even when the active room is remote.
 ## 6. Working in a remote room
 
 Terminals, the activity feed, Files, review, sign-off, harness phase and
-notifications work as they do locally. Differences, each with its reason:
+notifications work as they do locally. Whether a sign-off is required is set
+on the daemon that owns the room (Settings, Review). Differences, each with its
+reason:
 
 - **Host badge.** Top-row room and group tabs of a host show a chip with the
   host's name. Local rooms have none.

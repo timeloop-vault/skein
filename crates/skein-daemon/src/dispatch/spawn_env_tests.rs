@@ -4,13 +4,16 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use skein_proto::request::{SpawnEnvRequest, WorkspacesRequest};
+use skein_proto::rooms::Room;
 use skein_proto::{Reply, Request, Response};
 use tempfile::TempDir;
 
+use super::spawn_env::notify_signoff_changes;
 use super::test_support::{test_dispatcher, test_dispatcher_with_root};
 use super::{Dispatcher, RequestContext};
 use crate::harness_kind::HarnessKind;
 use crate::spawn_env::lookups::default_cwd_impl;
+use crate::spawn_settings::{ProjectSettings, SpawnSettings};
 use crate::transport::{DaemonLink, InProcessLink};
 
 /// A dispatcher whose settings live in a fresh data dir.
@@ -63,6 +66,42 @@ async fn settings_and_default_agents_round_trip_through_the_dispatcher() {
         .await,
     );
     assert_eq!(imported["imported"], json!(false));
+}
+
+// Called directly: a real save re-probes the process-global login shell.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_changed_requirement_refreshes_only_the_open_rooms_it_affects() {
+    let (_data, d) = dispatcher();
+    let room = |id: &str, repo: &str, archived: Option<i64>| -> Room {
+        serde_json::from_value(json!({
+            "id": id, "name": id, "task": "", "status": "idle", "badge": 0,
+            "harnesses": [], "activeHarnessId": "",
+            "repoRoot": repo, "archived": archived,
+        }))
+        .unwrap()
+    };
+    d.rooms
+        .fill(vec![
+            room("open", "/p", None),
+            room("archived", "/p", Some(1)),
+            room("other", "/q", None),
+        ])
+        .unwrap();
+    let before = SpawnSettings::default();
+    let mut after = before.clone();
+    after.projects.insert(
+        "path:/p".to_owned(),
+        ProjectSettings {
+            signoff_required: Some(false),
+            name: None,
+        },
+    );
+
+    let seq = d.event_seq.current();
+    notify_signoff_changes(&d, &before, &before);
+    assert_eq!(d.event_seq.current(), seq);
+    notify_signoff_changes(&d, &before, &after);
+    assert_eq!(d.event_seq.current(), seq + 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

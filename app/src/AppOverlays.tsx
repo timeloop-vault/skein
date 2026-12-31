@@ -71,7 +71,7 @@ export const AppOverlays = ({
 	paletteItems: PaletteItem[];
 	setShowPalette: (show: boolean) => void;
 	showSettings: boolean;
-	settingsProps: SettingsDialogProps;
+	settingsProps: Omit<SettingsDialogProps, "rooms">;
 	showReopen: boolean;
 	archivedRooms: Room[];
 	// #411: every room, for the "closed by <room>" attribution — see
@@ -116,7 +116,7 @@ export const AppOverlays = ({
 				/>
 			)}
 			{showPalette && <CommandPalette items={paletteItems} onClose={() => setShowPalette(false)} />}
-			{showSettings && <SettingsDialog {...settingsProps} />}
+			{showSettings && <SettingsDialog {...settingsProps} rooms={allRooms} />}
 			{showReopen && (
 				<ReopenRoomModal
 					rooms={archivedRooms}

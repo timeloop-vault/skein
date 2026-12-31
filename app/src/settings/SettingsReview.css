@@ -1,0 +1,8 @@
+/* A long path wraps instead of pushing the choice out of the card. */
+.set-review-path {
+	overflow-wrap: anywhere;
+}
+
+.set-review-banner {
+	margin-bottom: 14px;
+}

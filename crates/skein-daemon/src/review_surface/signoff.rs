@@ -42,6 +42,8 @@ use skein_git::Repo;
 use crate::db::Database;
 
 /// Where a room's review stands, for both the pane and the agent.
+// Independent facts on the wire, not a state machine.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SignoffStatus {
@@ -80,6 +82,9 @@ pub struct SignoffStatus {
     /// `false` for a room with no worktree or one that is not a repo.
     /// Nothing to sign off on, so the control says why.
     pub can_sign_off: bool,
+    /// Whether this room's project requires a sign-off at all.
+    /// [`status_impl`] says `true`; a caller with the settings resolves it.
+    pub required: bool,
 }
 
 /// Read the room's sign-off and place it against HEAD.
@@ -121,6 +126,7 @@ pub fn status_impl(db: &Database, room_id: &str, cwd: &str) -> Result<SignoffSta
         unresolved_count,
         unaddressed_count,
         can_sign_off: Repo::is_repo(Path::new(cwd)),
+        required: true,
     })
 }
 

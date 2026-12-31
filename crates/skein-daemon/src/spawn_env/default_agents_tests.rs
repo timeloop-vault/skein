@@ -4,6 +4,7 @@ use crate::harness_kind::HarnessKind;
 
 use super::*;
 use crate::spawn_env::lookups::spawn_settings_store;
+use crate::spawn_settings::SentKeys;
 use crate::spawn_settings::{self, SpawnSettings};
 
 fn state(dir: &tempfile::TempDir) -> SpawnEnvState {
@@ -131,7 +132,7 @@ fn wholesale_save_without_the_key_keeps_the_map() {
         ..SpawnSettings::default()
     };
     assert_eq!(payload.default_agents, None);
-    spawn_settings_store(&st, payload).unwrap();
+    spawn_settings_store(&st, payload, SentKeys::of(&serde_json::Value::Null)).unwrap();
     assert!(!st.snapshot().strip_host_env);
     assert_eq!(st.snapshot().default_agents, Some(map(&[("claude", "a")])));
     assert_eq!(on_disk(&dir), Some(map(&[("claude", "a")])));
@@ -146,7 +147,7 @@ fn wholesale_save_with_a_different_map_leaves_the_stored_map() {
         default_agents: Some(map(&[("opencode", "old")])),
         ..SpawnSettings::default()
     };
-    let saved = spawn_settings_store(&st, stale).unwrap();
+    let saved = spawn_settings_store(&st, stale, SentKeys::of(&serde_json::Value::Null)).unwrap();
     assert_eq!(saved.default_agents, Some(map(&[("claude", "a")])));
     assert_eq!(st.snapshot().default_agents, Some(map(&[("claude", "a")])));
     assert_eq!(on_disk(&dir), Some(map(&[("claude", "a")])));
@@ -160,7 +161,7 @@ fn wholesale_save_with_a_map_while_unset_keeps_it_unset() {
         default_agents: Some(map(&[("claude", "x")])),
         ..SpawnSettings::default()
     };
-    spawn_settings_store(&st, payload).unwrap();
+    spawn_settings_store(&st, payload, SentKeys::of(&serde_json::Value::Null)).unwrap();
     assert_eq!(st.snapshot().default_agents, None);
     assert_eq!(on_disk(&dir), None);
     let r = default_agents_import_impl(&st, map(&[("claude", "y")])).unwrap();

@@ -1,5 +1,6 @@
 //! The review verbs: `review_status` and the sign-off it carries, replies, `mark_addressed`, and listing.
 
+use crate::spawn_settings::SpawnSettings;
 use serde_json::Value;
 
 use super::auth::Caller;
@@ -64,7 +65,7 @@ fn a_room_with_no_worktree_says_so_rather_than_answering_unapproved() {
     let f = fixture();
     save(&f.db, &[room("r1", vec![harness("h1", "claude", "main")])]);
     let caller = caller_for(&f.db, "r1", Some("h1"));
-    let err = verbs::review_status(&f.db, &caller).unwrap_err();
+    let err = verbs::review_status(&f.db, &caller, &SpawnSettings::default()).unwrap_err();
     assert!(
         matches!(&err, VerbError::Unavailable(m) if m.contains("no worktree")),
         "got {err:?}"

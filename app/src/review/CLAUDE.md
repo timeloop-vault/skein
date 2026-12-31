@@ -24,6 +24,9 @@ one unified-diff renderer. Comments, anchoring and sign-off are the daemon's.
 - `skein://review-changed` matches on daemon AND room id (`changeEvent.ts`).
 - `SignoffControl.tsx` (#214): none / approved / lapsed. Skein only records the
   approval; the AGENT lands the branch. Do not add git writes here.
+- `SignoffStatus.required === false` hides every sign-off control, badge and
+  notice and the land / lapsed nudges. Missing means required (older daemon):
+  ask `signoffRequired`, never test the field.
 - Nudge button (#238): pasted into the room's active harness, no picker. The
   prompt is picked from sign-off state then open-thread count (`nudges.ts`);
   bodies and user overrides come from `../nudgeRegistry.ts` (#355). Its enabled

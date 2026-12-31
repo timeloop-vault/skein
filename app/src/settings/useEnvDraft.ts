@@ -38,6 +38,8 @@ const withoutOtherSections = (s: SpawnSettings): string =>
 		injectOpencodeConfig: null,
 		injectHermesConfig: null,
 		toolGroups: null,
+		signoffRequired: null,
+		projects: null,
 	});
 
 const otherSections = (s: SpawnSettings): string =>

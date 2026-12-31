@@ -13,6 +13,7 @@ use super::{VerbError, VerbResult, internal};
 use crate::agent_api::state::AgentApiState;
 use crate::db::Room;
 use crate::peer_ids::{Target, qualify};
+use crate::spawn_settings::signoff_required;
 
 mod peers;
 
@@ -275,7 +276,10 @@ pub async fn get_room(state: &AgentApiState, args: &GetRoomArgs) -> VerbResult<G
         .collect();
 
     let (signoff, signoff_unavailable) = match room.cwd.as_deref() {
-        Some(cwd) => (Some(signoff_block(db, &room.id, cwd)?), None),
+        Some(cwd) => {
+            let required = signoff_required(&state.spawn_settings(), room);
+            (Some(signoff_block(db, &room.id, cwd, required)?), None)
+        }
         None => (
             None,
             Some("this room has no worktree, so there is nothing to sign off on".to_owned()),
