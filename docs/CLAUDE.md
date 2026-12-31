@@ -21,6 +21,9 @@ a picture shows updates it in the same change.
 - `e2e-dev-driving.md`: drive a dev Skein from an agent (Windows)
 - `windows-check.md`: run the full gate on a Windows machine over ssh, for
   main or an unpushed branch; the tests that always fail there
+- `personal-instructions-design.md`: personal instructions (the user's own
+  rules, added to harnesses at start), decisions and live test results; design,
+  not built
 - `backlog.md`: parked ideas; read before adding to any plan
 
 ## Current: skeind design (epic #575; "as built" sections win)
