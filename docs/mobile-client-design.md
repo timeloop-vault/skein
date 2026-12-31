@@ -12,6 +12,13 @@ Issue: #1172. Epic: #1171. Scope and acceptance of the client: #589
 mode: [structured-mode.md](structured-mode.md); question dialogs there
 are #1169.
 
+Wording changed 2026-12-31 (#1218): "host" meaning the computer whose
+skeind the client reaches now reads "computer", because there is no
+separate kind of host machine in
+[skeind-one-per-machine-design.md](skeind-one-per-machine-design.md)
+("one skeind per machine", not built). Text of a decision that changed
+is kept, with a "Changed" marker under it.
+
 The phone client lets the user check on rooms and answer waiting agents
 away from the desk. It is a second client of the same daemons the
 desktop app talks to. This doc records what was decided, why, what was
@@ -28,10 +35,10 @@ flowchart LR
         ntfyapp["ntfy app"]
         ui --> ffi --> core
     end
-    subgraph hostA["Host A"]
+    subgraph compA["Computer A"]
         da["skeind"]
     end
-    subgraph hostB["Host B"]
+    subgraph compB["Computer B"]
         db["skeind"]
     end
     ntfy["ntfy server the user chose"]
@@ -43,27 +50,29 @@ flowchart LR
     ntfyapp -- "4 tap opens the link" --> ui
 ```
 
-How the phone, the hosts, the shared Rust core and the push route fit
+How the phone, the computers, the shared Rust core and the push route fit
 together. Renders M2, M3, M5, M7, M8 and M11 below; the text is
 authoritative.
 
-1. The app connects straight to each paired host over pinned-key TLS and
-   WebSocket, with a device token that was paired as mobile (M5, M7).
-   The connecting code is the same Rust the desktop uses (M2, M3). There
-   is no server between the phone and a host.
-2. When a harness waits and nobody answers, the host itself sends a push
-   to the ntfy server the user configured. The push holds names and a
-   link, never tool input or question text (M8, M11).
+1. The app connects straight to the skeind of each paired computer over
+   pinned-key TLS and WebSocket, with a device token that was paired as
+   mobile (M5, M7). That computer must have accept connections on, a
+   setting that is off by default (one skeind per machine, O8; not
+   built). The connecting code is the same Rust the desktop uses (M2,
+   M3). There is no server between the phone and a computer.
+2. When a harness waits and nobody answers, the skeind that holds the
+   harness sends a push to the ntfy server the user configured. The push
+   holds names and a link, never tool input or question text (M8, M11).
 3. The ntfy app on the phone receives it and draws the notification.
 4. A tap opens the Skein app through the link. The app reads the
-   approval or question from the host over connection 1 and answers
+   approval or question from the computer over connection 1 and answers
    there. A push never answers.
 
 ## Goals and non-goals
 
 Goals:
 
-- See the rooms of every paired host and each room's feed.
+- See the rooms of every paired computer and each room's feed.
 - Send a message to a harness.
 - Answer approvals and an agent's multiple-choice questions for
   structured-mode harnesses, and hear about them through a push.
@@ -86,10 +95,14 @@ Each of M1 to M12 was asked of Stefan in the room for #1172 on
 2026-12-28. M1 to M10 are the epic's proposals (#1171); M11 and M12 were
 added during the design. The standing decisions this doc relies on:
 
-- A device token is a full login on the host (P3 D1,
+- A device token is a full login on the computer (P3 D1,
   `docs/skeind-p3-design.md:67`). M5 does not change this.
 - A pairing can be opened only from a shell on the host (P3 D11,
   `docs/skeind-p3-design.md:301`).
+  **Changed 2026-12-31 (one skeind per machine, O12):** once built,
+  pairing opens only from a local client: a button in the app or
+  `skeind pair` in a shell. Reason: a computer with the app needs no
+  shell to pair.
 - A push links, it does not answer (P4 D5). For a terminal Claude
   approval a client gets allow once or deny, never "always allow" (P4
   D6). A remote device may pick only once-kind options of a structured
@@ -133,7 +146,7 @@ Bitwarden and Element X (see "What was checked").
   desktop UI is not laid out for a phone.
 - A web client or PWA. A browser has no way to pin a self-signed key for
   a WebSocket, so it would need a CA certificate or a manual trust step
-  per host.
+  per computer.
 
 **Consequences.**
 - `skein-mobile-ffi` is a real facade, not a re-export. The public API
@@ -155,7 +168,7 @@ Decided by Stefan, 2026-12-28.
 
 **Decision.** Shared: the palette, from one source with generated
 outputs per platform (#1173), and view logic in Rust (#1174): phase to
-status, feed rows, the room list across hosts, pending approvals and
+status, feed rows, the room list across computers, pending approvals and
 questions. The connection supervisor is shared Rust too. Components and
 layout are written per client.
 
@@ -185,21 +198,23 @@ mobile client kind only.
 mobile set (see "The mobile set"). The subset has its own version
 number, which rises only when something in the subset breaks. Phone and
 daemon each state the lowest and highest mobile version they accept, and
-each side checks, so both "old phone, newer host" and "newer phone,
-older host" work inside the range. Desktop, tray, CLI and daemon peers
-keep the exact `PROTO_VERSION` match.
+each side checks, so both "old phone, newer computer" and "newer phone,
+older computer" work inside the range. Desktop, tray, CLI and daemon
+peers keep the exact `PROTO_VERSION` match.
 
-**Reason.** A phone app cannot update in step with a host, and one phone
-serves several hosts. `PROTO_VERSION` reached users at 1, 4, 7, 8, 14,
-16 and 17 between v0.5.6 (2026-11-11) and v0.5.25 (2026-12-27); paired
-hosts needed `skeind update` twice in the week after v0.5.21 first let a
-host be paired. Of the 16 bumps, 15 only added to the wire; only version 12
-removed something (`rooms.apply`, `run_shell`). D4's reason, "no
-compatibility code for every wire change", holds against adapters but
-not against a subset that only grows.
+**Reason.** A phone app cannot update in step with a computer, and one
+phone serves several computers. `PROTO_VERSION` reached users at 1, 4,
+7, 8, 14, 16 and 17 between v0.5.6 (2026-11-11) and v0.5.25
+(2026-12-27); paired hosts needed `skeind update` twice in the week
+after v0.5.21 first let a host be paired. Of the 16 bumps, 15 only added
+to the wire; only version 12 removed something (`rooms.apply`,
+`run_shell`). D4's reason, "no compatibility code for every wire
+change", holds against adapters but not against a subset that only
+grows.
 
 **Rejected.**
-- Keep the exact match and show "update the host" or "update the app".
+- Keep the exact match and show "update the computer" or "update the
+  app".
 - A true range with per-version adapters. D4 rejected it and the reason
   stands: replies are daemon types turned into JSON, so adapters would
   reach well outside `skein-proto`.
@@ -229,7 +244,11 @@ not against a subset that only grows.
   version with a `refused` reply
   (`crates/skein-daemon/src/transport/hello.rs:78`); only a hello with
   its exact version and an unknown `clientKind` is closed without a
-  reply (`:86-92`). The phone shows both as "host needs update".
+  reply (`:86-92`). The phone shows both as "computer needs update".
+  **Changed 2026-12-31 (one skeind per machine, O6):** once built, a
+  computer with the app gets the new skeind from the app's update, and
+  one without the app uses `skeind update`. Reason: where the app is
+  installed, its bundled skeind is the one that runs.
 - The daemon counts any `App` peer as a view client
   (`crates/skein-daemon/src/client_router/mod.rs`). A phone must not be
   one; the new kind is checked against every place that treats `App`
@@ -246,6 +265,11 @@ daemon enforces it before the handler, by an allow list with no
 wildcard. The kind is chosen on the host at pairing and cannot be raised
 by the client. P3 D1 is unchanged: a mobile token still equals a login
 on the host.
+
+**Changed 2026-12-31 (one skeind per machine, O12):** once built, the
+kind is chosen on the computer at pairing, in the app or in a shell. The
+client still cannot raise it. Reason: pairing opens from any local
+client, not only a shell.
 
 **Reason.** A phone that can send a prompt and approve the dialog it
 raises can have an agent run any command, including `skeind pair`, which
@@ -330,6 +354,14 @@ short match code that the phone shows too. The token works only after
 the user answers yes on the host. Pairing still opens only from a shell
 on the host (D11).
 
+**Changed 2026-12-31 (one skeind per machine, O12, O15):** once built,
+pairing can also be opened from the app on the computer, which shows the
+QR code; `skeind pair --mobile` still prints it in a shell. The wait,
+match code and yes are on the computer, in the app or in a shell
+(#1216). The advertised address is a setting of its own beside accept
+connections, which must be on (O8). Reason: a computer with the app
+needs no shell, and accepting connections is a setting of its skeind.
+
 **Reason.** The pairing string is a bearer secret: the code has 128
 random bits, lasts five minutes and is single use, and whoever redeems
 it first gets a token with no expiry by default
@@ -348,15 +380,17 @@ the capture must not be enough.
 **Consequences.**
 - Today's string has no address (`skeinpair1.<code>.<key hash>`,
   `crates/skeind/src/cli/mod.rs:265`). A daemon bound to a wildcard
-  address does not know a reachable name, so the host needs an
+  address does not know a reachable name, so the computer needs an
   advertised-address setting or flag.
+  **Changed 2026-12-31 (one skeind per machine, O8):** it is a setting,
+  a field separate from the listen address.
 - About 150 bytes need a version 8 code: 57 columns by 29 rows with
   half-block characters. It does not fit an 80x24 terminal. The command
   prints the text string always and says when the window is too small.
 - #1180 names the `--mobile` flag and the QR output, and #1177 the
   mobile kind at pairing. The wait, the match code, the confirm and the
   advertised address had no owning issue, and #1180 is an Android issue.
-  A new issue takes the whole host side. See "Issues".
+  A new issue takes the whole computer side. See "Issues".
 - The in-app scanner needs the camera permission, or Google's code
   scanner where Play services exist.
 
@@ -383,7 +417,7 @@ Google sees nothing, and nothing of Skein's sits in the middle. It also
 needs no new push transport in the daemon beyond #587.
 
 **Rejected.**
-- FCM with the key on the user's own hosts: works only while every
+- FCM with the key on the user's own computers: works only while every
   phone belongs to the key's owner.
 - FCM or APNs through a project relay: a central unit.
 - UnifiedPush from the start: Android slice 4 would wait for encrypted
@@ -405,6 +439,10 @@ needs no new push transport in the daemon beyond #587.
   phone means P4's notifier needs no second scheme. The link holds ids
   only; another app that registered the scheme learns ids and cannot
   answer.
+  **Changed 2026-12-31 (one skeind per machine, O3):** once built,
+  skeind knows its link scheme from its build, whoever starts it. The
+  phone still uses the matching desktop scheme. Reason: the start
+  command no longer carries behaviour.
 - iOS: UnifiedPush does not exist there and every route passes Apple's
   push service. #1186 decides; the rule above excludes a project relay
   there too.
@@ -465,7 +503,7 @@ the options.
 **Reason.** Structured mode has an answer path: the daemon holds the
 dialog and a client answers it. In terminal mode P4 gives
 `AskUserQuestion` a record that is not answerable
-(`docs/skeind-p4-design.md:772-775`), and answering it through the hook
+(`docs/skeind-p4-design.md:789-792`), and answering it through the hook
 is untested. The ntfy server reads and caches message bodies, which is
 why P4 D3 keeps tool input out of a push; question text is the same kind
 of content.
@@ -510,7 +548,7 @@ to connect and read. The prompt before an action is the app's own gate,
 not a property of that key: one token cannot be both readable for
 reading and locked for acting.
 
-**Reason.** A mobile token equals a login on the host (M5). The app
+**Reason.** A mobile token equals a login on the computer (M5). The app
 should not hand that to whoever picks up an unlocked phone.
 
 **Rejected.**
@@ -576,7 +614,7 @@ The client connects with the key pinned and posts the code; the daemon
 returns the device id and a 256-bit token and keeps only its hash
 (`crates/skein-proto/src/devices.rs`,
 `crates/skein-client/src/pair.rs:148`). Nothing binds the code to a
-device, and the host only logs who paired.
+device, and skeind only logs who paired.
 
 **ntfy** (server 2.40.0, Android app 1.26.0; sources read 2026-12-28).
 - The app "uses Firebase only for the main host `ntfy.sh`, and only in
@@ -666,9 +704,9 @@ device may answer; no push and no audit row.
 
 What the phone needs from it, and where each stands in that design:
 
-- A way to find every waiting question of a host after a reconnect or a
-  push, since the phone has no harness view open. Met: `questions`
-  without a harness id returns every open question of the host, each
+- A way to find every waiting question of a computer after a reconnect
+  or a push, since the phone has no harness view open. Met: `questions`
+  without a harness id returns every open question of the computer, each
   with its harness and room, and a count event tells the phone to list
   again.
 - The question's content from the request, not only from a per-harness
@@ -699,10 +737,13 @@ What the phone needs from it, and where each stands in that design:
   for every client.
 - The phone cannot read the ntfy topic: P4 never returns it to a client
   and the mobile set has no `notifier` request. The setup note in the
-  app tells the user to use the server and topic they set on the host;
-  P4's `notifier status` does not return them either.
+  app tells the user to use the server and topic they set on the
+  computer; P4's `notifier status` does not return them either.
 - Follow-up: a UnifiedPush notifier kind (M8). It adds a request for the
-  phone to register its push endpoint and key with a host.
+  phone to register its push endpoint and key with a computer.
+- A computer that sleeps or is switched off sends no push (one skeind
+  per machine, O15). After a reboot skeind is back only with auto-start,
+  or when the app is opened (O10, O11; not built).
 
 Two statements in `skeind-p4-design.md` are out of date and are for #587
 to correct, not this change:
@@ -719,28 +760,28 @@ edited now. When the code lands, the user guide follows:
 
 - Security model. "A device token is a full login" stays true for every
   device, a phone included. New: a device paired with `--mobile` is
-  limited by the host to a fixed set of requests. The guide says what
-  that stops and that it is not a boundary against a person holding the
-  phone (M5).
-- Version match. Desktop apps and hosts still need the same protocol
-  version. New: a phone and a host work together while their mobile
-  version ranges overlap; outside the range the phone says which side
-  needs the update (M4).
-- Pairing. New: `skeind pair --mobile`, the QR code, the match code and
-  the yes on the host (M7).
-- Host states. A phone shows the same states as the desktop's table,
-  plus "app needs update".
+  limited by the computer to a fixed set of requests. The guide says
+  what that stops and that it is not a boundary against a person holding
+  the phone (M5).
+- Version match. Desktop apps and the computers they connect to still
+  need the same protocol version. New: a phone and a computer work
+  together while their mobile version ranges overlap; outside the range
+  the phone says which side needs the update (M4).
+- Pairing. New: `skeind pair --mobile` or the app's button, the QR
+  code, the match code and the yes on the computer (M7).
+- Connection states. A phone shows the same states as the desktop's
+  table, plus "app needs update".
 - The release-notes rule also covers a change of the mobile version.
 
 ## Screens of the first version
 
 | # | Screen | Shows and does | #589 |
 | --- | --- | --- | --- |
-| 1 | Hosts | Paired hosts with their state; add, remove | connects with a device token |
-| 2 | Pair a host | Scan the QR code or paste; the match code | token delivery |
-| 3 | Rooms | Rooms of all hosts, waiting ones first | feed per room |
+| 1 | Computers | Paired computers with their state; add, remove | connects with a device token |
+| 2 | Pair a computer | Scan the QR code or paste; the match code | token delivery |
+| 3 | Rooms | Rooms of all computers, waiting ones first | feed per room |
 | 4 | Room | Feed, harness status, message box | feed; send a message |
-| 5 | Waiting | Approvals and questions across hosts | approval queue |
+| 5 | Waiting | Approvals and questions across computers | approval queue |
 | 6 | Approval | What is asked, the options, allow or deny | answer approvals |
 | 7 | Question | Single choice, multiple choice, typed answer, several questions, decline | added by M11 |
 | 8 | Terminal peek | Read-only view of a terminal | read-only peek |
@@ -761,10 +802,10 @@ P4's threat model stands. For a phone:
 | Actor | Can do | Limit |
 | --- | --- | --- |
 | A person holding the unlocked phone | Read rooms and feeds; inside the unlock window also answer and send | The prompt once the window has passed (M12) |
-| The same, past the prompt | Prompt agents, answer, later sign off; through an agent, anything | Revoke the device on the host; a device minted through an agent must be revoked too |
-| Someone who photographs the QR code | Redeem the code first | The token stays dead without the yes on the host (M7) |
+| The same, past the prompt | Prompt agents, answer, later sign off; through an agent, anything | Revoke the device on the computer; a device minted through an agent must be revoked too |
+| Someone who photographs the QR code | Redeem the code first | The token stays dead without the yes on the computer (M7) |
 | The ntfy server or a reader of the topic | Read room, harness and tool names | Cannot answer; own server advised; UnifiedPush follow-up |
-| A publisher on the topic | Show a misleading notification | The app opens only known ids of paired hosts |
+| A publisher on the topic | Show a misleading notification | The app opens only known ids of paired computers |
 | Another app with the same link scheme | Learn ids from a tapped link | Ids are not credentials |
 
 ## Smaller decisions
@@ -778,8 +819,8 @@ Each was asked of Stefan and decided on 2026-12-28.
   carries only the harness and the text. Rejected: labelling it with
   the device's name, as #1182 said.
 - **Self-revoke.** A mobile device may revoke itself and no other
-  device, so "remove host" in the app also ends the token on the host.
-  The daemon limits the request to the caller's own device id.
+  device, so "remove computer" in the app also ends the token on the
+  computer. The daemon limits the request to the caller's own device id.
   Rejected: no device request at all.
 - **Supervisor (M3).** The reconnect logic is extracted from the desktop
   shell into a shared crate; it is not written again for the phone. The
@@ -825,7 +866,7 @@ Changed scope, as text for Stefan to approve after this doc lands:
 - #1183: answering for structured mode only; questions; once-kind
   options, not only "Allow and Deny"; blocked by #1097, #1098, #1102
   and #1169; #1099 and #1100 only add pushes for harnesses the phone
-  cannot answer; no topic read from the host (M8, M11).
+  cannot answer; no topic read from the computer (M8, M11).
 - #1102: the notifier covers questions, or a new issue does (M11).
 - #1184: the attach-only stream request; terminal-mode harnesses only.
 - #1185: the three application ids register `skein`, `skein-dev` and
@@ -837,6 +878,9 @@ New issues:
 - `skeind pair --mobile`: QR output, advertised address, wait and
   confirm, the mobile credential (M7, M5). It takes the QR output from
   #1180 and the pairing part from #1177.
+  Since 2026-12-31 (one skeind per machine, O15) #1216 covers the wait,
+  match and confirm step and the advertised address. The QR output and
+  the mobile credential are what remains of this item.
 - The connection supervisor extracted from `app/src-tauri` into a
   shared crate (M3).
 - A UnifiedPush notifier kind (M8).

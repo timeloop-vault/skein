@@ -3,8 +3,17 @@
 Status: design, nothing built. P1 to P18 below were decided by Stefan on 2026-12-31. The
 points under "Proposed decisions not put to the user" are proposals.
 
+Wording and later choices (2026-12-31): this doc now fits
+[skeind-one-per-machine-design.md](skeind-one-per-machine-design.md), also not built.
+Its O-numbers are cited below. "Computer" is what this doc earlier called "host" (O14);
+original decision text keeps "host". "Another computer" is one whose skeind this app has
+paired, which requires that it accepts connections (O8). The "local" daemon is the skeind
+on the app's own computer. Two further choices were made by Stefan on 2026-12-31: what a
+rule arriving from another computer does, and what switching a computer off does (both
+under "Sync").
+
 Issue: none yet. Related: [agent-api.md](agent-api.md) (how Skein injects into a
-harness), [remote-mode.md](remote-mode.md) (hosts and their security model).
+harness), [remote-mode.md](remote-mode.md) (paired computers and their security model).
 
 Project files (`CLAUDE.md`, `AGENTS.md`) mix team rules with one person's working
 preferences, and every reader gets both. A gitignored `CLAUDE.local.md` does not reach
@@ -64,6 +73,10 @@ user's machines.
 **Cost.** Two desktops never sync directly (P18). Skein needs a store, an
 editor, sync and an export. The rules are not a file the user can open with another
 editor (P13 covers getting them out).
+
+**Changed 2026-12-31 (one skeind per machine, O16):** two computers sync directly when
+the app on one has paired the other (P18). The rest of the cost holds. Reason: each
+computer has one skeind, which its own app and a paired computer's app both reach.
 
 ### P2. Subagents get all the rules
 
@@ -137,6 +150,12 @@ over a daemon link comes later.
 to each other. The daemon a desktop app uses is reached by that app only, so two desktops
 never sync directly (P18).
 
+**Changed 2026-12-31 (one skeind per machine, O16):** each computer has one daemon and
+one rule store. Its own app uses that store, and so does the app of any computer that
+has paired it. So two desktops sync directly once one pairing exists and the paired one
+accepts connections. Daemons that no single app connects to still do not sync. Reason: a
+desktop's daemon can now accept connections (O8).
+
 ### P6. No precedence text from Skein
 
 **Decision.** Rules are appended as written. Skein does not say whether project or
@@ -178,6 +197,13 @@ agent API, it is not a sandbox. An agent with a shell runs as the daemon's user 
 could reach the database or the local socket. A change made that way on the local daemon
 goes out to allowed hosts like an edit of the user's. One made on a host waits for the
 user's yes (P16).
+
+**Changed 2026-12-31 (one skeind per machine, O16):** a change made that way on a
+computer goes out like an edit of the user's to the computers its app may send to. There
+it is used at once and marked as arrived, and is not passed further without a yes (see
+"Sync"). An app that reads the changed computer still reviews the change first (P16). So
+an agent on a computer whose app has paired another can get a rule used on that other
+computer without a yes. Reason: every computer can now have an app that sends from it.
 
 ### P9. Folder-scoped rules: not in v1
 
@@ -247,6 +273,11 @@ repo. Import shows what it would add or change before it applies.
 
 **Reason.** A backup, and a way to reach a machine that is not linked.
 
+**Changed 2026-12-31 (one skeind per machine, O16):** file export is the way to reach a
+computer when no app's pairing leads to it: neither of two computers accepts connections
+and there is no third that both apps have paired (P18). An import is made by a local
+client, so it gets no arrived mark. Reason: two desktops can now sync directly.
+
 **Rejected.** A live markdown folder as the store (P1).
 
 An imported rule gets a new edit time, and a new id when the old id has a tombstone, so
@@ -268,6 +299,12 @@ gets nothing and its harnesses start without the rules.
 
 **Cost.** One prompt per host, and a host can be silently out of date for a user who
 said no and forgot.
+
+**Changed 2026-12-31 (one skeind per machine, O16):** consent is asked once per other
+computer and per app. The local daemon is the one on the app's own computer. A computer
+switched off is no longer sent to or read from, but it keeps its rules and its harnesses
+keep using them (Stefan, 2026-12-31). Deleting them there is a separate action. Reason:
+that store is now the computer's own rules, not a copy kept for this app.
 
 ### P15. Both levels stay beside the standing-decisions design
 
@@ -305,6 +342,14 @@ rules on every machine. This keeps the intent of P8.
 **Cost.** The user's own edits made elsewhere also wait for a yes. Until then the two
 copies differ.
 
+**Changed 2026-12-31 (one skeind per machine, O16):** the policy holds for what an app
+reads from another computer: own edits go out on their own, incoming changes are
+reviewed. What an app sends is now written into the other computer's own store. It is
+used there at once, marked as arrived, and that computer's app does not pass it on until
+the user says yes there (Stefan, 2026-12-31). Reason: the policy no longer follows from
+a split between host and desktop daemon. It stands on P8 and on this decision's intent:
+a planted rule must not spread by itself.
+
 ### P17. Shared hosts are not supported in v1
 
 **Decision.** Personal instructions are for hosts only the user uses. This doc and the
@@ -322,6 +367,12 @@ once-per-host prompt say plainly:
 
 **Cost.** Nothing enforces this; it is a warning. A store per person is later work.
 
+**Changed 2026-12-31 (one skeind per machine, O16):** rules are for computers and
+accounts that only the user uses. There is one skeind per operating system account (O1),
+so two people with their own accounts have their own stores. People who share one
+account are the unsupported case. The warning is shown in the once-per-computer prompt.
+Reason: the store belongs to an account's skeind, not to a host service.
+
 ### P18. Two desktops sync through a shared host
 
 **Decision.** Two desktops never sync directly. They stay in step through a host that both
@@ -331,8 +382,22 @@ starts its own daemon without a listener
 ([skeind-p3-design.md](skeind-p3-design.md)). So on any OS the app reaches only its own
 daemon and the hosts it pairs.
 
-Example, with a Windows desktop, a Mac laptop and one Linux host that both apps have
-paired and allowed:
+**Changed 2026-12-31 (one skeind per machine, O16):** two computers sync directly when
+the app on one of them has paired the other's skeind. One pairing in one direction is
+enough: that app sends its own edits and reviews the other's. A third computer is needed
+only when neither accepts connections, and both apps then pair the third. With none,
+export and import. A desktop paired this way is reached in the same store its own app
+uses, so its rooms get the rules. Reason: each computer has one skeind, and it can
+accept connections (O8).
+
+So the rest of this decision changes as follows. "Two desktops never sync directly", the
+rejection of direct desktop-to-desktop sync and the cost about desktop B's separate host
+service no longer hold. "No automatic sync" applies only when neither computer accepts
+connections and there is no third. Daemons still never send rules to each other.
+
+The example below is now the case with a third computer (neither desktop accepts
+connections). Example, with a Windows desktop, a Mac laptop and one Linux host that both
+apps have paired and allowed:
 
 1. The user edits a rule on the Windows desktop. Its app sends the change to the Linux
    host automatically.
@@ -454,10 +519,14 @@ Each daemon keeps the rules in its own sqlite database, one row per rule:
 | order | position chosen by the user |
 | `updatedMs` | time of the last edit |
 | deleted | tombstone marker, so a deletion can sync |
+| arrived | the row came from another computer and is not confirmed here (see "Sync"). While set, the row also keeps the last content confirmed here, or that there was none |
+| declined | the arrived content last rejected here, if any (see "Sync") |
 
 - The table is part of the database snapshots: it is user content
   (`crates/skein-daemon/src/db/CLAUDE.md`).
-- A tombstone keeps the id and time and drops the text.
+- A tombstone keeps the id and time and drops the text. A tombstone marked as arrived
+  still keeps the last confirmed content until the mark is cleared, and one left by a
+  rejection keeps the declined content until it is forgotten.
 - One row has one edit time. A change of text, of `enabled` or of position bumps it. So a
   toggle or a reorder on one machine can replace a text edit made on another. That is a
   named cost; the incoming review shows it before anything is replaced locally.
@@ -589,146 +658,260 @@ the room.
 
 ### The editor
 
-An app-level Settings page, "Personal instructions":
+An app-level Settings page, "Personal instructions". It edits the rules of this computer's
+own skeind:
 
 - Two lists: everywhere, and this repo (the repo of the current room), with a way to see
   the rules of other repos.
 - The heading line, shown read-only.
 - The counter, warning and refusal of P10, and the "keep lines short" hint.
 - Enable, disable and reorder per rule.
+- Rules marked as arrived are shown as such, with Accept and Reject.
 - Export and import (P13).
 
 ### Sync
 
+Changed 2026-12-31 for one skeind per machine: two computers sync directly, what arrives is
+marked, and switching a computer off only stops syncing. Nothing here is built.
+
+Each computer has one skeind with one rule store. Its own app uses that store, and so does
+the app of any computer that has paired it. An app syncs between its local skeind and each
+other computer it has paired.
+
 ```mermaid
 sequenceDiagram
-    participant App
-    participant Local as Local daemon
-    participant Yes as Host with consent
-    participant No as Host without consent
-    App->>Local: 1. save the user's edit
-    Yes-->>App: 2. rows on the host
-    App->>Yes: 3. send the user's edits
-    App->>App: 4. show the host's changes
-    App->>Local: 5. store accepted changes
-    App->>Yes: 6. overwrite rejected changes
-    Note over App,No: 7. nothing is sent, no rules are read
+    participant AppA as App on A
+    participant A as skeind A
+    participant B as skeind B
+    participant AppB as App on B
+    participant C as skeind C
+    AppA->>A: 1. save the user's edit
+    B-->>AppA: 2. rows on B
+    AppA->>B: 3. send the user's edits
+    Note over B: 4. used at once, marked as arrived
+    AppA->>AppA: 5. show B's changes
+    AppA->>A: 6. store accepted changes
+    AppA->>B: 7. overwrite rejected changes
+    AppB->>B: 8. accept the arrived rule
+    AppB->>C: 9. pass it on
 ```
 
-Figure 2: the app sends the user's edits out on its own and takes a host's changes only
-on a yes. Renders "Sync" below; the text is authoritative.
+Figure 2: two computers sync directly. A's app has paired B, and B's app has paired C.
+Renders "Sync" below; the text is authoritative.
 
-1. An edit always goes to the local daemon first.
-2. When the app connects to a host with consent, and after each edit, it reads the host's
-   rows and compares them with the local ones.
-3. It sends the user's own edits: rows where the host still holds the agreed version
-   (below), and new rules the host has never had. This needs no yes.
-4. Anything else that differs is a change from the host: a new rule, another text, toggle
-   or position, or a deletion. The app shows "this host has N changes".
-5. Accepted changes are stored in the local daemon, and from there go to the other hosts.
-6. The app overwrites each rejected change on the host with the local version. A rejected
-   new rule gets a tombstone there.
-7. A host without consent gets nothing.
+1. An edit always goes to the local skeind first.
+2. When the app connects to a computer with consent, and after each edit, it reads that
+   computer's rows and compares them with the local ones.
+3. It sends the user's own edits: rows where the other computer still holds the agreed
+   version (below), and new rules it has never had. This needs no yes. A rule
+   marked as arrived in the local store is left out: it is neither sent nor reviewed until
+   the user has accepted or rejected it here.
+4. B uses what arrived at once, and marks it.
+5. Anything else that differs is a change from the other computer: a new rule, another
+   text, toggle or position, or a deletion. The app shows "this computer has N changes".
+6. Accepted changes are stored in the local skeind, and from there go to the other
+   computers.
+7. The app overwrites each rejected change on the other computer with the local version. A
+   rejected new rule gets a tombstone there.
+8. On B the user accepts or rejects the arrived rule.
+9. Only after a yes does B's app pass it on, here to C.
 
-**Authority.** The local daemon of the app is the user's reference copy. Outgoing is
-automatic, incoming is reviewed. Every daemon still holds its own copy and uses it when a
-harness starts, so a headless host needs no app at spawn. It also means that a change the
-user has not accepted, planted or not, applies to harnesses on that host until rejected.
+A computer without consent gets nothing.
 
-**How a change is told from a stale copy.** The app remembers, per host and per rule, the
-**agreed version**: the last content both sides had. It is set when the app sends a row,
-when the user accepts a host row, when a rejection overwrites a host row, and when the app
-sees host and local equal. Content is text, level, `enabled`, position and deleted. Only a
-tombstone means deleted. Time is not compared, so a host's clock decides nothing.
+```mermaid
+flowchart LR
+    subgraph laptop ["Laptop"]
+        la["App"] --> ls["skeind and its one store"]
+    end
+    subgraph desktop ["Desktop, accepts connections"]
+        da["App"] --> ds["skeind and its one store"]
+    end
+    subgraph server ["Server without the app, accepts connections"]
+        ss["skeind and its one store"]
+    end
+    la -- "(1) sends own edits" --> ds
+    da -- "(2) sends on after a yes" --> ss
+    la -- "(3) sends own edits" --> ss
+```
+
+Figure 3: three computers, each with one skeind and one store, and which app sends where.
+Renders "Sync" and P18; the text is authoritative.
+
+1. The laptop's app has paired the desktop. It sends the user's edits there and reviews the
+   desktop's changes.
+2. The desktop's app has paired the server. A rule that arrived from the laptop goes there
+   only after a yes on the desktop. The desktop's own edits need none.
+3. The laptop's app has also paired the server, and does the same with it as with the
+   desktop.
+
+The laptop needs no accept setting: nothing connects to it. If neither the laptop nor the
+desktop accepted connections, both apps would pair the server and meet there.
+
+**A rule that arrives** (Stefan, 2026-12-31). A rule that arrives in a skeind from another
+computer is used there at once. It is marked as arrived, and that computer's app does not
+pass it on to further computers until the user says yes there. Reason: a planted rule must
+not spread by itself (the intent of P8 and P16).
+
+Rejected:
+
+- Passing it on as the user's own edit.
+- Letting it do nothing until accepted there. A computer without the app has nowhere to
+  accept.
+
+How the mark works (proposals, not put to the user):
+
+- skeind sets the mark from the connection's origin (a remote device), never from what the
+  client claims.
+- Only a local client can clear it, with one exception below: by accepting the rule in the
+  app there, or by editing its text there. Switching a marked rule on or off, or moving
+  it, keeps the mark, because that does not confirm the text.
+- Reject restores the last content confirmed on that computer. A new rule gets a
+  tombstone. So skeind keeps that content while the mark stands, also across several
+  arrivals. The sending app then sees the restored content as an incoming change and
+  reviews it.
+- A rejection stays on the computer where it was made. The row remembers the declined
+  content. While another computer holds exactly that content, this computer's app neither
+  sends to it nor asks about it, and the two differ. A toggle or a move here does not
+  change that. If the other computer's content changes, it is reviewed as usual.
+- skeind forgets the declined content when the user edits the rule's text or deletes the
+  rule here, and when the user settles a later change to it, by accepting or rejecting.
+  After such an edit the two differ, and the app shows both versions.
+- A rule marked as arrived is left out of that app's sync with every other computer: not
+  sent, not reviewed, not used as an overwrite. It takes part again once it is accepted or
+  rejected.
+- If what arrives equals the content last confirmed here, nothing is left to confirm and
+  skeind clears the mark. This is the exception.
+- A change the user accepts in the review of an app's own reading is written by a local
+  client, so it has no mark.
+- On a computer without the app the marks just stay. Nothing sends from there, and any app
+  that reads from it reviews anyway.
+- A process running as the user can still use the local socket (the limit stated in P8).
+
+**Authority.** The local skeind of an app is that app's reference copy of the user's rules.
+Outgoing is automatic, incoming is reviewed. The reason is P8 and P16. Every computer holds
+its own store and uses it when a harness starts, so a computer without the app needs none
+at spawn. It also means that a change the user has not confirmed, planted or not, applies
+to harnesses on that computer until rejected.
+
+**How a change is told from a stale copy.** The app remembers, per other computer and per
+rule, the **agreed version**: the last content both sides had. It is set when the app sends
+a row, when the user accepts the other computer's row, when a rejection overwrites it, and
+when the app sees the two equal. Content is text, level, `enabled`, position and deleted.
+The arrived mark is not content. Only a tombstone means deleted. Time is not compared, so
+another computer's clock decides nothing.
 
 | Compared with the agreed version | Meaning | What the app does |
 | --- | --- | --- |
-| Host equals it, local differs | The user's own edit | Sends it |
-| Local equals it, host differs | A change from the host | Review |
+| Theirs equals it, local differs | The user's own edit | Sends it |
+| Local equals it, theirs differs | A change from the other computer | Review |
 | Both differ, and differ from each other | Conflict | Review, both shown |
 | No agreed version, and the two differ | Unknown origin | Review |
 
-A host has **never had** a rule when it holds no row and no tombstone for it. The app then
-drops any agreed version and simply sends the rule, subject to consent. A host tombstone
-with no agreed version is not "never had": it is reviewed, so no deletion is undone
-unseen.
+Two cases come before the table. A rule marked as arrived here is skipped. A rule whose
+content on the other computer is what was declined here is skipped while skeind
+remembers it.
 
-- The Mac accepts version A from the host, then edits it to B. The host still holds A, the
-  agreed version, so B is the Mac's own edit and is sent.
-- Windows sends A; the Mac disables the rule (B); Windows accepts B, which is now agreed
-  there. The Mac enables it again (A) and sends. Windows has B, equal to the agreed
-  version, and the host differs, so A is reviewed and nothing is overwritten silently.
+A computer has **never had** a rule when it holds no row and no tombstone for it. The app
+then drops any agreed version. A rule the other computer has never had is sent, subject to
+consent and the mark. A rule the local skeind has never had is reviewed like any new rule.
+A missing row without a tombstone is never sent as a deletion, on either side. A tombstone
+with no agreed version is not "never had": it is reviewed, so no deletion is undone unseen.
 
-**A rejected new rule** leaves a tombstone on the host and in the local daemon. The app
-that sent the rule sees an incoming deletion and reviews it like any other host change:
-accept deletes it locally too, reject restores it on the host. Two desktops that disagree
-this way are asked once per round, not on every connect, because the agreed version moves
-each time.
+Two examples. The Windows desktop's app has paired the Mac. Windows cannot accept
+connections yet (below), so the pairing goes this way.
 
-**Offline edits.** If two machines edit different rules, both survive once accepted. If
+- The Windows app accepts version A from the Mac, then the user edits it to B on Windows.
+  The Mac still holds A, the agreed version, so B is Windows's own edit and is sent. The
+  Mac uses B at once, marked, and its app passes it on only after a yes there.
+- Windows sends A. The user disables the rule on the Mac (B). Windows accepts B, which is
+  now agreed. The user enables it again on the Mac (A). The Mac's app has paired nothing,
+  so it sends nothing. The Windows app finds its own B equal to the agreed version and the
+  Mac differing, so A is reviewed and nothing is overwritten silently.
+
+**A new rule rejected in an app's review** leaves a tombstone on the other computer and in
+the local skeind. The app that sent the rule sees an incoming deletion and reviews it like any other change:
+accept deletes it locally too, reject restores it on the other computer. Two computers that
+disagree this way are asked once per round, not on every connect, because the agreed
+version moves each time.
+
+**Offline edits.** If two computers edit different rules, both survive once accepted. If
 they edit the same rule, the app shows both versions and their times, and the user picks.
 
-**The consent question** is asked when the app first has rules to send, and also when a
-host holds rules the app's daemon lacks (P14). So a new computer can pull its rules,
-through the review above. Before a yes the app asks the host only for its rule ids.
+**The consent question** is asked per other computer and per app (P14), when the app first
+has rules to send, and also when the other computer holds rules the local skeind lacks. So
+a new computer can pull its rules, through the review above. Before a yes the app asks only
+for rule ids. A yes in one app says nothing about another app's.
 
-**Two desktops** sync through a host both apps have paired (P18). Nothing here is built.
+**A Windows computer** gets skeind like any computer, but skeind refuses to accept
+connections there until the Windows gaps are fixed (O8, O12, #1209). Until then a Windows
+computer syncs by its own app pairing others.
 
-**A Windows host** is not supported yet. Windows is a client only
-([remote-mode.md](remote-mode.md)). D8 in [skeind-p3-design.md](skeind-p3-design.md) left
-a Windows host as a later issue, and #1204 tracks it (Stefan, 2026-12-31). This design
-does not depend on it. A Windows host would still be a service separate from the Windows
-app's own daemon, so P18 holds either way.
-
-**An unlinked machine** (no app holding the rules ever connects to it) gets nothing.
-Export and import is the manual route.
+**A computer no pairing leads to** gets nothing. Export and import is the manual route.
 
 **Daemons linked to each other** but never visited by the same app do not sync (cost of
 P5). A daemon link cannot reach the rules at all: a `peer` origin may call only the
 `peer` group.
 
-**Someone else's host** (P17). Consent is enforced in the app, which never sends to a host
-without a yes. From [remote-mode.md](remote-mode.md): a device token is a full login on
-the host. So whoever controls it can read all rules stored there and their repo labels.
-Shared hosts are not supported: the store is one per daemon while consent is per app.
+**Someone else's computer** (P17). Consent is enforced in the app, which never sends to a
+computer without a yes. From [remote-mode.md](remote-mode.md): a device token is a full
+login as the daemon's user. So whoever controls that computer or account can read all rules
+stored there and their repo labels. A shared account is not supported: the store is one per
+skeind while consent is per app.
 
-**Switching a host off** does one of two things, both best effort.
+**Switching a computer off** (Stefan, 2026-12-31) is the switch on its card. It only stops
+syncing: this app sends nothing to that computer and reads nothing from it. The computer
+keeps its rules and its harnesses keep using them, because that store is the computer's
+own.
 
-| Action | What it clears on the host |
-| --- | --- |
-| Stop (always) | The daemon stops composing: hooks return nothing and the per-harness opencode files of running harnesses are emptied. Rule rows and delivery records stay |
-| Delete (offered) | Also rule rows, delivery records, the per-harness opencode files, and the rows in `skein.db.bak` and `.bak.1` |
+Rejected: also stopping their use there; asking each time. Cost: a computer the user no
+longer trusts keeps using and holding the rules until they are deleted there.
 
-- The files matter because opencode keeps reading them until they are removed. How it
-  treats a missing file is ASSUMED.
+The switch is per app. If the other computer's app has paired this one and has sync on,
+rules still move from that side. To stop syncing between the two, switch off on both.
+
+**Delete the rules there** is a separate action, offered when switching off. It warns that
+it empties that computer's own rules.
+
+- It clears rule rows, delivery records, the per-harness opencode files, and the rows in
+  `skein.db.bak` and `.bak.1`. The files matter because opencode keeps reading them until
+  they are removed. How it treats a missing file is ASSUMED.
 - The database rule is that a restored `.bak` must not bring back what was withdrawn
   (`crates/skein-daemon/src/db/CLAUDE.md`), so delete has to reach the snapshots.
-- Delete writes no tombstones: an emptied host looks like a new one, not like deletions, so
-  nothing is deleted elsewhere.
-- Neither clears the harness tools' own transcripts and session stores, which hold the
-  text already given.
-- A host that cannot be reached keeps using its copy until the app reaches it. The app
-  repeats the stop on each connection.
-- What was stored may already have been read.
+- It writes no tombstones, and a missing row without a tombstone is never sent as a
+  deletion. So nothing is deleted elsewhere.
+- A computer that still syncs with the emptied one fills it again. If the emptied
+  computer's own app has paired others, it shows their rules as new, and rejecting them
+  there deletes them on those computers (step 7). The warning says so.
+- It is best effort while the computer cannot be reached. The app repeats a requested
+  delete at the next connection until it is done once, and never after that. Switching the
+  computer on again cancels a delete not yet done.
+- It does not clear the harness tools' own transcripts and session stores, which hold the
+  text already given. What was stored may already have been read.
+
+**Not settled.** If this ships before the merge of two installs on one computer (O7,
+#1213), that merge must also say what happens to two rule stores.
 
 ### Wire
 
-- A new request group: list rule ids, list rules, apply rows, stop using or delete the
-  copy, read a harness's delivery record. Plus an event when rules change.
+- A new request group: list rule ids, list rules (with the arrived mark and the
+  declined content), apply rows, accept or reject arrived rules, delete the rules, read a
+  harness's delivery record. Plus an event when rules change.
 - "Apply rows" merges per row inside the daemon. The app sends only the user's own edits,
   accepted changes and rejections, each with the content it expects the daemon to hold
   now. The daemon applies the row if its current row still equals that, whatever the edit
   times; otherwise it reports a conflict and the app reads again. It never replaces the
-  whole set: that would lose edits made between the read and the write.
+  whole set: that would lose edits made between the read and the write. A row applied for
+  a remote origin is marked as arrived.
 - A new group changes the wire form, so `PROTO_VERSION` is bumped
   (`crates/skein-proto/src/lib.rs`, 18 today). v0.5.27 carries 18, so this cannot join
   it. It could join a newer number that no release has carried.
-- A bump strands paired hosts until each runs `skeind update`, and the release notes
-  must say so ([remote-mode.md](remote-mode.md), "Release-notes rule").
+- A bump strands paired computers until they run the same version: through the app's
+  update, or `skeind update` on a computer without the app (O6). The release notes must say
+  so ([remote-mode.md](remote-mode.md), "Release-notes rule").
 - The group needs dispatch arms, a remote-scope claim and a peer-scope placement
   (`crates/skein-daemon/src/dispatch/CLAUDE.md`). A remote origin is allowed, as for the
-  settings requests, which `dispatch/remote_scope/claims.rs` leaves unrestricted. A peer
-  is refused.
+  settings requests, which `dispatch/remote_scope/claims.rs` leaves unrestricted, except
+  accept and reject of arrived rules, which are refused `local_only`. A peer is refused.
 - Rejected: carrying rules inside the existing settings save to avoid a bump.
 
 ### Never in the repo
@@ -747,17 +930,17 @@ among its lines; that does not change P6: Skein adds no precedence text.
 
 ## Not in v1
 
-Folder-scoped rules, sync over a daemon link, direct desktop-to-desktop sync, Hermes,
-remote ssh, an editable heading, agent proposals, and separate stores per person on a
-shared host.
+Folder-scoped rules, sync over a daemon link, Hermes, remote ssh, an editable heading,
+agent proposals, and separate stores for people who share one operating system account.
 
 ## Proposed split into implementation issues
 
 Proposed, not filed.
 
-1. **Store, compose and limit.** The rule table, composing for a harness, the size
-   limit, the request group and the `PROTO_VERSION` consequence. Depends on nothing.
-2. **Editor page**, local daemon only: the lists, the heading shown, the counter and
+1. **Store, compose and limit.** The rule table with the arrived mark, the kept
+   and the declined content, composing for a harness, the size limit, the request group (marking what a
+   remote origin writes) and the `PROTO_VERSION` consequence. Depends on nothing.
+2. **Editor page**, this computer's rules only: the lists, the heading shown, the counter and
    limit, the short-lines hint. Depends on 1.
 3. **Claude Code delivery**: the two hooks, the route and the delivery records. Starts
    with the live checks not yet done: obeying behavioural rules with the heading, the
@@ -767,12 +950,14 @@ Proposed, not filed.
    the post-exit shell with a background service. Depends on 1.
 5. **"Instructions given" view**: deliveries, the stale mark and the text for kinds
    without support. Depends on 3 and 4.
-6. **Sync**: sending, the incoming review, per-host consent with its warning, and the
-   switch on the host card with stop and delete. Depends on 1 and 2.
+6. **Sync**: sending, the incoming review, consent per other computer with its warning,
+   the switch on the computer's card (stops syncing only), "Delete the rules there", and the
+   arrived mark: accept, reject and not passing on. Depends on 1 and 2. A desktop can be
+   paired only once the accept-connections steps (#1208, #1210) are built.
 7. **Export and import** as markdown, including the file format. Depends on 1 and 2.
 
-Later, each starting with research: Hermes; remote ssh; folder rules; daemon-link sync;
-direct desktop-to-desktop sync; the inbox connection.
+Later, each starting with research: Hermes; remote ssh; folder rules; daemon-link sync; the
+inbox connection.
 
 ## Proposed decisions not put to the user
 
@@ -785,10 +970,18 @@ Stefan then.
 | Editor is an app-level Settings page with enable, disable and reorder per rule | A pane in the room |
 | One edit time per rule, shown in the review; it picks no winner, the user does. A time in the future is clamped | Per-rule version counters |
 | Compose order: everywhere rules first, then repo rules | Repo rules first |
-| Any paired remote device may write rules on a host | Only chosen devices may |
-| A stale host copy is told from a changed one by the agreed version, kept per host and rule: the last content both sides had | Compare edit times only |
-| A rejected change is overwritten on the host (a new rule gets a tombstone); an undecided one stays | Leave the host's copy alone |
-| Switching a host off stops it using its copy; deleting is offered | Switching off always deletes the copy |
+| Any paired remote device may write rules on a computer; what it writes is marked as arrived | Only chosen devices may |
+| skeind sets the mark from the connection's origin | The client says so |
+| Only a local client clears the mark, by accepting the rule or editing its text; a toggle or a move keeps it | The sending app may clear it; any edit clears it |
+| A rejected arrival stays local: the declined content is remembered, and the two computers differ until the rule's text is edited or deleted here, or a later change to it is settled | Send the restored content back to the sender |
+| An arrival equal to the last confirmed content clears the mark | Keep the mark until accepted |
+| Reject restores the last content confirmed on that computer (a new rule gets a tombstone), kept across several arrivals | Reject always deletes the rule |
+| A marked rule is left out of its app's sync, sending and review both, until settled | Send the confirmed content while the mark stands |
+| A change accepted in an app's review is a local write and has no mark; marks on a computer without the app stay | Mark it too; expire marks |
+| A stale copy is told from a changed one by the agreed version, kept per other computer and rule: the last content both sides had | Compare edit times only |
+| A rejected change is overwritten on the other computer (a new rule gets a tombstone); an undecided one stays | Leave the other computer's rules alone |
+| "Delete the rules there" is offered when switching a computer off | Offer it at any time |
+| Switching a computer on again cancels a delete not yet done | Do the delete first |
 | Delete also removes the rows from the `.bak` snapshots | Leave the rule table out of snapshots |
 | The last few deliveries are kept per harness, removed with it | Only the latest, in memory |
 | Over the limit after a merge: whole rules in order, stop at the first that does not fit | Add nothing until the user trims |

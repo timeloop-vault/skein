@@ -13,8 +13,24 @@ Issue: #587. Epic: #575. Design: [skeind-design.md](skeind-design.md)
 [remote-mode.md](remote-mode.md). Later consumers: the mobile client
 (#589) and the A2A gateway (#941).
 
+Wording changed 2026-12-31 (#1218): "host" meaning the computer whose
+skeind a client reaches now reads "computer", because there is no
+separate kind of host machine in
+[skeind-one-per-machine-design.md](skeind-one-per-machine-design.md)
+("one skeind per machine", not built). Where the content changed, a
+"Changed" marker says so.
+
 Since P3 the daemon runs on an always-on host and clients attach when
-they like. A harness that reaches a permission prompt while nobody is
+they like.
+
+**Changed 2026-12-31 (one skeind per machine, O15):** read "always-on
+host" as the skeind that holds the harness. It runs on any computer, a
+laptop or desktop included, so it is no longer assumed to be always on.
+A sleeping or switched-off computer sends no push, and after a reboot
+skeind is back only with auto-start or when the app is opened (O10, O11;
+not built). Reason: every computer runs one skeind.
+
+A harness that reaches a permission prompt while nobody is
 looking stops until somebody comes back to that terminal. P4 turns a
 prompt into a record in the daemon, sends a push, and lets any client
 answer it.
@@ -52,7 +68,7 @@ on them and does not reopen them:
 - Several clients may attach to one daemon, and their phase inputs
   combine ([skeind-p3-design.md](skeind-p3-design.md) D15, lines
   375-399).
-- A device token is a full login on the host
+- A device token is a full login on the computer
   (`docs/skeind-p3-design.md:67-94`).
 - Whether window focus mutes a notification is decided in each client
   (`docs/skeind-p3-design.md:1158-1160`).
@@ -101,7 +117,7 @@ resolves.
 **Consequences.**
 - Privacy cost, stated plainly: a secret typed into a command line
   becomes visible on every attached client. Each of those clients already
-  holds a full login on the host.
+  holds a full login on the computer.
 - The hook route's comment that `tool_input` is deliberately never read
   (`crates/skein-daemon/src/agent_api/http/hooks.rs:25-27`) changes in
   the slice that adds the blocking route.
@@ -123,8 +139,8 @@ needs enough to decide whether to get up.
 - Including the summary.
 
 **Consequences.**
-- Room and tool names (and, under D9, the harness name) leave the host
-  and reach the push service.
+- Room and tool names (and, under D9, the harness name) leave the
+  computer and reach the push service.
 - This answers #587's open question about the push payload.
 
 ### D4. The push secret is an owner-only file
@@ -137,8 +153,8 @@ and the optional access token. It is created the way the TLS key is.
 server URL, enabled, link scheme). The secret is write-only: it is never returned to a client.
 
 **Reason.** `settings.json` is plain strings that a client reads back
-(`crates/skein-daemon/src/spawn_settings.rs:80-148`), and a headless host
-has no reliable OS keychain.
+(`crates/skein-daemon/src/spawn_settings.rs:80-148`), and a computer
+without the app has no reliable OS keychain.
 
 **Rejected.**
 - An environment variable.
@@ -232,7 +248,7 @@ tool.
 - Leaving it out.
 
 **Consequences.**
-- The harness name leaves the host and reaches the push service.
+- The harness name leaves the computer and reaches the push service.
 
 ### D10. A paired device picks once-kind options only
 
@@ -258,8 +274,9 @@ Decided by the user, 2026-12-23.
 
 **Decision.** The notifier settings (server address, topic, token) can be
 changed only by a client on the daemon's own machine: the desktop app for
-its local daemon, the `skeind notifier` command on a headless host. A
-paired device can read the status only.
+its local daemon, the `skeind notifier` command on a computer without
+the app (it also works where the app is installed). A paired device can
+read the status only.
 
 **Reason.** Whoever sets the topic chooses where notifications go.
 
@@ -982,6 +999,13 @@ skeind has no scheme today (see "Today"), so it gets one in two ways:
 
 The argument wins over the setting.
 
+**Changed 2026-12-31 (one skeind per machine, O3):** once built, skeind
+knows its link scheme from its build, with or without the app. The app
+then does not need to pass `--link-scheme`, and the `linkScheme` setting,
+which was only for the headless package, is not needed. Until that
+lands, the two ways above apply. Reason: the start command carries no
+behaviour.
+
 ### Settings and the secret
 
 `settings.json` holds `notifier {kind, serverUrl, enabled, linkScheme}`,
@@ -1001,10 +1025,11 @@ A request group `notifier`:
 
 `set` and `test` are refused `local_only` for a `Remote` origin, as
 `openPairing` is
-(`crates/skein-daemon/src/dispatch/devices.rs:27`). A headless host is
-configured with a new `skeind notifier set|test|status` command over the
-local socket. An error text stored for `status` must not include the
-topic or the token.
+(`crates/skein-daemon/src/dispatch/devices.rs:27`). A computer without
+the app is configured with a new `skeind notifier set|test|status`
+command over the local socket; it works where the app is installed too.
+An error text stored for `status` must not include the topic or the
+token.
 
 ## Who may answer
 
@@ -1042,6 +1067,11 @@ if it ships in a later release. `Room.approvalPolicy` changes the room
 wire form and follows the same rule. Each bump comes with golden tests,
 and the release notes must say that paired hosts need `skeind update`
 (`docs/remote-mode.md:314-320`).
+
+**Changed 2026-12-31 (one skeind per machine, O6):** once built, paired
+computers still need the same version. A computer with the app gets it by
+the app's update, one without the app by `skeind update`. Reason: where
+the app is installed, its bundled skeind is the one that runs.
 
 For a `Remote` origin, `approvals.*` claims the folder of the record's
 room. The claims table works from the request alone
@@ -1112,8 +1142,10 @@ Each is described above; the reason is given here.
   answer its own prompt removes the gate.
 - **p. Wire.** Version bumps with golden tests, the existing rule.
 - **q. Notifier settings fields.** `kind` and `linkScheme` in
-  `settings.json`, so another service can be added and a headless host can
-  make links.
+  `settings.json`, so another service can be added and a computer without
+  the app can make links.
+  **Changed 2026-12-31 (one skeind per machine, O3):** once the link
+  scheme comes from the build, `linkScheme` is not needed for links.
 
 ## Slices
 
@@ -1190,6 +1222,7 @@ code as it is now. The slices are numbered in build order.
    Scope: the trait, the worker, ntfy, the secret file, the `notifier`
    requests, `skeind notifier`, settings, and the link scheme
    (`--link-scheme`, passed by the app's launcher, and `linkScheme`).
+   Both change once O3 of one skeind per machine lands (see "ntfy").
    Files: `crates/skein-daemon/src/notifier/`, `dispatch/notifier.rs`,
    `crates/skein-daemon/src/spawn_settings.rs`,
    `crates/skein-proto/src/`, `crates/skeind/src/cli/`,
