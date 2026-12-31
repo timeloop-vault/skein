@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="en" class="sk-dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent messages: the Messages tab</title>
+<style>
+  /* Values copied from app/src/tokens.css. */
+  :root {
+    --sk-sans: "Inter", system-ui, sans-serif;
+    --sk-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+  }
+  .sk-dark {
+    color-scheme: dark;
+    --bg-0: #0d0e10; --bg-1: #131418; --bg-2: #181a1f; --bg-3: #20232a;
+    --line: rgba(255, 255, 255, .06); --line-strong: rgba(255, 255, 255, .12);
+    --fg-0: #e8e6df; --fg-1: #b6b3aa; --fg-2: #7a786f; --fg-3: #4a4944;
+    --accent: #c96442; --bg-card: #14161b;
+    --ok: #7aa37f; --warn: #d4a657; --err: #c97163; --waiting: #8a96c9;
+  }
+  .sk-light {
+    color-scheme: light;
+    --bg-0: #f5f3ee; --bg-1: #faf8f3; --bg-2: #ffffff; --bg-3: #ece9e1;
+    --line: rgba(20, 18, 14, .07); --line-strong: rgba(20, 18, 14, .14);
+    --fg-0: #1a1814; --fg-1: #4a4740; --fg-2: #7a766c; --fg-3: #b0aca0;
+    --accent: #b8513a; --bg-card: #ffffff;
+    --ok: #547f5b; --warn: #a87a2c; --err: #a64f3f; --waiting: #5a6aa0;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 20px 16px 32px; background: var(--bg-0); color: var(--fg-0); font: 400 12px/1.5 var(--sk-sans); }
+  main { max-width: 1338px; margin: 0 auto; }
+  .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+  h1 { font-size: 18px; line-height: 1.3; margin: 0 0 2px; }
+  .top p, .source { margin: 0; color: var(--fg-1); }
+  button { font: 11px var(--sk-mono); color: var(--fg-1); background: var(--bg-2); border: 1px solid var(--line-strong); border-radius: 4px; padding: 4px 10px; cursor: pointer; white-space: nowrap; }
+  button:hover { color: var(--fg-0); background: var(--bg-3); }
+
+  .frames { display: flex; flex-wrap: wrap; justify-content: center; gap: 24px; }
+  .frame { width: 430px; max-width: 100%; }
+  .before { width: 430px; max-width: 100%; margin: 0 auto 16px; }
+  h2 { font-size: 13px; margin: 0 0 8px; }
+  h3.rules { font-size: 13px; margin: 20px 0 4px; }
+  .list { margin: 0; padding-left: 18px; color: var(--fg-1); }
+  .source { margin-top: 14px; font-size: 11px; color: var(--fg-2); }
+
+  /* The right pane. Tab strip follows app/src/rightPane.css. */
+  .pane { height: 690px; display: flex; flex-direction: column; overflow: hidden; background: var(--bg-0); border: 1px solid var(--line-strong); border-radius: 6px; }
+  .pane.strip { height: auto; }
+  .room { flex: none; padding: 4px 10px; font: 10.5px var(--sk-mono); color: var(--fg-2); background: var(--bg-1); border-bottom: 1px solid var(--line); }
+  .tabs { flex: none; display: flex; gap: 1px; padding: 0 6px; background: var(--bg-1); border-bottom: 1px solid var(--line); }
+  .tab { font-size: 10.5px; letter-spacing: .02em; color: var(--fg-2); padding: 5px 10px; border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+  .tab.active { color: var(--fg-0); border-bottom-color: var(--accent); }
+  .badge { display: inline-block; margin-left: 5px; min-width: 14px; padding: 0 5px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 9px; font-weight: 600; line-height: 14px; text-align: center; }
+  .scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; scrollbar-width: thin; }
+  .card { display: block; margin: 0 0 8px; padding: 7px 8px; background: var(--bg-card); border: 1px solid var(--line-strong); border-radius: 6px; }
+  .card summary { display: flex; align-items: center; gap: 6px; min-width: 0; cursor: pointer; list-style: none; }
+  .card summary::-webkit-details-marker { display: none; }
+  .card summary > * { flex: none; }
+  .card summary .title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11.5px; font-weight: 600; }
+  .card summary .grow { flex: 1; margin-left: -6px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; padding: 0 5px; font: 10px/17px var(--sk-mono); color: var(--fg-1); background: var(--bg-3); border-radius: 4px; white-space: nowrap; }
+  .chip i { width: 6px; height: 6px; border-radius: 50%; }
+  .cc i { background: var(--ok); }
+  .oc i { background: var(--waiting); }
+  time { font: 10px var(--sk-mono); color: var(--fg-2); }
+  .unread { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  .key { font: 9.5px var(--sk-mono); color: var(--fg-2); white-space: nowrap; }
+  .chev { width: 6px; height: 6px; margin: 0 2px; border-right: 1.5px solid var(--fg-2); border-bottom: 1.5px solid var(--fg-2); transform: rotate(-45deg); }
+  details[open] summary .chev { transform: rotate(45deg); }
+  .rm { padding: 0 2px; font: 13px/1 var(--sk-mono); color: var(--fg-2); opacity: .65; cursor: pointer; }
+  .rm:hover { color: var(--fg-0); opacity: 1; }
+  .card p { margin: 5px 0 0; }
+  .card ul { margin: 5px 0 0; padding-left: 16px; }
+  .card li { margin-bottom: 2px; }
+  .card .versions { margin: 3px 0 0; }
+  .versions button { display: inline-flex; align-items: center; gap: 5px; padding: 0; font-size: 10px; color: var(--accent); background: none; border: 0; }
+  .versions button:hover { color: var(--accent); background: none; }
+  .versions .label { text-decoration: underline; text-underline-offset: 3px; }
+  .versions .chev { border-color: var(--accent); transform: rotate(45deg); margin: -2px 0 0; width: 5px; height: 5px; }
+  .versions button[aria-expanded="true"] .chev { transform: rotate(-135deg); margin-top: 2px; }
+  .history { margin-top: 8px; }
+  .old { margin-top: 8px; padding-left: 8px; border-left: 2px solid var(--line-strong); color: var(--fg-2); font-size: 11px; }
+  .old header { display: flex; align-items: center; gap: 6px; }
+  .old header span:first-child { font: 9.5px var(--sk-mono); }
+  .old .chip { color: var(--fg-2); }
+  .link { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; overflow-wrap: anywhere; }
+  .body .link { font: 10.5px var(--sk-mono); }
+</style>
+</head>
+<body>
+<main>
+<div class="top">
+  <div>
+    <h1>Agent messages: the Messages tab</h1>
+    <p>A right-pane tab where an agent leaves messages for you. One room, before you open the tab and at three moments after.</p>
+    <p>The fold arrows and the earlier-versions links are clickable.</p>
+  </div>
+  <button type="button" id="theme">Light</button>
+</div>
+<section class="before" aria-labelledby="f0">
+<h2 id="f0">Before you open the tab</h2>
+<div class="pane strip">
+<div class="room">1199-first-paste</div>
+<div class="tabs" aria-label="Right pane tabs"><span class="tab">Live Context</span><span class="tab active">Review</span><span class="tab">Messages<span class="badge" title="3 unread">3</span></span></div>
+</div>
+</section>
+<div class="frames">
+<section class="frame" aria-labelledby="f1">
+<h2 id="f1">1. You open the tab</h2>
+<div class="pane">
+<div class="room">1199-first-paste</div>
+<div class="tabs" aria-label="Right pane tabs"><span class="tab">Live Context</span><span class="tab">Review</span><span class="tab active">Messages</span></div>
+<div class="scroll" tabindex="0">
+<details class="card" open>
+<summary><span class="title">Closing summary</span><span class="key">key: summary</span><span class="grow"></span><span class="chip cc"><i></i>CC-1</span><time>15:12</time><span class="unread" role="img" aria-label="unread" title="unread"></span><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
+<div class="versions"><button type="button" data-key="summary" data-count="2" aria-expanded="false"><span class="label">2 earlier versions</span><span class="chev" aria-hidden="true"></span></button></div>
+<div class="body">
+<ul>
+  <li>The first paste into an opencode v2 harness now waits until its screen has drawn.</li>
+  <li>If the screen never draws, the paste goes through after 3 s.</li>
+  <li>Tests pass. One test is missing: the harness exiting before it draws.</li>
+  <li>An OK in this room lands commit <code>d60300b</code>: push, pull request, squash merge.</li>
+</ul>
+<p>The hold is in <span class="link">crates/skein-daemon/src/prompt_delivery/hold.rs:88</span>.</p>
+</div>
+</details>
+<details class="card" open>
+<summary><span class="title">Asked for vs. the diff</span><span class="key">key: asked-vs-done</span><span class="grow"></span><span class="chip cc"><i></i>CC-1</span><time>15:10</time><span class="unread" role="img" aria-label="unread" title="unread"></span><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
+<div class="versions"><button type="button" data-key="asked-vs-done" data-count="2" aria-expanded="false"><span class="label">2 earlier versions</span><span class="chev" aria-hidden="true"></span></button></div>
+<div class="body">
+<ul>
+  <li>Asked: hold the first paste until the TUI has drawn. Done.</li>
+  <li>Asked: no change for opencode v1. Done: v1 path untouched.</li>
+  <li>Not asked: a 3 s timeout that pastes anyway. Added.</li>
+  <li>Asked: a test for the exit-before-draw case. Missing.</li>
+</ul>
+</div>
+</details>
+<details class="card" open>
+<summary><span class="title">Needs your look</span><span class="key">key: timeout-question</span><span class="grow"></span><span class="chip cc"><i></i>CC-1</span><time>14:48</time><span class="unread" role="img" aria-label="unread" title="unread"></span><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
+<div class="body">
+<p>The 3 s timeout is a guess. On a slow machine the first paste may still arrive early. Say if you want it configurable.</p>
+</div>
+</details>
+<details class="card" open>
+<summary><span class="title">Second-model review</span><span class="key">key: review-note</span><span class="grow"></span><span class="chip oc"><i></i>OC-1</span><time>14:31</time><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
+<div class="body">
+<p>Found one thing: the hold never releases if the harness exits before it draws. CC-1 has it.</p>
+</div>
+</details>
+<details class="card" open>
+<summary><span class="title">Plan</span><span class="key">key: plan</span><span class="grow"></span><span class="chip cc"><i></i>CC-1</span><time>14:02</time><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
+<div class="body">
+<p>Hold the first paste until the TUI has drawn. Three parts: a ready signal, the hold, a timeout fallback.</p>
+</div>
+</details>
+</div>
+</div>
+</section>
+<section class="frame" aria-labelledby="f2">
+<h2 id="f2">2. You come back later</h2>
+<div class="pane">
+<div class="room">1199-first-paste</div>
+<div class="tabs" aria-label="Right pane tabs"><span class="tab">Live Context</span><span class="tab">Review</span><span class="tab active">Messages</span></div>
+<div class="scroll" tabindex="0">
+<details class="card">
+<summary><span class="title">Closing summary</span><span class="key">key: summary</span><span class="grow"></span><span class="chip cc"><i></i>CC-1</span><time>15:12</time><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
+<div class="versions"><button type="button" data-key="summary" data-count="2" aria-expanded="false"><span class="label">2 earlier versions</span><span class="chev" aria-hidden="true"></span></button></div>
+<div class="body">
+<ul>
+  <li>The first paste into an opencode v2 harness now waits until its screen has drawn.</li>
+  <li>If the screen never draws, the paste goes through after 3 s.</li>
+  <li>Tests pass. One test is missing: the harness exiting before it draws.</li>
+  <li>An OK in this room lands commit <code>d60300b</code>: push, pull request, squash merge.</li>
+</ul>
+<p>The hold is in <span class="link">crates/skein-daemon/src/prompt_delivery/hold.rs:88</span>.</p>
+</div>
+</details>
+<details class="card">
+<summary><span class="title">Asked for vs. the diff</span><span class="key">key: asked-vs-done</span><span class="grow"></span><span class="chip cc"><i></i>CC-1</span><time>15:10</time><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
+<div class="versions"><button type="button" data-key="asked-vs-done" data-count="2" aria-expanded="false"><span class="label">2 earlier versions</span><span class="chev" aria-hidden="true"></span></button></div>
+<div class="body">
+<ul>
+  <li>Asked: hold the first paste until the TUI has drawn. Done.</li>
+  <li>Asked: no change for opencode v1. Done: v1 path untouched.</li>
+  <li>Not asked: a 3 s timeout that pastes anyway. Added.</li>
+  <li>Asked: a test for the exit-before-draw case. Missing.</li>
+</ul>
+</div>
+</details>
+<details class="card" open>
+<summary><span class="title">Needs your look</span><span class="key">key: timeout-question</span><span class="grow"></span><span class="chip cc"><i></i>CC-1</span><time>14:48</time><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
+<div class="body">
+<p>The 3 s timeout is a guess. On a slow machine the first paste may still arrive early. Say if you want it configurable.</p>
+</div>
+</details>
+<details class="card" open>
+<summary><span class="title">Second-model review</span><span class="key">key: review-note</span><span class="grow"></span><span class="chip oc"><i></i>OC-1</span><time>14:31</time><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
+<div class="body">
+<p>Found one thing: the hold never releases if the harness exits before it draws. CC-1 has it.</p>
+</div>
+</details>
+<details class="card">
+<summary><span class="title">Plan</span><span class="key">key: plan</span><span class="grow"></span><span class="chip cc"><i></i>CC-1</span><time>14:02</time><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
+<div class="body">
+<p>Hold the first paste until the TUI has drawn. Three parts: a ready signal, the hold, a timeout fallback.</p>
+</div>
+</details>
+</div>
+</div>
+</section>
+<section class="frame" aria-labelledby="f3">
+<h2 id="f3">3. An update arrives while you are on the tab</h2>
+<div class="pane">
+<div class="room">1199-first-paste</div>
+<div class="tabs" aria-label="Right pane tabs"><span class="tab">Live Context</span><span class="tab">Review</span><span class="tab active">Messages</span></div>
+<div class="scroll" tabindex="0">
+<details class="card" open>
+<summary><span class="title">Asked for vs. the diff</span><span class="key">key: asked-vs-done</span><span class="grow"></span><span class="chip cc"><i></i>CC-1</span><time>15:40</time><span class="unread" role="img" aria-label="unread" title="unread"></span><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
+<div class="versions"><button type="button" data-key="asked-vs-done" data-count="3" data-open aria-expanded="false"><span class="label">3 earlier versions</span><span class="chev" aria-hidden="true"></span></button></div>
+<div class="body">
+<ul>
+  <li>Asked: hold the first paste until the TUI has drawn. Done.</li>
+  <li>Asked: no change for opencode v1. Done: v1 path untouched.</li>
+  <li>Not asked: a 3 s timeout that pastes anyway. Added.</li>
+  <li>Asked: a test for the exit-before-draw case. Done.</li>
+</ul>
+</div>
+</details>
+<details class="card">
+<summary><span class="title">Closing summary</span><span class="key">key: summary</span><span class="grow"></span><span class="chip cc"><i></i>CC-1</span><time>15:12</time><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
+<div class="versions"><button type="button" data-key="summary" data-count="2" aria-expanded="false"><span class="label">2 earlier versions</span><span class="chev" aria-hidden="true"></span></button></div>
+<div class="body">
+<ul>
+  <li>The first paste into an opencode v2 harness now waits until its screen has drawn.</li>
+  <li>If the screen never draws, the paste goes through after 3 s.</li>
+  <li>Tests pass. One test is missing: the harness exiting before it draws.</li>
+  <li>An OK in this room lands commit <code>d60300b</code>: push, pull request, squash merge.</li>
+</ul>
+<p>The hold is in <span class="link">crates/skein-daemon/src/prompt_delivery/hold.rs:88</span>.</p>
+</div>
+</details>
+<details class="card" open>
+<summary><span class="title">Needs your look</span><span class="key">key: timeout-question</span><span class="grow"></span><span class="chip cc"><i></i>CC-1</span><time>14:48</time><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
+<div class="body">
+<p>The 3 s timeout is a guess. On a slow machine the first paste may still arrive early. Say if you want it configurable.</p>
+</div>
+</details>
+<details class="card" open>
+<summary><span class="title">Second-model review</span><span class="key">key: review-note</span><span class="grow"></span><span class="chip oc"><i></i>OC-1</span><time>14:31</time><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
+<div class="body">
+<p>Found one thing: the hold never releases if the harness exits before it draws. CC-1 has it.</p>
+</div>
+</details>
+<details class="card">
+<summary><span class="title">Plan</span><span class="key">key: plan</span><span class="grow"></span><span class="chip cc"><i></i>CC-1</span><time>14:02</time><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
+<div class="body">
+<p>Hold the first paste until the TUI has drawn. Three parts: a ready signal, the hold, a timeout fallback.</p>
+</div>
+</details>
+</div>
+</div>
+</section>
+</div>
+<h3 class="rules">Rules this shows</h3>
+<ul class="list">
+  <li>Every message has a key: a short name the agent picks for its subject. Skein gives no key a meaning.</li>
+  <li>One card per key. A message with the same key replaces the whole card; earlier versions are kept behind a link.</li>
+  <li>Click "N earlier versions" to read the older texts inside the card; click again to hide them.</li>
+  <li>The card posted or updated most recently is on top. An updated card moves to the top and is unread again.</li>
+  <li>A new subject gets a new key and so a new card.</li>
+  <li>You can fold a card to one line and remove it.</li>
+  <li>The count on the tab says something new is inside. It clears when you open the tab.</li>
+  <li>The dot on a card says this one is new. It stays until you leave the tab.</li>
+  <li>The tab is read-only: you answer in the harness. A message is never an approval.</li>
+  <li>A new message never takes focus and raises no notification; at most it raises the unread counts.</li>
+</ul>
+<p class="source">Mockup only, not shipped behaviour; non-normative. Illustrates docs/agent-messages-design.md, which is authoritative. Colours from app/src/tokens.css, tab strip from app/src/rightPane.css. All message content is made up for illustration, and the keys shown are one agent setup's choice.</p>
+</main>
+<script>
+  const root = document.documentElement;
+  const button = document.getElementById("theme");
+  function setTheme(light) {
+    root.className = light ? "sk-light" : "sk-dark";
+    button.textContent = light ? "Dark" : "Light";
+  }
+  setTheme(location.hash === "#light");
+  // The remove control is inert here; it must not fold the card.
+  for (const x of document.querySelectorAll(".rm")) x.addEventListener("click", (e) => e.preventDefault());
+  button.addEventListener("click", () => setTheme(root.className === "sk-dark"));
+
+  // Earlier texts per key, newest first: [time, sender, items or one paragraph].
+  // A card with N earlier versions shows the oldest N.
+  const asked = "Asked: hold the first paste until the TUI has drawn. Done.";
+  const v1 = "Asked: no change for opencode v1. Done: v1 path untouched.";
+  const missing = "Asked: a test for the exit-before-draw case. Missing.";
+  const earlier = {
+    summary: [
+      ["15:05", "CC-1", ["The first paste into an opencode v2 harness now waits until its screen has drawn.", "If the screen never draws, the paste goes through after 3 s.", "Tests are still running."]],
+      ["14:55", "CC-1", "The hold works for opencode v2. The tests are not written yet."],
+    ],
+    "asked-vs-done": [
+      ["15:10", "CC-1", [asked, v1, "Not asked: a 3 s timeout that pastes anyway. Added.", missing]],
+      ["15:02", "CC-1", [asked, "Asked: no change for opencode v1. Not checked yet.", "Not asked: a 3 s timeout that pastes anyway. Added.", missing]],
+      ["14:50", "CC-1", [asked, "Asked: no change for opencode v1. Not checked yet.", missing]],
+    ],
+  };
+  function el(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+  function version([time, sender, content]) {
+    const node = el("div", "", "old");
+    const head = el("header");
+    const chip = el("span", sender, "chip cc");
+    chip.prepend(el("i"));
+    head.append(el("span", "earlier version"), el("time", time), chip);
+    let body = el("p", content);
+    if (Array.isArray(content)) {
+      body = el("ul");
+      body.append(...content.map((item) => el("li", item)));
+    }
+    node.append(head, body);
+    return node;
+  }
+  for (const toggle of document.querySelectorAll(".versions button")) {
+    const { key, count } = toggle.dataset;
+    const history = el("div", "", "history");
+    history.hidden = true;
+    history.append(...earlier[key].slice(-count).map(version));
+    toggle.closest(".card").append(history);
+    toggle.addEventListener("click", () => {
+      history.hidden = !history.hidden;
+      toggle.setAttribute("aria-expanded", String(!history.hidden));
+      toggle.querySelector(".label").textContent = history.hidden ? `${count} earlier versions` : "Hide earlier versions";
+    });
+    if ("open" in toggle.dataset) toggle.click();
+  }
+</script>
+</body>
+</html>
