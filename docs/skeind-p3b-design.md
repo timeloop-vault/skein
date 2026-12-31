@@ -246,6 +246,12 @@ cleanup. This departs from #586's "merge" wording on purpose.
 
 ### D6. No host-to-host links
 
+> **Replaced by** [skeind-one-per-machine-design.md](skeind-one-per-machine-design.md)
+> (O13, #1204), not built yet: a daemon may dial
+> any daemon that accepts connections and gave it a link credential; no
+> relaying.
+> The text below is kept as history and still describes the code.
+
 Decided by Stefan, 2026-12-23.
 
 **Decision.** Links exist only between a daemon that dials (the desktop's)
@@ -519,6 +525,11 @@ terminal state `refused` (revoked). A's queued mail for B waits and expires
 with notices as usual, unless the user links again.
 
 ## Direction
+
+> **Replaced by** [skeind-one-per-machine-design.md](skeind-one-per-machine-design.md)
+> (O13, #1204), not built yet: a daemon may both
+> dial and be dialled.
+> The text below is kept as history and still describes the code.
 
 A dials B. B never dials. Both directions of traffic ride that one
 connection.

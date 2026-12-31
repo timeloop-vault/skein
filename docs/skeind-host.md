@@ -12,7 +12,8 @@ A tar.gz per platform, attached to each GitHub release:
 - `skeind-<version>-linux-x86_64.tar.gz`
 - `skeind-<version>-macos-aarch64.tar.gz`
 
-Windows hosts are not supported (D8). Each archive has one top-level
+Windows hosts are not supported yet ([#1204](https://github.com/timeloop-vault/skein/issues/1204);
+design: [skeind-one-per-machine-design.md](skeind-one-per-machine-design.md)). Each archive has one top-level
 directory, `skeind-<version>-<label>/`, holding:
 
 - `skeind`, the daemon binary
@@ -187,6 +188,11 @@ export SKEIND_DATA_DIR=$HOME/.local/state/skeind
 ```
 
 The units set the same values. A wrong value gives "no daemon found".
+
+> **Replaced by** [skeind-one-per-machine-design.md](skeind-one-per-machine-design.md)
+> (O2 and O7, #1204), not built yet: skeind uses the app's identifier and data
+> folder, not separate ones, and merges the two on computers that have both.
+> The text here still describes the code.
 
 `skeind devices` lists the paired devices and `skeind devices revoke <id>`
 revokes one. Linked daemons have the same kind of commands, found the same
