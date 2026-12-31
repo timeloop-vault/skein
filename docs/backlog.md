@@ -100,7 +100,9 @@ Left out of remote mode on purpose; see "Goals and non-goals" in
   remote host. Parked (D8): hosts are Linux or macOS because the
   login-shell environment capture never runs on Windows, and a headless
   host needs a service start and a release artifact that does not need
-  the desktop app. Windows stays a client.
+  the desktop app. Not built yet; now tracked by
+  [#1204](https://github.com/timeloop-vault/skein/issues/1204), with the design in
+  [`docs/skeind-one-per-machine-design.md`](skeind-one-per-machine-design.md).
 - **Upload on file drop into a remote room** — today the drop is refused
   with a notice, because the dropped path is on the client's disk, not
   the host's. Parked: it needs an upload path that remote mode did not

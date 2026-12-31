@@ -241,6 +241,11 @@ See "Design preview tunnel".
 
 ### D8. Linux and macOS hosts
 
+> **Replaced by** [skeind-one-per-machine-design.md](skeind-one-per-machine-design.md)
+> (O8 and O12, #1204), not built yet: any skeind on
+> Windows, macOS or Linux can be switched to accept connections.
+> The text below is kept as history and still describes the code.
+
 Decided by Stefan, 2026-12-17.
 
 **Decision.** A headless remote host is Linux or macOS in this phase.
@@ -299,6 +304,11 @@ the hello needs no second form.
 known before the hello runs.
 
 ### D11. Device rights: pair on the host only, any device revokes
+
+> **Pairing part replaced by** [skeind-one-per-machine-design.md](skeind-one-per-machine-design.md)
+> (O12, #1204), not built yet: pairing opens from a local client, the app's
+> button or `skeind pair`. The revoke part stands. The text below is kept as
+> history and still describes the code.
 
 Decided by Stefan, 2026-12-17.
 
@@ -399,6 +409,11 @@ client connection.
   small slice (8).
 
 ### D16. Host commands find the daemon by flags or environment
+
+> **Replaced by** [skeind-one-per-machine-design.md](skeind-one-per-machine-design.md)
+> (O2, #1204), not built yet: skeind finds
+> its own identifier and data folder.
+> The text below is kept as history and still describes the code.
 
 Decided by Stefan, 2026-12-17.
 

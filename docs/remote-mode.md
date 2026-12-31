@@ -92,8 +92,9 @@ port.
   host's daemon (`daemon.stop` is refused `local_only`) and cannot open a
   pairing (D11). This limits accidents; it is not a sandbox, because a
   token is a login.
-- **Host systems (D8).** A host runs Linux or macOS. Windows is a client
-  only.
+- **Host systems (D8).** A host runs Linux or macOS. A Windows machine
+  cannot be set up as a host yet ([#1204](https://github.com/timeloop-vault/skein/issues/1204);
+  design: [skeind-one-per-machine-design.md](skeind-one-per-machine-design.md)).
 
 ## 3. Set up a host
 
