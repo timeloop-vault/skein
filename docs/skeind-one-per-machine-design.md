@@ -1,7 +1,7 @@
 # One skeind per machine (#1204)
 
-Status: design, not built. Issue #1204. Dated 2026-12-31. Decisions are
-labelled O1 to O16; each says who made it.
+Status: design, not built. Issue #1204, covered by epic #1207. Dated
+2026-12-31. Decisions are labelled O1 to O16; each says who made it.
 
 A computer runs one skeind. The app, tray, command line and other computers all
 reach it, and accepting connections is a setting on it.
@@ -260,7 +260,7 @@ Design default.
 headless package's. The auto-start entry points at that binary.
 
 **Open.** Auto-start for the AppImage, which has no fixed path, is either not
-offered, or the headless package provides the binary.
+offered, or the headless package provides the binary. This is asked in #1211.
 
 **App installed over a running headless skeind** (on the one home). If it is the
 same build, the app uses it as it is. If it is another build, the app shows
@@ -290,8 +290,9 @@ restart.
 
 **Known limit.** After a protocol change a desktop reached from afar is
 unusable until Skein is opened and updated there (for example over remote
-desktop). Updating from a paired device would be a new right for a device
-token; parked as a later issue.
+desktop). The gap is tooling. A device token is already a full login as the
+user (D1), but `skeind update` supports neither Windows nor an app install.
+Closing the gap is step 8 (#1215).
 
 **Rejected.** skeind as a separate self-updating install: two things to keep in
 step on every desktop.
@@ -339,9 +340,10 @@ Rules:
   `SKEIND_DATA_DIR`. `pair`, `devices`, `peers` and `update` map these to the
   one home in the same way, so they never act on the stale legacy folder.
 
-Two points are **not settled** and are left to the implementation issue. One is
-what to do on a room id collision. The other is what on other computers refers
-to the desktop daemon's old id (links it dialled, queued mail).
+Two points are **not settled**. They are settled in #1213 before the merge is
+built. One is what to do on a room id collision. The other is what on other
+computers refers to the desktop daemon's old id (links it dialled, queued
+mail).
 
 Consequence: links that the app's skeind had dialled must be set up again.
 Unverified whether its dial secrets can carry over.
@@ -417,9 +419,9 @@ install and on for a skeind-only install; the app can change either.
 The first version starts skeind at sign-in (Windows per-user entry, macOS
 LaunchAgent, Linux systemd user unit; lingering gives start at boot, as today).
 
-**Deferred.** A Windows service (before sign-in) is deferred. It needs a stored
-password or SYSTEM, which the owner-only check refuses today, and harnesses
-would run outside the desktop session.
+**After the steps.** A true Windows service (before sign-in) is #1219. It needs
+a stored password or SYSTEM, which the owner-only check refuses today, and
+harnesses would run outside the desktop session.
 
 **In daily use.** After a reboot the computer is unreachable until Skein is
 opened there (off) or someone signs in (on).
@@ -468,7 +470,7 @@ Design default.
 never dials" are rules about kinds of daemon. Replaced by: a daemon may dial
 any daemon that accepts connections and gave it a link credential, and may be
 dialled. Each link keeps one dialler and its own token. No relaying: a room on
-B cannot reach C through A. This is not in the first steps.
+B cannot reach C through A. This is #1220, after the build steps.
 
 **Why.** The daemon code has no "host" kind; the rules only described which
 install could listen.
@@ -479,7 +481,7 @@ Decided by Stefan.
 
 **Decision.** Settings shows "This computer" and "Other computers". "Host"
 leaves UI and guides; "headless" only means an install without the app. Code
-names can stay. The wording pass is its own issue.
+names can stay. The wording pass is #1217.
 
 **Why.** "Host" names a kind of machine that no longer exists.
 
@@ -490,8 +492,8 @@ Design default.
 **Decision.**
 - #1189 (QR pairing) needs: accept connections on, the advertised address,
   pairing opened from the app with a QR, and the wait, match and confirm step
-  on the computer, which gets an owning issue here
-  (`mobile-client-design.md:349-359`: it had none).
+  on the computer, which is #1216
+  (`mobile-client-design.md:349-359`: it had no issue).
 - #587 (push) needs nothing new: the push secret file in the data dir
   (skeind-p4-design.md D4) and locally-only notifier settings
   (skeind-p4-design.md D11) fit. "Always-on host" becomes "the skeind that
@@ -502,7 +504,7 @@ Design default.
 Design default.
 
 **Decision.** `docs/personal-instructions-design.md` (on main) must change;
-this design does not edit it. The places:
+this design does not edit it. #1218 makes the change. The places:
 
 | Lines | What |
 | --- | --- |
@@ -538,12 +540,12 @@ no longer justifies it.
 | Identity | O2, O5, O7 |
 | Profiles | O1 |
 | Users | O1 (machine-wide scope deferred) |
-| Migration | O7 (room id collision and old-id references not settled) |
-| Versions | O6 (update from afar deferred) |
-| Lifecycle | O9, O10, O11 (Windows service deferred) |
+| Migration | O7 (room id collision and old-id references settled in #1213) |
+| Versions | O6 (update from afar is step 8, #1215) |
+| Lifecycle | O9, O10, O11 (Windows service is #1219) |
 | Accept connections | O8, O9 |
 | Trust | O12 and the threat model |
-| Links | O13 (not in the first steps) |
+| Links | O13 (#1220) |
 | Words | O14 |
 | Mobile | O15 |
 | Personal rules | O16 |
@@ -593,42 +595,65 @@ stay as they are.
 
 ## Issue split
 
-The steps are listed smallest first. **Nothing is filed; filing needs Stefan's
-yes.**
+The issues are filed under epic #1207, smallest useful step first.
 
-1. Daemon: the setting, the listener on and off at runtime, a local-only
-   request, `skeind accept` and `accept status`, the tray state line (O8, O9).
-   On Windows the daemon refuses until step 2.
-2. Windows gates: owner-only check including the data dir, D12 path rule fixes,
-   pairing command for Windows shells, OS field in the hello, folder browser
-   case (O12).
-3. App: "This computer" page (switch, address, workspace root, pairing, device
-   list), tray and status bar state (O8, O9). It also adds the two OS
+### Build steps, in order
+
+1. #1208, the accept-connections setting in the daemon: the setting, the
+   listener on and off at runtime, a local-only request, `skeind accept` and
+   `accept status`, the tray state line (O8, O9). On Windows the daemon refuses
+   until step 2.
+2. #1209, the Windows gates: owner-only check including the data dir, D12 path
+   rule fixes, pairing command for Windows shells, OS field in the hello, folder
+   browser case (O12). It also checks the path rule for drive letters,
+   junctions and case, as #1204 asks.
+3. #1210, the "This computer" page: switch, address, workspace root, pairing,
+   device list, tray and status bar state (O8, O9). It also adds the two OS
    notifications (accept turned on, a device paired), sent by the app, or by
    the tray when the app is closed. After steps 1 to 3 an app-installed skeind
    on Windows, macOS or Linux accepts connections.
-4. Auto-start setting and sign-in start on three systems (O10). The entry
-   restarts skeind only after a crash (O11), and it starts the tray (O9).
-5. skeind finds its identifier and folders, resource and log folders included;
-   the headless package moves to the one home, with the legacy start; no CLI
-   flags needed (O2, O3, O4, O7).
-6. Merge of two installs, with the notice and the dated copy (O7).
-7. Updates: the dialog names remote devices; `skeind update` knows an app
-   install; the app takes over a headless install (O5, O6).
-8. Pairing wait, match and confirm, and the advertised address, for #1189
-   (O15).
-9. Wording pass "Computers" in UI and guides (O14).
+4. #1211, the auto-start setting and sign-in start on three systems (O10). The
+   entry restarts skeind only after a crash (O11), and it starts the tray (O9).
+5. #1212, skeind finds its own identifier and folders, resource and log folders
+   included; the headless package moves to the one home, with the legacy start;
+   no CLI flags needed (O2, O3, O4, O7).
+6. #1213, the merge of two installs, with the notice and the dated copy (O7).
+7. #1214, the update flow: the dialog names remote devices; `skeind update`
+   knows an app install; the app takes over a headless install (O5, O6).
+8. #1215, update a computer's skeind from afar. After a protocol change a
+   computer reached from afar is unusable until someone opens Skein on it and
+   updates. This step gives a way to update it without sitting at it. It needs
+   a short design first (O6).
+9. #1216, pairing wait, match and confirm, and the advertised address, for
+   #1189 (O15).
+10. #1217, the wording pass "Computers" in UI and guides (O14).
 
 Steps 5 and 6 ship in the same release. The legacy start of step 5 moves a
 computer onto the one home, and a computer with both installs then needs the
 merge of step 6.
 
-Later work is links between any two daemons (O13), a Windows headless package
-and update target, a Windows service, update from afar, and a machine-wide
-scope.
-
 Steps 1 and 2 likely bump `PROTO_VERSION` (a new request, a hello field), so
 the release-notes rule applies ([remote-mode.md](remote-mode.md)).
+
+Step 2 can be built beside step 1.
+
+### Independent of the order
+
+#1218 brings `docs/personal-instructions-design.md`,
+`docs/mobile-client-design.md` and `docs/skeind-p4-design.md` in line with this
+design (O15, O16). It can be done first.
+
+### After the steps
+
+- #1219, a true Windows service. Without it a rebooted Windows computer is
+  unreachable until someone signs in (O10).
+- #1220, links between any two daemons. Without it rooms on two always-on
+  computers cannot message each other directly (O13). How much already works is
+  not tested.
+- #1221, a Windows install without the app, with its own updates. Without it a
+  Windows computer needs the Skein app installed to run skeind.
+
+A machine-wide scope stays deferred with no issue (O1).
 
 ## Tested and assumed
 
