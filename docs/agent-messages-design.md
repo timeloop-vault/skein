@@ -124,6 +124,15 @@ under a key pushes the oldest earlier version out, and a hundred new keys can pu
 card out. The rate limit (10 posts a minute) is what slows that. This is a known limit,
 not a guarantee. Alternative: overwrite in place, which is cheaper and leaves no trace.
 
+The control works like this (Stefan, from the mockup). A click on "N earlier versions"
+opens the earlier versions inside the same card, under the current text, newest first.
+Each one shows a small "earlier version" label, its time, its sender and its full text,
+drawn dimmer than the current text and with a rule down its left side, so old and current
+cannot be confused. The control then reads "Hide earlier versions", and a second click
+closes them. There is no marking of what changed between versions. Folding the card hides
+them too. Whether they are open is not remembered across visits or restarts, and they
+never have a dot or count as unread. Opening them in one card changes nothing in another card.
+
 **D9. Only the user removes.** No agent verb deletes a card, although the caps can push
 text out (D8). To withdraw something, an agent posts a correction under the same key. A
 removal takes a second click to confirm, has no undo, and takes the earlier versions with
@@ -551,8 +560,8 @@ while the count stays at zero, and with the tab shown in an unfocused window the
 stays up until focus returns.
 
 **4. User controls.** Fold memory, earlier versions and remove. Done when a folded card
-stays folded after a restart, earlier versions can be read, and a removed card is gone on
-every client.
+stays folded after a restart, a click opens a card's earlier versions inside it and a
+second click hides them (D8), and a removed card is gone on every client.
 
 **5. Links.** File links into the Files harness, and room links. This changes the shared
 renderer: `classifyLink` gets a mode for this tab that allows `:line` and room links and

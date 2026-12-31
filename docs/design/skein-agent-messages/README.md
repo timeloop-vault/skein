@@ -11,6 +11,9 @@ illustrates it. All message content is made up.
 Open `agent-messages-mockup.html` in a browser or the Skein design harness.
 The button at the top switches between dark and light (or add `#light` to
 the address).
+The fold arrows and the earlier-versions links are clickable: a click on
+"N earlier versions" shows the older texts inside the card, a second click
+hides them.
 
 ## The pictures
 

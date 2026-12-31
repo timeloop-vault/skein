@@ -66,13 +66,23 @@
   .unread { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
   .key { font: 9.5px var(--sk-mono); color: var(--fg-2); white-space: nowrap; }
   .chev { width: 6px; height: 6px; margin: 0 2px; border-right: 1.5px solid var(--fg-2); border-bottom: 1.5px solid var(--fg-2); transform: rotate(-45deg); }
-  details[open] .chev { transform: rotate(45deg); }
+  details[open] summary .chev { transform: rotate(45deg); }
   .rm { padding: 0 2px; font: 13px/1 var(--sk-mono); color: var(--fg-2); opacity: .65; cursor: pointer; }
   .rm:hover { color: var(--fg-0); opacity: 1; }
   .card p { margin: 5px 0 0; }
   .card ul { margin: 5px 0 0; padding-left: 16px; }
   .card li { margin-bottom: 2px; }
-  .card .versions { margin: 3px 0 0; font: 10px var(--sk-mono); }
+  .card .versions { margin: 3px 0 0; }
+  .versions button { display: inline-flex; align-items: center; gap: 5px; padding: 0; font-size: 10px; color: var(--accent); background: none; border: 0; }
+  .versions button:hover { color: var(--accent); background: none; }
+  .versions .label { text-decoration: underline; text-underline-offset: 3px; }
+  .versions .chev { border-color: var(--accent); transform: rotate(45deg); margin: -2px 0 0; width: 5px; height: 5px; }
+  .versions button[aria-expanded="true"] .chev { transform: rotate(-135deg); margin-top: 2px; }
+  .history { margin-top: 8px; }
+  .old { margin-top: 8px; padding-left: 8px; border-left: 2px solid var(--line-strong); color: var(--fg-2); font-size: 11px; }
+  .old header { display: flex; align-items: center; gap: 6px; }
+  .old header span:first-child { font: 9.5px var(--sk-mono); }
+  .old .chip { color: var(--fg-2); }
   .link { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; overflow-wrap: anywhere; }
   .body .link { font: 10.5px var(--sk-mono); }
 </style>
@@ -83,6 +93,7 @@
   <div>
     <h1>Agent messages: the Messages tab</h1>
     <p>A right-pane tab where an agent leaves messages for you. One room, before you open the tab and at three moments after.</p>
+    <p>The fold arrows and the earlier-versions links are clickable.</p>
   </div>
   <button type="button" id="theme">Light</button>
 </div>
@@ -102,7 +113,7 @@
 <div class="scroll" tabindex="0">
 <details class="card" open>
 <summary><span class="title">Closing summary</span><span class="key">key: summary</span><span class="grow"></span><span class="chip cc"><i></i>CC-1</span><time>15:12</time><span class="unread" role="img" aria-label="unread" title="unread"></span><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
-<div class="versions"><span class="link">2 earlier versions</span></div>
+<div class="versions"><button type="button" data-key="summary" data-count="2" aria-expanded="false"><span class="label">2 earlier versions</span><span class="chev" aria-hidden="true"></span></button></div>
 <div class="body">
 <ul>
   <li>The first paste into an opencode v2 harness now waits until its screen has drawn.</li>
@@ -115,7 +126,7 @@
 </details>
 <details class="card" open>
 <summary><span class="title">Asked for vs. the diff</span><span class="key">key: asked-vs-done</span><span class="grow"></span><span class="chip cc"><i></i>CC-1</span><time>15:10</time><span class="unread" role="img" aria-label="unread" title="unread"></span><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
-<div class="versions"><span class="link">2 earlier versions</span></div>
+<div class="versions"><button type="button" data-key="asked-vs-done" data-count="2" aria-expanded="false"><span class="label">2 earlier versions</span><span class="chev" aria-hidden="true"></span></button></div>
 <div class="body">
 <ul>
   <li>Asked: hold the first paste until the TUI has drawn. Done.</li>
@@ -154,7 +165,7 @@
 <div class="scroll" tabindex="0">
 <details class="card">
 <summary><span class="title">Closing summary</span><span class="key">key: summary</span><span class="grow"></span><span class="chip cc"><i></i>CC-1</span><time>15:12</time><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
-<div class="versions"><span class="link">2 earlier versions</span></div>
+<div class="versions"><button type="button" data-key="summary" data-count="2" aria-expanded="false"><span class="label">2 earlier versions</span><span class="chev" aria-hidden="true"></span></button></div>
 <div class="body">
 <ul>
   <li>The first paste into an opencode v2 harness now waits until its screen has drawn.</li>
@@ -167,7 +178,7 @@
 </details>
 <details class="card">
 <summary><span class="title">Asked for vs. the diff</span><span class="key">key: asked-vs-done</span><span class="grow"></span><span class="chip cc"><i></i>CC-1</span><time>15:10</time><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
-<div class="versions"><span class="link">2 earlier versions</span></div>
+<div class="versions"><button type="button" data-key="asked-vs-done" data-count="2" aria-expanded="false"><span class="label">2 earlier versions</span><span class="chev" aria-hidden="true"></span></button></div>
 <div class="body">
 <ul>
   <li>Asked: hold the first paste until the TUI has drawn. Done.</li>
@@ -206,7 +217,7 @@
 <div class="scroll" tabindex="0">
 <details class="card" open>
 <summary><span class="title">Asked for vs. the diff</span><span class="key">key: asked-vs-done</span><span class="grow"></span><span class="chip cc"><i></i>CC-1</span><time>15:40</time><span class="unread" role="img" aria-label="unread" title="unread"></span><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
-<div class="versions"><span class="link">3 earlier versions</span></div>
+<div class="versions"><button type="button" data-key="asked-vs-done" data-count="3" data-open aria-expanded="false"><span class="label">3 earlier versions</span><span class="chev" aria-hidden="true"></span></button></div>
 <div class="body">
 <ul>
   <li>Asked: hold the first paste until the TUI has drawn. Done.</li>
@@ -218,7 +229,7 @@
 </details>
 <details class="card">
 <summary><span class="title">Closing summary</span><span class="key">key: summary</span><span class="grow"></span><span class="chip cc"><i></i>CC-1</span><time>15:12</time><span class="chev" aria-hidden="true"></span><span class="rm" title="Remove" aria-label="Remove">&times;</span></summary>
-<div class="versions"><span class="link">2 earlier versions</span></div>
+<div class="versions"><button type="button" data-key="summary" data-count="2" aria-expanded="false"><span class="label">2 earlier versions</span><span class="chev" aria-hidden="true"></span></button></div>
 <div class="body">
 <ul>
   <li>The first paste into an opencode v2 harness now waits until its screen has drawn.</li>
@@ -255,6 +266,7 @@
 <ul class="list">
   <li>Every message has a key: a short name the agent picks for its subject. Skein gives no key a meaning.</li>
   <li>One card per key. A message with the same key replaces the whole card; earlier versions are kept behind a link.</li>
+  <li>Click "N earlier versions" to read the older texts inside the card; click again to hide them.</li>
   <li>The card posted or updated most recently is on top. An updated card moves to the top and is unread again.</li>
   <li>A new subject gets a new key and so a new card.</li>
   <li>You can fold a card to one line and remove it.</li>
@@ -276,6 +288,56 @@
   // The remove control is inert here; it must not fold the card.
   for (const x of document.querySelectorAll(".rm")) x.addEventListener("click", (e) => e.preventDefault());
   button.addEventListener("click", () => setTheme(root.className === "sk-dark"));
+
+  // Earlier texts per key, newest first: [time, sender, items or one paragraph].
+  // A card with N earlier versions shows the oldest N.
+  const asked = "Asked: hold the first paste until the TUI has drawn. Done.";
+  const v1 = "Asked: no change for opencode v1. Done: v1 path untouched.";
+  const missing = "Asked: a test for the exit-before-draw case. Missing.";
+  const earlier = {
+    summary: [
+      ["15:05", "CC-1", ["The first paste into an opencode v2 harness now waits until its screen has drawn.", "If the screen never draws, the paste goes through after 3 s.", "Tests are still running."]],
+      ["14:55", "CC-1", "The hold works for opencode v2. The tests are not written yet."],
+    ],
+    "asked-vs-done": [
+      ["15:10", "CC-1", [asked, v1, "Not asked: a 3 s timeout that pastes anyway. Added.", missing]],
+      ["15:02", "CC-1", [asked, "Asked: no change for opencode v1. Not checked yet.", "Not asked: a 3 s timeout that pastes anyway. Added.", missing]],
+      ["14:50", "CC-1", [asked, "Asked: no change for opencode v1. Not checked yet.", missing]],
+    ],
+  };
+  function el(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+  function version([time, sender, content]) {
+    const node = el("div", "", "old");
+    const head = el("header");
+    const chip = el("span", sender, "chip cc");
+    chip.prepend(el("i"));
+    head.append(el("span", "earlier version"), el("time", time), chip);
+    let body = el("p", content);
+    if (Array.isArray(content)) {
+      body = el("ul");
+      body.append(...content.map((item) => el("li", item)));
+    }
+    node.append(head, body);
+    return node;
+  }
+  for (const toggle of document.querySelectorAll(".versions button")) {
+    const { key, count } = toggle.dataset;
+    const history = el("div", "", "history");
+    history.hidden = true;
+    history.append(...earlier[key].slice(-count).map(version));
+    toggle.closest(".card").append(history);
+    toggle.addEventListener("click", () => {
+      history.hidden = !history.hidden;
+      toggle.setAttribute("aria-expanded", String(!history.hidden));
+      toggle.querySelector(".label").textContent = history.hidden ? `${count} earlier versions` : "Hide earlier versions";
+    });
+    if ("open" in toggle.dataset) toggle.click();
+  }
 </script>
 </body>
 </html>
