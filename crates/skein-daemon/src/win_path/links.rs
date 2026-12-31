@@ -160,18 +160,30 @@ fn is_volume_root(target: &str) -> bool {
 /// not let a client name. The walk goes on from each link's target and ends at
 /// the first missing part. `look_up` is only asked about a prefix whose earlier
 /// parts are not links. A mounted volume counts as a folder: the walk goes on
-/// along `path`, not into the target. Passing says nothing about scope: the
-/// caller still canonicalizes and compares.
+/// along `path`, not into the target, so a later rooted target (`\x`), which
+/// starts at that volume's root, is refused. Passing says nothing about scope:
+/// the caller still canonicalizes and compares.
 ///
 /// The closure must take each name literally ([`verbatim_spelling`]), so the
-/// last name of a plain `path` is cut here as Windows would cut it (a trailing
-/// `.` or space). Names from a link's target stay as stored.
+/// last name of a plain `path` is cut here as Windows would cut it (trailing
+/// dots and spaces). Whether a name of `path` is plain goes by the spelling of
+/// `path`, whatever its links' targets are spelled like. Names from a link's
+/// target stay as stored.
+///
+/// A name with a `:`, in `path` or in a link's target, is refused before it is
+/// looked up: Windows reads it as a stream of what is named before the colon.
+/// After a mounted volume a relative target with `..` is refused too, as
+/// Windows may climb inside the volume and not along `path`.
 ///
 /// # Errors
 /// `outside_remote_scope` for a link to a share off `roots`, a device, an NT
-/// namespace path or anything else `pre_disk` refuses; `unreadable` past 32 links; `not_found`
-/// for a plain-spelled folder name ending in `.` or a space (looked up on its
-/// own, Windows trims it to another name); else what `look_up` returned.
+/// namespace path or anything else `pre_disk` refuses, and for a rooted target,
+/// or a relative one with `..`, after a mounted volume; `unreadable` past 32
+/// links; `not_found` for a name with a `:`, for a
+/// plain-spelled folder name ending in `.` or a space (looked up on its own,
+/// Windows trims it to another name), and for a plain `path` whose last name
+/// is only dots and spaces, or ends in one with more written after it (a
+/// separator, `.` or `..`); else what `look_up` returned.
 pub(crate) fn screen_links(
     path: &str,
     roots: &[Key],
@@ -179,36 +191,61 @@ pub(crate) fn screen_links(
 ) -> Result<(), &'static str> {
     pre_disk(path, roots)?;
     let mut parts = Parts::of(path)?;
+    if parts.names.iter().any(|n| n.contains(':')) {
+        return Err("not_found");
+    }
+    // How many names at the end of the walk are the request's own.
+    let mut requested = parts.names.len();
     if !parts.verbatim
         && let Some(last) = parts.names.pop()
     {
-        let read = last.trim_end_matches(['.', ' ']);
-        if !read.is_empty() {
-            parts.names.push(read.to_owned());
+        if parts.names.iter().any(|n| n.ends_with(['.', ' '])) {
+            return Err("not_found");
         }
+        let read = last.trim_end_matches(['.', ' ']);
+        // Before a separator Windows keeps more of the name than at the end.
+        let written_last = path.rsplit(['\\', '/']).next() == Some(last.as_str());
+        if read.is_empty() || (read != last && !written_last) {
+            return Err("not_found");
+        }
+        parts.names.push(read.to_owned());
     }
+    let mut mounted = false;
     let mut hops = 0;
     let mut at = 0;
     while at < parts.names.len() {
         let inner = at + 1 < parts.names.len();
-        if inner && !parts.verbatim && parts.names[at].ends_with(['.', ' ']) {
+        let from_target = at + requested < parts.names.len();
+        if inner && from_target && !parts.verbatim && parts.names[at].ends_with(['.', ' ']) {
             return Err("not_found");
         }
         match look_up(&parts.prefix(at + 1))? {
             Entry::Missing => break,
             Entry::Plain => at += 1,
-            Entry::Link(target) if is_volume_root(&target) => at += 1,
+            Entry::Link(target) if is_volume_root(&target) => {
+                mounted = true;
+                at += 1;
+            }
             Entry::Link(target) => {
                 hops += 1;
                 if hops > MAX_HOPS {
                     return Err("unreadable");
                 }
-                if is_raw_nt(&target) {
+                let leaves_volume = match parse(&target).shape {
+                    Shape::Rooted => true,
+                    Shape::Relative => target.split(['\\', '/']).any(|n| n == ".."),
+                    _ => false,
+                };
+                if is_raw_nt(&target) || (mounted && leaves_volume) {
                     return Err(OUTSIDE);
                 }
                 let target = parts.target(at, &target);
                 pre_disk(&target, roots).map_err(|_| OUTSIDE)?;
                 let mut next = Parts::of(&target)?;
+                if next.names.iter().any(|n| n.contains(':')) {
+                    return Err("not_found");
+                }
+                requested = requested.min(parts.names.len() - at - 1);
                 next.names.extend(parts.names.drain(at + 1..));
                 parts = next;
                 at = 0;

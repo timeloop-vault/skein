@@ -7,7 +7,7 @@ const OUTSIDE: Result<(), &str> = Err("outside_remote_scope");
 /// Screens `path` against a disk that holds `links` as (where, target) and
 /// plain folders everywhere else, except below a name `gone`. Returns the
 /// verdict and every prefix that was looked up.
-fn walk(
+pub(super) fn walk(
     path: &str,
     roots: &[&str],
     links: &[(&str, &str)],
@@ -26,7 +26,7 @@ fn walk(
     (verdict, asked)
 }
 
-fn never_asked_about_the_server(asked: &[String]) {
+pub(super) fn never_asked_about_the_server(asked: &[String]) {
     assert!(asked.iter().all(|p| !p.contains("192.0.2.1")), "{asked:?}");
 }
 

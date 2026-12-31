@@ -12,6 +12,8 @@
 
 mod links;
 #[cfg(test)]
+mod links_edge_tests;
+#[cfg(test)]
 mod links_tests;
 #[cfg(test)]
 mod tests;

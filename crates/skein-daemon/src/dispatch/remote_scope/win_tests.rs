@@ -201,6 +201,29 @@ fn check_scoped_runs_the_link_screen() {
     assert_eq!(sc.check_scoped(&dotted).unwrap_err(), "not_found");
 }
 
+/// Windows trims the dots, so canonicalizing alone accepts both spellings.
+#[test]
+fn a_final_name_of_only_dots_is_refused() {
+    let f = fixture();
+    let sc = scope(&f);
+    fs::create_dir(f.room.join("in")).unwrap();
+    fs::write(f.room.join("in").join("file.txt"), "x").unwrap();
+    let dotted = format!(r"{}\in.\...", s(&f.room));
+    resolve(&dotted).unwrap();
+    assert_eq!(sc.check_scoped(&dotted).unwrap_err(), "not_found");
+}
+
+#[test]
+fn a_file_named_with_a_trailing_dot_is_the_file_windows_reads() {
+    let f = fixture();
+    let sc = scope(&f);
+    fs::create_dir(f.room.join("in")).unwrap();
+    let file = f.room.join("in").join("file.txt");
+    fs::write(&file, "x").unwrap();
+    let dotted = format!(r"{}\in\file.txt.", s(&f.room));
+    assert_eq!(sc.check_scoped(&dotted).unwrap(), file);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_remote_browse_of_a_share_is_refused_without_contacting_it() {
     let e = env();
