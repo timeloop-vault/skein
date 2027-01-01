@@ -37,7 +37,7 @@ export interface HostOptionsInput {
 
 export const LOCAL_LABEL = "This computer";
 export const NOT_CONNECTED = "not connected";
-export const NO_ROOT_REASON = "no workspace root on this host";
+export const NO_ROOT_REASON = "no workspace root";
 export const CHECKING = "checking…";
 
 function remoteOption(h: PairedHostInput, ws: HostWorkspace | undefined): HostOption {

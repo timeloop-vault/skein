@@ -65,23 +65,10 @@
 .sk-settings-dialog textarea.set-env-path:focus {
 	border-color: var(--accent);
 }
-/* Disabled controls must read as disabled (no global :disabled rule exists). */
-.sk-env .sk-btn:disabled,
-.sk-env .sk-select:disabled,
+/* Buttons and selects: SettingsControls.css. */
 .sk-env .sk-input:disabled {
 	opacity: 0.45;
 	cursor: default;
-}
-.sk-env .sk-btn.primary:disabled {
-	filter: grayscale(0.6);
-}
-.sk-env .sk-btn:disabled:hover {
-	background: var(--bg-2);
-	filter: none;
-}
-.sk-env .sk-btn.primary:disabled:hover {
-	background: var(--accent);
-	filter: grayscale(0.6);
 }
 .set-env-status {
 	display: flex;

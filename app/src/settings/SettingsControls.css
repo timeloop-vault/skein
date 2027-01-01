@@ -207,6 +207,11 @@
 	font-weight: 400;
 	line-height: 1;
 }
+/* Disabled buttons must read as disabled (no global :disabled rule exists). */
+.sk-settings-dialog .sk-btn:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
 .sk-settings-dialog .sk-btn:hover:not(:disabled) {
 	filter: brightness(1.08);
 }
@@ -221,18 +226,30 @@
 .sk-settings-dialog .sk-btn.ghost:hover:not(:disabled) {
 	background: var(--bg-3);
 }
-/* EnvironmentPage.css keeps a disabled button's resting fill on hover. */
-.sk-settings-dialog .sk-env .sk-btn:not(.primary):disabled:hover {
-	background: var(--bg-3);
-}
-
+/* Selects draw their own box and arrow: the native control follows the GTK
+   theme, which can put light theme text on a light control. */
 .sk-settings-dialog .sk-select {
+	appearance: none;
+	-webkit-appearance: none;
 	height: calc(var(--cfs) * 2.1667);
-	padding: 0 10px;
+	padding: 0 28px 0 10px;
+	background-color: var(--bg-2);
+	background-image:
+		linear-gradient(45deg, transparent 50%, var(--fg-1) 50%),
+		linear-gradient(135deg, var(--fg-1) 50%, transparent 50%);
+	background-position:
+		right 15px center,
+		right 10px center;
+	background-size: 5px 5px;
+	background-repeat: no-repeat;
 	border-radius: 6px;
 	border-color: var(--line-strong);
 	font-family: var(--sk-sans);
 	font-size: var(--set-fs-label);
+}
+.sk-settings-dialog .sk-select option {
+	background-color: var(--bg-2);
+	color: var(--fg-0);
 }
 .sk-settings-dialog input.sk-input,
 .sk-settings-dialog input.set-text-input {
@@ -249,6 +266,25 @@
 .sk-settings-dialog input.set-text-input:focus {
 	border-color: var(--accent);
 }
+/* Disabled controls must read as disabled (no global :disabled rule exists),
+   and keep their resting fill on hover. */
+.sk-settings-dialog .sk-select:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+.sk-settings-dialog .sk-btn:disabled:hover {
+	background: var(--bg-3);
+}
+.sk-settings-dialog .sk-btn.ghost:disabled:hover {
+	background: transparent;
+}
+.sk-settings-dialog .sk-btn.primary:disabled {
+	filter: grayscale(0.6);
+}
+.sk-settings-dialog .sk-btn.primary:disabled:hover {
+	background: var(--accent);
+}
+
 /* Values that are code: paths, patterns, numbers, variables. */
 .sk-settings-dialog input.set-mono,
 .sk-settings-dialog input.set-text-input-inline,

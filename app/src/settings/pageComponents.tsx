@@ -17,6 +17,7 @@ import { NudgesPage } from "./pages/NudgesPage.tsx";
 import { ReviewPage } from "./pages/ReviewPage.tsx";
 import { RoomsPage } from "./pages/RoomsPage.tsx";
 import { StatusPage } from "./pages/StatusPage.tsx";
+import { ThisComputerPage } from "./pages/ThisComputerPage.tsx";
 import { ToolsPage } from "./pages/ToolsPage.tsx";
 import { TrustedFoldersPage } from "./pages/TrustedFoldersPage.tsx";
 import type { SettingsPageId } from "./pages.ts";
@@ -34,6 +35,7 @@ export const PAGE_RENDERERS: Record<SettingsPageId, (a: PageRenderArgs) => React
 	rooms: ({ props }) => <RoomsPage {...props} />,
 	nudges: () => <NudgesPage />,
 	commandLine: () => <CommandLinePage />,
+	thisComputer: () => <ThisComputerPage />,
 	hosts: ({ props, hostsApi }) => (
 		<HostsPage
 			api={hostsApi}

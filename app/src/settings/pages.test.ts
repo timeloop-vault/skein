@@ -19,6 +19,7 @@ describe("settings pages", () => {
 			"rooms",
 			"nudges",
 			"commandLine",
+			"thisComputer",
 			"hosts",
 			"about",
 		]);

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { DaemonId } from "../daemonKeys.ts";
 import {
 	HOST_GONE,
+	noRootHint,
 	optionText,
 	pathScopeWording,
 	startingFolder,
@@ -78,6 +79,14 @@ describe("targetProblem", () => {
 		const o = remote({ disabled: true, reason: "not connected" });
 		expect(targetProblem([local, o], id("r"))).toBe("not connected");
 	});
+	it("says where to set a missing workspace root", () => {
+		const o = remote({ disabled: true, reason: "no workspace root" });
+		const text =
+			"No workspace root on buildbox. Set it on that computer, in Settings, This computer. Without the app: skeind accept on --workspace-root <folder>, or add --workspace-root to the command that starts skeind if it has --listen.";
+		expect(targetProblem([local, o], id("r"))).toBe(text);
+		expect(noRootHint([local, o])).toBe(text);
+		expect(noRootHint([local, remote()])).toBeNull();
+	});
 	it("flags a target that left the options", () => {
 		expect(targetProblem([local], id("r"))).toBe(HOST_GONE);
 	});
@@ -85,8 +94,8 @@ describe("targetProblem", () => {
 
 describe("optionText", () => {
 	it("appends the reason to a disabled option only", () => {
-		expect(optionText(remote({ disabled: true, reason: "no workspace root on this host" }))).toBe(
-			"buildbox (no workspace root on this host)",
+		expect(optionText(remote({ disabled: true, reason: "no workspace root" }))).toBe(
+			"buildbox (no workspace root)",
 		);
 		expect(optionText(remote())).toBe("buildbox");
 	});

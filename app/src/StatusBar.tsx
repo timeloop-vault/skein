@@ -13,6 +13,7 @@ import { useHostUi } from "./hosts/HostUiContext.tsx";
 import { isOfflineRoom } from "./hosts/offlineRoom.ts";
 import { PlanUsageSeg } from "./PlanUsageSeg.tsx";
 import type { ActiveRoomKey } from "./roomKeys.ts";
+import { AcceptStatusSeg } from "./thisComputer/AcceptStatusSeg.tsx";
 import type { Harness, Room } from "./types.ts";
 import "./StatusBar.css";
 
@@ -90,6 +91,7 @@ export const StatusBar = ({
 			)}
 			<span className="spacer" />
 			<HostsStatusSeg />
+			<AcceptStatusSeg />
 			<PlanUsageSeg />
 			{harness && <EnvProfileChip activeHarness={harness} onSwitch={onSwitchEnvProfile} />}
 			{notifyUrgent &&

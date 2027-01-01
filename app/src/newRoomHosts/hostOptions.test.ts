@@ -60,7 +60,7 @@ describe("buildHostOptions", () => {
 				[id("c"), { kind: "error", message: "boom" }],
 			]),
 		});
-		expect(o[1]?.reason).toBe("no workspace root on this host");
+		expect(o[1]?.reason).toBe("no workspace root");
 		expect(o[2]?.reason).toBe("checking…");
 		expect(o[3]).toMatchObject({ disabled: true, reason: "boom" });
 		// No answer yet reads as loading.

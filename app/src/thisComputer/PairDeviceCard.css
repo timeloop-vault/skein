@@ -1,0 +1,39 @@
+.sk-pair-device-steps {
+	margin: 0;
+	padding: 10px 14px 10px 34px;
+	font-size: var(--set-fs-label);
+	line-height: 1.6;
+	color: var(--fg-1);
+}
+.sk-pair-device-steps code {
+	font-family: var(--sk-mono);
+	font-size: var(--set-fs-mono);
+	user-select: all;
+}
+.sk-pair-device-string {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+.sk-pair-device-string code {
+	min-width: 0;
+	padding: 2px 6px;
+	border-radius: 4px;
+	background: var(--bg-3);
+	overflow-wrap: anywhere;
+}
+.sk-pair-device-error {
+	padding: 8px 14px;
+	border-top: 1px solid var(--line);
+	font-size: var(--set-fs-help);
+	color: var(--err);
+}
+/* Read out, not seen: the row shows the same text. */
+.sk-pair-device-announce {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}

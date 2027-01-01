@@ -72,8 +72,19 @@
 	justify-content: flex-end;
 	padding: 8px 14px;
 }
-.sk-devices-loading {
+/* The revoke question and the empty text: the rows' help colour, not the
+   fainter global .sk-help. */
+.sk-host-devices .sk-help {
+	color: var(--fg-2);
+}
+.sk-host-devices .sk-devices-loading {
 	padding: 10px 14px;
+	/* Full width, so the hairline above does not stop at 60ch. */
+	max-width: none;
+}
+/* Refresh in a card heading, without making the heading taller. */
+.set-card-heading .sk-devices-refresh {
+	margin: -4px 0;
 }
 .sk-device-own {
 	margin-left: 8px;
