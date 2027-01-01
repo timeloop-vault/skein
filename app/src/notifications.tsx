@@ -78,17 +78,13 @@ export const enqueueOsNotification = (
 			// see `os_notify.rs`), so Windows toasts go through our
 			// own command instead, which wires up a real click.
 			if (isWindows) {
-				if (!extra) {
-					console.warn("[skein] os_notify_show skipped: no daemon/roomId/harnessId (#294)");
-					return undefined;
-				}
-				return invoke("os_notify_show", {
+				// #1210: a notice with no harness sends no target.
+				const target = extra && {
 					daemon: extra.daemon,
 					roomId: extra.roomId,
 					harnessId: extra.harnessId,
-					title,
-					body,
-				});
+				};
+				return invoke("os_notify_show", { ...target, title, body });
 			}
 			return sendNotification(extra ? { id, title, body, extra } : { title, body });
 		})

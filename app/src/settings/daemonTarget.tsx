@@ -13,6 +13,7 @@ import {
 import type { DaemonId } from "../daemonKeys.ts";
 import { daemonStateStore } from "../daemonStateMirror.ts";
 import { buildOf } from "../hosts/hostVersion.ts";
+import { NO_ROOT_CLI, NO_ROOT_FIX } from "../hosts/noRootText.ts";
 import { SettingsDaemonContext } from "../hosts/settingsDaemon.ts";
 import { effectiveTarget, showHostSelect, targetName } from "../hosts/settingsTarget.ts";
 import type { HostView } from "../hosts/types.ts";
@@ -128,7 +129,9 @@ export function useDaemonTarget(
 			// The local active room's folder means nothing on another machine.
 			agentCwd: hostRoot.kind === "root" ? hostRoot.root : "",
 			...(hostRoot.kind === "none"
-				? { noFolderNote: "no workspace root on this host, so its agents cannot be listed." }
+				? {
+						noFolderNote: `no workspace root on this host, so its agents cannot be listed. ${NO_ROOT_FIX} ${NO_ROOT_CLI}`,
+					}
 				: {}),
 		};
 	} else if (remote.view.status === "error") {

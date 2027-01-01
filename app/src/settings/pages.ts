@@ -8,6 +8,7 @@ export type SettingsPageId =
 	| "rooms"
 	| "nudges"
 	| "commandLine"
+	| "thisComputer"
 	| "hosts"
 	| "about"
 	| "agents"
@@ -44,6 +45,7 @@ export const SETTINGS_PAGES: readonly SettingsPageDef[] = [
 	{ id: "rooms", label: "Rooms", group: "app" },
 	{ id: "nudges", label: "Prompt library", group: "app" },
 	{ id: "commandLine", label: "Command line", group: "app" },
+	{ id: "thisComputer", label: "This computer", group: "app" },
 	{ id: "hosts", label: "Hosts", group: "app" },
 	{ id: "about", label: "About", group: "app" },
 	{ id: "agents", label: "Agents", group: "daemon" },

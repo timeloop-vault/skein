@@ -13,6 +13,8 @@ export interface HostUi {
 	hostName: (daemon: DaemonId) => string;
 	/** Opens Settings, where the Hosts panel lives. */
 	openHosts: () => void;
+	/** Opens Settings on the This computer page (#1210). */
+	openThisComputer: () => void;
 }
 
 export const HostUiContext = createContext<HostUi>({
@@ -20,6 +22,7 @@ export const HostUiContext = createContext<HostUi>({
 	presenceOf: () => null,
 	hostName: (daemon) => daemon,
 	openHosts: () => {},
+	openThisComputer: () => {},
 });
 
 export const useHostUi = (): HostUi => useContext(HostUiContext);

@@ -1,7 +1,8 @@
-// The devices list of one connected host, with revoke (#988, design D11).
+// The devices list of one daemon, with revoke (#988, design D11): a connected
+// host on Settings > Hosts, this computer on Settings > This computer (#1210).
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { SettingsRow } from "../settings/SettingsRows.tsx";
+import { SettingsCard, SettingsRow } from "../settings/SettingsRows.tsx";
 import { devicesList, devicesRevoke } from "./api.ts";
 import {
 	deviceRowText,
@@ -11,9 +12,22 @@ import {
 } from "./devicesModel.ts";
 import { hostErrorText } from "./hostErrorText.ts";
 import type { DeviceEntry } from "./types.ts";
+import "./SettingsHosts.css";
 
-export const HostDevices = ({ daemonId }: { daemonId: string }) => {
-	// Mounted by HostRow only while its Devices button is on: loads on mount.
+export const HostDevices = ({
+	daemonId,
+	reload,
+	emptyText,
+	heading,
+}: {
+	daemonId: string;
+	/** A change reads the list again; the rows and an open confirm stay. */
+	reload?: string;
+	emptyText?: string;
+	/** Draws the list as a card of its own, with Refresh in the heading. */
+	heading?: string;
+}) => {
+	// Mounted only while shown: loads on mount.
 	const [devices, setDevices] = useState<DeviceEntry[] | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
@@ -29,24 +43,39 @@ export const HostDevices = ({ daemonId }: { daemonId: string }) => {
 		};
 	}, []);
 
-	const load = useCallback(async (): Promise<void> => {
-		const mine = ++seq.current;
-		const current = () => alive.current && seq.current === mine;
-		setLoading(true);
-		setError(null);
-		try {
-			const list = (await devicesList(daemonId)).devices;
-			if (current()) setDevices(list);
-		} catch (e) {
-			if (current()) setError(hostErrorText(e));
-		} finally {
-			if (current()) setLoading(false);
-		}
-	}, [daemonId]);
+	const load = useCallback(
+		async (quiet = false): Promise<void> => {
+			const mine = ++seq.current;
+			const current = () => alive.current && seq.current === mine;
+			if (!quiet) {
+				setLoading(true);
+				setError(null);
+			}
+			try {
+				const list = (await devicesList(daemonId)).devices;
+				if (current()) {
+					setDevices(list);
+					setError(null);
+				}
+			} catch (e) {
+				if (current()) setError(hostErrorText(e));
+			} finally {
+				if (current()) setLoading(false);
+			}
+		},
+		[daemonId],
+	);
 
 	useEffect(() => {
 		void load();
 	}, [load]);
+
+	const seen = useRef(reload);
+	useEffect(() => {
+		if (seen.current === reload) return;
+		seen.current = reload;
+		void load(true);
+	}, [reload, load]);
 
 	const revoke = async (d: DeviceEntry): Promise<void> => {
 		setBusy(true);
@@ -70,13 +99,19 @@ export const HostDevices = ({ daemonId }: { daemonId: string }) => {
 	};
 
 	const now = Date.now();
-	return (
+	const refresh = (
+		<button
+			type="button"
+			className={heading === undefined ? "sk-btn" : "sk-btn sk-devices-refresh"}
+			disabled={loading}
+			onClick={() => void load()}
+		>
+			Refresh
+		</button>
+	);
+	const list = (
 		<div className="sk-host-devices">
-			<div className="sk-devices-bar">
-				<button type="button" className="sk-btn" disabled={loading} onClick={() => void load()}>
-					Refresh
-				</button>
-			</div>
+			{heading === undefined && <div className="sk-devices-bar">{refresh}</div>}
 			{loading && devices === null && (
 				<div className="sk-help sk-devices-loading">Loading devices...</div>
 			)}
@@ -84,6 +119,9 @@ export const HostDevices = ({ daemonId }: { daemonId: string }) => {
 				<div className="sk-hosts-error" role="alert">
 					{error}
 				</div>
+			)}
+			{devices?.length === 0 && emptyText !== undefined && (
+				<div className="sk-help sk-devices-loading">{emptyText}</div>
 			)}
 			{devices !== null &&
 				sortDevices(devices).map((d) => {
@@ -97,7 +135,7 @@ export const HostDevices = ({ daemonId }: { daemonId: string }) => {
 									{t.own && <span className="sk-device-own">this device</span>}
 								</>
 							}
-							help={[t.created, t.lastUsed, t.expiry, t.revoked, t.connections]
+							help={[t.kind, t.created, t.lastUsed, t.expiry, t.revoked, t.connections]
 								.filter((x) => x !== undefined)
 								.join(" · ")}
 							control={
@@ -139,5 +177,11 @@ export const HostDevices = ({ daemonId }: { daemonId: string }) => {
 					);
 				})}
 		</div>
+	);
+	if (heading === undefined) return list;
+	return (
+		<SettingsCard heading={heading} headingControl={refresh}>
+			{list}
+		</SettingsCard>
 	);
 };

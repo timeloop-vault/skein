@@ -1,3 +1,4 @@
+import { NO_ROOT_CLI, NO_ROOT_FIX } from "../hosts/noRootText.ts";
 import type { ListState } from "./hostFolderModel";
 
 interface WorkspacesViewProps {
@@ -11,7 +12,11 @@ export const WorkspacesView = ({ list, onPick, onBrowse }: WorkspacesViewProps) 
 	if (list.status === "refused")
 		return <div className="sk-hostfolder-note error">{list.message}</div>;
 	if (list.root === null) {
-		return <div className="sk-hostfolder-note">No workspace root on this host.</div>;
+		return (
+			<div className="sk-hostfolder-note">
+				No workspace root on this host. {NO_ROOT_FIX} {NO_ROOT_CLI}
+			</div>
+		);
 	}
 	return (
 		<>

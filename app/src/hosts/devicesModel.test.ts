@@ -63,6 +63,17 @@ describe("deviceRowText", () => {
 		expect(t.expiry).toBe("Expired 2026-12-20");
 		expect(t.connections).toBe("1 connection");
 	});
+	it.each([
+		["app", "Skein app"],
+		["cli", "Command line"],
+		["daemon", "Linked computer"],
+		["tray", "Tray"],
+		["toaster", undefined],
+		[undefined, undefined],
+	])("kind %s reads %s", (kind, text) => {
+		const d = dev({ id: "a", ...(kind === undefined ? {} : { kind }) });
+		expect(deviceRowText(d, NOW).kind).toBe(text);
+	});
 	it("revoked has no revoke button", () => {
 		const t = deviceRowText(dev({ id: "a", revokedMs: NOW }), NOW);
 		expect(t.revoked).toBe("Revoked 2026-12-20");
@@ -73,7 +84,7 @@ describe("deviceRowText", () => {
 describe("revokeConfirmText", () => {
 	it("differs for the own device", () => {
 		expect(revokeConfirmText(dev({ id: "a", own: true }))).toContain("paired again");
-		expect(revokeConfirmText(dev({ id: "a", own: true }))).toContain("skeind pair");
+		expect(revokeConfirmText(dev({ id: "a", own: true }))).toContain("new pairing string");
 		expect(revokeConfirmText(dev({ id: "a", name: "Laptop" }))).toContain("Laptop");
 	});
 });

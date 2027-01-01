@@ -1,0 +1,47 @@
+/* Settings > This computer, "Accept connections" (#1210). */
+.sk-accept-state {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	padding: 10px 14px;
+	border-top: 1px solid var(--line);
+	font-size: var(--set-fs-label);
+	color: var(--fg-0);
+}
+.sk-accept-detail {
+	font-size: var(--set-fs-help);
+	line-height: 1.5;
+	color: var(--fg-2);
+}
+.sk-accept-note {
+	display: block;
+	margin-top: 4px;
+}
+.sk-settings-dialog input.sk-accept-port {
+	width: 7em;
+	min-width: 0;
+}
+.sk-accept-root {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+.sk-accept-help,
+.sk-accept-command {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 6px;
+	width: 100%;
+}
+.sk-accept-help code,
+.sk-accept-command code {
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+.sk-accept-causes {
+	margin: 0;
+	padding-left: 20px;
+	font-size: var(--set-fs-help);
+	line-height: 1.6;
+	color: var(--fg-1);
+}

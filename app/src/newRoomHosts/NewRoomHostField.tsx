@@ -1,5 +1,5 @@
 import type { DaemonId } from "../daemonKeys.ts";
-import { optionText } from "./hostChoice.ts";
+import { noRootHint, optionText } from "./hostChoice.ts";
 import type { HostOption } from "./hostOptions.ts";
 
 // The New room dialog's Host field (#990). Shown by the dialog only when a
@@ -20,6 +20,7 @@ export const NewRoomHostField = ({
 	onPick: (daemon: DaemonId) => void;
 }) => {
 	const known = options.some((o) => o.daemon === target);
+	const hint = problem ? null : noRootHint(options);
 	return (
 		<div className="sk-field">
 			<label htmlFor="sk-host">Host</label>
@@ -42,6 +43,7 @@ export const NewRoomHostField = ({
 					</option>
 				))}
 			</select>
+			{hint && <div className="sk-help">{hint}</div>}
 			{problem && (
 				<div style={{ fontFamily: "var(--sk-mono)", fontSize: 10.5, color: "var(--err)" }}>
 					{problem}

@@ -21,6 +21,11 @@
 // programmatic close) end up in the same place — the active
 // terminal — regardless of where focus was when the overlay opened.
 // Issue #33.
+//
+// The exception: an overlay closed while another modal is still open (a
+// confirm dialog asked from inside Settings). The terminal is behind that
+// modal, so no event is sent, and focus goes back to the control that had it
+// when the overlay opened, if that control is in a modal.
 
 import { useEffect } from "react";
 
@@ -31,10 +36,27 @@ export function nothingHasFocus(active: unknown, body: unknown): boolean {
 	return active === null || active === body;
 }
 
+const MODAL_SELECTOR = ".sk-modal-bg";
+
+export type CloseFocus = "terminal" | "opener" | "leave";
+
+export function focusOnClose(modalStillOpen: boolean, openerInModal: boolean): CloseFocus {
+	if (!modalStillOpen) return "terminal";
+	return openerInModal ? "opener" : "leave";
+}
+
 export function useFocusRestore(): void {
 	useEffect(() => {
+		// Read before any later effect moves focus into the overlay.
+		const opener = document.activeElement;
 		return () => {
-			window.dispatchEvent(new Event(OVERLAY_CLOSED_EVENT));
+			// The closing overlay has left the DOM by now.
+			const target = focusOnClose(
+				document.querySelector(MODAL_SELECTOR) !== null,
+				opener?.isConnected === true && opener.closest(MODAL_SELECTOR) !== null,
+			);
+			if (target === "terminal") window.dispatchEvent(new Event(OVERLAY_CLOSED_EVENT));
+			else if (target === "opener") (opener as HTMLElement).focus();
 		};
 	}, []);
 }

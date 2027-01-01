@@ -3,7 +3,8 @@
 
 import type { DaemonId } from "../daemonKeys.ts";
 import type { HostOs } from "../daemonState.ts";
-import type { HostOption } from "./hostOptions.ts";
+import { noRootHelp } from "../hosts/noRootText.ts";
+import { type HostOption, NO_ROOT_REASON } from "./hostOptions.ts";
 import { isUnderRoot, worktreeOutsideRootMessage } from "./hostPaths.ts";
 
 /** The folder the field starts with for a target. A path from one host is
@@ -50,12 +51,20 @@ export function targetProblem(
 	const option = options.find((o) => o.daemon === target);
 	if (option === undefined) return HOST_GONE;
 	if (!option.disabled) return null;
+	if (option.reason === NO_ROOT_REASON) return noRootHelp([option.label]);
 	return option.reason ?? "This host is not available.";
 }
 
 /** The picker's option text: a disabled host names its reason. */
 export function optionText(o: HostOption): string {
 	return o.disabled && o.reason ? `${o.label} (${o.reason})` : o.label;
+}
+
+/** The help under the picker for hosts it lists as having no workspace root,
+ *  which cannot be picked; null when there are none. */
+export function noRootHint(options: readonly HostOption[]): string | null {
+	const names = options.filter((o) => o.reason === NO_ROOT_REASON).map((o) => o.label);
+	return names.length > 0 ? noRootHelp(names) : null;
 }
 
 const SCOPE_WORDING: ReadonlyArray<readonly [string, string]> = [

@@ -26,6 +26,8 @@ export interface DeviceEntry {
 	revokedMs?: number;
 	own: boolean;
 	connections: number;
+	/** What the device's last hello said it is. Display only. */
+	kind?: string;
 }
 
 export interface DeviceList {

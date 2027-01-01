@@ -33,7 +33,16 @@ export function dateText(ms: number): string {
 	return new Date(ms).toISOString().slice(0, 10);
 }
 
+/** The wire names of the client kinds; anything else shows no text. */
+const KIND_TEXT: ReadonlyMap<string, string> = new Map([
+	["app", "Skein app"],
+	["cli", "Command line"],
+	["daemon", "Linked computer"],
+	["tray", "Tray"],
+]);
+
 export interface DeviceRowText {
+	kind?: string;
 	name: string;
 	own: boolean;
 	created: string;
@@ -55,6 +64,8 @@ export function deviceRowText(d: DeviceEntry, now: number): DeviceRowText {
 				: `Last used ${relativeTime(d.lastUsedMs, now)}`,
 		canRevoke: d.revokedMs === undefined,
 	};
+	const kind = d.kind === undefined ? undefined : KIND_TEXT.get(d.kind);
+	if (kind !== undefined) text.kind = kind;
 	if (d.expiresMs !== undefined) {
 		text.expiry =
 			d.expiresMs <= now ? `Expired ${dateText(d.expiresMs)}` : `Expires ${dateText(d.expiresMs)}`;
@@ -68,6 +79,6 @@ export function deviceRowText(d: DeviceEntry, now: number): DeviceRowText {
 
 export function revokeConfirmText(d: DeviceEntry): string {
 	return d.own
-		? "Revoke this device? This app is disconnected from the host and must be paired again (run `skeind pair` on the host)."
+		? "Revoke this device? This app is disconnected from the host and must be paired again with a new pairing string from the host."
 		: `Revoke ${d.name}? It is disconnected at once and must be paired again.`;
 }

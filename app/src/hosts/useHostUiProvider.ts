@@ -19,6 +19,7 @@ export function useHostUiProvider(
 			presenceOf: hostPresenceOf,
 			hostName: (daemon) => hosts.find((h) => h.daemonId === daemon)?.name ?? daemon,
 			openHosts: () => openSettingsPage("hosts"),
+			openThisComputer: () => openSettingsPage("thisComputer"),
 		}),
 		[hosts, hostPresenceOf, openSettingsPage],
 	);

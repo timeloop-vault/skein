@@ -36,8 +36,8 @@ const ConfirmDialogBox = ({ request }: { request: ConfirmDialogRequest }) => {
 	// confirm a destructive action; Tab then Enter confirms. A plain
 	// `autoFocus` prop only fires once and doesn't survive dev
 	// StrictMode's synthetic mount→cleanup→mount: that cleanup runs
-	// `useFocusRestore`'s dispatch immediately, which hands focus to
-	// the terminal (see TabNameInput.tsx's comment for the
+	// `useFocusRestore`'s close step immediately, which can move focus
+	// out of this box (see TabNameInput.tsx's comment for the
 	// general shape of this trap) — but because this is a *second*,
 	// independent effect, StrictMode's second pass re-runs it too and
 	// takes focus right back, so the button ends up focused either way.
