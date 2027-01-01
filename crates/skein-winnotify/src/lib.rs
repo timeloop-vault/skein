@@ -44,7 +44,7 @@ pub use error::{Error, Result};
 #[cfg(windows)]
 pub use foreground::{bring_to_front, is_foreground_window};
 #[cfg(windows)]
-pub use registry::register_app;
+pub use registry::{is_app_registered, register_app};
 #[cfg(windows)]
 pub use toast::show_toast;
 #[cfg(windows)]

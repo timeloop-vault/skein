@@ -44,7 +44,7 @@ async fn remote_accept_is_local_only() {
         port: None,
         workspace_root: None,
     };
-    for request in [AcceptRequest::Status, set] {
+    for request in [AcceptRequest::Status, set, AcceptRequest::LocalInfo] {
         let r = as_remote(&d, Request::Accept(request)).await;
         assert_eq!(r.unwrap_err(), "local_only");
     }

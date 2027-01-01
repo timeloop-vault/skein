@@ -1,5 +1,7 @@
 use std::sync::Arc;
 
+use skein_proto::wire::ClientKind;
+
 use super::secrets::sha256_hex;
 use super::*;
 use crate::db::Database;
@@ -380,6 +382,7 @@ fn a_device_row_debug_hides_the_hash_and_shows_the_id() {
         last_used_ms: None,
         expires_ms: None,
         revoked_ms: None,
+        kind: None,
     };
     let s = format!("{row:?}");
     assert!(!s.contains(&row.token_hash), "{s}");
@@ -400,4 +403,21 @@ fn devices_survive_reopening_the_database() {
         TokenCheck::Active { .. }
     ));
     assert_eq!(d.list().unwrap().len(), 1);
+}
+
+#[test]
+fn the_client_kind_round_trips_and_is_written_only_when_it_changes() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("test.db");
+    let db = Arc::new(Database::open(&path).unwrap());
+    let d = Devices::new(Arc::clone(&db));
+    let id = pair(&d).device_id;
+    assert_eq!(d.list().unwrap()[0].kind, None);
+    assert!(db.set_device_kind(&id, ClientKind::Cli).unwrap());
+    assert!(!db.set_device_kind(&id, ClientKind::Cli).unwrap());
+    assert!(db.set_device_kind(&id, ClientKind::App).unwrap());
+    drop((d, db));
+    let db = Database::open(&path).unwrap();
+    let row = db.find_device(&id).unwrap().unwrap();
+    assert_eq!(row.kind, Some(ClientKind::App));
 }

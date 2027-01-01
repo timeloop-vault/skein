@@ -45,6 +45,7 @@
 //! - `spawn_env` — `SpawnEnvState`, the Settings environment commands,
 //!   agent discovery, and the default shell / home / cwd lookups.
 
+pub(crate) mod accept;
 pub(crate) mod app;
 pub(crate) mod daemon;
 pub(crate) mod delivery;

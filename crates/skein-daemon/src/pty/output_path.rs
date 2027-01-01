@@ -141,9 +141,9 @@ impl PtyOutput {
         self.0.append_notice(bytes);
     }
 
-    /// Ownership-making input from a viewer.
-    pub fn active(&self, viewer: u64) {
-        self.0.active(viewer);
+    /// A viewer's input; the hub decides whether it moves the size owner.
+    pub fn input(&self, viewer: u64, data: &[u8]) {
+        self.0.input(viewer, data);
     }
 
     /// The grid, when `viewer` owns the size (#842).

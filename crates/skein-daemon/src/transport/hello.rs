@@ -132,6 +132,12 @@ where
             }
         }
     };
+    // Before the Ok reply, so a client that sees it finds it in the list.
+    if let (ConnectionOrigin::Remote { device_id }, Greeted::Client { kind, .. }) =
+        (origin, &greeted)
+    {
+        record_kind(shared, device_id, *kind).await;
+    }
     // Before the Ok reply, so a client that sees it is live.
     if registration.is_some_and(|r| !r.activate()) {
         tracing::debug!("connection closed before it went live");
@@ -146,6 +152,23 @@ where
         os: Some(HostOs::current()),
     };
     send_hello_reply(writer, &reply).await.then_some(greeted)
+}
+
+/// Notes what a network device says it is (#1210). Display only, so a failure
+/// is logged and the connection is served.
+async fn record_kind(shared: &Shared, device_id: &str, kind: ClientKind) {
+    let Some(devices) = shared.devices.clone() else {
+        return;
+    };
+    let id = device_id.to_owned();
+    // sqlite: off the async threads.
+    let recorded = tokio::task::spawn_blocking(move || devices.record_kind(&id, kind))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r);
+    if let Err(e) = recorded {
+        tracing::warn!(%device_id, error = %e, "device kind was not recorded");
+    }
 }
 
 /// Why the hello of a connection authenticated for `credential_daemon` is

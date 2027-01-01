@@ -3,6 +3,7 @@
 //! the wiring, and no test creates it.
 
 mod icon;
+mod notify;
 mod render;
 mod worker;
 
@@ -46,7 +47,8 @@ pub fn run(args: &Args, endpoint: Endpoint) -> u8 {
         }
     })));
     let (commands, receiver) = tokio::sync::mpsc::unbounded_channel();
-    worker::spawn(endpoint, receiver, &proxy);
+    let from = notify::Sender::new(&args.identifier, &args.label);
+    worker::spawn(endpoint, from, receiver, &proxy);
 
     let mut state = TrayState {
         label: args.label.clone(),

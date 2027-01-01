@@ -10,8 +10,9 @@
 //! disk that hangs, so it is touched only outside `ops` and off the start.
 //!
 //! The [`ListenCheck`] reads the disk and is asked each time a listener is
-//! about to open: on the blocking pool for the setting, directly in `start`
-//! for `--listen`. Its last answer is what the status reports.
+//! about to open: on the blocking pool, and directly in `start`, so that the
+//! status is settled before anything is served. Its last answer is what the
+//! status reports.
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
@@ -20,13 +21,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use skein_proto::accept::{ACCEPT_CHANGED_EVENT, AcceptChanged, AcceptState, AcceptStatus};
+use skein_proto::accept::{ACCEPT_CHANGED_EVENT, AcceptChanged, AcceptStatus};
 use tokio::sync::oneshot;
-use tokio::task::JoinHandle;
 
 use super::net::{self, PreparedNet};
 use super::platform::DATA_DIR_NOT_PRIVATE;
 use super::root::{NewRoot, RootCheck, checked_root, new_root};
+use super::runner::{Net, Runner};
 use super::settings::{self, AcceptSettings};
 use crate::client_router::ClientRouter;
 use crate::devices::Devices;
@@ -64,15 +65,6 @@ pub struct AcceptChange {
     pub workspace_root: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Net {
-    Off,
-    /// Off because the check refused; the next change tries again.
-    Refused,
-    Retrying(String),
-    Listening(SocketAddr),
-}
-
 /// What [`AcceptService::start`] is told about `--listen`.
 pub enum StartListen {
     /// Not given: the setting decides.
@@ -89,24 +81,6 @@ pub enum StartListen {
 impl From<Option<PreparedNet>> for StartListen {
     fn from(prepared: Option<PreparedNet>) -> Self {
         prepared.map_or(Self::Setting, Self::Prepared)
-    }
-}
-
-/// A listener task, retrying or serving.
-struct Runner {
-    /// The address asked for.
-    addr: SocketAddr,
-    close: oneshot::Sender<()>,
-    task: JoinHandle<()>,
-}
-
-impl Runner {
-    /// Closes the listener and its connections; returns when it has.
-    async fn close(self) {
-        let _ = self.close.send(());
-        if let Err(e) = self.task.await {
-            tracing::warn!(error = %e, "the network listener ended abnormally");
-        }
     }
 }
 
@@ -235,6 +209,13 @@ impl AcceptService {
             return;
         }
         if let Some(addr) = self.wanted() {
+            // Before anything is served: a wanted listener never reads as off.
+            if let Some(code) = (self.refusal)() {
+                tracing::warn!(code, "accept settings: on, but this daemon may not listen");
+                self.note_refusal(Some(code));
+                return self.set_net(Net::Refused);
+            }
+            self.set_net(Net::Pending);
             drop(self.spawn_runner(addr));
         }
     }
@@ -257,6 +238,7 @@ impl AcceptService {
     #[must_use]
     pub fn status(&self) -> AcceptStatus {
         let connected = self.devices.connected_device_count();
+        let app_connected = self.clients.has_local_view_client();
         let state = self.state.lock();
         let settings = &state.settings;
         let (address, port) = match state.by_start {
@@ -268,11 +250,7 @@ impl AcceptService {
         } else {
             settings.workspace_root.clone()
         };
-        let (accept_state, listening, retry_error) = match &state.net {
-            Net::Off | Net::Refused => (AcceptState::Off, None, None),
-            Net::Retrying(e) => (AcceptState::Retrying, None, Some(e.clone())),
-            Net::Listening(a) => (AcceptState::Listening, Some(a.to_string()), None),
-        };
+        let (accept_state, listening, retry_error) = state.net.shown();
         let no_address =
             (state.by_start.is_none() && settings.enabled && settings.address.is_none())
                 .then(|| "accepting connections is on, but no address is set".to_owned());
@@ -291,6 +269,7 @@ impl AcceptService {
             workspace_root_set_by_start_command: state.root_by_start,
             unsupported: state.refusal.map(str::to_owned),
             connected_devices: u32::try_from(connected).unwrap_or(u32::MAX),
+            app_connected,
         }
     }
 
@@ -299,7 +278,7 @@ impl AcceptService {
     pub fn listening(&self) -> Option<SocketAddr> {
         match self.state.lock().net {
             Net::Listening(a) => Some(a),
-            Net::Off | Net::Refused | Net::Retrying(_) => None,
+            Net::Off | Net::Refused | Net::Pending | Net::Retrying(_) => None,
         }
     }
 
@@ -465,7 +444,7 @@ impl AcceptService {
     /// unchanged one and `--listen`'s alone. Call with `ops` held.
     async fn reconcile(self: &Arc<Self>) {
         let wanted = self.wanted();
-        let old = {
+        let (old, then) = {
             let mut state = self.state.lock();
             if state.stopped || state.by_start.is_some() {
                 return;
@@ -476,9 +455,18 @@ impl AcceptService {
             {
                 return;
             }
-            state.runner.take()
+            let then = match (wanted, &state.net) {
+                (None, _) | (Some(_), Net::Off) => Net::Off,
+                (Some(_), Net::Refused) => Net::Refused,
+                (Some(_), _) => Net::Pending,
+            };
+            (state.runner.take(), then)
         };
-        self.close_runner(old, Net::Off).await;
+        if then == Net::Pending {
+            // Before the close: `listening` must not name a closing listener.
+            self.set_net(Net::Pending);
+        }
+        self.close_runner(old, then).await;
         if let Some(first) = wanted.and_then(|addr| self.spawn_runner(addr)) {
             // An error means it was closed before its first attempt ended.
             let _ = first.await;

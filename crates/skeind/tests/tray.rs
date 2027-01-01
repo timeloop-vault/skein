@@ -56,7 +56,7 @@ async fn a_tray_session_sees_what_the_daemon_runs() {
         match update.expect("session ended without Closed") {
             Update::Closed => break,
             Update::Status(_) | Update::Accept(_) => {}
-            notice @ Update::Notice(_) => panic!("{notice:?}"),
+            other @ (Update::Notice(_) | Update::Notify(_)) => panic!("{other:?}"),
         }
     }
     tokio::time::timeout(STEP, task).await.unwrap().unwrap();

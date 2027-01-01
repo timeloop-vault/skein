@@ -167,6 +167,7 @@ fn accepting(state: AcceptState, address: &str, connected_devices: u32) -> Accep
         workspace_root_set_by_start_command: false,
         unsupported: None,
         connected_devices,
+        app_connected: false,
     }
 }
 

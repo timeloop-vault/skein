@@ -18,6 +18,7 @@
 use std::sync::{Arc, OnceLock};
 
 use parking_lot::Mutex;
+use skein_proto::wire::ClientKind;
 use subtle::ConstantTimeEq;
 
 use crate::client_router::LiveHook;
@@ -264,6 +265,7 @@ impl Devices {
                 last_used_ms: None,
                 expires_ms: open.token_ttl_ms.map(|t| now_ms.saturating_add(t)),
                 revoked_ms: None,
+                kind: None,
             })
             .map_err(RedeemRefusal::Internal)?;
         Ok(PairedDevice {
@@ -292,6 +294,12 @@ impl Devices {
             device_id: row.id,
             expires_ms: row.expires_ms,
         })
+    }
+
+    /// Keeps what the device's hello says it is (#1210); the last one wins.
+    /// Display only, so nothing may be decided from it.
+    pub fn record_kind(&self, device_id: &str, kind: ClientKind) -> Result<(), String> {
+        self.db.set_device_kind(device_id, kind).map(drop)
     }
 
     /// Every device, oldest first.

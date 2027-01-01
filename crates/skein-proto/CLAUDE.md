@@ -61,7 +61,7 @@ and no server behaviour (defaulting, validation and storage stay in skein-daemon
 | 16 | `design` fetch: meta + 1 MiB chunk as bytes (#992) |
 | 17 | `telemetry` rollup (#344); daemon links: `peer`/`peers` groups, `ClientKind::Daemon`, `Capability::Peer`, `Hello.daemonId`, `Refused.code`, `daemonId` on createdBy/closedBy (#1107); folderTrust, folderTrustAccept (#1120); `Harness.sessionOptions` (#963); trustedFolders, trustedFolderRemove (#1134) |
 | 18 | `structured` questions (`harnessId` optional: absent = every harness), questionAnswer (by `questionId`); `PendingQuestion` (daemon-made `id`, `harnessId`, `roomId`); `question_request`, `question_resolved` (`id`, `outcome`), `form_declined` updates (#1169); delivery `sendPrompt.images` (`PromptImage`), `size` on the image content block (#1170) |
-| 19 | `accept` group: status, set; `skein://accept-changed`, `skein://device-paired` (#1208); `os` (`HostOs`) on the hello reply, optional (#1209) |
+| 19 | `accept` group: status, set, localInfo, `AcceptStatus.appConnected` (#1210); `skein://accept-changed`, `skein://device-paired` (#1208); `os` (`HostOs`) on the hello reply, optional (#1209); `DeviceEntry.kind`, optional (#1210) |
 
 No bump: `PairRequest`/`PairResponse`, the bodies of `POST /pair` (#979), and
 `Endpoint::Remote` (#980).

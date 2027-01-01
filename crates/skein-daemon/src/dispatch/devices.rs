@@ -89,6 +89,7 @@ fn entry(row: &DeviceRow, origin: &ConnectionOrigin, connections: usize) -> Devi
         revoked_ms: row.revoked_ms.map(ms),
         own: matches!(origin, ConnectionOrigin::Remote { device_id } if *device_id == row.id),
         connections: u32::try_from(connections).unwrap_or(u32::MAX),
+        kind: row.kind,
     }
 }
 

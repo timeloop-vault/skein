@@ -111,7 +111,7 @@ pub(crate) mod support {
         capabilities: &[Capability],
     ) -> (Arc<FakePeer>, PeerHandle) {
         let sender = Arc::new(FakePeer::default());
-        let handle = router.add_peer(kind, capabilities.to_vec(), sender.clone());
+        let handle = router.add_peer(kind, true, capabilities.to_vec(), sender.clone());
         (sender, handle)
     }
 

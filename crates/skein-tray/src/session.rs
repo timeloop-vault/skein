@@ -1,16 +1,19 @@
-//! The socket side of the tray helper: connect to `skeind`, poll its status
-//! and relay a stop request. No GUI; the shell turns [`Update`]s into menu
+//! The socket side of the tray helper: connect to `skeind`, poll its status,
+//! accept state and paired devices (see [`crate::notices`]) and relay a stop request. No GUI; the shell turns [`Update`]s into menu
 //! state and sends [`Command`]s.
 
 use std::time::Duration;
 
 use skein_client::{Client, ConnectError};
 use skein_proto::accept::AcceptStatus;
+use skein_proto::devices::DeviceList;
 use skein_proto::lifecycle::DaemonStatus;
-use skein_proto::request::{AcceptRequest, DaemonRequest};
+use skein_proto::request::{AcceptRequest, DaemonRequest, DevicesRequest};
 use skein_proto::wire::{ClientKind, Endpoint, Hello};
 use skein_proto::{Reply, Request, RunningHarness};
 use tokio::sync::mpsc::UnboundedReceiver;
+
+use crate::notices::{Notice, Watch};
 
 /// How often the binary asks the daemon for its status.
 pub const POLL: Duration = Duration::from_secs(3);
@@ -29,6 +32,8 @@ pub enum Update {
     /// Whether the daemon accepts connections, read after each polled status;
     /// `None` when either read got no usable answer.
     Accept(Option<AcceptStatus>),
+    /// An OS notification the tray has to send.
+    Notify(Notice),
     /// A one-line problem for the menu, such as a refused stop.
     Notice(String),
     /// The connection is gone. Always the last update, sent once.
@@ -129,6 +134,45 @@ async fn read_accept(
     }
 }
 
+/// Reads the paired devices now. Like [`read_accept`], only the first failure
+/// of a run of them is a warning.
+async fn read_devices(
+    client: &Client,
+    timeout: Duration,
+    failing: &mut bool,
+) -> Option<DeviceList> {
+    let request = client.request(Request::Devices(DevicesRequest::List));
+    let read = match tokio::time::timeout(timeout, request).await {
+        Err(_) => Err(format!("no answer within {timeout:?}")),
+        Ok(reply) => reply.and_then(devices_of),
+    };
+    match read {
+        Ok(devices) => {
+            *failing = false;
+            Some(devices)
+        }
+        Err(e) => {
+            if e != CLOSED {
+                if *failing {
+                    tracing::debug!("device list failed: {e}");
+                } else {
+                    tracing::warn!("device list failed: {e}");
+                    *failing = true;
+                }
+            }
+            None
+        }
+    }
+}
+
+/// Decodes the reply of a devices `List` request.
+fn devices_of(reply: Reply) -> Result<DeviceList, String> {
+    let Reply::Json(value) = reply else {
+        return Err("unexpected reply to a devices request".to_owned());
+    };
+    serde_json::from_value(value).map_err(|e| format!("unreadable device list: {e}"))
+}
+
 /// Sends the stop request and reports what came back.
 async fn stop(client: &Client, timeout: Duration, on_update: &mut impl FnMut(Update)) {
     let request = client.request(Request::Daemon(DaemonRequest::Stop));
@@ -182,6 +226,8 @@ async fn run_with_timeout(
     // Whether the unresponsive notice is already out, so it is sent once.
     let mut unresponsive = false;
     let mut accept_failing = false;
+    let mut devices_failing = false;
+    let mut watch = Watch::default();
     let reason = loop {
         tokio::select! {
             () = &mut closed => break "the daemon socket closed",
@@ -194,7 +240,17 @@ async fn run_with_timeout(
                     unresponsive = false;
                     on_update(Update::Status(running));
                     let accept = read_accept(&client, timeout, &mut accept_failing).await;
-                    on_update(Update::Accept(accept));
+                    on_update(Update::Accept(accept.clone()));
+                    if let Some(accept) = accept {
+                        let devices = if watch.wants_devices(&accept) {
+                            read_devices(&client, timeout, &mut devices_failing).await
+                        } else {
+                            None
+                        };
+                        for notice in watch.observe(&accept, devices.as_ref()) {
+                            on_update(Update::Notify(notice));
+                        }
+                    }
                 }
                 StatusRead::TimedOut => {
                     on_update(Update::Accept(None));

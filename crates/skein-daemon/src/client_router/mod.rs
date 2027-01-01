@@ -85,6 +85,18 @@ impl ClientRouter {
             || self.peers.lock().iter().any(|p| p.has(capability))
     }
 
+    /// [`Self::has_view_client`] on this machine only: the attached local
+    /// client or an `app` peer on the local socket, never a network one.
+    #[must_use]
+    pub fn has_local_view_client(&self) -> bool {
+        self.local_attached()
+            || self
+                .peers
+                .lock()
+                .iter()
+                .any(|p| p.kind() == ClientKind::App && p.on_local_socket())
+    }
+
     /// Whether some client mounts harness views: the attached local client or
     /// an `app` peer. A tray or a CLI never does.
     #[must_use]

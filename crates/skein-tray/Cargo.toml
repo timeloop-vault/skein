@@ -24,6 +24,14 @@ png = "0.18"
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", default-features = false, features = ["process", "std"] }
 
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+# The same 4.x the app already ships through tauri-plugin-notification; `z` is
+# its pure-Rust D-Bus backend.
+notify-rust = { version = "4.19", default-features = false, features = ["z"] }
+
+[target.'cfg(windows)'.dependencies]
+skein-winnotify = { path = "../skein-winnotify" }
+
 [dev-dependencies]
 tempfile = "3"
 

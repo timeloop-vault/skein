@@ -260,6 +260,7 @@ async fn accept_is_local_only_for_a_peer() {
     let (_data, d) = setup();
     let requests = [
         Request::Accept(AcceptRequest::Status),
+        Request::Accept(AcceptRequest::LocalInfo),
         Request::Accept(AcceptRequest::Set {
             enabled: Some(true),
             address: Some(s("127.0.0.1")),

@@ -496,11 +496,27 @@ impl Database {
                 created_ms INTEGER NOT NULL,
                 last_used_ms INTEGER,
                 expires_ms INTEGER,
-                revoked_ms INTEGER
+                revoked_ms INTEGER,
+                kind TEXT
             )",
             [],
         )
         .map_err(|e| e.to_string())?;
+        // #1210: the client kind of the device's last hello. NULL until the
+        // device says one; a database with the old table shape gets it here.
+        let has_device_kind = conn
+            .prepare("PRAGMA table_info(devices)")
+            .and_then(|mut s| {
+                s.query_map([], |r| r.get::<_, String>(1))?
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .map_err(|e| e.to_string())?
+            .iter()
+            .any(|c| c == "kind");
+        if !has_device_kind {
+            conn.execute("ALTER TABLE devices ADD COLUMN kind TEXT", [])
+                .map_err(|e| e.to_string())?;
+        }
 
         // Issue #1108: credentials of linked daemons. A table of its own,
         // not a `kind` column on `devices`: an older skeind would ignore the

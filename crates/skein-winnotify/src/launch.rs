@@ -12,6 +12,11 @@
 //! that trip even though the `XmlDocument` DOM API (see `toast.rs`)
 //! already escapes attribute values for us.
 
+/// The launch string of a toast that belongs to no room: [`parse_launch`]
+/// answers `None` for it, so a click only raises Skein's window.
+#[cfg(any(windows, test))]
+pub(crate) const NO_TARGET_LAUNCH: &str = "skein-open";
+
 /// The daemon, room and harness a toast activation should jump to.
 /// `daemon` is `None` for a toast shown by a build from before #986
 /// (`skein-notify:<room_id>:<harness_id>`), which the frontend resolves
@@ -97,7 +102,12 @@ pub fn parse_launch(args: &str) -> Option<LaunchTarget> {
 
 #[cfg(test)]
 mod tests {
-    use super::{LaunchTarget, parse_launch};
+    use super::{LaunchTarget, NO_TARGET_LAUNCH, parse_launch};
+
+    #[test]
+    fn the_launch_string_without_a_target_parses_to_none() {
+        assert_eq!(parse_launch(NO_TARGET_LAUNCH), None);
+    }
 
     #[test]
     fn round_trips_a_well_formed_target() {

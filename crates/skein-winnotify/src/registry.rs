@@ -11,8 +11,8 @@ use std::path::Path;
 
 use windows::Win32::Foundation::WIN32_ERROR;
 use windows::Win32::System::Registry::{
-    HKEY, HKEY_CURRENT_USER, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey,
-    RegCreateKeyExW, RegSetValueExW,
+    HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ,
+    RegCloseKey, RegCreateKeyExW, RegOpenKeyExW, RegSetValueExW,
 };
 use windows::core::{HRESULT, HSTRING, PCWSTR};
 
@@ -99,6 +99,31 @@ fn set_string(key: &OwnedKey, name: Option<&str>, value: &str) -> Result<()> {
     // null-terminated UTF-16LE buffer matching `REG_SZ`.
     let status = unsafe { RegSetValueExW(key.handle(), &wide_name, None, REG_SZ, Some(&bytes)) };
     win32_result(status)
+}
+
+/// Whether `aumid` has its `AppUserModelId` key, without which Windows
+/// silently drops its toasts. For a process that shows toasts under an id
+/// another one registers.
+#[must_use]
+pub fn is_app_registered(aumid: &str) -> bool {
+    let subkey = HSTRING::from(format!("Software\\Classes\\AppUserModelId\\{aumid}"));
+    let mut hkey = HKEY::default();
+    // SAFETY: `subkey` is a live `HSTRING` for the call; `hkey` is a valid
+    // out-parameter initialized by the API on success.
+    let status = unsafe {
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            &subkey,
+            None,
+            KEY_QUERY_VALUE,
+            &raw mut hkey,
+        )
+    };
+    let found = win32_result(status).is_ok();
+    if found {
+        drop(OwnedKey(hkey));
+    }
+    found
 }
 
 /// Idempotent HKCU registration Windows needs before a toast for

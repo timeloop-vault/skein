@@ -14,6 +14,7 @@ fn entry(id: &str, name: &str) -> DeviceEntry {
         revoked_ms: None,
         own: false,
         connections: 0,
+        kind: None,
     }
 }
 
@@ -88,7 +89,7 @@ fn table_has_header_dashes_and_alignment() {
     let lines: Vec<&str> = table.lines().collect();
     assert_eq!(lines.len(), 3, "{table}");
     assert!(lines[0].starts_with("ID"), "{table}");
-    for h in ["NAME", "CREATED", "LAST USED", "EXPIRES", "STATE"] {
+    for h in ["NAME", "KIND", "CREATED", "LAST USED", "EXPIRES", "STATE"] {
         assert!(lines[0].contains(h), "{table}");
     }
     assert!(lines[1].contains("2024-02-29 00:00"), "{table}");
@@ -96,7 +97,7 @@ fn table_has_header_dashes_and_alignment() {
     assert!(lines[2].contains("1970-01-01 00:01"), "{table}");
     assert!(lines[2].ends_with("revoked"), "{table}");
     // Every column starts at the same offset on every row.
-    for col in ["NAME", "CREATED", "LAST USED", "EXPIRES", "STATE"] {
+    for col in ["NAME", "KIND", "CREATED", "LAST USED", "EXPIRES", "STATE"] {
         let at = lines[0].find(col).unwrap();
         assert!(
             lines[1..]
@@ -314,6 +315,7 @@ fn pair_says_to_restart_only_when_the_listen_address_was_refused() {
         workspace_root_set_by_start_command: false,
         unsupported: refused.then(|| "data_dir_not_private".to_owned()),
         connected_devices: 0,
+        app_connected: false,
     };
     for (by_start, refused) in [(false, false), (true, false), (false, true)] {
         assert_eq!(

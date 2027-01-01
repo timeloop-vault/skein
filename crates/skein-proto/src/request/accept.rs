@@ -29,6 +29,9 @@ pub enum AcceptRequest {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         workspace_root: Option<String>,
     },
+    /// This computer's addresses and this daemon's program, as an
+    /// `AcceptLocalInfo`.
+    LocalInfo,
 }
 
 impl AcceptRequest {
@@ -38,6 +41,7 @@ impl AcceptRequest {
         match self {
             Self::Status => "status",
             Self::Set { .. } => "set",
+            Self::LocalInfo => "localInfo",
         }
     }
 }

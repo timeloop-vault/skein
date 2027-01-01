@@ -18,6 +18,8 @@ pub const DEVICE_PAIRED_EVENT: &str = "skein://device-paired";
 pub enum AcceptState {
     Off,
     Listening,
+    /// Wanted and not listening: a bind failed, or (with no `error`) the
+    /// next attempt has not answered yet.
     Retrying,
 }
 
@@ -26,6 +28,7 @@ pub enum AcceptState {
 /// in force.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)] // a wire record of independent facts
 pub struct AcceptStatus {
     pub enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -53,6 +56,28 @@ pub struct AcceptStatus {
     pub unsupported: Option<String>,
     /// Distinct paired devices with a live connection.
     pub connected_devices: u32,
+    /// An app client on this machine is connected; one over the network does
+    /// not count.
+    #[serde(default)]
+    pub app_connected: bool,
+}
+
+/// The answer to `accept.localInfo`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcceptLocalInfo {
+    /// The addresses other machines might reach this computer on.
+    pub addresses: Vec<LocalAddress>,
+    /// The running daemon's executable, as a firewall asks about it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalAddress {
+    pub address: String,
+    pub interface: String,
 }
 
 /// The accept settings or state changed. Empty ON PURPOSE: every client,
@@ -90,6 +115,7 @@ mod tests {
             workspace_root_set_by_start_command: true,
             unsupported: Some("data_dir_not_private".into()),
             connected_devices: 2,
+            app_connected: true,
         };
         let v = serde_json::to_value(&status).unwrap();
         assert_eq!(
@@ -99,7 +125,8 @@ mod tests {
                 "listening": "192.168.1.2:7443", "error": "e",
                 "workspaceRootError": "w", "setByStartCommand": true,
                 "workspaceRootSetByStartCommand": true,
-                "unsupported": "data_dir_not_private", "connectedDevices": 2})
+                "unsupported": "data_dir_not_private", "connectedDevices": 2,
+                "appConnected": true})
         );
         assert_eq!(serde_json::from_value::<AcceptStatus>(v).unwrap(), status);
     }
@@ -108,7 +135,7 @@ mod tests {
     fn an_off_status_omits_what_is_absent() {
         let v = json!({"enabled": false, "port": 7443, "state": "off",
             "setByStartCommand": false, "workspaceRootSetByStartCommand": false,
-            "connectedDevices": 0});
+            "connectedDevices": 0, "appConnected": false});
         let status: AcceptStatus = serde_json::from_value(v.clone()).unwrap();
         assert_eq!(status.state, AcceptState::Off);
         assert_eq!(serde_json::to_value(&status).unwrap(), v);
@@ -116,6 +143,24 @@ mod tests {
             serde_json::to_value(AcceptState::Retrying).unwrap(),
             json!("retrying")
         );
+    }
+
+    #[test]
+    fn local_info_wire_form() {
+        let info = AcceptLocalInfo {
+            addresses: vec![LocalAddress {
+                address: "192.168.1.2".into(),
+                interface: "eth0".into(),
+            }],
+            program: Some("/opt/skeind".into()),
+        };
+        let v = serde_json::to_value(&info).unwrap();
+        assert_eq!(
+            v,
+            json!({"addresses": [{"address": "192.168.1.2", "interface": "eth0"}],
+                "program": "/opt/skeind"})
+        );
+        assert_eq!(serde_json::from_value::<AcceptLocalInfo>(v).unwrap(), info);
     }
 
     #[test]
