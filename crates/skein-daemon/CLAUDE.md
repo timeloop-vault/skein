@@ -23,7 +23,9 @@ Folders with their own CLAUDE.md hold the rules for that area.
   neither direction, not when one link goes. Notice text is our own words, never a peer's.
 - `accept/`: the "accept connections" setting (#1208): `accept.json`, the data folder
   check (Windows), and `AcceptService`, the only opener and closer of the network listener (`--listen` too). Its
-  link holds the dispatcher, which holds it, so only its `shutdown` frees both.
+  link holds the dispatcher, which holds it, so only its `shutdown` frees both. While a
+  listener is wanted its status never turns `off` (a refusal aside): clients announce
+  every off-to-on as a turn-on (#1210).
 - `prompt_delivery/`: the one writer of prompts and nudges into a harness.
 - `workspaces/`: the optional workspace root and folder listing (#981).
 - `harness_phase/`: the phase machine; the daemon is the only phase authority.

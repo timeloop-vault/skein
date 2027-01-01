@@ -14,6 +14,7 @@ fn status(state: AcceptState) -> AcceptStatus {
         workspace_root_set_by_start_command: false,
         unsupported: None,
         connected_devices: 0,
+        app_connected: false,
     }
 }
 
@@ -105,6 +106,7 @@ fn off_names_the_connected_devices_only() {
         revoked_ms: None,
         own: false,
         connections,
+        kind: None,
     };
     let devices = [entry("phone", 2), entry("old", 0), entry("laptop", 1)];
     assert_eq!(

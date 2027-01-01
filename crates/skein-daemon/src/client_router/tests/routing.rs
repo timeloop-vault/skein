@@ -1,5 +1,6 @@
 //! Which clients a request is routed to.
 
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
@@ -7,7 +8,7 @@ use serde_json::json;
 use skein_proto::request::Reply;
 use skein_proto::wire::{Capability, ClientCall, ClientKind};
 
-use super::support::{FakeLocal, peer, router};
+use super::support::{FakeLocal, FakePeer, peer, router};
 use crate::client_router::{NO_WEBVIEW, all_answers, first_success};
 
 const T: Duration = Duration::from_secs(5);
@@ -88,6 +89,25 @@ fn availability_follows_local_attachment_and_peer_capabilities() {
     local.attached.store(true, Ordering::SeqCst);
     assert!(r.has_client_for(Capability::FilesDirty));
     assert!(r.has_view_client());
+}
+
+#[test]
+fn only_an_app_on_this_machine_counts_as_a_local_view() {
+    let local = FakeLocal::new(false);
+    let r = router(&local);
+    let sender = Arc::new(FakePeer::default());
+    let remote = r.add_peer(ClientKind::App, false, Vec::new(), sender);
+    assert!(r.has_view_client());
+    assert!(!r.has_local_view_client());
+
+    let (_p, app) = peer(&r, ClientKind::App, &[]);
+    assert!(r.has_local_view_client());
+    drop(app);
+    assert!(!r.has_local_view_client());
+    drop(remote);
+
+    local.attached.store(true, Ordering::SeqCst);
+    assert!(r.has_local_view_client());
 }
 
 #[test]

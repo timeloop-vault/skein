@@ -29,7 +29,7 @@ use super::outgoing::{MAX_STREAM_BACKLOG, Outbox, fit, write_loop};
 use super::shutdown::{CloseSignal, await_writer};
 use super::streams::{self, Entry, Table};
 use crate::client_router::{ClientRouter, Closing};
-use crate::devices::PeerConnectionGuard;
+use crate::devices::{Devices, PeerConnectionGuard};
 use crate::dispatch::{ConnectionOrigin, PEER_SCOPE, RequestContext, check_peer_scope};
 use crate::event_seq::SeqEventSink;
 
@@ -64,6 +64,9 @@ pub(super) struct Shared {
     pub(super) close: CloseSignal,
     /// Where connected clients are registered for the daemon's calls (#797).
     pub(super) clients: Option<Arc<ClientRouter>>,
+    /// Where a network device's client kind is recorded (#1210); only the
+    /// network listener has devices.
+    pub(super) devices: Option<Devices>,
 }
 
 impl Shared {
@@ -79,6 +82,7 @@ impl Shared {
             backlog_cap: MAX_STREAM_BACKLOG,
             close: CloseSignal::new(),
             clients: None,
+            devices: None,
         }
     }
 }
@@ -142,7 +146,10 @@ pub(super) async fn serve_admitted<S>(
     let peer_handle = shared.clients.as_ref().map(|router| {
         let sender = Arc::new(ConnectionSender::new(Arc::clone(&outbox)));
         match greeted {
-            Greeted::Client { kind, capabilities } => router.add_peer(kind, capabilities, sender),
+            Greeted::Client { kind, capabilities } => {
+                let local = conn.origin == ConnectionOrigin::Local;
+                router.add_peer(kind, local, capabilities, sender)
+            }
             Greeted::Daemon { daemon_id } => {
                 let closing: Closing = match registration {
                     Some(r) => Arc::new(r.closing_check()),

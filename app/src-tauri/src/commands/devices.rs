@@ -1,11 +1,24 @@
 //! The paired-devices commands (#988). Forwarders to the daemon's dispatcher;
-//! the logic is in `skein-daemon`'s `dispatch/devices.rs`. Pairing itself
-//! (`openPairing`) is host-only and has no command here.
+//! the logic is in `skein-daemon`'s `dispatch/devices.rs`.
 
 use skein_proto::Request;
 use skein_proto::request::DevicesRequest;
 
 use super::link::{DaemonArg, call_json};
+
+/// Opens a pairing (a `PairingOpened`); the daemon allows it only on its local
+/// socket. The reply holds a SECRET one-time code: never log it.
+#[tauri::command]
+pub(crate) async fn devices_open_pairing(daemon: DaemonArg) -> Result<serde_json::Value, String> {
+    call_json(
+        &daemon,
+        Request::Devices(DevicesRequest::OpenPairing {
+            name: None,
+            expires_in_secs: None,
+        }),
+    )
+    .await
+}
 
 /// The devices paired with a daemon (a `DeviceList`).
 #[tauri::command]

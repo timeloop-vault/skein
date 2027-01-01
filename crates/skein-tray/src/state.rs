@@ -35,6 +35,8 @@ pub fn apply(state: &mut TrayState, update: Update) -> Effect {
                 Effect::Changed
             }
         }
+        // Sent by the shell's session thread; the menu does not show it.
+        Update::Notify(_) => Effect::Unchanged,
         Update::Notice(text) => set_notice(state, text),
         Update::Closed => Effect::Close,
     }
@@ -82,6 +84,7 @@ mod tests {
             workspace_root_set_by_start_command: false,
             unsupported: None,
             connected_devices,
+            app_connected: false,
         }
     }
 

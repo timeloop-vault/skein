@@ -357,6 +357,12 @@ fn accept_requests_round_trip() {
         json!({"group": "accept", "request": {"type": "status"}})
     );
     assert_eq!(req.name(), "accept.status");
+    let req = Request::Accept(AcceptRequest::LocalInfo);
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "accept", "request": {"type": "localInfo"}})
+    );
+    assert_eq!(req.name(), "accept.localInfo");
     let req = Request::Accept(AcceptRequest::Set {
         enabled: None,
         address: None,

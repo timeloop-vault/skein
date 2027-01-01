@@ -14,4 +14,7 @@ the thin OS wiring that no test creates.
   holds `<data_dir>/skein-tray.lock`, so a duplicate exits quietly.
 - The accept line (#1208) shows only while the daemon listens or retries, from
   `accept.status` read after each polled status; unknown shows nothing.
+- It also polls `devices.list` and sends the "accepts connections" and "new device paired" OS
+  notifications (#1210) while no app is connected (`notices`); the app sends them otherwise.
+  Keep the texts in step with `app/src/thisComputer/acceptNotices.ts`.
 - See `docs/skeind-p2b-design.md`, "Slice 10 as built (#799)".

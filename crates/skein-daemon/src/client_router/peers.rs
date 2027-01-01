@@ -69,6 +69,8 @@ struct PeerState {
 pub struct Peer {
     pub(super) id: u64,
     kind: ClientKind,
+    /// Came over the local socket, as the transport knows it (#1210).
+    on_local_socket: bool,
     capabilities: Vec<Capability>,
     /// The daemon's id, for a peer daemon's connection only (#1108).
     daemon_id: Option<String>,
@@ -107,6 +109,10 @@ impl Peer {
 
     pub(crate) fn kind(&self) -> ClientKind {
         self.kind
+    }
+
+    pub(crate) fn on_local_socket(&self) -> bool {
+        self.on_local_socket
     }
 
     pub(crate) fn has(&self, capability: Capability) -> bool {
@@ -242,13 +248,15 @@ impl Drop for PeerHandle {
 impl ClientRouter {
     /// Register a connected client. It receives calls for the capabilities it
     /// announced, in connection order, until the returned handle is dropped.
+    /// `on_local_socket` comes from the transport, never from the hello.
     pub fn add_peer(
         &self,
         kind: ClientKind,
+        on_local_socket: bool,
         capabilities: Vec<Capability>,
         sender: Arc<dyn PeerSender>,
     ) -> PeerHandle {
-        self.add(kind, capabilities, None, sender)
+        self.add(kind, on_local_socket, capabilities, None, sender)
     }
 
     /// Sets the hook of [`Self::add_daemon_peer`]. Only the first call counts.
@@ -270,6 +278,7 @@ impl ClientRouter {
         let told = self.live_hook.get().map(|hook| (hook, daemon_id.clone()));
         let handle = self.add(
             ClientKind::Daemon,
+            false,
             vec![Capability::Peer],
             Some((daemon_id, closing)),
             sender,
@@ -309,6 +318,7 @@ impl ClientRouter {
     fn add(
         &self,
         kind: ClientKind,
+        on_local_socket: bool,
         capabilities: Vec<Capability>,
         daemon: Option<(String, Closing)>,
         sender: Arc<dyn PeerSender>,
@@ -319,6 +329,7 @@ impl ClientRouter {
                 .next_peer
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             kind,
+            on_local_socket,
             capabilities,
             daemon_id,
             closing,

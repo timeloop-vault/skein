@@ -62,6 +62,7 @@ impl ClaimedNet {
     ) -> NetListener {
         let mut shared = Shared::new(handler, events, info);
         shared.clients = clients;
+        shared.devices = Some(config.devices.clone());
         NetListener {
             tcp: self.tcp,
             shared: Arc::new(shared),

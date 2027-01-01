@@ -100,6 +100,7 @@ async fn a_design_client_answers_a_design_ask() {
         .peer_legs(Capability::Design, "design.state", &json!({"a": 1}), ASK);
     let answer = within("ask", first_success(legs)).await;
     assert_eq!(answer, Ok(json!({"state": "ready"})));
+    assert!(rig.router.has_local_view_client());
     let seen = peer.seen.lock();
     assert_eq!(seen.len(), 1);
     assert!(

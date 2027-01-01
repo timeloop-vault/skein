@@ -24,6 +24,9 @@ use crate::transport::{HelloInfo, InProcessLink};
 #[path = "refusal_tests.rs"]
 mod refusal;
 
+#[path = "state_tests.rs"]
+mod state;
+
 struct Fixture {
     daemon: Daemon,
     service: Arc<AcceptService>,

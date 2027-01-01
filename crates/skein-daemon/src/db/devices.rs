@@ -2,6 +2,9 @@
 //! token is stored. The db reads no clock: callers pass `now_ms`.
 
 use rusqlite::{OptionalExtension, params};
+use serde::Deserialize;
+use serde::de::value::{Error as ValueError, StrDeserializer};
+use skein_proto::wire::ClientKind;
 
 use super::{Database, PeerRef};
 
@@ -16,6 +19,8 @@ pub struct DeviceRow {
     pub last_used_ms: Option<i64>,
     pub expires_ms: Option<i64>,
     pub revoked_ms: Option<i64>,
+    /// What the device's last hello said it is (#1210). Display only.
+    pub kind: Option<ClientKind>,
 }
 
 impl std::fmt::Debug for DeviceRow {
@@ -29,11 +34,13 @@ impl std::fmt::Debug for DeviceRow {
             .field("last_used_ms", &self.last_used_ms)
             .field("expires_ms", &self.expires_ms)
             .field("revoked_ms", &self.revoked_ms)
+            .field("kind", &self.kind)
             .finish()
     }
 }
 
-const COLUMNS: &str = "id, name, token_hash, created_ms, last_used_ms, expires_ms, revoked_ms";
+const COLUMNS: &str =
+    "id, name, token_hash, created_ms, last_used_ms, expires_ms, revoked_ms, kind";
 
 fn row_to_device(row: &rusqlite::Row<'_>) -> rusqlite::Result<DeviceRow> {
     Ok(DeviceRow {
@@ -44,16 +51,31 @@ fn row_to_device(row: &rusqlite::Row<'_>) -> rusqlite::Result<DeviceRow> {
         last_used_ms: row.get(4)?,
         expires_ms: row.get(5)?,
         revoked_ms: row.get(6)?,
+        kind: row.get::<_, Option<String>>(7)?.and_then(|s| kind_of(&s)),
     })
+}
+
+/// The stored text is the wire name; one this build does not know reads as
+/// no kind.
+fn kind_of(s: &str) -> Option<ClientKind> {
+    ClientKind::deserialize(StrDeserializer::<ValueError>::new(s)).ok()
+}
+
+fn kind_name(kind: ClientKind) -> Result<String, String> {
+    match serde_json::to_value(kind).map_err(|e| e.to_string())? {
+        serde_json::Value::String(s) => Ok(s),
+        other => Err(format!("client kind is not a string: {other}")),
+    }
 }
 
 impl Database {
     pub fn insert_device(&self, d: &DeviceRow) -> Result<(), String> {
+        let kind = d.kind.map(kind_name).transpose()?;
         let conn = self.conn.lock();
         conn.execute(
             "INSERT INTO devices \
-             (id, name, token_hash, created_ms, last_used_ms, expires_ms, revoked_ms) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+             (id, name, token_hash, created_ms, last_used_ms, expires_ms, revoked_ms, kind) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
                 d.id,
                 d.name,
@@ -62,6 +84,7 @@ impl Database {
                 d.last_used_ms,
                 d.expires_ms,
                 d.revoked_ms,
+                kind,
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -140,5 +163,19 @@ impl Database {
         )
         .map_err(|e| e.to_string())?;
         Ok(())
+    }
+
+    /// Writes only when the kind differs from the stored one; returns whether
+    /// it did.
+    pub fn set_device_kind(&self, id: &str, kind: ClientKind) -> Result<bool, String> {
+        let kind = kind_name(kind)?;
+        let conn = self.conn.lock();
+        let changed = conn
+            .execute(
+                "UPDATE devices SET kind = ?2 WHERE id = ?1 AND kind IS NOT ?2",
+                params![id, kind],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(changed > 0)
     }
 }

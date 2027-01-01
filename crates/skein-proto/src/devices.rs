@@ -4,6 +4,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::wire::ClientKind;
+
 /// The answer to `devices.openPairing`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -139,6 +141,10 @@ pub struct DeviceEntry {
     pub own: bool,
     /// Live connection count.
     pub connections: u32,
+    /// From the device's last hello over the network. It is what the device
+    /// says about itself: display only, never used for a decision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<ClientKind>,
 }
 
 /// The answer to `devices.list`.
@@ -283,6 +289,7 @@ mod tests {
                     revoked_ms: Some(4),
                     own: true,
                     connections: 2,
+                    kind: Some(ClientKind::App),
                 },
                 DeviceEntry {
                     id: "d2".into(),
@@ -293,6 +300,7 @@ mod tests {
                     revoked_ms: None,
                     own: false,
                     connections: 0,
+                    kind: None,
                 },
             ],
         };
@@ -301,7 +309,8 @@ mod tests {
             v,
             json!({"devices": [
                 {"id": "d1", "name": "phone", "createdMs": 1, "lastUsedMs": 2,
-                 "expiresMs": 3, "revokedMs": 4, "own": true, "connections": 2},
+                 "expiresMs": 3, "revokedMs": 4, "own": true, "connections": 2,
+                 "kind": "app"},
                 {"id": "d2", "name": "tablet", "createdMs": 1, "own": false,
                  "connections": 0}
             ]})

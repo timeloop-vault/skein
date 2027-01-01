@@ -198,3 +198,31 @@ fn a_mailbox_from_before_linked_daemons_gets_the_peer_index_and_works() {
         .collect();
     assert_eq!(ids, ["old", "new"]);
 }
+
+#[test]
+fn the_kind_column_is_added_to_a_legacy_devices_table() {
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("legacy.db");
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE devices (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                token_hash TEXT NOT NULL UNIQUE,
+                created_ms INTEGER NOT NULL,
+                last_used_ms INTEGER,
+                expires_ms INTEGER,
+                revoked_ms INTEGER
+            );
+            INSERT INTO devices VALUES ('d1', 'phone', 'hash', 1, NULL, NULL, NULL);",
+        )
+        .unwrap();
+    }
+    let first = Database::open(&path).unwrap();
+    assert_eq!(first.list_devices().unwrap()[0].kind, None);
+    drop(first);
+    // A second setup over the migrated file is a no-op, the row intact.
+    let db = Database::open(&path).unwrap();
+    assert_eq!(db.list_devices().unwrap()[0].name, "phone");
+}

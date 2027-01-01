@@ -45,6 +45,8 @@ queue, `streams.rs` = per-call streams, `events.rs` = the event subscription,
   capture goes to the client that answered (its pixels mean nothing elsewhere).
 - The in-process client has every capability except `Peer`, only while attached;
   socket peers have what their hello announced. No capable client = refusal.
+- A network device can claim `app` in its hello. What must mean "the user's own app is
+  here" (`accept.status` `appConnected`) asks `has_local_view_client` (#1210).
 
 ## Network listener (`net/`, #978, #979)
 

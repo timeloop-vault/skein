@@ -9,14 +9,14 @@ use super::*;
 use crate::event_seq::EventSubscriber;
 
 /// The status as it stood at each `accept-changed`.
-struct Seen {
+pub(super) struct Seen {
     service: Arc<AcceptService>,
     statuses: Mutex<Vec<AcceptStatus>>,
 }
 
 impl Seen {
     /// Records from now on.
-    fn from(f: &Fixture) -> Arc<Self> {
+    pub(super) fn from(f: &Fixture) -> Arc<Self> {
         let seen = Arc::new(Self {
             service: Arc::clone(&f.service),
             statuses: Mutex::new(Vec::new()),
@@ -26,7 +26,7 @@ impl Seen {
         seen
     }
 
-    fn statuses(&self) -> Vec<AcceptStatus> {
+    pub(super) fn statuses(&self) -> Vec<AcceptStatus> {
         self.statuses.lock().clone()
     }
 }

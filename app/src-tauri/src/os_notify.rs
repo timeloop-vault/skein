@@ -97,18 +97,28 @@ fn take_pending() -> Option<skein_winnotify::LaunchTarget> {
     }
 }
 
-/// The toast's launch target (#986): with the daemon when one is given.
+/// The toast's launch target (#986): with the daemon when one is given, and
+/// none at all for a notification that belongs to no room (#1210). A partly
+/// given or invalid target is an error.
 #[cfg(windows)]
 fn launch_target(
     daemon: Option<String>,
-    room_id: String,
-    harness_id: String,
-) -> Option<skein_winnotify::LaunchTarget> {
-    let target = skein_winnotify::LaunchTarget::new(room_id, harness_id)?;
-    match daemon {
-        Some(daemon) => target.with_daemon(daemon),
-        None => Some(target),
-    }
+    room_id: Option<String>,
+    harness_id: Option<String>,
+) -> Result<Option<skein_winnotify::LaunchTarget>, String> {
+    let (room_id, harness_id) = match (room_id, harness_id) {
+        (None, None) if daemon.is_none() => return Ok(None),
+        (Some(room_id), Some(harness_id)) => (room_id, harness_id),
+        _ => return Err("incomplete notification target".to_owned()),
+    };
+    let target = skein_winnotify::LaunchTarget::new(room_id, harness_id);
+    let target = match daemon {
+        Some(daemon) => target.and_then(|t| t.with_daemon(daemon)),
+        None => target,
+    };
+    target
+        .map(Some)
+        .ok_or_else(|| "invalid daemon/room/harness id for a notification target".to_owned())
 }
 
 /// Record `target` as the pending activation and poke the frontend.
@@ -228,14 +238,16 @@ pub(crate) fn init(_app: &AppHandle) {}
 
 /// Show a Windows toast and wire its click (while the banner is still
 /// on screen — see `init()` above for the Action Center / cold-start
-/// case) to [`OS_NOTIFICATION_CLICKED_EVENT`] via the pending slot.
+/// case) to [`OS_NOTIFICATION_CLICKED_EVENT`] via the pending slot. With no
+/// room and harness (#1210) a click only raises the window.
 ///
 /// Async: `show_toast` is blocking (WinRT/COM calls), so it runs on a
 /// dedicated blocking thread rather than the async runtime Tauri
 /// commands otherwise share.
 ///
 /// # Errors
-/// Returns an error if `room_id`/`harness_id` don't round-trip
+/// Returns an error if the target is only partly given, if
+/// `room_id`/`harness_id` don't round-trip
 /// through the toast's `launch` string (see
 /// [`skein_winnotify::LaunchTarget::new`]) or if showing the toast
 /// itself fails.
@@ -244,21 +256,28 @@ pub(crate) fn init(_app: &AppHandle) {}
 pub async fn os_notify_show(
     app: AppHandle,
     daemon: Option<String>,
-    room_id: String,
-    harness_id: String,
+    room_id: Option<String>,
+    harness_id: Option<String>,
     title: String,
     body: String,
 ) -> Result<(), String> {
     let identifier = app.config().identifier.clone();
-    let target = launch_target(daemon, room_id, harness_id)
-        .ok_or_else(|| "invalid daemon/room/harness id for a notification target".to_owned())?;
+    let target = launch_target(daemon, room_id, harness_id)?;
 
     tauri::async_runtime::spawn_blocking(move || {
         let click_app = app;
-        skein_winnotify::show_toast(&identifier, &target, &title, &body, move |clicked_target| {
-            crate::setup::raise_main_window(&click_app);
-            set_pending_and_notify(&click_app, clicked_target);
-        })
+        skein_winnotify::show_toast(
+            &identifier,
+            target.as_ref(),
+            &title,
+            &body,
+            move |clicked_target| {
+                crate::setup::raise_main_window(&click_app);
+                if let Some(clicked_target) = clicked_target {
+                    set_pending_and_notify(&click_app, clicked_target);
+                }
+            },
+        )
         .map_err(|e| e.to_string())
     })
     .await
@@ -274,8 +293,8 @@ pub async fn os_notify_show(
 pub async fn os_notify_show(
     _app: AppHandle,
     _daemon: Option<String>,
-    _room_id: String,
-    _harness_id: String,
+    _room_id: Option<String>,
+    _harness_id: Option<String>,
     _title: String,
     _body: String,
 ) -> Result<(), String> {
@@ -349,7 +368,13 @@ mod pending_tests {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let _ = take_pending();
 
-        let with = launch_target(Some("d-1".into()), "room1".into(), "harness1".into()).unwrap();
+        let with = launch_target(
+            Some("d-1".into()),
+            Some("room1".into()),
+            Some("harness1".into()),
+        )
+        .unwrap()
+        .unwrap();
         set_pending(with);
         let got = PendingActivation::from(take_pending().unwrap());
         assert_eq!(
@@ -369,8 +394,17 @@ mod pending_tests {
 
     #[test]
     fn launch_target_rejects_a_bad_daemon() {
-        assert!(launch_target(Some("d:1".into()), "r".into(), "h".into()).is_none());
-        assert!(launch_target(None, "r".into(), "h".into()).is_some());
+        let (room, harness) = (Some("r".to_owned()), Some("h".to_owned()));
+        assert!(launch_target(Some("d:1".into()), room.clone(), harness.clone()).is_err());
+        assert!(launch_target(None, room, harness).unwrap().is_some());
+    }
+
+    #[test]
+    fn no_target_is_none_and_a_partial_one_is_an_error() {
+        assert_eq!(launch_target(None, None, None), Ok(None));
+        assert!(launch_target(None, Some("r".into()), None).is_err());
+        assert!(launch_target(None, None, Some("h".into())).is_err());
+        assert!(launch_target(Some("d".into()), None, None).is_err());
     }
 
     #[test]

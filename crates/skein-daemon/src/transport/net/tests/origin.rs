@@ -7,6 +7,7 @@ use skein_proto::request::{DevicesRequest, FsRequest};
 use skein_proto::{Reply, Request};
 
 use super::super::NetLimits;
+use super::peer_support::rig;
 use super::support::{RemoteLink, start, start_with};
 use super::support_ws::FrameWs;
 use crate::dispatch::ConnectionOrigin;
@@ -76,4 +77,17 @@ async fn open_pairing_over_the_network_is_refused_local_only_by_the_real_dispatc
     let (channel, response) = c.response().await;
     assert_eq!(channel, 1);
     assert_eq!(response, Err("local_only".to_owned()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_app_over_the_network_is_not_a_local_view() {
+    let rig = rig().await;
+    let (_, token) = rig.net.pair();
+    // The hello says `app`; the transport says where it came from.
+    let mut c = FrameWs::hello(&rig.net, &token).await;
+    c.send(super::support_ws::request_bytes(1, &read("a")))
+        .await;
+    assert!(c.response().await.1.is_ok());
+    assert!(rig.router.has_view_client());
+    assert!(!rig.router.has_local_view_client());
 }

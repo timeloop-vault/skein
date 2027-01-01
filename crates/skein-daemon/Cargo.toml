@@ -54,6 +54,9 @@ alacritty_terminal = "=0.26.0"
 # East Asian Ambiguous widths for the redraw encoder (#807); already locked via alacritty_terminal.
 unicode-width = "0.2"
 sysinfo = { version = "0.39", default-features = false, features = ["system"] }
+# Interface addresses (#1210). Not sysinfo: on Windows it drops adapters with
+# no hardware address, such as VPN tunnels.
+if-addrs = "0.16"
 listeners = "0.6"
 skein-procprio = { path = "../skein-procprio" }
 reqwest = { version = "0.13", default-features = false, features = ["stream", "json"] }

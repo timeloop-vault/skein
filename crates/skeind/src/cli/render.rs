@@ -7,6 +7,7 @@ use skein_client::ConnectError;
 use skein_proto::accept::AcceptStatus;
 use skein_proto::devices::DeviceEntry;
 use skein_proto::peers::{PeerDirection, PeerEntry, PeerLinkState};
+use skein_proto::wire::ClientKind;
 
 /// Epoch ms as UTC `YYYY-MM-DD HH:MM`.
 pub fn format_utc(ms: u64) -> String {
@@ -47,18 +48,40 @@ pub fn device_state(d: &DeviceEntry, now_ms: u64) -> &'static str {
     }
 }
 
+/// The kind column: the wire name, or `-` when the device has not said.
+fn kind_name(kind: Option<ClientKind>) -> &'static str {
+    match kind {
+        Some(ClientKind::App) => "app",
+        Some(ClientKind::Tray) => "tray",
+        Some(ClientKind::Cli) => "cli",
+        Some(ClientKind::Daemon) => "daemon",
+        None => "-",
+    }
+}
+
 /// The device list as an aligned table with a header row, or one line when
 /// there are none. No trailing newline.
 pub fn devices_table(devices: &[DeviceEntry], now_ms: u64) -> String {
     if devices.is_empty() {
         return "no paired devices".to_owned();
     }
-    let mut rows =
-        vec![["ID", "NAME", "CREATED", "LAST USED", "EXPIRES", "STATE"].map(str::to_owned)];
+    let mut rows = vec![
+        [
+            "ID",
+            "NAME",
+            "KIND",
+            "CREATED",
+            "LAST USED",
+            "EXPIRES",
+            "STATE",
+        ]
+        .map(str::to_owned),
+    ];
     rows.extend(devices.iter().map(|d| {
         [
             d.id.clone(),
             d.name.clone(),
+            kind_name(d.kind).to_owned(),
             format_utc(d.created_ms),
             format_opt_utc(d.last_used_ms),
             format_opt_utc(d.expires_ms),

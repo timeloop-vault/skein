@@ -336,3 +336,17 @@ async fn dropping_the_client_ends_the_servers_connection() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_hello_of_a_device_records_its_client_kind() {
+    let net = start(pong_link(), no_lockout()).await;
+    let (id, token) = pair_expiring(&net, 600);
+    let kind = || {
+        let rows = net.devices.list().unwrap();
+        rows.into_iter().find(|d| d.id == id).unwrap().kind
+    };
+    assert_eq!(kind(), None);
+    let client = connect(&net, &token).await;
+    assert_eq!(kind(), Some(hello().client_kind));
+    drop(client);
+}

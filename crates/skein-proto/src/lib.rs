@@ -69,5 +69,6 @@ pub use wire::{Endpoint, FrameHeader, FrameKind, RemoteEndpoint, WireError};
 /// 19 since #1208: the `accept` request group (`status`, `set`), its reply and
 /// the `skein://accept-changed` and `skein://device-paired` events; #1209 added
 /// `os` (`HostOs`) on the hello reply `HelloReply::Ok` to 19 without a bump,
-/// because no release carried 19.
+/// because no release carried 19; #1210 added the `accept` request `localInfo`
+/// and `AcceptStatus.app_connected` the same way.
 pub const PROTO_VERSION: u32 = 19;
