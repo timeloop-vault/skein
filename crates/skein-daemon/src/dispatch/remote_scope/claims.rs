@@ -94,7 +94,8 @@ fn review_exact(cwd: &str, p: &str) -> Claim {
 /// The claims of `request`, or the code it is refused with outright.
 ///
 /// # Errors
-/// A bare refusal code: `local_only` for `daemon.stop`, `not_absolute` for a
+/// A bare refusal code: `local_only` for `daemon.stop` and the `accept`
+/// group, `not_absolute` for a
 /// room patch whose `cwd` is neither a string nor null, `peer_only` for the
 /// `peer` group.
 // One arm per group, each saying why it has no claim; merging them would drop that.
@@ -117,6 +118,9 @@ pub(crate) fn claims(request: &Request) -> Result<Vec<Claim>, &'static str> {
         Request::Workspaces(_) => Ok(vec![]),
         // The devices group checks its own origin (#977).
         Request::Devices(_) => Ok(vec![]),
+        // Only the owner at the local socket may read or change what this
+        // daemon accepts (#1208).
+        Request::Accept(_) => Err("local_only"),
         // Settings of a Hermes profile under the daemon's own home, named by
         // profile, which becomes a directory name.
         Request::HermesProfile(r) => Ok(hermes_profile(r)),

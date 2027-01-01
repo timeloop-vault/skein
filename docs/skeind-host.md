@@ -31,7 +31,7 @@ flowchart LR
     P --> H1["claude"]
     P --> H2["opencode"]
     D --- S["state and logs<br/>~/.local/state/skeind"]
-    A["Skein app on a laptop"] <-->|"TLS, --listen"| D
+    A["Skein app on a laptop"] <-->|"TLS, --listen or accept setting"| D
 ```
 
 The run-time layout described in sections 3 to 8; the text is authoritative.
@@ -177,7 +177,7 @@ https://code.claude.com/docs/en/troubleshoot-install.
 
 ## 6. The host-command variables (D16)
 
-`skeind pair`, `skeind devices` and `skeind update` (here `skeind` is the
+`skeind pair`, `skeind devices`, `skeind accept` and `skeind update` (here `skeind` is the
 `~/.local/bin` link from section 3) find the running
 daemon from flags or environment. Put these in the login profile so they work
 from an SSH shell:
@@ -236,13 +236,16 @@ loginctl enable-linger "$USER"
 - `@LISTEN@` is the address and port other devices connect to. The design's
   network is Tailscale, so use the host's Tailscale address. An unspecified
   address (`0.0.0.0`) listens on every interface and is logged as a warning.
+  `--listen` overrides the saved accept setting (see "Accept connections as a
+  setting" below).
 - The workspace root path must contain no spaces and no `%`: systemd splits
   `ExecStart` on spaces and reads `%` as a specifier.
 - The unit also sets `SKEIND_LINK_SCHEME=skein` (see "Room links" below).
 - `enable-linger` starts the service at boot without a login session. A host
   whose polkit policy refuses it needs `sudo loginctl enable-linger "$USER"`.
 - A `--listen` address that is not up yet at boot (Tailscale, say) fails the
-  bind; the unit's `Restart=always` retries it.
+  bind and so the start; the unit's `Restart=always` retries it. The accept
+  setting retries by itself instead, with the daemon running.
 
 Check with `systemctl --user status skeind` and
 `journalctl --user -u skeind`.
@@ -312,6 +315,45 @@ A restart stops the running harnesses; conversations resume. A skeind that
 does not know the variable ignores it, so update the installed one too
 (section 10).
 
+### Accept connections as a setting
+
+Instead of `--listen`, the address can be a saved setting of the daemon
+(#1208). It is off by default, is stored in `accept.json` in the data folder,
+applies at once and leaves running harnesses alone.
+[explainers/accept-connections.html](explainers/accept-connections.html) shows
+how it works. With the variables from section 6 set:
+
+```sh
+skeind accept status
+skeind accept on --address 100.64.0.5 --workspace-root ~/code   # port 7443
+skeind accept on --port 8443                                    # change one thing
+skeind accept on --no-workspace-root                            # clear the root
+skeind accept off                                               # pairings are kept
+```
+
+- `--address` is needed the first time. Use an address on your private
+  network.
+- If the address is not up yet, or the port is taken, the daemon keeps running
+  and tries again every 5 seconds. `status` says why.
+- `off` closes the incoming connections without asking and prints the devices
+  it disconnected.
+- **`--listen` wins.** While the start command has it, `accept on` and
+  `accept off` are refused. The same goes for the workspace root and
+  `--workspace-root` or `SKEIND_WORKSPACE_ROOT`.
+
+The shipped units keep `--listen` and `--workspace-root`. To use the setting,
+edit the installed unit and remove them:
+
+- systemd: delete the `--listen` line (and `--workspace-root`, if the setting
+  should hold it) from `ExecStart`, and the `\` at the end of the line that is
+  then last. Run `systemctl --user daemon-reload && systemctl --user restart
+  skeind`.
+- launchd: delete the flag's `<string>` and its value's `<string>` from
+  `ProgramArguments`, then `bootout` and `bootstrap` again.
+
+Then run `skeind accept on`. A skeind older than the setting does not read
+`accept.json`, so after a downgrade such a host listens only with `--listen`.
+
 ## 9. Check that it works
 
 - [ ] `~/.local/state/skeind/logs/skeind.log.*` contains
@@ -320,8 +362,9 @@ does not know the variable ignores it, so update the installed one too
       should contain the directory of each tool `command -v` found in
       section 4. Failures start with `probe:` (deadline exceeded, spawn
       failed, unsupported shell).
-- [ ] `skeind pair --name <laptop>` prints a `skeinpair1...` string. It needs
-      `--listen`; without it the answer is `not_listening`.
+- [ ] `skeind pair --name <laptop>` prints a `skeinpair1...` string. The
+      daemon must be listening, by `--listen` or `skeind accept on`; if not,
+      the answer is `not_listening`.
 - [ ] In the app on the laptop, add the host with that string.
 - [ ] Open a room on the host, start a claude and an opencode harness, and
       see both answer.

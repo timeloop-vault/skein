@@ -1,6 +1,7 @@
 //! The Tauri-free server side of Skein (epic #575). `app/src-tauri` embeds
 //! it; this crate must never depend on `tauri`.
 
+pub mod accept;
 pub mod acp;
 pub mod agent_api;
 pub mod agent_endpoint;

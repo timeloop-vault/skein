@@ -7,12 +7,12 @@ use crate::peer::PeerRequest;
 fn a_peer_hello_names_its_daemon() {
     let mut hello = Hello::new(ClientKind::Daemon, vec![Capability::Peer]);
     assert_eq!(hello.daemon_id, None);
-    let literal = r#"{"protoVersion":18,"clientKind":"daemon","capabilities":["peer"]}"#;
+    let literal = r#"{"protoVersion":19,"clientKind":"daemon","capabilities":["peer"]}"#;
     assert_eq!(serde_json::to_string(&hello).unwrap(), literal);
     assert_eq!(parse_hello(literal.as_bytes()).unwrap(), hello);
     hello.daemon_id = Some("d-1".into());
     let literal =
-        r#"{"protoVersion":18,"clientKind":"daemon","capabilities":["peer"],"daemonId":"d-1"}"#;
+        r#"{"protoVersion":19,"clientKind":"daemon","capabilities":["peer"],"daemonId":"d-1"}"#;
     assert_eq!(serde_json::to_string(&hello).unwrap(), literal);
     assert_eq!(parse_hello(literal.as_bytes()).unwrap(), hello);
 }

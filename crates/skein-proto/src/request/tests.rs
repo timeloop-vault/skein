@@ -350,6 +350,38 @@ fn devices_requests_round_trip() {
 }
 
 #[test]
+fn accept_requests_round_trip() {
+    let req = Request::Accept(AcceptRequest::Status);
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "accept", "request": {"type": "status"}})
+    );
+    assert_eq!(req.name(), "accept.status");
+    let req = Request::Accept(AcceptRequest::Set {
+        enabled: None,
+        address: None,
+        port: None,
+        workspace_root: None,
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "accept", "request": {"type": "set"}})
+    );
+    assert_eq!(req.name(), "accept.set");
+    let req = Request::Accept(AcceptRequest::Set {
+        enabled: Some(true),
+        address: Some("10.0.0.2".into()),
+        port: Some(7443),
+        workspace_root: Some(String::new()),
+    });
+    assert_eq!(
+        round_trip(&req),
+        json!({"group": "accept", "request": {"type": "set", "enabled": true,
+            "address": "10.0.0.2", "port": 7443, "workspaceRoot": ""}})
+    );
+}
+
+#[test]
 fn delivery_requests_round_trip_with_camel_case_fields() {
     let req = Request::Delivery(DeliveryRequest::GateCheck {
         harness_id: "h".into(),

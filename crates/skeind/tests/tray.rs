@@ -43,10 +43,22 @@ async fn a_tray_session_sees_what_the_daemon_runs() {
     let expected = harnesses(&daemon_status(&plain).await["running"]);
     assert_eq!(expected.len(), 1);
     assert_eq!(first, Update::Status(expected));
+    let accept = tokio::time::timeout(STEP, updates.recv()).await.unwrap();
+    assert!(
+        matches!(accept, Some(Update::Accept(Some(_)))),
+        "{accept:?}"
+    );
 
     drop(tx);
-    let last = tokio::time::timeout(STEP, updates.recv()).await.unwrap();
-    assert_eq!(last, Some(Update::Closed));
+    // Polls already queued come first.
+    loop {
+        let update = tokio::time::timeout(STEP, updates.recv()).await.unwrap();
+        match update.expect("session ended without Closed") {
+            Update::Closed => break,
+            Update::Status(_) | Update::Accept(_) => {}
+            notice @ Update::Notice(_) => panic!("{notice:?}"),
+        }
+    }
     tokio::time::timeout(STEP, task).await.unwrap().unwrap();
     assert_eq!(updates.recv().await, None, "an update after Closed");
     common::stop_cleanly(&plain, &mut daemon).await;
@@ -73,6 +85,11 @@ async fn a_tray_stop_ends_the_daemon_and_the_session() {
 
     let first = tokio::time::timeout(STEP, updates.recv()).await.unwrap();
     assert_eq!(first, Some(Update::Status(Vec::new())));
+    let accept = tokio::time::timeout(STEP, updates.recv()).await.unwrap();
+    assert!(
+        matches!(accept, Some(Update::Accept(Some(_)))),
+        "{accept:?}"
+    );
     tx.send(Command::Stop).unwrap();
     let stopped = tokio::time::timeout(STEP, updates.recv()).await.unwrap();
     assert_eq!(stopped, Some(Update::Status(Vec::new())));

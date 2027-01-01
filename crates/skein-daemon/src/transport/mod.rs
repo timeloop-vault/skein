@@ -36,7 +36,7 @@ mod listener_unix;
 mod listener_win;
 mod net;
 mod outgoing;
-mod shutdown;
+pub(crate) mod shutdown;
 mod streams;
 
 pub use connection::HelloInfo;

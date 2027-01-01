@@ -3,7 +3,10 @@
 //! The OS shell turns [`Entry`] values into native menu items and reports a
 //! click by the string id of its [`Action`].
 
+use std::net::Ipv6Addr;
+
 use skein_proto::RunningHarness;
+use skein_proto::accept::{AcceptState, AcceptStatus};
 
 /// Everything the menu depends on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,6 +17,8 @@ pub struct TrayState {
     pub running: Option<Vec<RunningHarness>>,
     /// A one-line problem to show, such as a refused stop.
     pub notice: Option<String>,
+    /// Whether this computer accepts connections; `None` when not known.
+    pub accept: Option<AcceptStatus>,
 }
 
 /// What a click on an item asks for.
@@ -67,6 +72,33 @@ fn count_line(running: Option<&[RunningHarness]>) -> String {
     }
 }
 
+/// The line about network connections; `None` when off or not known.
+pub(crate) fn accept_line(accept: Option<&AcceptStatus>) -> Option<String> {
+    let accept = accept?;
+    match accept.state {
+        AcceptState::Off => None,
+        AcceptState::Listening => {
+            let on = accept.listening.as_deref()?;
+            let devices = match accept.connected_devices {
+                0 => "no devices connected".into(),
+                1 => "1 device connected".into(),
+                n => format!("{n} devices connected"),
+            };
+            Some(format!("Accepting connections on {on}, {devices}"))
+        }
+        AcceptState::Retrying => {
+            let address = accept.address.as_deref()?;
+            let port = accept.port;
+            let on = if address.parse::<Ipv6Addr>().is_ok() {
+                format!("[{address}]:{port}")
+            } else {
+                format!("{address}:{port}")
+            };
+            Some(format!("Waiting to accept connections on {on}"))
+        }
+    }
+}
+
 fn harness_line(h: &RunningHarness) -> String {
     match (h.room_name.is_empty(), h.harness_name.is_empty()) {
         (true, true) => h.harness_id.clone(),
@@ -93,6 +125,9 @@ pub fn build(state: &TrayState) -> Vec<Entry> {
         Entry::Separator,
         Entry::Label(count_line(running)),
     ];
+    if let Some(line) = accept_line(state.accept.as_ref()) {
+        menu.push(Entry::Label(line));
+    }
     if let Some(notice) = &state.notice {
         menu.push(Entry::Label(notice.clone()));
     }
@@ -121,10 +156,16 @@ pub fn build(state: &TrayState) -> Vec<Entry> {
     menu
 }
 
-/// The icon's hover text: `"<label>: <count line>"`.
+/// The icon's hover text: `"<label>: <count line>"`, and the connections line
+/// on a second one. Windows cuts it at 127 characters, so the count is first.
 #[must_use]
 pub fn tooltip(state: &TrayState) -> String {
-    format!("{}: {}", state.label, count_line(state.running.as_deref()))
+    let mut text = format!("{}: {}", state.label, count_line(state.running.as_deref()));
+    if let Some(line) = accept_line(state.accept.as_ref()) {
+        text.push('\n');
+        text.push_str(&line);
+    }
+    text
 }
 
 #[cfg(test)]

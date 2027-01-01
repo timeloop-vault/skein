@@ -64,6 +64,15 @@ port.
 
 ## 2. Requirements and security model
 
+- **Off until you turn it on.** A daemon takes network connections only when
+  its accept connections setting is on, or when it was started with
+  `--listen`. Only a local client can read or change the setting (the app on
+  that computer, or `skeind accept`); paired devices and linked daemons are
+  refused `local_only`, and agents get no verb for it. An agent in a harness
+  runs as the daemon's user, though, so it can run the command; Skein cannot
+  prevent that. Turning the setting off closes the incoming connections and
+  keeps pairings, harnesses and the links this computer dials
+  ([explainers/accept-connections.html](explainers/accept-connections.html)).
 - **A private overlay network.** The design assumes Tailscale or the like.
   Reachability is never the only protection, but do not put the port on the
   open internet.
@@ -93,7 +102,8 @@ port.
   pairing (D11). This limits accidents; it is not a sandbox, because a
   token is a login.
 - **Host systems (D8).** A host runs Linux or macOS. A Windows machine
-  cannot be set up as a host yet ([#1204](https://github.com/timeloop-vault/skein/issues/1204);
+  cannot be set up as a host yet: the setting refuses to listen there until
+  [#1209](https://github.com/timeloop-vault/skein/issues/1209) ([#1204](https://github.com/timeloop-vault/skein/issues/1204);
   design: [skeind-one-per-machine-design.md](skeind-one-per-machine-design.md)).
 
 ## 3. Set up a host
@@ -104,8 +114,15 @@ The full guide is [skeind-host.md](skeind-host.md). In outline:
    unpack it, and link `skeind` into `~/.local/bin`.
 2. Install Claude Code and opencode on the host, log in, and make their
    directory part of the login shell's PATH.
-3. Start `skeind` under systemd or launchd with `--listen <addr:port>` (for
-   example `100.64.0.5:7443`) and `--workspace-root <dir>`.
+3. Start `skeind` under systemd or launchd, and give it an address to accept
+   connections on, one of two ways. The shipped units pass `--listen
+   <addr:port>` (for example `100.64.0.5:7443`) and `--workspace-root <dir>`.
+   Or take `--listen` out of the unit and run
+   `skeind accept on --address <ip> [--port <n>] [--workspace-root <dir>]`
+   on the host; the setting is saved, needs no restart to change and retries
+   an address that is not up yet. See skeind-host.md, "Accept connections as a
+   setting". The same command makes the skeind your own app started accept
+   connections (Linux and macOS).
 
 The workspace root is the folder that holds your checkouts. A "checkout that
 already exists on the host" is a main checkout under that root: a directory
@@ -412,6 +429,10 @@ that host runs `skeind update`. The release notes of such a release must say
 so near the top, name the old and the new protocol number, and tell users to
 update their hosts. A release that does not change `PROTO_VERSION` must not
 claim it.
+
+Protocol 19 added the `accept` requests and events (#1208). The first release
+that ships it strands every paired host on protocol 18 or older until
+`skeind update` has run there, and its notes must say so.
 
 ## 10. Keepalive and reconnect
 

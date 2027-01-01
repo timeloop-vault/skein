@@ -3,11 +3,11 @@
 //! typing a path (docs/skeind-p3-design.md, "Workspaces and the folder
 //! browser").
 //!
-//! The root is configured once at start (`--workspace-root` /
-//! `SKEIND_WORKSPACE_ROOT`) and canonicalized then. `list` scans it for main
-//! checkouts; `browse` lists the sub-directories of a folder that is the root
-//! or under it. Both only read. Enforcing the root on room and worktree
-//! requests is a later slice.
+//! The root is configured at start (`--workspace-root` /
+//! `SKEIND_WORKSPACE_ROOT`) and can be changed while running (the accept setting);
+//! it is canonicalized before it is set. Clones share one root. `list` scans it for
+//! main checkouts; `browse` lists the sub-directories of a folder that is the
+//! root or under it. Both only read.
 //!
 //! Depth convention: the root is depth 0 and counts if it is itself a checkout;
 //! its children are depth 1, and checkouts are looked for down to depth
@@ -25,7 +25,9 @@ pub(crate) mod scope;
 mod tests;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use parking_lot::RwLock;
 use skein_proto::workspaces::{WorkspaceBrowse, WorkspaceList};
 
 /// How many levels below the root the scan looks for checkouts.
@@ -33,17 +35,17 @@ pub const SCAN_DEPTH: usize = 3;
 /// The most checkouts one `list` returns before it reports `truncated`.
 pub const MAX_ENTRIES: usize = 500;
 
-/// The configured workspace root, canonical, or none.
+/// The configured workspace root, canonical, or none. Clones share it.
 #[derive(Debug, Clone, Default)]
 pub struct Workspaces {
-    root: Option<PathBuf>,
+    root: Arc<RwLock<Option<PathBuf>>>,
 }
 
 impl Workspaces {
     /// No root: `list` answers an empty list and `browse` refuses.
     #[must_use]
     pub fn none() -> Self {
-        Self { root: None }
+        Self::default()
     }
 
     /// Validates and canonicalizes a configured root. On Windows the result
@@ -52,23 +54,22 @@ impl Workspaces {
     /// # Errors
     /// A message when the folder does not exist or is not a directory.
     pub fn configure(root: &Path) -> Result<Self, String> {
-        let canonical = dunce::canonicalize(root)
-            .map_err(|e| format!("workspace root {} is not usable: {e}", root.display()))?;
-        if !canonical.is_dir() {
-            return Err(format!(
-                "workspace root {} is not a directory",
-                root.display()
-            ));
-        }
-        Ok(Self {
-            root: Some(canonical),
-        })
+        let workspaces = Self::none();
+        workspaces.install_canonical(Some(canonical_root(root)?));
+        Ok(workspaces)
     }
 
-    /// The canonical root, if configured.
+    /// Changes the root for this value and every clone of it, `None` clears it.
+    /// `root` is already canonical, as [`Self::configure`] makes it; the disk
+    /// is not read.
+    pub(crate) fn install_canonical(&self, root: Option<PathBuf>) {
+        *self.root.write() = root;
+    }
+
+    /// A snapshot of the canonical root, if configured.
     #[must_use]
-    pub fn root(&self) -> Option<&Path> {
-        self.root.as_deref()
+    pub fn root(&self) -> Option<PathBuf> {
+        self.root.read().clone()
     }
 
     /// The main checkouts under the root.
@@ -78,16 +79,16 @@ impl Workspaces {
     }
 
     pub(crate) fn list_capped(&self, cap: usize) -> WorkspaceList {
-        let Some(root) = &self.root else {
+        let Some(root) = self.root() else {
             return WorkspaceList {
                 root: None,
                 entries: Vec::new(),
                 truncated: false,
             };
         };
-        let (entries, truncated) = scan::scan(root, SCAN_DEPTH, cap);
+        let (entries, truncated) = scan::scan(&root, SCAN_DEPTH, cap);
         WorkspaceList {
-            root: Some(path_string(root)),
+            root: Some(path_string(&root)),
             entries,
             truncated,
         }
@@ -99,9 +100,21 @@ impl Workspaces {
     /// # Errors
     /// A refusal code, see the module docs.
     pub fn browse(&self, path: &str) -> Result<WorkspaceBrowse, String> {
-        let root = self.root.as_deref().ok_or("no_workspace_root")?;
-        browse::browse(root, path)
+        let root = self.root().ok_or("no_workspace_root")?;
+        browse::browse(&root, path)
     }
+}
+
+fn canonical_root(root: &Path) -> Result<PathBuf, String> {
+    let canonical = dunce::canonicalize(root)
+        .map_err(|e| format!("workspace root {} is not usable: {e}", root.display()))?;
+    if !canonical.is_dir() {
+        return Err(format!(
+            "workspace root {} is not a directory",
+            root.display()
+        ));
+    }
+    Ok(canonical)
 }
 
 pub(crate) fn path_string(p: &Path) -> String {

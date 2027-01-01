@@ -10,7 +10,7 @@ use tokio::task::JoinHandle;
 /// asked for: in-flight requests finishing and queues flushing. Short because
 /// Windows gives a console-close handler about 5 s in total, and the daemon
 /// has more to do than this.
-pub(super) const SHUTDOWN_FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
+pub(crate) const SHUTDOWN_FLUSH_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// How long a connection's writer gets, after its queue is finished, to write
 /// what is left and shut its half down. A client that stopped reading must

@@ -17,7 +17,6 @@ mod build;
 mod cli;
 mod lock_wait;
 mod logging;
-mod net;
 mod run;
 mod seams;
 mod shutdown;

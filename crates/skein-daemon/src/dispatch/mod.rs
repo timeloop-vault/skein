@@ -19,6 +19,7 @@ use futures_util::future::BoxFuture;
 use skein_proto::structured::StructuredStreamItem;
 use skein_proto::{Request, RequestName, Response};
 
+use crate::accept::AcceptService;
 use crate::agent_api::AgentApiState;
 use crate::agent_api::state::AgentApiEndpoint;
 use crate::daemon::Daemon;
@@ -46,6 +47,7 @@ use crate::structured::permissions::StructuredPermissions;
 use crate::structured::questions::StructuredQuestions;
 use crate::watcher::WatcherManager;
 
+mod accept;
 mod agent_api;
 mod context;
 mod daemon;
@@ -196,8 +198,8 @@ pub struct Dispatcher {
     pub(crate) peer_links: Arc<PeerLinks>,
     /// The data dir, where the TLS identity lives (#977); loaded on first need.
     pub(crate) data_dir: std::path::PathBuf,
-    /// The bound network listener address (#978); none = not listening.
-    pub(crate) listen: Option<std::net::SocketAddr>,
+    /// The network listener and the accept setting (the same `Arc`; #1208).
+    pub(crate) accept: Arc<AcceptService>,
 }
 
 impl Dispatcher {
@@ -235,7 +237,7 @@ impl Dispatcher {
             devices: d.devices.clone(),
             peer_links: Arc::clone(&d.peer_links),
             data_dir: d.data_dir.clone(),
-            listen: d.listen,
+            accept: Arc::clone(&d.accept),
         }
     }
 
@@ -270,6 +272,7 @@ impl Dispatcher {
             Request::Structured(r) => structured::yields(r),
             Request::Workspaces(r) => workspaces::yields(r),
             Request::Devices(r) => devices::yields(r),
+            Request::Accept(r) => accept::yields(r),
             Request::Telemetry(r) => telemetry::yields(r),
             Request::Peers(r) => peers::yields(r),
             Request::Peer(r) => peer::yields(r),
@@ -305,7 +308,7 @@ impl Dispatcher {
 
     /// The one exhaustive match. `ctx.client` is read by the phase group
     /// (#983: the induced-output mute is per client), `ctx.origin` by the
-    /// devices group (#977), the peers group (#1108) and spawn-env's
+    /// devices group (#977), the accept group (#1208), the peers group (#1108) and spawn-env's
     /// `defaultCwd` (#1022). Which origin may send which group is checked
     /// before everything else (`peer_scope`).
     pub fn dispatch_with(
@@ -406,6 +409,10 @@ impl Dispatcher {
                 Request::Devices(r) => {
                     reject_stream(name, stream.as_ref())?;
                     devices::dispatch(&this, &ctx.origin, r).await
+                }
+                Request::Accept(r) => {
+                    reject_stream(name, stream.as_ref())?;
+                    accept::dispatch(&this, &ctx.origin, r).await
                 }
                 Request::Telemetry(r) => {
                     reject_stream(name, stream.as_ref())?;

@@ -28,7 +28,7 @@ pub(super) async fn dispatch(
             }
             // Then, before any key is made: a daemon with no network
             // listener has nobody to pair with (#978).
-            if d.listen.is_none() {
+            if d.accept.listening().is_none() {
                 return Err("not_listening".to_owned());
             }
             // Next, still before any key is made: a bad name or expiry.

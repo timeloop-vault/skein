@@ -13,6 +13,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Weak};
 
+use crate::accept::{AcceptDeps, AcceptService};
 use crate::agent_api::AgentApiState;
 use crate::agent_api::daemon_handles::{PeerMail, PeerRooms};
 use crate::agent_api::phase_tap::PhaseTap;
@@ -239,23 +240,17 @@ pub struct Daemon {
     pub(crate) peer_refresher: Arc<Refresher>,
     /// Where the daemon keeps its files; the TLS identity is under it.
     pub data_dir: std::path::PathBuf,
-    /// The address the network listener is bound to (#978); none until
-    /// `with_listen`, and then no pairing can be opened.
-    pub listen: Option<std::net::SocketAddr>,
+    /// The network listener and the accept setting (#1208). Nothing listens
+    /// until the embedder calls `AcceptService::start`, and it, not
+    /// [`shutdown`](Self::shutdown), ends it.
+    pub accept: Arc<AcceptService>,
 }
 
 impl Daemon {
-    /// Records the bound address of the network listener (#978). Call before
-    /// `Dispatcher::from_daemon`.
-    #[must_use]
-    pub fn with_listen(mut self, listen: Option<std::net::SocketAddr>) -> Self {
-        self.listen = listen;
-        self
-    }
-
     /// Sets the workspace root (#981). Call before `Dispatcher::from_daemon`.
     #[must_use]
     pub fn with_workspaces(mut self, workspaces: crate::workspaces::Workspaces) -> Self {
+        self.accept.use_workspaces(workspaces.clone());
         self.workspaces = workspaces;
         self
     }
@@ -679,6 +674,16 @@ impl Daemon {
             })
         }));
         let usage_rebuild = UsageRebuild::new(Arc::clone(&state.db), Arc::clone(&rooms));
+        let workspaces = crate::workspaces::Workspaces::none();
+        let accept = Arc::new(AcceptService::new(AcceptDeps {
+            data_dir: paths.data_dir.clone(),
+            workspaces: workspaces.clone(),
+            devices: devices.clone(),
+            events: Arc::clone(&event_seq),
+            clients: Arc::clone(&clients),
+            refusal: crate::accept::platform::setting_refusal(),
+            retry_every: crate::accept::service::RETRY_EVERY,
+        }));
         Ok(Self {
             peer_links,
             mail_router,
@@ -713,10 +718,10 @@ impl Daemon {
             preview_server,
             lifecycle: Arc::new(Lifecycle::new()),
             identity,
-            workspaces: crate::workspaces::Workspaces::none(),
+            workspaces,
             devices,
             data_dir: paths.data_dir.clone(),
-            listen: None,
+            accept,
         })
     }
 }

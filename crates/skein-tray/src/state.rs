@@ -1,7 +1,7 @@
 //! The pure reducer behind the tray shell: how a session [`Update`] changes
 //! the [`TrayState`], and whether the menu then has to be rebuilt.
 
-use crate::menu::TrayState;
+use crate::menu::{self, TrayState};
 use crate::session::Update;
 
 /// What the shell does after an update.
@@ -24,6 +24,16 @@ pub fn apply(state: &mut TrayState, update: Update) -> Effect {
             let before = state.clone();
             state.running = Some(running);
             changed(&before, state)
+        }
+        Update::Accept(accept) => {
+            // Only the line is shown: a new retry error must not rebuild.
+            let before = menu::accept_line(state.accept.as_ref());
+            state.accept = accept;
+            if before == menu::accept_line(state.accept.as_ref()) {
+                Effect::Unchanged
+            } else {
+                Effect::Changed
+            }
         }
         Update::Notice(text) => set_notice(state, text),
         Update::Closed => Effect::Close,
@@ -54,13 +64,33 @@ fn changed(before: &TrayState, after: &TrayState) -> Effect {
 
 #[cfg(test)]
 mod tests {
+    use skein_proto::accept::{AcceptState, AcceptStatus};
+
     use super::*;
+
+    fn listening(connected_devices: u32) -> AcceptStatus {
+        AcceptStatus {
+            enabled: true,
+            address: Some("10.0.0.2".into()),
+            port: 7443,
+            workspace_root: None,
+            state: AcceptState::Listening,
+            listening: Some("10.0.0.2:7443".into()),
+            error: None,
+            workspace_root_error: None,
+            set_by_start_command: false,
+            workspace_root_set_by_start_command: false,
+            unsupported: None,
+            connected_devices,
+        }
+    }
 
     fn state() -> TrayState {
         TrayState {
             label: "Skein".into(),
             running: None,
             notice: None,
+            accept: None,
         }
     }
 
@@ -97,6 +127,25 @@ mod tests {
         let mut s = state();
         assert_eq!(set_notice(&mut s, "a".into()), Effect::Changed);
         assert_eq!(set_notice(&mut s, "a".into()), Effect::Unchanged);
+    }
+
+    #[test]
+    fn an_accept_update_changes_only_when_the_line_does() {
+        let mut s = state();
+        assert_eq!(apply(&mut s, Update::Accept(None)), Effect::Unchanged);
+        let first = Update::Accept(Some(listening(0)));
+        assert_eq!(apply(&mut s, first.clone()), Effect::Changed);
+        assert_eq!(apply(&mut s, first), Effect::Unchanged);
+        let mut unseen = listening(0);
+        unseen.workspace_root = Some("/ws".into());
+        assert_eq!(
+            apply(&mut s, Update::Accept(Some(unseen))),
+            Effect::Unchanged
+        );
+        let second = Update::Accept(Some(listening(1)));
+        assert_eq!(apply(&mut s, second), Effect::Changed);
+        assert_eq!(apply(&mut s, Update::Accept(None)), Effect::Changed);
+        assert_eq!(s.accept, None);
     }
 
     #[test]

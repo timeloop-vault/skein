@@ -1,10 +1,10 @@
-//! Parsing of the host subcommands `pair`, `devices`, `peers` and `update`, pure like
-//! `args.rs`. Flags may come in any order after the subcommand; a repeated
+//! Parsing of the host subcommands `pair`, `devices`, `peers`, `accept` and `update`,
+//! pure like `args.rs` (a relative `--workspace-root` reads the current directory). Flags may come in any order after the subcommand; a repeated
 //! flag, an unknown flag or a stray positional is an error.
 
-use std::path::PathBuf;
+use std::path::{self, PathBuf};
 
-use super::{Action, Conn, Invocation};
+use super::{AcceptAction, Action, Conn, Invocation};
 use crate::args::Command;
 
 /// The environment variable `--identifier` falls back to.
@@ -14,7 +14,7 @@ pub const DATA_DIR_ENV: &str = "SKEIND_DATA_DIR";
 
 /// Whether `arg` names a host subcommand.
 pub fn is_subcommand(arg: &str) -> bool {
-    matches!(arg, "pair" | "devices" | "peers" | "update")
+    matches!(arg, "pair" | "devices" | "peers" | "accept" | "update")
 }
 
 /// `30d`, `12h`, `5m` or `90s` as seconds: a positive integer and one unit.
@@ -44,7 +44,8 @@ pub fn parse_expiry(text: &str) -> Result<u64, String> {
         .ok_or_else(|| format!("`--expires` is too large: `{text}`"))
 }
 
-/// Parses the arguments after the subcommand `sub` (`pair`, `devices`, `peers` or `update`).
+/// Parses the arguments after the subcommand `sub` (`pair`, `devices`, `peers`, `accept` or
+/// `update`).
 ///
 /// # Errors
 /// A message naming the unknown, repeated, valueless or missing argument.
@@ -55,11 +56,13 @@ pub fn parse<I: IntoIterator<Item = String>>(
 ) -> Result<Command, String> {
     let pair = sub == "pair";
     let update = sub == "update";
+    let accept = sub == "accept";
     let mut identifier = None;
     let mut data_dir = None;
     let mut name = None;
     let mut expires = None;
     let mut version = None;
+    let mut on = OnFlags::default();
     let mut positionals = Vec::new();
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
@@ -70,6 +73,15 @@ pub fn parse<I: IntoIterator<Item = String>>(
             "--name" if pair => &mut name,
             "--expires" if pair => &mut expires,
             "--version" if update => &mut version,
+            "--address" if accept => &mut on.address,
+            "--port" if accept => &mut on.port,
+            "--workspace-root" if accept => &mut on.workspace_root,
+            "--no-workspace-root" if accept => {
+                if std::mem::replace(&mut on.no_workspace_root, true) {
+                    return Err(format!("`{arg}` given twice"));
+                }
+                continue;
+            }
             other if other.starts_with('-') => return Err(format!("unknown argument `{other}`")),
             _ => {
                 positionals.push(arg);
@@ -100,6 +112,8 @@ pub fn parse<I: IntoIterator<Item = String>>(
         }
     } else if sub == "peers" {
         peers_action(positionals)?
+    } else if accept {
+        Action::Accept(accept_action(positionals, on)?)
     } else {
         let mut rest = positionals.into_iter();
         match (rest.next().as_deref(), rest.next(), rest.next()) {
@@ -123,6 +137,82 @@ pub fn parse<I: IntoIterator<Item = String>>(
         },
         action,
     }))
+}
+
+/// The flags only `accept on` takes, as they were given.
+#[derive(Default)]
+struct OnFlags {
+    address: Option<String>,
+    port: Option<String>,
+    workspace_root: Option<String>,
+    no_workspace_root: bool,
+}
+
+impl OnFlags {
+    /// The name of one that was given.
+    fn first(&self) -> Option<&'static str> {
+        [
+            (self.address.is_some(), "--address"),
+            (self.port.is_some(), "--port"),
+            (self.workspace_root.is_some(), "--workspace-root"),
+            (self.no_workspace_root, "--no-workspace-root"),
+        ]
+        .into_iter()
+        .find_map(|(given, flag)| given.then_some(flag))
+    }
+}
+
+/// The action of `accept` from its positionals and flags.
+fn accept_action(positionals: Vec<String>, flags: OnFlags) -> Result<AcceptAction, String> {
+    let mut rest = positionals.into_iter();
+    let verb = rest.next();
+    if let Some(extra) = rest.next() {
+        return Err(format!("unexpected argument `{extra}`"));
+    }
+    let action = match verb.as_deref() {
+        Some("on") => return accept_on(flags),
+        None | Some("status") => AcceptAction::Status,
+        Some("off") => AcceptAction::Off,
+        Some(other) => return Err(format!("unknown argument `{other}`")),
+    };
+    match flags.first() {
+        Some(flag) => Err(format!("`{flag}` is only for `accept on`")),
+        None => Ok(action),
+    }
+}
+
+fn accept_on(flags: OnFlags) -> Result<AcceptAction, String> {
+    let port = flags
+        .port
+        .map(|v| {
+            v.parse::<u16>()
+                .map_err(|_| format!("`--port` needs a port number, not `{v}`"))
+        })
+        .transpose()?;
+    let workspace_root = match (flags.workspace_root, flags.no_workspace_root) {
+        (Some(_), true) => {
+            return Err("`--workspace-root` and `--no-workspace-root` exclude each other".into());
+        }
+        (Some(v), false) => Some(absolute(&v)?),
+        // Empty clears the stored root.
+        (None, true) => Some(String::new()),
+        (None, false) => None,
+    };
+    Ok(AcceptAction::On {
+        address: flags.address,
+        port,
+        workspace_root,
+    })
+}
+
+/// `root` made absolute against the current directory: the daemon's own is
+/// another one.
+fn absolute(root: &str) -> Result<String, String> {
+    path::absolute(root)
+        .map_err(|e| format!("cannot make `{root}` an absolute path: {e}"))?
+        .into_os_string()
+        .into_string()
+        .map_err(|_| format!("the absolute path of `{root}` is not valid UTF-8"))
 }
 
 /// The action of `peers` from its positionals.

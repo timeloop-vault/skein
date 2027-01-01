@@ -68,6 +68,8 @@ impl std::fmt::Debug for OpenedPairing {
 /// A successful redeem. The token is the secret and exists only here.
 pub struct PairedDevice {
     pub device_id: String,
+    /// The stored name.
+    pub name: String,
     pub token: DeviceToken,
 }
 
@@ -75,6 +77,7 @@ impl std::fmt::Debug for PairedDevice {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PairedDevice")
             .field("device_id", &self.device_id)
+            .field("name", &self.name)
             .field("token", &"<redacted>")
             .finish()
     }
@@ -255,7 +258,7 @@ impl Devices {
         self.db
             .insert_device(&DeviceRow {
                 id: id.clone(),
-                name,
+                name: name.clone(),
                 token_hash: secrets::sha256_hex(token.expose()),
                 created_ms: now_ms,
                 last_used_ms: None,
@@ -265,6 +268,7 @@ impl Devices {
             .map_err(RedeemRefusal::Internal)?;
         Ok(PairedDevice {
             device_id: id,
+            name,
             token,
         })
     }
@@ -335,6 +339,11 @@ impl Devices {
     /// How many live connections the device has.
     pub fn connection_count(&self, device_id: &str) -> usize {
         self.connections.count(device_id)
+    }
+
+    /// How many devices have at least one live connection.
+    pub fn connected_device_count(&self) -> usize {
+        self.connections.device_count()
     }
 
     /// Fire every live connection whose token has expired; returns how many

@@ -1,5 +1,6 @@
 //! A peer daemon is refused every request group but `peer` (#1108), one test
-//! per group, through the dispatcher.
+//! per group, through the dispatcher. The `accept` group answers it
+//! `local_only` (#1208).
 
 use std::sync::Arc;
 
@@ -252,6 +253,25 @@ async fn devices_is_refused_and_revokes_nothing() {
     });
     assert_refused(&d, vec![revoke, Request::Devices(DevicesRequest::List)]).await;
     assert_eq!(d.devices.list().unwrap()[0].revoked_ms, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn accept_is_local_only_for_a_peer() {
+    let (_data, d) = setup();
+    let requests = [
+        Request::Accept(AcceptRequest::Status),
+        Request::Accept(AcceptRequest::Set {
+            enabled: Some(true),
+            address: Some(s("127.0.0.1")),
+            port: None,
+            workspace_root: None,
+        }),
+    ];
+    for request in requests {
+        let name = request.name();
+        let r = d.dispatch_with(peer_ctx(), request, None).await;
+        assert_eq!(r, Err(s("local_only")), "{name}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

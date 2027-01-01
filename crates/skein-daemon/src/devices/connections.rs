@@ -123,6 +123,11 @@ impl ConnectionRegistry {
         self.state.lock().live.get(device_id).map_or(0, Vec::len)
     }
 
+    pub(super) fn device_count(&self) -> usize {
+        let st = self.state.lock();
+        st.live.values().filter(|c| !c.is_empty()).count()
+    }
+
     pub(super) fn close_expired(&self, now_ms: i64) -> usize {
         let st = self.state.lock();
         st.live

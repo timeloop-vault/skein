@@ -13,7 +13,7 @@ pub enum Command {
     Help,
     Version,
     Run(Args),
-    /// A host command (`pair`, `devices`, `peers`, `update`): talks to a running daemon.
+    /// A host command (`pair`, `devices`, `peers`, `accept`, `update`): talks to a running daemon.
     Cli(crate::cli::Invocation),
 }
 
@@ -55,6 +55,10 @@ pub const USAGE: &str =
        skeind peers [HOST OPTIONS]
        skeind peers rooms <daemon-id> on|off [HOST OPTIONS]
        skeind peers revoke <daemon-id> [HOST OPTIONS]
+       skeind accept [status] [HOST OPTIONS]
+       skeind accept on [--address <ip>] [--port <n>]
+              [--workspace-root <path> | --no-workspace-root] [HOST OPTIONS]
+       skeind accept off [HOST OPTIONS]
        skeind update [--version <version>] [HOST OPTIONS]
        skeind --help | --version
 
@@ -100,6 +104,17 @@ nothing; they take no instance lock (update locks its install directory):
   peers     list the linked daemons, their link state and rooms switch
   peers rooms <daemon-id> on|off   set a peer's rooms switch
   peers revoke <daemon-id>     revoke a peer's credential
+  accept    whether this daemon accepts connections from other devices; the
+            setting is saved and off by default
+              status   where it stands (the default)
+              on       --address <ip>       address to listen on; needed
+                                            the first time
+                       --port <n>           default 7443
+                       --workspace-root <path>  folder remote devices may
+                                            create rooms from
+                       --no-workspace-root  clear it
+              off      close the listener and its connections; pairings
+                       are kept
   update    replace this host's skeind with the newest signed host package
             (or --version <version>), then stop the daemon so the service
             manager restarts it: running harnesses stop and conversations
@@ -412,7 +427,7 @@ mod tests {
 
     #[test]
     fn first_argument_pair_or_devices_routes_to_the_cli() {
-        for sub in ["pair", "devices", "peers"] {
+        for sub in ["pair", "devices", "peers", "accept"] {
             let c = parse_with_env(
                 [sub, "--identifier", "x.y", "--data-dir", "d"].map(ToString::to_string),
                 |_| None,

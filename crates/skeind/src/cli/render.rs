@@ -172,18 +172,42 @@ pub fn refusal_message(refusal: &str) -> String {
         "invalid_name" => "the device name is not valid".to_owned(),
         "invalid_expiry" => "the expiry is not valid".to_owned(),
         "local_only" => "this command is only allowed over the daemon's local socket".to_owned(),
-        "not_listening" => "the daemon is not listening for other devices; start skeind with \
-                            `--listen <addr:port>` before pairing"
+        "not_listening" => "the daemon is not listening for other devices; run `skeind accept \
+                            on` or start skeind with `--listen <addr:port>` before pairing"
             .to_owned(),
+        "address_required" => "no address to listen on is set; pass `--address <ip>` with one \
+                               of this computer's addresses, preferably its address on a \
+                               private VPN"
+            .to_owned(),
+        "invalid_address" => "the address is not an IP address".to_owned(),
+        "invalid_port" => "the port must be between 1 and 65535".to_owned(),
+        "invalid_workspace_root" => {
+            format!("the workspace root cannot be used{}", detail(refusal))
+        }
+        "set_by_start_command" => "skeind's start command (`--listen` or `--workspace-root`) \
+                                   decides this; change the start command instead"
+            .to_owned(),
+        "windows_not_supported" => {
+            "accepting connections is not supported on Windows yet".to_owned()
+        }
+        "save_failed" => format!("the daemon could not save the setting{}", detail(refusal)),
+        "superseded" => {
+            "a newer change was started meanwhile; nothing was changed by this one".to_owned()
+        }
         "tls_identity_unavailable" => format!(
             "the daemon has no TLS identity to pair with{}",
-            refusal
-                .split_once(':')
-                .map(|(_, detail)| format!(": {}", detail.trim()))
-                .unwrap_or_default()
+            detail(refusal)
         ),
         _ => refusal.to_owned(),
     }
+}
+
+/// `: <why>` of a `code: why` refusal, or nothing.
+fn detail(refusal: &str) -> String {
+    refusal
+        .split_once(':')
+        .map(|(_, detail)| format!(": {}", detail.trim()))
+        .unwrap_or_default()
 }
 
 /// [`refusal_message`] for `peers revoke`, which only takes back a credential

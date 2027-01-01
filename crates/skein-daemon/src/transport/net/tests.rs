@@ -16,6 +16,7 @@ mod limits;
 mod logs;
 mod origin;
 mod pair;
+mod peer_accept;
 mod peer_connect;
 mod peer_dial;
 mod peer_dial_calls;
