@@ -242,9 +242,10 @@ See "Design preview tunnel".
 ### D8. Linux and macOS hosts
 
 > **Replaced by** [skeind-one-per-machine-design.md](skeind-one-per-machine-design.md)
-> (O8 and O12, #1204), not built yet: any skeind on
-> Windows, macOS or Linux can be switched to accept connections.
-> The text below is kept as history and still describes the code.
+> (O8 and O12, #1204): any skeind on Windows, macOS or
+> Linux can be switched to accept connections (built, #1208 and #1209; on
+> Windows the data folder must be private). The text below is kept as history.
+> What it says about the headless package still holds.
 
 Decided by Stefan, 2026-12-17.
 

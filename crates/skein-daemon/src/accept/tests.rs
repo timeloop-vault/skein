@@ -12,12 +12,17 @@ use tokio::net::TcpStream;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
+use super::net::PreparedNet;
+use super::platform::DATA_DIR_NOT_PRIVATE;
 use super::settings::{self, AcceptSettings};
-use super::{AcceptChange, AcceptDeps, AcceptService};
+use super::{AcceptChange, AcceptDeps, AcceptService, ListenCheck, StartListen};
 use crate::daemon::Daemon;
 use crate::dispatch::Dispatcher;
 use crate::dispatch::test_support::test_daemon;
 use crate::transport::{HelloInfo, InProcessLink};
+
+#[path = "refusal_tests.rs"]
+mod refusal;
 
 struct Fixture {
     daemon: Daemon,
@@ -29,6 +34,18 @@ impl Fixture {
     /// A service of its own over a built daemon, so the platform gate and the
     /// retry delay are the test's.
     fn new(refusal: Option<&'static str>, stored: Option<AcceptSettings>) -> Self {
+        Self::with_check(Arc::new(move || refusal), stored)
+    }
+
+    fn with_check(refusal: ListenCheck, stored: Option<AcceptSettings>) -> Self {
+        Self::with_retry(refusal, stored, Duration::from_millis(20))
+    }
+
+    fn with_retry(
+        refusal: ListenCheck,
+        stored: Option<AcceptSettings>,
+        retry_every: Duration,
+    ) -> Self {
         let data = TempDir::new().unwrap();
         if let Some(stored) = stored {
             settings::save(data.path(), &stored).unwrap();
@@ -41,7 +58,7 @@ impl Fixture {
             events: Arc::clone(&daemon.event_seq),
             clients: Arc::clone(&daemon.clients),
             refusal,
-            retry_every: Duration::from_millis(20),
+            retry_every,
         }));
         Self {
             daemon,
@@ -51,6 +68,15 @@ impl Fixture {
     }
 
     fn start(&self) {
+        self.start_with(None);
+    }
+
+    /// [`Self::start`], with `--listen`'s bound port when given.
+    fn start_with(&self, prepared: Option<PreparedNet>) {
+        self.start_with_listen(prepared.into());
+    }
+
+    fn start_with_listen(&self, listen: StartListen) {
         let dispatcher = Arc::new(Dispatcher::from_daemon(&self.daemon));
         let info = HelloInfo {
             build: "test".to_owned(),
@@ -58,7 +84,7 @@ impl Fixture {
             host_name: "host".to_owned(),
         };
         let link = Arc::new(InProcessLink::new(dispatcher));
-        self.service.start(link, info, None);
+        self.service.start(link, info, listen);
     }
 }
 
@@ -91,6 +117,39 @@ fn stored_on(port: u16) -> AcceptSettings {
         port,
         workspace_root: None,
     }
+}
+
+/// A check whose answer the test changes between calls.
+#[derive(Clone, Default)]
+struct Answer(Arc<Mutex<Option<&'static str>>>);
+
+impl Answer {
+    fn refuse(&self) {
+        *self.0.lock() = Some(DATA_DIR_NOT_PRIVATE);
+    }
+
+    fn allow(&self) {
+        *self.0.lock() = None;
+    }
+
+    fn check(&self) -> ListenCheck {
+        let answer = self.clone();
+        Arc::new(move || *answer.0.lock())
+    }
+}
+
+async fn wait_for(f: &Fixture, want: impl Fn(&AcceptStatus) -> bool) -> AcceptStatus {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let status = f.service.status();
+            if want(&status) {
+                return status;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the status never got there")
 }
 
 async fn connects(port: u16) -> bool {
@@ -190,38 +249,127 @@ async fn a_taken_port_is_retried_until_it_is_free() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_refusing_system_ignores_the_file_and_refuses_on_but_allows_off() {
     let port = free_port();
-    let f = Fixture::new(Some("windows_not_supported"), Some(stored_on(port)));
+    let f = Fixture::new(Some("data_dir_not_private"), Some(stored_on(port)));
     f.start();
     assert_eq!(f.service.status().state, AcceptState::Off);
     assert!(!connects(port).await);
     assert_eq!(
         f.service.set(on(port)).await.unwrap_err(),
-        "windows_not_supported"
+        "data_dir_not_private"
     );
     let status = f.service.set(off()).await.unwrap();
     assert!(!status.enabled);
-    assert_eq!(status.unsupported.as_deref(), Some("windows_not_supported"));
+    assert_eq!(status.unsupported, None);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_start_command_refuses_set() {
-    // `--listen` listens where the setting may not, and says nothing of it.
-    let f = Fixture::new(Some("windows_not_supported"), None);
+async fn the_check_is_asked_when_turning_on_not_when_the_service_is_built() {
+    let answer = Answer::default();
+    let f = Fixture::with_check(answer.check(), None);
+    answer.refuse();
+    f.start();
+    let port = free_port();
+    assert_eq!(
+        f.service.set(on(port)).await.unwrap_err(),
+        DATA_DIR_NOT_PRIVATE
+    );
+    let status = f.service.status();
+    assert!(!status.enabled);
+    assert_eq!(status.state, AcceptState::Off);
+    assert_eq!(status.unsupported.as_deref(), Some(DATA_DIR_NOT_PRIVATE));
+    assert_eq!(f.service.listening(), None);
+    assert!(!connects(port).await);
+
+    answer.allow();
+    let status = f.service.set(on(port)).await.unwrap();
+    assert_eq!(status.state, AcceptState::Listening);
+    assert_eq!(status.unsupported, None);
+    assert!(connects(port).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_retry_stops_for_good_once_the_check_refuses() {
+    let holder = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = holder.local_addr().unwrap().port();
+    let answer = Answer::default();
+    let f = Fixture::with_check(answer.check(), None);
+    f.start();
+    let status = f.service.set(on(port)).await.unwrap();
+    assert_eq!(status.state, AcceptState::Retrying);
+
+    answer.refuse();
+    let status = wait_for(&f, |s| s.state == AcceptState::Off).await;
+    assert!(status.enabled);
+    assert_eq!(status.unsupported.as_deref(), Some(DATA_DIR_NOT_PRIVATE));
+    assert_eq!(status.error, None);
+
+    // The port is free and the check passes again, but nothing asks for it.
+    drop(holder);
+    answer.allow();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(f.service.listening(), None);
+    assert!(!connects(port).await);
+
+    // The same setting again starts over.
+    let status = f.service.set(on(port)).await.unwrap();
+    assert_eq!(status.state, AcceptState::Listening);
+    assert_eq!(status.unsupported, None);
+    assert!(connects(port).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_start_command_opens_no_listener() {
+    let f = Fixture::new(Some(DATA_DIR_NOT_PRIVATE), None);
     let prepared = super::net::prepare("127.0.0.1:0".parse().unwrap(), f.data.path())
         .await
         .unwrap();
     let port = prepared.addr().port();
-    let dispatcher = Arc::new(Dispatcher::from_daemon(&f.daemon));
-    let info = HelloInfo {
-        build: "test".to_owned(),
-        daemon_id: "d".to_owned(),
-        host_name: "host".to_owned(),
-    };
-    f.service.start(
-        Arc::new(InProcessLink::new(dispatcher)),
-        info,
-        Some(prepared),
+    f.start_with(Some(prepared));
+    let status = f.service.status();
+    assert_eq!(status.state, AcceptState::Off);
+    assert_eq!(status.listening, None);
+    assert_eq!(status.error, None);
+    assert!(status.set_by_start_command);
+    assert_eq!(status.port, port);
+    assert_eq!(status.unsupported.as_deref(), Some(DATA_DIR_NOT_PRIVATE));
+    assert_eq!(f.service.listening(), None);
+    assert!(!connects(port).await);
+    assert_eq!(
+        f.service.set(off()).await.unwrap_err(),
+        "set_by_start_command"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn off_works_while_refused_and_a_passing_on_then_listens() {
+    let port = free_port();
+    let answer = Answer::default();
+    answer.refuse();
+    let f = Fixture::with_check(answer.check(), Some(stored_on(port)));
+    f.start();
+    wait_for(&f, |s| s.unsupported.is_some()).await;
+
+    let status = f.service.set(off()).await.unwrap();
+    assert!(!status.enabled);
+    assert_eq!(status.state, AcceptState::Off);
+    assert!(!settings::load(f.data.path()).0.enabled);
+
+    answer.allow();
+    let status = f.service.set(on(port)).await.unwrap();
+    assert!(status.enabled);
+    assert_eq!(status.state, AcceptState::Listening);
+    assert_eq!(status.unsupported, None);
+    assert!(connects(port).await);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_start_command_refuses_set() {
+    let f = Fixture::new(None, None);
+    let prepared = super::net::prepare("127.0.0.1:0".parse().unwrap(), f.data.path())
+        .await
+        .unwrap();
+    let port = prepared.addr().port();
+    f.start_with(Some(prepared));
     let status = f.service.status();
     assert!(status.set_by_start_command);
     assert_eq!(status.unsupported, None);

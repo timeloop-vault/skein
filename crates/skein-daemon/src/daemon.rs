@@ -681,7 +681,10 @@ impl Daemon {
             devices: devices.clone(),
             events: Arc::clone(&event_seq),
             clients: Arc::clone(&clients),
-            refusal: crate::accept::platform::setting_refusal(),
+            refusal: {
+                let data_dir = paths.data_dir.clone();
+                Arc::new(move || crate::accept::platform::listen_refusal(&data_dir))
+            },
             retry_every: crate::accept::service::RETRY_EVERY,
         }));
         Ok(Self {

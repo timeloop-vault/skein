@@ -8,6 +8,10 @@
 //! is refused `superseded`; `state` is only ever held for a moment, never
 //! across an await or an event. The user's workspace-root path may be on a
 //! disk that hangs, so it is touched only outside `ops` and off the start.
+//!
+//! The [`ListenCheck`] reads the disk and is asked each time a listener is
+//! about to open: on the blocking pool for the setting, directly in `start`
+//! for `--listen`. Its last answer is what the status reports.
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
@@ -21,6 +25,7 @@ use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 
 use super::net::{self, PreparedNet};
+use super::platform::DATA_DIR_NOT_PRIVATE;
 use super::root::{NewRoot, RootCheck, checked_root, new_root};
 use super::settings::{self, AcceptSettings};
 use crate::client_router::ClientRouter;
@@ -34,6 +39,9 @@ use crate::workspaces::Workspaces;
 /// How long a failed bind waits before the next attempt.
 pub const RETRY_EVERY: Duration = Duration::from_secs(5);
 
+/// The refusal code while the daemon may not listen, or `None`. May block.
+pub type ListenCheck = Arc<dyn Fn() -> Option<&'static str> + Send + Sync>;
+
 /// What the service is built from.
 pub struct AcceptDeps {
     pub data_dir: PathBuf,
@@ -41,9 +49,8 @@ pub struct AcceptDeps {
     pub devices: Devices,
     pub events: Arc<SeqEventSink>,
     pub clients: Arc<ClientRouter>,
-    /// The refusal code where the setting may not listen
-    /// ([`super::platform::setting_refusal`]).
-    pub refusal: Option<&'static str>,
+    /// [`super::platform::listen_refusal`] over the data folder.
+    pub refusal: ListenCheck,
     pub retry_every: Duration,
 }
 
@@ -60,8 +67,29 @@ pub struct AcceptChange {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Net {
     Off,
+    /// Off because the check refused; the next change tries again.
+    Refused,
     Retrying(String),
     Listening(SocketAddr),
+}
+
+/// What [`AcceptService::start`] is told about `--listen`.
+pub enum StartListen {
+    /// Not given: the setting decides.
+    Setting,
+    /// Its bound port, to be served.
+    Prepared(PreparedNet),
+    /// It asked for `addr`, and the check refused before anything was bound.
+    Refused {
+        addr: SocketAddr,
+        code: &'static str,
+    },
+}
+
+impl From<Option<PreparedNet>> for StartListen {
+    fn from(prepared: Option<PreparedNet>) -> Self {
+        prepared.map_or(Self::Setting, Self::Prepared)
+    }
 }
 
 /// A listener task, retrying or serving.
@@ -95,6 +123,8 @@ struct State {
     link: Option<(Arc<dyn DaemonLink>, HelloInfo)>,
     /// The bound `--listen` address.
     by_start: Option<SocketAddr>,
+    /// What the last check answered.
+    refusal: Option<&'static str>,
     net: Net,
     runner: Option<Runner>,
     stopped: bool,
@@ -108,7 +138,7 @@ pub struct AcceptService {
     devices: Devices,
     events: Arc<SeqEventSink>,
     clients: Arc<ClientRouter>,
-    refusal: Option<&'static str>,
+    refusal: ListenCheck,
     retry_every: Duration,
     /// The number of the last [`set`](Self::set) called.
     called: AtomicU64,
@@ -133,6 +163,7 @@ impl AcceptService {
                 root_error: None,
                 link: None,
                 by_start: None,
+                refusal: None,
                 net: Net::Off,
                 runner: None,
                 stopped: false,
@@ -158,16 +189,17 @@ impl AcceptService {
         state.workspaces = workspaces;
     }
 
-    /// Opens the listener: `prepared` (`--listen`) when given, else what the
-    /// setting says. The stored workspace root is applied once it has been
-    /// checked. Waits for neither a bind nor that check, and never fails. Only
+    /// Opens the listener: `--listen`'s when `listen` names one, else what the
+    /// setting says. A refused `--listen` address opens none, and a prepared
+    /// listener is then closed unserved. The stored workspace root is applied
+    /// once it has been checked. Waits for neither a bind nor that check, and never fails. Only
     /// the first call counts, none after `shutdown`. Must run inside a tokio
     /// runtime.
     pub fn start(
         self: &Arc<Self>,
         link: Arc<dyn DaemonLink>,
         info: HelloInfo,
-        prepared: Option<PreparedNet>,
+        listen: impl Into<StartListen>,
     ) {
         {
             let mut state = self.state.lock();
@@ -177,8 +209,18 @@ impl AcceptService {
             state.link = Some((link.clone(), info.clone()));
         }
         self.check_stored_root();
+        let prepared = match listen.into() {
+            StartListen::Setting => None,
+            StartListen::Prepared(prepared) => Some(prepared),
+            StartListen::Refused { addr, code } => return self.refuse_start_command(addr, code),
+        };
         if let Some(prepared) = prepared {
             let addr = prepared.addr();
+            // Blocks, like the rest of the daemon's start, so the status is
+            // settled when this returns.
+            if let Some(code) = (self.refusal)() {
+                return self.refuse_start_command(addr, code);
+            }
             let listener = self.listener(prepared, link, info);
             let (close, closing) = oneshot::channel::<()>();
             let task = tokio::spawn(listener.serve_until(async {
@@ -192,14 +234,23 @@ impl AcceptService {
             self.set_net(Net::Listening(addr));
             return;
         }
-        if self.state.lock().settings.enabled
-            && let Some(code) = self.refusal
-        {
-            tracing::warn!(code, "accept settings: on, but this system may not listen");
-        }
         if let Some(addr) = self.wanted() {
             drop(self.spawn_runner(addr));
         }
+    }
+
+    /// `--listen` asked for `addr` and may not have it: no listener, and the
+    /// start command still decides.
+    fn refuse_start_command(&self, addr: SocketAddr, code: &'static str) {
+        tracing::warn!(
+            code,
+            %addr,
+            data_dir = %self.data_dir.display(),
+            "--listen: other accounts can reach the data folder, or its access rights cannot be \
+             read, so there is no network listener; fix the folder and restart skeind"
+        );
+        self.state.lock().by_start = Some(addr);
+        self.note_refusal(Some(code));
     }
 
     /// The setting and where the listener stands.
@@ -218,7 +269,7 @@ impl AcceptService {
             settings.workspace_root.clone()
         };
         let (accept_state, listening, retry_error) = match &state.net {
-            Net::Off => (AcceptState::Off, None, None),
+            Net::Off | Net::Refused => (AcceptState::Off, None, None),
             Net::Retrying(e) => (AcceptState::Retrying, None, Some(e.clone())),
             Net::Listening(a) => (AcceptState::Listening, Some(a.to_string()), None),
         };
@@ -238,11 +289,7 @@ impl AcceptService {
             workspace_root_error: state.root_error.clone(),
             set_by_start_command: state.by_start.is_some(),
             workspace_root_set_by_start_command: state.root_by_start,
-            // `--listen` listens whatever the system.
-            unsupported: self
-                .refusal
-                .filter(|_| state.by_start.is_none())
-                .map(str::to_owned),
+            unsupported: state.refusal.map(str::to_owned),
             connected_devices: u32::try_from(connected).unwrap_or(u32::MAX),
         }
     }
@@ -252,7 +299,7 @@ impl AcceptService {
     pub fn listening(&self) -> Option<SocketAddr> {
         match self.state.lock().net {
             Net::Listening(a) => Some(a),
-            Net::Off | Net::Retrying(_) => None,
+            Net::Off | Net::Refused | Net::Retrying(_) => None,
         }
     }
 
@@ -309,6 +356,14 @@ impl AcceptService {
         if number < self.state.lock().committed {
             return Err("superseded".to_owned());
         }
+        if change.enabled == Some(true)
+            && let Some(code) = self.listen_refusal().await
+        {
+            // A listener opened while the check passed must not outlive it.
+            let runner = self.state.lock().runner.take();
+            self.close_runner(runner, Net::Refused).await;
+            return Err(code.to_owned());
+        }
         self.validate(&change)?;
         let nothing = change.enabled.is_none()
             && change.address.is_none()
@@ -345,11 +400,6 @@ impl AcceptService {
 
     /// Checks the rest of `change` before anything moves.
     fn validate(&self, change: &AcceptChange) -> Result<(), String> {
-        if change.enabled == Some(true)
-            && let Some(code) = self.refusal
-        {
-            return Err(code.to_owned());
-        }
         let address = parse_address(change.address.as_deref())?;
         if change.port == Some(0) {
             return Err("invalid_port".to_owned());
@@ -372,6 +422,8 @@ impl AcceptService {
         if change.enabled == Some(false) {
             self.state.lock().settings.enabled = false;
             self.reconcile().await;
+            // Nothing asks to listen, so the last refusal is history.
+            self.note_refusal(None);
         }
         let mut next = self.state.lock().settings.clone();
         next.enabled = change.enabled.unwrap_or(next.enabled);
@@ -402,7 +454,7 @@ impl AcceptService {
     /// The address the setting says to listen on, if any.
     fn wanted(&self) -> Option<SocketAddr> {
         let state = self.state.lock();
-        if !state.settings.enabled || self.refusal.is_some() {
+        if !state.settings.enabled {
             return None;
         }
         let address = state.settings.address?;
@@ -418,19 +470,28 @@ impl AcceptService {
             if state.stopped || state.by_start.is_some() {
                 return;
             }
-            if wanted.is_some() && state.runner.as_ref().map(|r| r.addr) == wanted {
+            if wanted.is_some()
+                && state.runner.as_ref().map(|r| r.addr) == wanted
+                && state.net != Net::Refused
+            {
                 return;
             }
             state.runner.take()
         };
-        if let Some(old) = old {
-            old.close().await;
-        }
-        self.set_net(Net::Off);
+        self.close_runner(old, Net::Off).await;
         if let Some(first) = wanted.and_then(|addr| self.spawn_runner(addr)) {
             // An error means it was closed before its first attempt ended.
             let _ = first.await;
         }
+    }
+
+    /// Closes `old`, its connections with it, and only then shows `net`: the
+    /// closing task may still report its own. Call with `ops` held.
+    async fn close_runner(&self, old: Option<Runner>, net: Net) {
+        if let Some(old) = old {
+            old.close().await;
+        }
+        self.set_net(net);
     }
 
     /// Starts the retry loop for `addr`; the receiver resolves after its first
@@ -459,6 +520,18 @@ impl AcceptService {
         let mut attempted = Some(attempted);
         let mut last_error = None;
         let prepared = loop {
+            let refusal = tokio::select! {
+                _ = &mut closing => return,
+                r = self.listen_refusal() => r,
+            };
+            if let Some(code) = refusal {
+                tracing::warn!(code, "accept settings: on, but this daemon may not listen");
+                self.set_net(Net::Refused);
+                if let Some(tx) = attempted.take() {
+                    let _ = tx.send(());
+                }
+                return;
+            }
             let result = tokio::select! {
                 _ = &mut closing => return,
                 r = net::prepare(addr, &self.data_dir) => r,
@@ -491,6 +564,31 @@ impl AcceptService {
                 let _ = closing.await;
             })
             .await;
+    }
+
+    /// Asks the check on the blocking pool and keeps its answer. One that
+    /// does not finish refuses. Never call with `state` held.
+    async fn listen_refusal(&self) -> Option<&'static str> {
+        let check = Arc::clone(&self.refusal);
+        let code = tokio::task::spawn_blocking(move || check())
+            .await
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "the check of the data folder did not finish");
+                Some(DATA_DIR_NOT_PRIVATE)
+            });
+        self.note_refusal(code);
+        code
+    }
+
+    fn note_refusal(&self, code: Option<&'static str>) {
+        {
+            let mut state = self.state.lock();
+            if state.refusal == code {
+                return;
+            }
+            state.refusal = code;
+        }
+        self.announce();
     }
 
     fn listener(

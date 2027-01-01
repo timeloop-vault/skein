@@ -17,7 +17,7 @@ pub enum AcceptRequest {
     /// An absent field is unchanged; an empty `workspace_root` clears it.
     /// Refusals: `address_required`, `invalid_address`, `invalid_port`,
     /// `invalid_workspace_root: <why>`, `set_by_start_command`,
-    /// `windows_not_supported`, `save_failed: <why>`, `superseded` (a later
+    /// `data_dir_not_private`, `save_failed: <why>`, `superseded` (a later
     /// `set` was applied while this one waited).
     Set {
         #[serde(default, skip_serializing_if = "Option::is_none")]

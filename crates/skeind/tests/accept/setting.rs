@@ -171,7 +171,9 @@ async fn a_workspace_root_set_by_the_cli_reaches_a_paired_device() {
     let second = tempfile::TempDir::new().unwrap();
     let canonical = |d: &tempfile::TempDir| {
         let path = std::fs::canonicalize(d.path()).unwrap();
-        json!(path.to_str().unwrap())
+        let path = path.to_str().unwrap();
+        // The daemon reports a Windows path without the verbatim prefix.
+        json!(path.strip_prefix(r"\\?\").unwrap_or(path))
     };
     let (client, mut daemon) = host.start_with(&[]).await;
     let port = free_port();

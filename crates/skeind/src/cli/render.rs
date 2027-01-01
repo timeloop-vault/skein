@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use skein_client::ConnectError;
+use skein_proto::accept::AcceptStatus;
 use skein_proto::devices::DeviceEntry;
 use skein_proto::peers::{PeerDirection, PeerEntry, PeerLinkState};
 
@@ -187,9 +188,12 @@ pub fn refusal_message(refusal: &str) -> String {
         "set_by_start_command" => "skeind's start command (`--listen` or `--workspace-root`) \
                                    decides this; change the start command instead"
             .to_owned(),
-        "windows_not_supported" => {
-            "accepting connections is not supported on Windows yet".to_owned()
-        }
+        "data_dir_not_private" => "skeind will not accept connections: its data folder can be \
+                                   reached by other accounts on this computer; only your \
+                                   account, SYSTEM and Administrators may have access. \
+                                   After fixing the folder, run `skeind accept on` again; a \
+                                   skeind started with --listen must be restarted."
+            .to_owned(),
         "save_failed" => format!("the daemon could not save the setting{}", detail(refusal)),
         "superseded" => {
             "a newer change was started meanwhile; nothing was changed by this one".to_owned()
@@ -200,6 +204,17 @@ pub fn refusal_message(refusal: &str) -> String {
         ),
         _ => refusal.to_owned(),
     }
+}
+
+/// What `pair` says of `not_listening` when the status shows that the
+/// `--listen` address was refused, where `accept on` cannot help; else `None`.
+pub fn pair_refused_start_message(status: &AcceptStatus) -> Option<String> {
+    (status.set_by_start_command && status.unsupported.is_some()).then(|| {
+        "the daemon is not listening for other devices: its data folder can be reached by other \
+         accounts on this computer, so the --listen address was refused; only your account, \
+         SYSTEM and Administrators may have access. After fixing the folder, restart skeind."
+            .to_owned()
+    })
 }
 
 /// `: <why>` of a `code: why` refusal, or nothing.
