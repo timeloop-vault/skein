@@ -436,7 +436,9 @@ Framing and rate:
   Proposed: the owner's resize is debounced (a short trailing delay)
   before the PTY and the engine are resized, so a window drag causes
   one reflow, not one per pixel. Ownership moves only when a viewer
-  becomes active (focus and input) and its size differs. Two viewers of
+  sends input and its size differs. Focus reports alone are not input
+  here: xterm sends one for every full redraw, so counting them flips
+  the grid between two viewers without end. Two viewers of
   different sizes typing in turn will flip the size each time; this is
   accepted, as in tmux, and listed under Risks.
 - Input from any viewer is written to the PTY.
@@ -800,7 +802,8 @@ every PTY is a frames PTY, see "T-6 as built".)
    every viewer gets `grid` and a full redraw. A resize from any other
    viewer is only recorded.
 7. Input from a viewer makes it the size owner, and its recorded size
-   is applied.
+   is applied. A write of focus reports only (`ESC[I`, `ESC[O`) goes to
+   the program but leaves the owner alone.
 8. At exit the hub cuts a last frame, sends `exit` to every viewer, and
    tells the observer once.
 
@@ -1610,7 +1613,8 @@ Each is Proposed and can be reopened.
 - **Size flips with two active viewers.** Two viewers of different
   sizes typing in turn resize the PTY each time, and a width change is
   a full redraw for both. Mitigation: debounce, and ownership moves
-  only on focus and input; revisit if it shows in use.
+  only on input, never on focus reports alone; revisit if it shows in
+  use.
 - **An exited pane keeps its engine.** The grid and history stay in
   memory until the harness record is removed. Mitigation: bounded at
   5000 rows per PTY; measure at the dogfood pass.

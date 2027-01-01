@@ -597,12 +597,13 @@ impl PtyManager {
     }
 
     /// [`write`](Self::write) on behalf of viewer `viewer` (input makes that
-    /// viewer the size owner). `None` is ownership-neutral.
+    /// viewer the size owner, focus reports alone do not). `None` is
+    /// ownership-neutral.
     pub fn write_from(&self, id: &str, viewer: Option<u64>, data: &[u8]) -> Result<(), PtyError> {
         if let Some(viewer) = viewer
             && let Some(out) = self.output(id)
         {
-            out.active(viewer);
+            out.input(viewer, data);
         }
         let map = self.inner.lock();
         let pty = map

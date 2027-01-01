@@ -15,6 +15,8 @@ mod test_support;
 #[cfg(test)]
 mod driver_tests;
 #[cfg(test)]
+mod hub_focus_tests;
+#[cfg(test)]
 mod hub_notice_tests;
 #[cfg(test)]
 mod hub_reattach_tests;

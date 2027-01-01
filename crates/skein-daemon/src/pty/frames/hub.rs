@@ -269,6 +269,16 @@ impl FrameHub {
         applied
     }
 
+    /// Viewer `viewer` sent `data` to the program: it makes the viewer
+    /// active unless it is only focus reports. xterm sends one by itself for
+    /// every `?1004h`, which every full redraw carries, so counting them
+    /// would flip the grid between two viewers for ever.
+    pub fn input(&self, viewer: u64, data: &[u8]) {
+        if !only_focus_reports(data) {
+            self.active(viewer);
+        }
+    }
+
     /// Viewer `viewer` sent input: it becomes the owner, and its size is
     /// applied if it has one and it differs.
     pub fn active(&self, viewer: u64) {
@@ -388,6 +398,14 @@ impl FrameHub {
     pub fn viewer_count(&self) -> usize {
         self.core.lock().viewers.iter().filter(|v| !v.dead).count()
     }
+}
+
+/// Whether `data` is one or more of `ESC [ I` and `ESC [ O`, and nothing else.
+fn only_focus_reports(data: &[u8]) -> bool {
+    !data.is_empty()
+        && data
+            .chunks(3)
+            .all(|report| matches!(report, b"\x1b[I" | b"\x1b[O"))
 }
 
 fn send_at(core: &mut Core, idx: usize, event: PtyEvent) {
