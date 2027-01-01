@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use skein_daemon::accept::{StartListen, net, platform};
 use skein_daemon::build_info;
 use skein_daemon::daemon::{Daemon, Probe, spawn_env};
 use skein_daemon::dispatch::Dispatcher;
@@ -81,9 +82,13 @@ pub async fn run(args: Args) -> Result<(), Box<dyn std::error::Error>> {
 
     // The network listener (#978), only when asked for: bound and keyed
     // before the daemon is built, so a busy port or a bad key stops the start.
+    // A data folder that forbids listening (#1209) gets neither.
     let net = match args.listen {
-        Some(addr) => Some(skein_daemon::accept::net::prepare(addr, &args.data_dir).await?),
-        None => None,
+        Some(addr) => match platform::listen_refusal(&args.data_dir) {
+            Some(code) => StartListen::Refused { addr, code },
+            None => StartListen::Prepared(net::prepare(addr, &args.data_dir).await?),
+        },
+        None => StartListen::Setting,
     };
 
     let paths = Paths {

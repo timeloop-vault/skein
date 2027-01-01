@@ -142,20 +142,3 @@ fn a_renamed_owner_only_file_stays_owner_only() {
     std::fs::rename(&from, &to).unwrap();
     assert!(file_is_owner_only(&to).unwrap());
 }
-
-#[test]
-fn the_owner_only_shape_check_rejects_every_other_shape() {
-    use super::win::sddl_is_owner_only as check;
-    let sid = "S-1-5-21-1-2-3-1001";
-    assert!(check(&format!("O:{sid}D:P(A;;FA;;;{sid})"), sid));
-    assert!(!check(&format!("O:{sid}D:(A;;FA;;;{sid})"), sid));
-    assert!(!check(&format!("O:{sid}D:PAI(A;;FA;;;{sid})"), sid));
-    assert!(!check(
-        &format!("O:{sid}D:P(A;;FA;;;{sid})(A;;FA;;;SY)"),
-        sid
-    ));
-    assert!(!check(&format!("O:{sid}D:P(D;;FA;;;{sid})"), sid));
-    assert!(!check(&format!("O:{sid}D:P(A;;FA;;;WD)"), sid));
-    assert!(!check(&format!("O:BAD:P(A;;FA;;;{sid})"), sid));
-    assert!(!check(&format!("O:{sid}D:P"), sid));
-}

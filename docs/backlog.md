@@ -97,10 +97,11 @@ Left out of remote mode on purpose; see "Goals and non-goals" in
   it is unknown whether bandwidth, not latency, is ever the limit on an
   overlay link.
 - **A headless Windows host** — a Windows machine running skeind as a
-  remote host. Parked (D8): hosts are Linux or macOS because the
-  login-shell environment capture never runs on Windows, and a headless
-  host needs a service start and a release artifact that does not need
-  the desktop app. Not built yet; now tracked by
+  remote host. Parked (D8): the headless package is for Linux and macOS
+  because the login-shell environment capture never runs on Windows, and a
+  headless host needs a service start and a release artifact that does not
+  need the desktop app. A Windows computer with the app can accept
+  connections (#1209). The headless host is not built yet; tracked by
   [#1204](https://github.com/timeloop-vault/skein/issues/1204), with the design in
   [`docs/skeind-one-per-machine-design.md`](skeind-one-per-machine-design.md).
 - **Upload on file drop into a remote room** — today the drop is refused

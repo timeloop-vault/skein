@@ -214,14 +214,14 @@ skeind accept off</code></pre>
     <li><strong>Port.</strong> 7443 unless you choose another.</li>
     <li><strong>Workspace root.</strong> The folder that holds your checkouts. Without it, remote devices can open existing rooms but cannot create new ones.</li>
     <li><strong>Off</strong> does not ask first. It prints the names of the devices it cut off.</li>
-    <li><strong>Which skeind.</strong> The command needs to know which running skeind to talk to: add <code>--identifier</code> and <code>--data-dir</code>, or set <code>SKEIND_IDENTIFIER</code> and <code>SKEIND_DATA_DIR</code>. For the skeind the released app starts, the identifier is <code>com.timeloop-vault.skein</code> and the data folder is <code>~/.local/share/com.timeloop-vault.skein</code> on Linux, or <code>~/Library/Application Support/com.timeloop-vault.skein</code> on macOS.</li>
+    <li><strong>Which skeind.</strong> The command needs to know which running skeind to talk to: add <code>--identifier</code> and <code>--data-dir</code>, or set <code>SKEIND_IDENTIFIER</code> and <code>SKEIND_DATA_DIR</code>. For the skeind the released app starts, the identifier is <code>com.timeloop-vault.skein</code> and the data folder is <code>~/.local/share/com.timeloop-vault.skein</code> on Linux, <code>~/Library/Application Support/com.timeloop-vault.skein</code> on macOS, or <code>%APPDATA%\com.timeloop-vault.skein</code> on Windows.</li>
   </ul>
 
   <h2>When the start command decides</h2>
   <p>If skeind was started with <code>--listen</code>, that wins. It listens there, and <code>skeind accept on</code> and <code>off</code> are refused. To use the setting, take <code>--listen</code> out of the start command. A <code>--listen</code> address that is not up when skeind starts makes the start fail; only the setting waits and retries. In the same way, <code>--workspace-root</code> (or <code>SKEIND_WORKSPACE_ROOT</code>) wins over the saved workspace root.</p>
 
   <h2>Windows</h2>
-  <p>On Windows you cannot turn this setting on yet. skeind refuses, and it does not listen even if the saved file is edited by hand. Turning it off works there too, unless skeind was started with <code>--listen</code>, which decides instead of this setting. This stays until #1209 is done.</p>
+  <p>On Windows skeind also checks its data folder, which holds its key and your paired devices. Only you, SYSTEM and Administrators may have access to it. Otherwise turning the setting on is refused (<code>data_dir_not_private</code>). Remove the other accounts' access and turn it on again. A skeind started with <code>--listen</code> is checked too, and needs a restart after the fix. The commands are in <a href="../remote-mode.md">remote-mode.md</a>, "A Windows computer as a host".</p>
 </main>
 </body>
 </html>

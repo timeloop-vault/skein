@@ -4,6 +4,8 @@
 
 import { useEffect, useReducer } from "react";
 import type { DaemonId } from "../daemonKeys";
+import { hostsStore } from "../hosts/appHostsStore";
+import { hostOs } from "../hosts/hostsModel";
 import { browseRefusal, browseWorkspace, listWorkspaces } from "../hosts/workspaces";
 import { useFocusRestore } from "../useFocusRestore";
 import { BrowseView } from "./BrowseView";
@@ -41,6 +43,7 @@ export const HostFolderPicker = ({
 						root: l.root,
 						entries: l.entries,
 						truncated: l.truncated,
+						os: hostOs(hostsStore.getSnapshot().hosts.find((h) => h.daemonId === daemon)),
 					});
 			},
 			(e: unknown) => {

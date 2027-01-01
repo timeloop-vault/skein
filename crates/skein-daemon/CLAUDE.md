@@ -21,8 +21,8 @@ Folders with their own CLAUDE.md hold the rules for that area.
   are inserted, lanes started and rows ended unsent (expired, unlinked) only by
   `peer_mail/router/`'s coordinator task. Queued mail ends when the daemon is linked in
   neither direction, not when one link goes. Notice text is our own words, never a peer's.
-- `accept/`: the "accept connections" setting (#1208): `accept.json`, the OS gate, and
-  `AcceptService`, the only opener and closer of the network listener (`--listen` too). Its
+- `accept/`: the "accept connections" setting (#1208): `accept.json`, the data folder
+  check (Windows), and `AcceptService`, the only opener and closer of the network listener (`--listen` too). Its
   link holds the dispatcher, which holds it, so only its `shutdown` frees both.
 - `prompt_delivery/`: the one writer of prompts and nudges into a harness.
 - `workspaces/`: the optional workspace root and folder listing (#981).

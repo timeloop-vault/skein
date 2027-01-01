@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use skein_proto::PROTO_VERSION;
 use skein_proto::wire::{
-    Capability, ClientKind, FrameKind, Hello, HelloReply, parse_hello, peek_proto_version,
+    Capability, ClientKind, FrameKind, Hello, HelloReply, HostOs, parse_hello, peek_proto_version,
     refused_reply,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -143,6 +143,7 @@ where
         instance_id: shared.events.instance_id().to_owned(),
         daemon_id: shared.info.daemon_id.clone(),
         host_name: shared.info.host_name.clone(),
+        os: Some(HostOs::current()),
     };
     send_hello_reply(writer, &reply).await.then_some(greeted)
 }

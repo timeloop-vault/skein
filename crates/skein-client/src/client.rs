@@ -3,7 +3,7 @@ use std::sync::mpsc as std_mpsc;
 use std::sync::{Arc, OnceLock, Weak};
 use std::time::Duration;
 
-use skein_proto::wire::{Endpoint, FrameKind, Hello, MAX_FRAME_LEN};
+use skein_proto::wire::{Endpoint, FrameKind, Hello, HostOs, MAX_FRAME_LEN};
 use skein_proto::{Request, Response};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt};
 use tokio::sync::{Notify, mpsc, oneshot};
@@ -185,6 +185,12 @@ impl Client {
     #[must_use]
     pub fn host_name(&self) -> &str {
         &self.inner.info.host_name
+    }
+
+    /// The system the daemon runs on; `None` when it did not say.
+    #[must_use]
+    pub fn os(&self) -> Option<HostOs> {
+        self.inner.info.os
     }
 
     pub(crate) fn downgrade(&self) -> Weak<Inner> {

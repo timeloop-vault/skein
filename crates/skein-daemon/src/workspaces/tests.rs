@@ -274,3 +274,17 @@ fn a_clone_follows_an_installed_root() {
     assert_eq!(clone.root(), None);
     assert_eq!(clone.list().root, None);
 }
+
+/// `dunce` keeps the `\\?\` prefix for a name like a DOS device, under a root
+/// that has none.
+#[cfg(windows)]
+#[test]
+fn browse_enters_a_folder_named_like_a_device() {
+    let (dir, ws) = rig();
+    fs::create_dir_all(dir.path().join("aux").join("sub")).unwrap();
+    let root = ws.root().unwrap().to_string_lossy().into_owned();
+    let top = ws.browse(&root).unwrap();
+    let aux = ws.browse(&top.entries[0].path).unwrap();
+    assert_eq!(aux.entries[0].name, "sub");
+    assert_eq!(ws.browse(&aux.entries[0].path).unwrap().entries.len(), 0);
+}

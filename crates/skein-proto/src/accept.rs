@@ -47,8 +47,8 @@ pub struct AcceptStatus {
     pub set_by_start_command: bool,
     /// `--workspace-root` decides the root.
     pub workspace_root_set_by_start_command: bool,
-    /// The refusal code on an OS where the setting may not listen; absent
-    /// while `--listen` decides the listener.
+    /// The refusal code when the daemon's last check before opening a
+    /// listener, `--listen`'s included, kept it closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unsupported: Option<String>,
     /// Distinct paired devices with a live connection.
@@ -88,7 +88,7 @@ mod tests {
             workspace_root_error: Some("w".into()),
             set_by_start_command: true,
             workspace_root_set_by_start_command: true,
-            unsupported: Some("windows_not_supported".into()),
+            unsupported: Some("data_dir_not_private".into()),
             connected_devices: 2,
         };
         let v = serde_json::to_value(&status).unwrap();
@@ -99,7 +99,7 @@ mod tests {
                 "listening": "192.168.1.2:7443", "error": "e",
                 "workspaceRootError": "w", "setByStartCommand": true,
                 "workspaceRootSetByStartCommand": true,
-                "unsupported": "windows_not_supported", "connectedDevices": 2})
+                "unsupported": "data_dir_not_private", "connectedDevices": 2})
         );
         assert_eq!(serde_json::from_value::<AcceptStatus>(v).unwrap(), status);
     }

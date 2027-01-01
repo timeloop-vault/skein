@@ -6,7 +6,7 @@ import { SettingsCard, SettingsRow } from "../settings/SettingsRows.tsx";
 import "../settings/SettingsControls.css";
 import { hostErrorText } from "./hostErrorText.ts";
 import { canSubmitPair, keepsPairingString, validatePort } from "./hostsModel.ts";
-import { pairCommand } from "./pairCommand.ts";
+import { type PairNote, type PairShell, pairCommand } from "./pairCommand.ts";
 import type { HostView, PairArgs } from "./types.ts";
 import { isHostError } from "./types.ts";
 import { useCopy } from "./useCopy.ts";
@@ -17,6 +17,16 @@ export interface PairPrefill {
 	port: number;
 	deviceName: string;
 }
+
+const SHELLS: { shell: PairShell; label: string }[] = [
+	{ shell: "posix", label: "macOS or Linux" },
+	{ shell: "windows", label: "Windows" },
+];
+
+const NOTES: Record<PairNote, string> = {
+	"powershell-only": "This name needs PowerShell; cmd cannot take it.",
+	"unusable-name": "Windows shells cannot pass this name safely. Change the device name.",
+};
 
 export const HostPairForm = ({
 	prefill,
@@ -31,15 +41,22 @@ export const HostPairForm = ({
 	const [port, setPort] = useState(prefill ? String(prefill.port) : "");
 	const [pairingString, setPairingString] = useState("");
 	const [deviceName, setDeviceName] = useState(prefill?.deviceName ?? "");
+	const [shell, setShell] = useState<PairShell>("posix");
 	const [busy, setBusy] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const { copied, copy } = useCopy();
-	const ids = { name: useId(), address: useId(), port: useId(), code: useId() };
+	const ids = {
+		name: useId(),
+		shell: useId(),
+		address: useId(),
+		port: useId(),
+		code: useId(),
+	};
 
 	const form = { address, port, pairingString, deviceName };
 	const parsed = validatePort(port);
-	const command = pairCommand(deviceName);
-	const named = deviceName.trim() !== "";
+	const { command, note } = pairCommand(deviceName, shell);
+	const copyable = deviceName.trim() !== "" && note !== "unusable-name";
 
 	const submit = async (): Promise<void> => {
 		if (busy || !canSubmitPair(form) || !("port" in parsed)) return;
@@ -107,17 +124,39 @@ export const HostPairForm = ({
 					}
 				/>
 				<SettingsRow
+					labelId={ids.shell}
+					label="The other computer runs"
+					control={
+						<div className="set-seg" role="group" aria-labelledby={ids.shell}>
+							{SHELLS.map((o) => (
+								<button
+									key={o.shell}
+									type="button"
+									aria-pressed={shell === o.shell}
+									onClick={() => setShell(o.shell)}
+								>
+									{o.label}
+								</button>
+							))}
+						</div>
+					}
+				/>
+				<SettingsRow
 					label={<code className="sk-pair-command">{command}</code>}
 					help={
-						<>
-							If skeind is not found, run <code>~/.local/share/skeind/skeind</code> instead.
-						</>
+						shell === "posix" ? (
+							<>
+								If skeind is not found, run <code>~/.local/share/skeind/skeind</code> instead.
+							</>
+						) : (
+							note && NOTES[note]
+						)
 					}
 					control={
 						<button
 							type="button"
 							className="sk-btn"
-							disabled={!named}
+							disabled={!copyable}
 							onClick={() => copy(command)}
 							aria-label="Copy the command"
 						>

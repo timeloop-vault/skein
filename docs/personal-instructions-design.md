@@ -842,9 +842,9 @@ has rules to send, and also when the other computer holds rules the local skeind
 a new computer can pull its rules, through the review above. Before a yes the app asks only
 for rule ids. A yes in one app says nothing about another app's.
 
-**A Windows computer** gets skeind like any computer, but skeind refuses to accept
-connections there until the Windows gaps are fixed (O8, O12, #1209). Until then a Windows
-computer syncs by its own app pairing others.
+**A Windows computer** gets skeind like any computer and can accept connections (O8, O12,
+#1209). While it does not (the setting is off, or its data folder is not private), it syncs
+by its own app pairing others.
 
 **A computer no pairing leads to** gets nothing. Export and import is the manual route.
 

@@ -1,22 +1,20 @@
 //! The accept setting (#1208) against a real skeind: turned on and off with
 //! the `skeind accept` CLI, reached by a paired device over the remote
-//! endpoint. Windows refuses to turn it on, so only the tests that need no
-//! setting run there.
+//! endpoint.
 
 mod common;
 #[path = "accept/support.rs"]
 mod support;
 
-#[cfg(not(windows))]
 #[path = "accept/dialed.rs"]
 mod dialed;
-#[cfg(not(windows))]
 #[path = "accept/setting.rs"]
 mod setting;
+#[cfg(windows)]
+#[path = "accept/windows.rs"]
+mod windows;
 
 use common::stop_cleanly;
-#[cfg(windows)]
-use support::free_port;
 use support::{Host, connects, paired_device, stderr, stdout};
 
 #[tokio::test]
@@ -48,30 +46,6 @@ async fn with_listen_the_start_command_decides_and_off_is_refused() {
     support::ping(&remote).await;
     assert!(connects(&listening).await);
     device.connect().await.expect("a new connection");
-
-    stop_cleanly(&client, &mut daemon).await;
-}
-
-#[cfg(windows)]
-#[tokio::test]
-async fn on_windows_on_is_refused_and_off_works() {
-    let mut host = Host::new("accept_windows");
-    let (client, mut daemon) = host.start_with(&[]).await;
-    let port = free_port().to_string();
-
-    let on = host.cli(&["accept", "on", "--address", "127.0.0.1", "--port", &port]);
-    assert_eq!(on.status.code(), Some(1));
-    assert!(
-        stderr(&on).contains("accepting connections is not supported on Windows yet"),
-        "{}",
-        stderr(&on)
-    );
-    assert!(!support::status(&client).await.enabled);
-    assert!(!connects(&format!("127.0.0.1:{port}")).await);
-
-    let off = host.cli(&["accept", "off"]);
-    assert!(off.status.success(), "{}", stderr(&off));
-    assert!(stdout(&off).contains("connections are off"));
 
     stop_cleanly(&client, &mut daemon).await;
 }

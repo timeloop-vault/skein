@@ -62,7 +62,7 @@ fn the_extra_lines_are_shown_when_present() {
     s.set_by_start_command = true;
     s.workspace_root_set_by_start_command = true;
     s.workspace_root_error = Some("no such folder".into());
-    s.unsupported = Some("windows_not_supported".into());
+    s.unsupported = Some("data_dir_not_private".into());
     s.connected_devices = 2;
     let text = status_text(&s);
     for want in [
@@ -70,7 +70,7 @@ fn the_extra_lines_are_shown_when_present() {
         "/ws (set by the start command, --workspace-root)",
         "connected devices: 2",
         "workspace root error: no such folder",
-        "not supported on Windows",
+        "data folder can be reached by other accounts",
     ] {
         assert!(text.contains(want), "{want}: {text}");
     }

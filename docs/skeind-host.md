@@ -12,9 +12,11 @@ A tar.gz per platform, attached to each GitHub release:
 - `skeind-<version>-linux-x86_64.tar.gz`
 - `skeind-<version>-macos-aarch64.tar.gz`
 
-Windows hosts are not supported yet ([#1204](https://github.com/timeloop-vault/skein/issues/1204);
-design: [skeind-one-per-machine-design.md](skeind-one-per-machine-design.md)). Each archive has one top-level
-directory, `skeind-<version>-<label>/`, holding:
+There is no Windows package
+([#1221](https://github.com/timeloop-vault/skein/issues/1221)). A Windows
+computer with the Skein app installed can accept connections; see
+[remote-mode.md](remote-mode.md), "A Windows computer as a host". Each archive
+has one top-level directory, `skeind-<version>-<label>/`, holding:
 
 - `skeind`, the daemon binary
 - `harness-config/`, the bundle skeind injects into harnesses

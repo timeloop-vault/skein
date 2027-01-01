@@ -1,7 +1,8 @@
 # One skeind per machine (#1204)
 
-Status: step 1, accepting connections as a setting (#1208), is built; the rest
-is design, not built. Issue #1204, covered by epic #1207. Dated
+Status: step 1, accepting connections as a setting (#1208), and step 2, the
+Windows gates (#1209), are built; the rest is design, not built. Issue #1204,
+covered by epic #1207. Dated
 2026-12-31. Decisions are labelled O1 to O16; each says who made it.
 
 A computer runs one skeind. The app, tray, command line and other computers all
@@ -9,7 +10,8 @@ reach it, and accepting connections is a setting on it.
 
 **Every "today" fact comes from reading the code at main `014668d`. Nothing was
 run on a real machine: no listener opened, nothing paired, nothing checked on
-Windows or macOS.**
+Windows or macOS.** What #1209 later did and tested on Windows is marked as
+such.
 
 D-numbers are decisions in [skeind-p3-design.md](skeind-p3-design.md) unless
 another doc is named ([skeind-p3b-design.md](skeind-p3b-design.md),
@@ -150,20 +152,35 @@ From code reading only.
 - The Linux release ships AppImage and `.deb`
   (`.github/workflows/release.yml:159-160`). An AppImage has no fixed path for
   its bundled skeind.
-- **Known Windows gaps** (from an earlier code reading for #1204):
+- **Known Windows gaps** (from an earlier code reading for #1204). Each says
+  what #1209 did about it:
   - The owner-only key check (`crates/skein-pipe/src/win.rs`) compares SDDL
     text and refuses alias accounts (SYSTEM, LocalService, NetworkService,
     probably the built-in Administrator). It never checks the data dir.
+    **#1209:** aliases confirmed on Windows, the built-in Administrator
+    included; fixed, accounts are compared by SID
+    (`crates/skein-pipe/src/acl.rs`). The data dir check, `dir_is_private`,
+    is made before skeind listens ("Step 2 as built").
   - The D12 path rule refuses paths over 260 characters and names like
     `aux.rs` (verbatim prefix mismatch), contacts a client-named UNC path
     before refusing it, and one verbatim-prefix tail may pass the gate.
+    **#1209:** all three confirmed on Windows and fixed
+    ([skeind-p3-design.md](skeind-p3-design.md), "Files and path scope",
+    "On Windows"). Drive-letter case was not a gap.
   - The pairing command is quoted for POSIX sh
-    (`app/src/hosts/pairCommand.ts`).
-  - The hello has no OS field.
-  - The folder browser containment check is case-sensitive.
+    (`app/src/hosts/pairCommand.ts`). **#1209:** confirmed broken in cmd and
+    PowerShell; fixed, the form asks which system the other computer runs.
+  - The hello has no OS field. **#1209:** fixed, the hello reply has `os`.
+  - The folder browser containment check is case-sensitive. **#1209:** fixed,
+    the app and the daemon ignore case for a Windows daemon.
   - There is no Windows headless package, update target or service.
+    **Remains.**
   - D8's environment reason fails for a Windows desktop daemon: `PATH` comes
     from the registry per spawn, and there is no login-shell capture.
+- **Also open on Windows:** of #1132, the folder-trust code
+  (`crates/skein-daemon/src/structured/trust.rs`) and the libgit2 trace are
+  untouched. A folder mounted as a volume inside the scope is refused for
+  remote paths.
 
 ## Decisions
 
@@ -374,13 +391,15 @@ only the user turns it on) is a requirement of #1204.
   security model). A LAN address or "all" exposes the port on whatever network
   the computer joins, and the retry binds again when another network hands out
   the same address.
-- **Windows.** Until the gaps under "Today" are fixed, skeind on Windows refuses
-  to listen by this setting, whoever asks; hiding the switch is not enough.
+- **Windows.** skeind on Windows does not listen while its data folder is not
+  private to the user, whoever asks; hiding the switch would not be enough.
+  The path rule and key check gaps under "Today" were fixed first (#1209,
+  "Step 2 as built").
 - **Workspace root.** It is optional and uses the same flow. Without it remote
   devices cannot create rooms (D18).
 - **Windows firewall.** The first non-loopback bind makes Defender Firewall
   ask, and allowing needs an administrator. Skein explains this first and adds
-  no rule. Assumed, not tested.
+  no rule. Assumed; one run saw no prompt ("Tested and assumed").
 - `--listen` stays as a test override; it wins, and the UI shows it as set by
   the start command.
 
@@ -421,8 +440,8 @@ The first version starts skeind at sign-in (Windows per-user entry, macOS
 LaunchAgent, Linux systemd user unit; lingering gives start at boot, as today).
 
 **After the steps.** A true Windows service (before sign-in) is #1219. It needs
-a stored password or SYSTEM, which the owner-only check refuses today, and
-harnesses would run outside the desktop session.
+a stored password or SYSTEM, and harnesses would run outside the desktop
+session.
 
 **In daily use.** After a reboot the computer is unreachable until Skein is
 opened there (off) or someone signs in (on).
@@ -461,7 +480,7 @@ Design default, open to change at review. See the threat model.
 - Any paired device still lists and revokes devices.
 - D12 stays hygiene, not a boundary.
 - The Windows gaps listed under "Today" are fixed before skeind listens on
-  Windows (O8).
+  Windows (O8). #1209 did this for the security gaps.
 
 ### O13. Links
 
@@ -494,7 +513,8 @@ Design default.
 - #1189 (QR pairing) needs: accept connections on, the advertised address,
   pairing opened from the app with a QR, and the wait, match and confirm step
   on the computer, which is #1216
-  (`mobile-client-design.md:349-359`: it had no issue).
+  (`mobile-client-design.md`, "M7. A QR code from `skeind pair --mobile`,
+  confirmed on the host": it had no issue).
 - #587 (push) needs nothing new: the push secret file in the data dir
   (skeind-p4-design.md D4) and locally-only notifier settings
   (skeind-p4-design.md D11) fit. "Always-on host" becomes "the skeind that
@@ -545,8 +565,8 @@ What differs from or adds to O8 and O9. User view:
 - Wire: `accept` requests `status` and `set`, protocol 19. `set` refuses with
   `address_required`, `invalid_address`, `invalid_port`,
   `invalid_workspace_root: <why>`, `set_by_start_command`,
-  `windows_not_supported`, `save_failed: <why>` or `superseded`; remote and
-  linked origins get `local_only`. Off closes the listener even when saving
+  `data_dir_not_private` (Windows, step 2), `save_failed: <why>` or
+  `superseded`; remote and linked origins get `local_only`. Off closes the listener even when saving
   fails. A `set` still waiting when a later one has begun to commit is refused
   `superseded`, so an older change cannot undo a newer one.
 - Events: `skein://accept-changed` has an empty payload on purpose, because
@@ -559,8 +579,41 @@ What differs from or adds to O8 and O9. User view:
   paired devices connected now. It has no new icon state.
 - `skeind accept off` does not ask for a confirmation; it prints the names of
   the devices that were connected.
-- Not in this step: the Settings page and status bar (#1210), and listening on
-  Windows (#1209).
+- Not in this step: the Settings page and status bar (#1210). Listening on
+  Windows came with step 2.
+
+## Step 2 as built (#1209)
+
+What differs from or adds to O8 and O12.
+
+- Confirmed on Windows and fixed: the owner-only check refused accounts
+  written as aliases; the D12 path rule refused long and device-like names,
+  contacted a client-named share before refusing it and let a verbatim tail
+  leave the root; the pairing command broke in cmd and PowerShell. The hello
+  had no OS field, and the folder browser compared case.
+- Code: accounts by SID and the folder check in
+  `crates/skein-pipe/src/acl.rs`; the string and link screens in
+  `crates/skein-daemon/src/win_path.rs` and `win_path/links.rs`, used by
+  `dispatch/remote_scope/`; when skeind may listen in `accept/platform.rs`;
+  the pairing command in `app/src/hosts/pairCommand.ts`; the hello's `os`.
+- Data folder rule, Windows only: the folder's owner and every allow entry
+  must be the current user, SYSTEM or Administrators. Otherwise, or when the
+  access list cannot be read, the refusal is `data_dir_not_private`. Other
+  systems have no check.
+- Under the setting, the check runs when it is turned on and before every bind
+  attempt. A refused listener is not retried. After fixing the folder, turning
+  it on again works without a restart.
+- `--listen` is checked once, at start. On a refused folder skeind logs a
+  warning, serves the local socket only and reports `data_dir_not_private`.
+  Fixing the folder then needs a restart.
+- Limits. Rights loosened while skeind is listening do not close the listener.
+  With `--listen` the port is bound briefly before the refusal and never
+  served. There is no Settings page yet (#1210), so on Windows the setting is
+  turned on with `skeind accept on` ([remote-mode.md](remote-mode.md), "A
+  Windows computer as a host"). There is no Windows package without the app
+  (#1221), no update from afar (#1215) and no start before sign-in (#1219).
+- Left of #1132: the folder-trust code
+  (`crates/skein-daemon/src/structured/trust.rs`) and the libgit2 trace.
 
 ## Questions from the brief
 
@@ -593,7 +646,7 @@ gains a remote attack surface.
 | Network attacker with no token | TLS only, key pinned at pairing (D2), token checked at the upgrade (D10); off by default; no silent all-interfaces bind. Assumes a private overlay address (O8). Residual: the pre-auth surface (TLS, HTTP upgrade, `POST /pair`) is now exposed on desktops. Whoever sees or copies the pairing string or QR while valid can pair, and it is now on a desktop screen and clipboard; guessing the code is not realistic (128 random bits, single use, 5 minutes, rate limited). |
 | A stolen or compromised paired device | Full login as the user (D1), with more reach on a desktop. Mitigation: revoke from any device or locally, a visible device list, a notification on pairing. Residual: no per-device limits. "Local only" stops a network request, not a device that opens a shell here: it can run `skeind pair` to mint further devices, which revoking it does not remove. After revoking, check the accept settings and the device list for unknown devices. |
 | An agent in a harness | See below. |
-| Another user account on the same computer | Separate data dirs; owner-only socket and pipe. On Windows the data dir ACL is not checked today (gap, to fix). Two accounts cannot bind one port: the second gets a clear error (assumed). |
+| Another user account on the same computer | Separate data dirs; owner-only socket and pipe. On Windows skeind does not start listening while the data dir lets another account in (SYSTEM and Administrators are allowed). Two accounts cannot bind one port: the second gets a clear error (assumed). |
 | A linked daemon | The link token is scoped (mail, room listing). It has no request for changing settings or accept, and cannot answer approvals. But its mail can steer an agent here that then runs local commands; once "may open rooms here" exists and is on, it can run code here (`skeind-p3b-design.md` D2). Turning accept off does not cut off a linked computer this daemon dials. |
 | The merge (O7) | Already-paired devices and linked computers gain the app's rooms and folders; the notice names them. The old folders keep the TLS key, device hashes and link secrets; going back, or re-enabling the old unit, revives access revoked since. Delete the legacy host folder and the dated copy of the app's folder once satisfied. |
 | Someone at the unlocked or locked computer | Local control is full control, as today. A locked screen does not stop remote use. |
@@ -610,10 +663,11 @@ desktop newly gets it, and remote access made this way has no expiry and
 outlives the agent and its room. A candidate for later: refuse a local caller
 that descends from a harness process (best effort).
 
-**Windows specifics.** Windows has the path rule gaps (contacting a UNC path
-before refusal risks leaking credentials to a client-named server; long paths;
-reserved names) and the owner-only check gaps. skeind refuses to listen on
-Windows until they are fixed (O8).
+**Windows specifics.** #1209 fixes the path rule gaps (a client-named UNC path
+is refused before it is looked at, so no credentials go to that server; long
+paths; reserved names) and the key check's alias accounts. skeind listens on
+Windows only when the data dir is private (O8). The check is made when
+listening is asked for, not while it listens.
 
 **Update path.** Signature checks are unchanged (app and `skeind update`). But a
 computer that listens and starts automatically is patched only when someone
@@ -631,8 +685,8 @@ The issues are filed under epic #1207, smallest useful step first.
 
 1. #1208, the accept-connections setting in the daemon: the setting, the
    listener on and off at runtime, a local-only request, `skeind accept` and
-   `accept status`, the tray state line (O8, O9). On Windows the daemon refuses
-   until step 2.
+   `accept status`, the tray state line (O8, O9). Listening on Windows waits
+   for step 2.
 2. #1209, the Windows gates: owner-only check including the data dir, D12 path
    rule fixes, pairing command for Windows shells, OS field in the hello, folder
    browser case (O12). It also checks the path rule for drive letters,
@@ -641,7 +695,7 @@ The issues are filed under epic #1207, smallest useful step first.
    device list, tray and status bar state (O8, O9). It also adds the two OS
    notifications (accept turned on, a device paired), sent by the app, or by
    the tray when the app is closed. After steps 1 to 3 an app-installed skeind
-   on Windows, macOS or Linux accepts connections.
+   on Windows, macOS or Linux accepts connections without a command line.
 4. #1211, the auto-start setting and sign-in start on three systems (O10). The
    entry restarts skeind only after a crash (O11), and it starts the tray (O9).
 5. #1212, skeind finds its own identifier and folders, resource and log folders
@@ -687,11 +741,62 @@ A machine-wide scope stays deferred with no issue (O1).
 
 ## Tested and assumed
 
-**Tested:** nothing was tested on a real machine. "Today" is from code reading.
+**Tested:** "Today" is from code reading; nothing in it was run on a real
+machine.
+
+**Tested on Windows 11 for #1209 (2026-12-31):**
+
+- Windows writes SYSTEM, LocalService, NetworkService, Administrators and the
+  built-in Administrator as aliases (`SY`, `LS`, `NS`, `BA`, `LA`), so the
+  text comparison refused them.
+- Canonicalization keeps the `\\?\` prefix on a path over 260 characters and
+  on `aux.rs`, `con.txt` or a folder `aux`; these were refused.
+- Looking at a share on a documentation address (`192.0.2.1`) took 21 seconds:
+  the network was tried before the refusal.
+- In a `\\?\` path `b/../c` is one name; appended to a plain path it reached a
+  file outside the root.
+- Drive-letter case is not a gap: Rust compares it without regard to case and
+  canonicalization restores the case on disk.
+- A junction is reported as a link. Following one is refused in an ssh session
+  (os error 448), so junction tests need a desktop session.
+- The POSIX-quoted pairing command broke in cmd and PowerShell.
+
+**Tested live on Windows 11 for #1209 (2027-01-01, `2c1fea8`, one run):** a
+debug build of skeind with its own test identifier and data folder, started in
+a desktop session without `--listen`, then `skeind accept on --address <private
+overlay address> --port 7443 --workspace-root <folder>`. The client was a small
+command-line program on the skein-client crate, on the same Windows machine,
+connecting to the private overlay address (not loopback).
+
+- It paired with a string from `skeind pair`. The hello reports the OS as
+  Windows, rooms list, and `defaultCwd` answers the workspace root.
+- `workspaces.list` and `browse` work, including a folder named `aux` and a path
+  of 347 characters (both come back with the `\\?\` prefix).
+- Refused: a folder outside the root (`outside_workspace_root`); a share path on
+  a documentation address (`outside_remote_scope`, answered at once, so nothing
+  was contacted); a pipe path and an fs listing outside the scope
+  (`outside_remote_scope`).
+- A room under the workspace root was created and listed, its folder listed and
+  a file named `aux.rs` read. A room outside the root was refused.
+- With Everyone given read access to the data folder, `skeind accept on` is
+  refused, the open connection is closed and new connections fail. With that
+  access removed it listens again and the device reconnects with its stored
+  token.
+- A revoked device is refused.
+
+**Not tested in that run:**
+
+- A connection from another computer. It got no answer while the daemon was
+  listening, and the daemon logged no incoming connection. All Windows Firewall
+  profiles blocked inbound and no rule allowed the test program, so the firewall
+  is the likely cause, not proven.
+- A room with a harness, and a clean daemon stop.
 
 **Assumed, to check when built:**
 
-- The Windows firewall prompt.
+- The Windows firewall prompt. In the run above no approval prompt was seen in
+  the desktop session: for a program started through it by a standard user,
+  inbound was silently blocked. One observation, from one run.
 - Tauri's data dir equals what skeind computes.
 - Resource and log folders found per install kind.
 - AppImage auto-start, and the auto-start entry starting the tray.
@@ -712,4 +817,5 @@ A machine-wide scope stays deferred with no issue (O1).
 | `skeind-p3b-design.md` Direction: "A dials B. B never dials" | O13 |
 | `skeind-host.md`: separate identifier and data dir | One home (O2, O7) |
 
-None of this is built; the older docs still describe the code.
+Only accepting connections and the Windows gates are built ("Step 1 as built",
+"Step 2 as built"). For the rest the older docs still describe the code.

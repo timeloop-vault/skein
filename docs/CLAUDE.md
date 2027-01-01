@@ -38,8 +38,8 @@ a picture shows updates it in the same change.
 - `skeind-p3b-design.md`: daemon-to-daemon link, partly built (#586)
 - `skeind-p4-design.md`: approvals while unattended, not built (#587)
 - `skeind-one-per-machine-design.md`: one skeind per machine, accepting
-  connections as a setting (#1204); only that setting is built (#1208, "Step 1
-  as built")
+  connections as a setting (#1204); only that setting (#1208, "Step 1 as
+  built") and the Windows gates (#1209, "Step 2 as built") are built
 - `mobile-client-design.md`: the mobile client (Android first), decisions M1
   to M12, not built (#1171, #1172)
 - `skeind-crates.md`: how the server side left the app (#580)

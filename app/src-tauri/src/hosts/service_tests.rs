@@ -40,6 +40,7 @@ fn connected() -> DaemonState {
         instance_id: "i".into(),
         build: "b".into(),
         generation: 1,
+        os: None,
     }
 }
 

@@ -50,6 +50,34 @@ impl Hello {
     }
 }
 
+/// The operating system a daemon runs on (#1209).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HostOs {
+    Windows,
+    Macos,
+    Linux,
+    /// Any other system, and a name this build does not know.
+    #[serde(other)]
+    Other,
+}
+
+impl HostOs {
+    /// The system this code was built for.
+    #[must_use]
+    pub fn current() -> Self {
+        if cfg!(target_os = "windows") {
+            Self::Windows
+        } else if cfg!(target_os = "macos") {
+            Self::Macos
+        } else if cfg!(target_os = "linux") {
+            Self::Linux
+        } else {
+            Self::Other
+        }
+    }
+}
+
 /// The daemon's answer to a hello.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "camelCase")]
@@ -65,6 +93,9 @@ pub enum HelloReply {
         /// Display only (#976).
         #[serde(default)]
         host_name: String,
+        /// Absent = unknown: a daemon that does not say (#1209).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        os: Option<HostOs>,
     },
     #[serde(rename_all = "camelCase")]
     Refused {

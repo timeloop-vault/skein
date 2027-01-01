@@ -43,18 +43,18 @@ clippy steps after it were not checked.
 Full output is in `skein-check\<worktree folder>\logs` in the home folder
 there, one file per step.
 
-## The 8 known failures
+## The 9 known failures
 
-They failed 5 of 5 times when rerun alone. The script holds the list (`known`);
-change it there when a test is renamed or fixed.
+The first 8 failed 5 of 5 times when rerun alone. The script holds the list
+(`known`); change it there when a test is renamed or fixed.
 
 | Refused over ssh | Tests |
 | --- | --- |
 | following a junction | `a_junction_out_of_the_root_is_refused`, `browse_omits_a_symlink_to_outside_and_refuses_to_enter_it`, `diff_ignores_directory_link_and_still_reports_real_changes`, `status_ignores_directory_link` |
-| `tasklist`, `taskkill` | `a_stop_request_ends_the_daemon_and_its_harness`, `a_restarted_daemon_runs_its_harnesses_with_no_client`, `sweep_kills_a_matching_orphan_and_spares_a_mismatch` |
+| `tasklist`, `taskkill` | `a_stop_request_ends_the_daemon_and_its_harness`, `a_restarted_daemon_runs_its_harnesses_with_no_client`, `sweep_kills_a_matching_orphan_and_spares_a_mismatch`, `on_and_off_while_running_keep_pairings_and_harnesses` |
 | performance counters | `smoke_samples_in_range` (skein-sysload) |
 
-A ninth test, `stop_takes_the_childs_descendants_with_it`, fails now and then
+A tenth test, `stop_takes_the_childs_descendants_with_it`, fails now and then
 (1 of 20 runs alone, 2 of 5 with the other sidecar tests). It kills through
 `taskkill` too, so a pass proves little there. The script accepts both outcomes
 (`sometimes`).
@@ -62,7 +62,10 @@ A ninth test, `stop_takes_the_childs_descendants_with_it`, fails now and then
 Windows refuses these to a standard user over ssh outside Skein too: ssh gives
 it a network logon in session 0. In a desktop session of the same user on the
 same machine all 8 passed (2026-12-27, `8697770`, one run each), so the cause is
-the ssh session, not Skein. The ninth test was not part of that run.
+the ssh session, not Skein. The tenth test was not part of that run. The ninth
+known failure, added with #1209, fails over ssh for the same `tasklist` reason.
+It passed in a desktop session, together with the junction tests (2027-01-01,
+`2c1fea8`, one run).
 
 So this check does **not** cover those areas. Try a change to junction handling,
 process kill or `skein-sysload` in a desktop session on Windows as well. The

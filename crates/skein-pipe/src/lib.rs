@@ -11,12 +11,18 @@
 //! with std elsewhere.
 
 #[cfg(windows)]
+mod acl;
+#[cfg(windows)]
 mod win;
 #[cfg(windows)]
+pub use acl::{dir_is_private, file_is_owner_only};
+#[cfg(windows)]
 pub use win::{
-    create_owner_only_file, create_server, current_user_sid, file_is_owner_only, pipe_dacl_sddl,
+    create_owner_only_file, create_server, current_user_sid, pipe_dacl_sddl,
     pipe_owner_is_current_user,
 };
 
 #[cfg(all(windows, test))]
 mod tests;
+#[cfg(all(windows, test))]
+mod tests_acl;

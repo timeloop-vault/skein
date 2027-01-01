@@ -1,8 +1,6 @@
 //! What the accept tests share: a daemon's profile, its CLI, and a device
 //! paired with it over the network.
 
-#![allow(dead_code)] // Windows runs a subset of the tests
-
 use std::path::Path;
 use std::process::{Command, Output};
 use std::time::{Duration, Instant};
@@ -66,6 +64,7 @@ impl Host {
         self.cli_ok(&["accept", "on", "--address", "127.0.0.1", "--port", &port])
     }
 
+    #[cfg_attr(not(windows), allow(dead_code))] // only the Windows tests
     pub fn path(&self) -> &Path {
         self.data.path()
     }

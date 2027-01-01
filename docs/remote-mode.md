@@ -101,10 +101,14 @@ port.
   host's daemon (`daemon.stop` is refused `local_only`) and cannot open a
   pairing (D11). This limits accidents; it is not a sandbox, because a
   token is a login.
-- **Host systems (D8).** A host runs Linux or macOS. A Windows machine
-  cannot be set up as a host yet: the setting refuses to listen there until
-  [#1209](https://github.com/timeloop-vault/skein/issues/1209) ([#1204](https://github.com/timeloop-vault/skein/issues/1204);
-  design: [skeind-one-per-machine-design.md](skeind-one-per-machine-design.md)).
+- **Host systems.** A host runs Linux or macOS, or it is a Windows computer
+  with the Skein app installed (section 3). There is no headless Windows
+  package ([#1221](https://github.com/timeloop-vault/skein/issues/1221)).
+- **A Windows host.** The path rule is hygiene there too. A share path or
+  device path named by a paired device is refused before it is contacted,
+  except a share that holds a room or the workspace root. skeind does not
+  start listening unless its data folder, which holds the TLS key and the
+  paired devices, is private to you.
 
 ## 3. Set up a host
 
@@ -122,7 +126,7 @@ The full guide is [skeind-host.md](skeind-host.md). In outline:
    on the host; the setting is saved, needs no restart to change and retries
    an address that is not up yet. See skeind-host.md, "Accept connections as a
    setting". The same command makes the skeind your own app started accept
-   connections (Linux and macOS).
+   connections (on Windows, see below).
 
 The workspace root is the folder that holds your checkouts. A "checkout that
 already exists on the host" is a main checkout under that root: a directory
@@ -133,6 +137,49 @@ folders such as `target` and `node_modules`.
 Without a workspace root, a client can open the host's existing rooms but
 cannot create or repoint one. The host is then listed in the New room host
 picker, disabled, with the reason "no workspace root on this host" (D18).
+
+### A Windows computer as a host
+
+Install the Skein app and open it once, so its skeind runs. Accepting
+connections is off until you turn it on. There is no Settings page for it yet
+([#1210](https://github.com/timeloop-vault/skein/issues/1210)), so use
+`skeind.exe`, which is in the folder Skein is installed in. In PowerShell, in
+that folder:
+
+```powershell
+$env:SKEIND_IDENTIFIER = "com.timeloop-vault.skein"
+$env:SKEIND_DATA_DIR = "$env:APPDATA\com.timeloop-vault.skein"   # exactly so, no trailing \
+.\skeind.exe accept on --address 100.64.0.5 --workspace-root C:\code   # port 7443
+.\skeind.exe accept status
+.\skeind.exe pair --name <laptop>                                     # section 4
+```
+
+`accept off` turns it off again. Windows Firewall may ask to allow skeind,
+which needs an administrator.
+
+**The data folder must be private.** Its owner and every account allowed into
+it must be you, SYSTEM or Administrators. Otherwise `accept on` is refused
+(`data_dir_not_private`):
+
+> skeind will not accept connections: its data folder can be reached by other
+> accounts on this computer; only your account, SYSTEM and Administrators may
+> have access. After fixing the folder, run `skeind accept on` again; a skeind
+> started with --listen must be restarted.
+
+Remove the other accounts' access to `%APPDATA%\com.timeloop-vault.skein`
+(Properties, Security) and run `accept on` again. No restart is needed. A
+skeind started with `--listen` must be restarted instead. Rights changed while
+skeind is listening do not close the listener.
+
+Limits of a Windows host:
+
+- There is no `skeind update`. Update Skein on that computer, sitting at it or
+  over remote desktop
+  ([#1215](https://github.com/timeloop-vault/skein/issues/1215)).
+- After a reboot it is unreachable until someone signs in and skeind runs,
+  which today means opening Skein
+  ([#1211](https://github.com/timeloop-vault/skein/issues/1211),
+  [#1219](https://github.com/timeloop-vault/skein/issues/1219)).
 
 ## 4. Pair a device and add the host
 
@@ -412,7 +459,8 @@ notices, with no warning colour:
 `skeind update` installs the newest release.
 
 The app updates itself, so an app update can make every paired host "needs
-update" until each is updated. On the host, run
+update" until each is updated. A Windows host is updated through its own app
+(section 3). On a Linux or macOS host, run
 `skeind update [--version X]` as the daemon's user. It downloads the signed
 release package, verifies it, replaces the program, and stops the daemon so
 the service manager starts the new one. Running harnesses on the host stop;

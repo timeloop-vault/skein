@@ -1,5 +1,7 @@
 use std::path::Path;
 
+use skein_proto::accept::AcceptState;
+
 use super::*;
 
 fn entry(id: &str, name: &str) -> DeviceEntry {
@@ -256,7 +258,7 @@ fn refusal_messages() {
         "invalid_address",
         "invalid_port",
         "set_by_start_command",
-        "windows_not_supported",
+        "data_dir_not_private",
     ] {
         assert!(!refusal_message(code).contains('_'), "{code}");
     }
@@ -284,6 +286,45 @@ fn refusal_messages() {
         refusal_message("something_else: odd"),
         "something_else: odd"
     );
+}
+
+#[test]
+fn a_data_folder_refusal_says_what_to_do_after_fixing_it() {
+    assert_eq!(
+        refusal_message("data_dir_not_private"),
+        "skeind will not accept connections: its data folder can be reached by other \
+         accounts on this computer; only your account, SYSTEM and Administrators may \
+         have access. After fixing the folder, run `skeind accept on` again; a skeind \
+         started with --listen must be restarted."
+    );
+}
+
+#[test]
+fn pair_says_to_restart_only_when_the_listen_address_was_refused() {
+    let status = |by_start: bool, refused: bool| AcceptStatus {
+        enabled: false,
+        address: Some("127.0.0.1".to_owned()),
+        port: 7443,
+        workspace_root: None,
+        state: AcceptState::Off,
+        listening: None,
+        error: None,
+        workspace_root_error: None,
+        set_by_start_command: by_start,
+        workspace_root_set_by_start_command: false,
+        unsupported: refused.then(|| "data_dir_not_private".to_owned()),
+        connected_devices: 0,
+    };
+    for (by_start, refused) in [(false, false), (true, false), (false, true)] {
+        assert_eq!(
+            pair_refused_start_message(&status(by_start, refused)),
+            None,
+            "{by_start} {refused}"
+        );
+    }
+    let text = pair_refused_start_message(&status(true, true)).expect("a message");
+    assert!(text.contains("restart skeind"), "{text}");
+    assert!(!text.contains("accept on"), "{text}");
 }
 
 #[test]

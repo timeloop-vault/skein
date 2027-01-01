@@ -14,9 +14,10 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use skein_client::Client;
+use skein_proto::accept::AcceptStatus;
 use skein_proto::devices::{DeviceList, PairingOpened};
 use skein_proto::peers::PeerList;
-use skein_proto::request::{DevicesRequest, PeersRequest};
+use skein_proto::request::{AcceptRequest, DevicesRequest, PeersRequest};
 use skein_proto::wire::{ClientKind, Endpoint, Hello};
 use skein_proto::{Reply, Request};
 
@@ -240,8 +241,14 @@ async fn send_command(client: &Client, request: Request, kind: Kind) -> Result<(
     };
     let reply = tokio::time::timeout(REQUEST_TIMEOUT, client.request(request))
         .await
-        .map_err(|_| "the daemon did not answer in time".to_owned())?
-        .map_err(|e| refusal(&e))?;
+        .map_err(|_| "the daemon did not answer in time".to_owned())?;
+    let reply = match reply {
+        Ok(reply) => reply,
+        Err(e) if matches!(kind, Kind::Pair) && e == "not_listening" => {
+            return Err(refused_start(client).await.unwrap_or_else(|| refusal(&e)));
+        }
+        Err(e) => return Err(refusal(&e)),
+    };
     match kind {
         Kind::Revoke(id) => out(&format!("revoked {id}"), STDOUT_FAILED)?,
         Kind::List => out(
@@ -272,6 +279,18 @@ async fn send_command(client: &Client, request: Request, kind: Kind) -> Result<(
         }
     }
     Ok(())
+}
+
+/// [`render::pair_refused_start_message`] of the daemon's status; `None` too
+/// when that cannot be read.
+async fn refused_start(client: &Client) -> Option<String> {
+    let request = Request::Accept(AcceptRequest::Status);
+    let reply = tokio::time::timeout(REQUEST_TIMEOUT, client.request(request))
+        .await
+        .ok()?
+        .ok()?;
+    let status = serde_json::from_value::<AcceptStatus>(json_of(reply).ok()?).ok()?;
+    render::pair_refused_start_message(&status)
 }
 
 /// What the reply is to be read as.

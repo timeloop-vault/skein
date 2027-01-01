@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { DaemonId } from "../daemonKeys.ts";
 import { hostsStore } from "../hosts/appHostsStore.ts";
 import { hostPresence } from "../hosts/hostPresence.ts";
+import { hostOs } from "../hosts/hostsModel.ts";
 import { listWorkspaces } from "../hosts/workspaces.ts";
 import {
 	buildHostOptions,
@@ -25,11 +26,15 @@ export function useHostOptions(local: DaemonId | null): HostOption[] {
 		() =>
 			hosts
 				.filter((h) => h.enabled)
-				.map((h) => ({
-					daemon: h.daemonId as DaemonId,
-					name: h.name,
-					live: hostPresence(h).kind === "live",
-				})),
+				.map((h) => {
+					const os = hostOs(h);
+					return {
+						daemon: h.daemonId as DaemonId,
+						name: h.name,
+						live: hostPresence(h).kind === "live",
+						...(os ? { os } : {}),
+					};
+				}),
 		[hosts],
 	);
 	// Changes only when the set of live hosts does, so a re-live host asks again.

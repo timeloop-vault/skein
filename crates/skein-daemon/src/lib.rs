@@ -67,5 +67,6 @@ pub mod tool_groups;
 pub mod transport;
 pub mod usage_rebuild;
 pub mod watcher;
+pub(crate) mod win_path;
 pub mod workspaces;
 pub mod worktree_key;
