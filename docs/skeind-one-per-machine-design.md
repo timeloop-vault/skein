@@ -399,7 +399,7 @@ only the user turns it on) is a requirement of #1204.
   devices cannot create rooms (D18).
 - **Windows firewall.** The first non-loopback bind makes Defender Firewall
   ask, and allowing needs an administrator. Skein explains this first and adds
-  no rule. Assumed, not tested.
+  no rule. Assumed; one run saw no prompt ("Tested and assumed").
 - `--listen` stays as a test override; it wins, and the UI shows it as set by
   the start command.
 
@@ -761,12 +761,42 @@ machine.
   (os error 448), so junction tests need a desktop session.
 - The POSIX-quoted pairing command broke in cmd and PowerShell.
 
-**Still to be recorded:** the live check of a paired device against a Windows
-skeind.
+**Tested live on Windows 11 for #1209 (2027-01-01, `2c1fea8`, one run):** a
+debug build of skeind with its own test identifier and data folder, started in
+a desktop session without `--listen`, then `skeind accept on --address <private
+overlay address> --port 7443 --workspace-root <folder>`. The client was a small
+command-line program on the skein-client crate, on the same Windows machine,
+connecting to the private overlay address (not loopback).
+
+- It paired with a string from `skeind pair`. The hello reports the OS as
+  Windows, rooms list, and `defaultCwd` answers the workspace root.
+- `workspaces.list` and `browse` work, including a folder named `aux` and a path
+  of 347 characters (both come back with the `\\?\` prefix).
+- Refused: a folder outside the root (`outside_workspace_root`); a share path on
+  a documentation address (`outside_remote_scope`, answered at once, so nothing
+  was contacted); a pipe path and an fs listing outside the scope
+  (`outside_remote_scope`).
+- A room under the workspace root was created and listed, its folder listed and
+  a file named `aux.rs` read. A room outside the root was refused.
+- With Everyone given read access to the data folder, `skeind accept on` is
+  refused, the open connection is closed and new connections fail. With that
+  access removed it listens again and the device reconnects with its stored
+  token.
+- A revoked device is refused.
+
+**Not tested in that run:**
+
+- A connection from another computer. It got no answer while the daemon was
+  listening, and the daemon logged no incoming connection. All Windows Firewall
+  profiles blocked inbound and no rule allowed the test program, so the firewall
+  is the likely cause, not proven.
+- A room with a harness, and a clean daemon stop.
 
 **Assumed, to check when built:**
 
-- The Windows firewall prompt.
+- The Windows firewall prompt. In the run above no approval prompt was seen in
+  the desktop session: for a program started through it by a standard user,
+  inbound was silently blocked. One observation, from one run.
 - Tauri's data dir equals what skeind computes.
 - Resource and log folders found per install kind.
 - AppImage auto-start, and the auto-start entry starting the tray.
