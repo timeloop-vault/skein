@@ -67,7 +67,7 @@ port.
 - **Off until you turn it on.** A daemon takes network connections only when
   its accept connections setting is on, or when it was started with
   `--listen`. Only a local client can read or change the setting (the app on
-  that computer, or `skeind accept`); paired devices and linked daemons are
+  that computer, in Settings, This computer, or `skeind accept`); paired devices and linked daemons are
   refused `local_only`, and agents get no verb for it. An agent in a harness
   runs as the daemon's user, though, so it can run the command; Skein cannot
   prevent that. Turning the setting off closes the incoming connections and
@@ -112,7 +112,22 @@ port.
 
 ## 3. Set up a host
 
-The full guide is [skeind-host.md](skeind-host.md). In outline:
+**A computer with the Skein app installed** needs no command line. Open
+Settings, This computer, choose an address and turn on "Let other computers
+connect to this one". The address to use is the one on your private network.
+Skein asks before it turns on. The port is 7443 unless you change it, and the
+workspace root is chosen on the same page. Then pair the other computer
+(section 4). The page also shows the paired devices. While the setting is on,
+the status bar says so, and a click opens the page. Skein sends an OS
+notification when accepting is turned on and when a device pairs, also with OS
+notifications switched off in Settings; with the app closed the tray helper
+sends them, if it is running.
+[explainers/accept-connections.html](explainers/accept-connections.html) shows
+the page and the pairing. `skeind accept` does the same from a terminal
+([skeind-host.md](skeind-host.md), "Accept connections as a setting").
+
+**A headless host** has no app. The full guide is
+[skeind-host.md](skeind-host.md). In outline:
 
 1. Download the signed `skeind-<version>-<os>.tar.gz` from the release and
    unpack it, and link `skeind` into `~/.local/bin`.
@@ -125,8 +140,7 @@ The full guide is [skeind-host.md](skeind-host.md). In outline:
    `skeind accept on --address <ip> [--port <n>] [--workspace-root <dir>]`
    on the host; the setting is saved, needs no restart to change and retries
    an address that is not up yet. See skeind-host.md, "Accept connections as a
-   setting". The same command makes the skeind your own app started accept
-   connections (on Windows, see below).
+   setting".
 
 The workspace root is the folder that holds your checkouts. A "checkout that
 already exists on the host" is a main checkout under that root: a directory
@@ -136,15 +150,13 @@ folders such as `target` and `node_modules`.
 
 Without a workspace root, a client can open the host's existing rooms but
 cannot create or repoint one. The host is then listed in the New room host
-picker, disabled, with the reason "no workspace root on this host" (D18).
+picker, disabled, with the reason "no workspace root" and how to set one (D18).
 
 ### A Windows computer as a host
 
-Install the Skein app and open it once, so its skeind runs. Accepting
-connections is off until you turn it on. There is no Settings page for it yet
-([#1210](https://github.com/timeloop-vault/skein/issues/1210)), so use
-`skeind.exe`, which is in the folder Skein is installed in. In PowerShell, in
-that folder:
+Install the Skein app, open it, and turn accepting connections on in
+Settings, This computer, as above. Without the window, use `skeind.exe`, which
+is in the folder Skein is installed in. In PowerShell, in that folder:
 
 ```powershell
 $env:SKEIND_IDENTIFIER = "com.timeloop-vault.skein"
@@ -154,12 +166,25 @@ $env:SKEIND_DATA_DIR = "$env:APPDATA\com.timeloop-vault.skein"   # exactly so, n
 .\skeind.exe pair --name <laptop>                                     # section 4
 ```
 
-`accept off` turns it off again. Windows Firewall may ask to allow skeind,
-which needs an administrator.
+`accept off` turns it off again.
+
+**Windows Firewall may block other computers without showing any message.**
+Skein assumes no prompt appears, and adds no rule itself. If another computer
+cannot connect, there are several possible causes: the network or VPN between
+the two (its access rules must allow the port), or a firewall on this computer.
+While skeind listens, the page gives a command that checks the port from the
+other computer. It also shows a command for this computer, which a VPN program
+may already have made unnecessary. Run it in PowerShell as administrator:
+
+```powershell
+New-NetFirewallRule -DisplayName "Skein (skeind)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 7443 -Program 'C:\path\to\skeind.exe'
+```
+
+The page fills in your port and the path of the running skeind.
 
 **The data folder must be private.** Its owner and every account allowed into
 it must be you, SYSTEM or Administrators. Otherwise `accept on` is refused
-(`data_dir_not_private`):
+(`data_dir_not_private`; the page says the same in its own words):
 
 > skeind will not accept connections: its data folder can be reached by other
 > accounts on this computer; only your account, SYSTEM and Administrators may
@@ -167,7 +192,7 @@ it must be you, SYSTEM or Administrators. Otherwise `accept on` is refused
 > started with --listen must be restarted.
 
 Remove the other accounts' access to `%APPDATA%\com.timeloop-vault.skein`
-(Properties, Security) and run `accept on` again. No restart is needed. A
+(Properties, Security) and turn the setting on again. No restart is needed. A
 skeind started with `--listen` must be restarted instead. Rights changed while
 skeind is listening do not close the listener.
 
@@ -177,30 +202,38 @@ Limits of a Windows host:
   over remote desktop
   ([#1215](https://github.com/timeloop-vault/skein/issues/1215)).
 - After a reboot it is unreachable until someone signs in and skeind runs,
-  which today means opening Skein
+  which means opening Skein
   ([#1211](https://github.com/timeloop-vault/skein/issues/1211),
   [#1219](https://github.com/timeloop-vault/skein/issues/1219)).
 
 ## 4. Pair a device and add the host
 
-Pairing opens only from a shell on the host (D11), never over the network.
+Pairing opens only on the host itself, from its app or a shell there (D11),
+never over the network.
 
-1. On the host, run `skeind pair --name <laptop>`. It prints one line,
-   `skeinpair1.<code>.<key hash>`. The code is 128 random bits, valid for 5
-   minutes, and works once. The key hash is the host's public key hash from
-   section 2, so the string carries the pin. `--expires` sets how long the
-   resulting device token lives; by default it has no expiry.
-2. In the app, open Settings, Hosts, and choose Add host. The form shows these steps
-   itself, with the command to copy. Enter the device name (required), the
-   host's address (a name or IP, no port, no scheme), the port and the
-   pairing string.
+1. On a host with the app, open Settings, This computer, and choose Pair a
+   device. skeind must be listening. The page shows the pairing string, the
+   address and port to enter, and how long the code has left.
+   On a headless host, run `skeind pair --name <laptop>` instead. Either way
+   the string is one line, `skeinpair1.<code>.<key hash>`. The code is 128
+   random bits, valid for 5 minutes, and works once. Send it to the other
+   computer in private, for example in a chat with yourself or a password
+   manager; whoever has it while it is valid can pair. The key hash is the
+   host's public key hash from section 2, so the string carries the pin.
+   `skeind pair --expires` sets how long the resulting device token lives; by
+   default, and from the page, it has no expiry.
+2. In the app on your computer, open Settings, Hosts, and choose Add host. Enter
+   the device name (required), the host's address (a name or IP, no port, no
+   scheme), the port and the pairing string. The form also shows the command
+   for a headless host; skip it when the string comes from the page.
 3. The app checks the keychain, then redeems the code over the pinned TLS
    connection, stores the token in the keychain and an entry in `hosts.json`
    (daemon id, name, address, port, key hash, device id, enabled, and the
-   link's credential ids once linked; no token), and connects.
+   link's credential ids once linked; no token), and connects. A page with an
+   open pairing then says that the device is paired, and lists it.
 
 If the pairing fails after the code was sent, the form clears the string,
-because the code is spent. Run `skeind pair` again. If the app could not
+because the code is spent. Make a new string. If the app could not
 store the device, it can be left on the host with no token here: the
 message names its id, and `skeind devices revoke <id>` removes it. An address
 that turns out to be this computer's own skeind is refused ("wrong daemon").
@@ -418,12 +451,14 @@ Notes:
 Settings, Hosts has a Devices section in each connected host's row. It is
 collapsed and loads when opened. It lists your own device first (marked
 "this device"), then active devices by last use, then revoked ones. Each row
-shows the name, paired date, last use, expiry, revoked date and the number
-of live connections.
+shows the name, what kind of client it says it is, paired date, last use,
+expiry, revoked date and the number of live connections. The kind comes from
+the device's last connection and is for display only. On the host, Settings,
+This computer lists the same devices.
 
 - **Revoke** asks first. Revoking another device closes its connections at
   once. Revoking this device disconnects this app, and you must pair again
-  with `skeind pair` on the host.
+  with a new pairing string from the host.
 - Any paired device can revoke any device (D11), so a stolen device can lock
   the others out until someone runs a host command.
 - On the host: `skeind devices` lists, `skeind devices revoke <id>` revokes.
@@ -478,7 +513,10 @@ so near the top, name the old and the new protocol number, and tell users to
 update their hosts. A release that does not change `PROTO_VERSION` must not
 claim it.
 
-Protocol 19 added the `accept` requests and events (#1208). The first release
+Protocol 19 added the `accept` requests and events (#1208), the host's system
+in the hello (#1209), and for the This computer page the request for its
+addresses, whether an app is connected and each device's kind (#1210). The
+first release
 that ships it strands every paired host on protocol 18 or older until
 `skeind update` has run there, and its notes must say so.
 
@@ -523,8 +561,7 @@ the app does not reconnect.
 - Settings, About does not show the agent API status per selected host
   (#1023).
 - A workspace root that is itself the checkout cannot use worktree mode.
-- The app cannot stop or restart a remote daemon, and a pairing cannot be
-  opened from the app.
+- The app cannot stop or restart a remote daemon, or open a pairing on one.
 - A failed pairing can leave a device on the host with no token here;
   revoke it there.
 - Over a daemon link agents can send mail and list rooms, but not open or close
@@ -543,6 +580,8 @@ the app does not reconnect.
 - [skeind-p3-design.md](skeind-p3-design.md): decisions D1 to D20 and each
   slice as built, with its known limits.
 - [skeind-p3b-design.md](skeind-p3b-design.md): the daemon link.
+- [explainers/accept-connections.html](explainers/accept-connections.html):
+  turning accepting on, and pairing from the This computer page.
 - [explainers/skeind-remote-mode.html](explainers/skeind-remote-mode.html):
   the design as a picture.
 - [explainers/hosts-pairing.html](explainers/hosts-pairing.html): pairing

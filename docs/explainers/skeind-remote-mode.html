@@ -215,13 +215,13 @@
     </ol>
   </section>
   <p>The string is pasted, never typed, so the code is long (128 random bits). It lasts 5 minutes and works once. Only one pairing is open at a time: opening a new one voids the old one. There is no limit on failed attempts, because that would let any peer on the overlay burn the code. Failed pairing calls are rate limited per source address instead.</p>
-  <p>A pairing can be opened only from a shell on the host, never over the network. <code>skeind pair</code> talks to the running daemon over its local socket, so it needs shell access as the daemon user. Host commands (<code>skeind pair</code>, <code>skeind devices</code>, <code>skeind update</code>) find the daemon with <code>--identifier</code> and <code>--data-dir</code>, or with the <code>SKEIND_IDENTIFIER</code> and <code>SKEIND_DATA_DIR</code> variables. A missing or wrong value gives a "no daemon found" error, and <code>skeind pair</code> also errors if the daemon runs without <code>--listen</code>.</p>
+  <p>A pairing can be opened only on the host itself, never over the network: with Pair a device in the app there (Settings, This computer; see <a href="accept-connections.html">accept connections</a>), or from a shell. <code>skeind pair</code> talks to the running daemon over its local socket, so it needs shell access as the daemon user. Host commands (<code>skeind pair</code>, <code>skeind devices</code>, <code>skeind update</code>) find the daemon with <code>--identifier</code> and <code>--data-dir</code>, or with the <code>SKEIND_IDENTIFIER</code> and <code>SKEIND_DATA_DIR</code> variables. A missing or wrong value gives a "no daemon found" error, and <code>skeind pair</code> also errors if the daemon is not accepting connections.</p>
   <p>The fingerprint is pinned. A restored or cloned data folder carries the same daemon id, key and device table, so never clone one to a second host. A fresh data folder gets a new key, which the client sees as a different host: remove the old entry and pair again.</p>
   <p>A Linux desktop with no secret service cannot store a token. The client says so, before the pairing code is spent, and never writes the token to a plain file.</p>
 
   <h2>Revoking a device</h2>
   <ul class="plain">
-    <li>Any paired client, or the host command line (<code>skeind devices</code> and <code>skeind devices revoke &lt;id&gt;</code>), can list devices and revoke any of them, itself included. Only the host shell can open a new pairing, so a stolen device cannot add devices.</li>
+    <li>Any paired client, or the host command line (<code>skeind devices</code> and <code>skeind devices revoke &lt;id&gt;</code>), can list devices and revoke any of them, itself included. Only the host itself can open a new pairing, so a stolen device cannot add devices.</li>
     <li>The cost: a stolen device can revoke the others and lock them out until someone runs the host command.</li>
     <li>The list shows each device's name, when it was created, when it was last used, any expiry, and whether it is revoked.</li>
     <li>Revoke closes that device's open connections at once. The next connect gets a refusal, and the client shows a "revoked" card.</li>
@@ -236,7 +236,7 @@
 
   <h2>Creating a room on a host</h2>
   <ol class="steps">
-    <li>In New room, pick a host. The list shows the local daemon first, then each enabled paired host. The default is the host of the room you are in, else the local one. A host that is not connected, or has no workspace root, is listed but disabled, with the reason (for example "no workspace root on this host").</li>
+    <li>In New room, pick a host. The list shows the local daemon first, then each enabled paired host. The default is the host of the room you are in, else the local one. A host that is not connected, or has no workspace root, is listed but disabled, with the reason (for example "no workspace root").</li>
     <li>Rooms on the local daemon keep the native folder dialog. The folder picker for a remote host is not the system dialog. It shows the workspace list first: the main checkouts under the host's workspace root. Worktrees are not listed.</li>
     <li>If the checkout is not in the list, choose Browse. It lists the sub-folders under the workspace root, and refuses anything outside it.</li>
     <li>The checks that follow, such as folder inspection, the agent list and the worktree path, and the one write, adding a worktree and branch, all go to that host. The proposed worktree path must also fall under the workspace root. Skein adds no commit, push or merge.</li>

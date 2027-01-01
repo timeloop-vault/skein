@@ -93,10 +93,10 @@
 <main>
   <h1>Accept connections: letting other computers in</h1>
   <p class="lede">A setting on skeind, the program that runs your rooms. When it is on, your other devices can connect to this computer. It is off until you turn it on.</p>
-  <p class="banner">Built in issue #1208. The app has no settings page for it yet (that is #1210), so today you use the <code>skeind accept</code> command. More in <a href="../remote-mode.md">remote-mode.md</a>, <a href="../skeind-host.md">skeind-host.md</a> and <a href="../skeind-one-per-machine-design.md">the design</a>.</p>
+  <p class="banner">In the app, open Settings, This computer. In a terminal, use <code>skeind accept</code>. More in <a href="../remote-mode.md">remote-mode.md</a>, <a href="../skeind-host.md">skeind-host.md</a> and <a href="../skeind-one-per-machine-design.md">the design</a>.</p>
 
   <h2>A login to this computer</h2>
-  <p>A paired device can run any command here, as you. Turn this on only on a private network such as a VPN, and pair only devices you trust. Turning it on does not pair anything: you still run <code>skeind pair</code> for each device.</p>
+  <p>A paired device can run any command here, as you. Turn this on only on a private network such as a VPN, and pair only devices you trust. Turning it on does not pair anything: you still pair each device.</p>
 
   <h2>Who can switch it</h2>
   <section class="scene">
@@ -113,7 +113,7 @@
           <text class="small" x="130" y="69">skeind accept</text>
           <rect class="box" x="10" y="110" width="240" height="64" rx="14"/>
           <text class="label" x="130" y="138">The Skein app here</text>
-          <text class="small" x="130" y="159">settings page: not built yet</text>
+          <text class="small" x="130" y="159">Settings, This computer</text>
           <rect class="box host" x="10" y="230" width="240" height="64" rx="14"/>
           <text class="label" x="130" y="258">A paired device</text>
           <text class="small" x="130" y="279">refused</text>
@@ -143,7 +143,7 @@
     </div>
     <ol class="steps">
       <li>You can, with <code>skeind accept</code> in a terminal on this computer. The app does not need to be open, but skeind must be running.</li>
-      <li>The Skein app on this computer can ask too. Its settings page is not built yet.</li>
+      <li>The Skein app on this computer can too, in Settings, This computer. It asks you to confirm before it turns on.</li>
       <li>A paired device cannot. It is refused, also for just reading the setting.</li>
       <li>A linked computer cannot either.</li>
     </ol>
@@ -199,10 +199,68 @@
       <li>If it cannot listen, it waits. A common reason is a VPN address that is not up yet. Another is a port that is already in use.</li>
       <li>It tries again every 5 seconds. When it can, it listens.</li>
       <li>If listening cannot be set up again, for example after you change the address, it goes back to waiting.</li>
-      <li><strong>Off.</strong> The port closes and the devices connected to it are cut off. Pairings are kept, harnesses keep running, and links this computer dials to other computers stay up.</li>
+      <li><strong>Off.</strong> The port closes and the devices connected to it are cut off. Pairings are kept, harnesses keep running, and links this computer dials to other computers stay up. The app asks first if a device is connected.</li>
     </ol>
   </section>
   <p>The setting is saved. When skeind starts again, it listens again. A saved file that cannot be read counts as off.</p>
+
+  <h2>Pair a computer from the page</h2>
+  <section class="scene">
+    <div>
+      <figure>
+        <svg viewBox="0 0 740 420" role="img" aria-label="On this computer, Pair a device shows a pairing string; you enter it on the other computer under Add host; that computer connects and this one shows it as paired.">
+          <defs>
+            <marker id="h3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0 0 L10 5 L0 10 z" fill="currentColor"/>
+            </marker>
+          </defs>
+          <rect class="group" x="5" y="5" width="355" height="405" rx="14"/>
+          <text class="gtitle" x="20" y="28">This computer</text>
+          <rect class="group" x="380" y="5" width="355" height="405" rx="14"/>
+          <text class="gtitle" x="395" y="28">The other computer</text>
+          <rect class="box" x="30" y="55" width="300" height="64" rx="14"/>
+          <text class="label" x="180" y="83">Pair a device</text>
+          <text class="small" x="180" y="104">Settings, This computer</text>
+          <rect class="box secret" x="30" y="185" width="300" height="64" rx="14"/>
+          <text class="label" x="180" y="213">Pairing string</text>
+          <text class="small" x="180" y="234">works once, for 5 minutes</text>
+          <rect class="box host" x="410" y="185" width="300" height="64" rx="14"/>
+          <text class="label" x="560" y="213">Add host</text>
+          <text class="small" x="560" y="234">Settings, Hosts</text>
+          <rect class="box" x="30" y="320" width="300" height="64" rx="14"/>
+          <text class="label" x="180" y="348">"&lt;name&gt; is paired"</text>
+          <text class="small" x="180" y="369">and it is in the device list</text>
+          <path class="arrow local" d="M180 119 L180 181" marker-end="url(#h3)"/>
+          <path class="arrow" d="M330 217 L406 217" marker-end="url(#h3)"/>
+          <path class="arrow" d="M560 249 L334 345" marker-end="url(#h3)"/>
+          <circle class="badge" cx="30" cy="55" r="13"/>
+          <text class="badge-n" x="30" y="61">1</text>
+          <circle class="badge" cx="30" cy="185" r="13"/>
+          <text class="badge-n" x="30" y="191">2</text>
+          <circle class="badge" cx="410" cy="185" r="13"/>
+          <text class="badge-n" x="410" y="191">3</text>
+          <circle class="badge" cx="30" cy="320" r="13"/>
+          <text class="badge-n" x="30" y="326">4</text>
+        </svg>
+        <figcaption>Pairing, from the page to the device list</figcaption>
+        <p class="source">Renders docs/skeind-one-per-machine-design.md, "Step 3 as built (#1210)", and docs/remote-mode.md section 4. Non-normative: the text is authoritative.</p>
+      </figure>
+    </div>
+    <ol class="steps">
+      <li><strong>This computer.</strong> Open Settings, This computer, and choose <strong>Pair a device</strong>. Accepting must be on and listening.</li>
+      <li>The page shows the pairing string, with the address and port to use. The string works once and for five minutes. Send it to yourself in private, for example in a chat with yourself or a password manager: whoever has it in that time can pair.</li>
+      <li><strong>Other computer.</strong> Open Settings, Hosts, and choose <strong>Add host</strong>. Give it a device name, enter the address and port, and paste the string. You can skip the command line step on that form.</li>
+      <li><strong>This computer</strong> says that the device is paired, and lists it under Paired devices. Revoke it there when you no longer trust it.</li>
+    </ol>
+  </section>
+
+  <h2>Seeing that it is on</h2>
+  <ul class="plain">
+    <li><strong>The page</strong> shows the state, the address, how many devices are connected and each paired device.</li>
+    <li><strong>The status bar</strong> shows a segment while the setting is on. Click it to open the page.</li>
+    <li><strong>The tray</strong> shows a line with the address and the connected devices.</li>
+    <li><strong>Notifications</strong> say when accepting is turned on and when a device pairs, even if you have turned OS notifications off. The app sends them; when it is closed, the tray helper does, if it is running.</li>
+  </ul>
 
   <h2>The commands</h2>
   <pre><code>skeind accept status
@@ -221,7 +279,8 @@ skeind accept off</code></pre>
   <p>If skeind was started with <code>--listen</code>, that wins. It listens there, and <code>skeind accept on</code> and <code>off</code> are refused. To use the setting, take <code>--listen</code> out of the start command. A <code>--listen</code> address that is not up when skeind starts makes the start fail; only the setting waits and retries. In the same way, <code>--workspace-root</code> (or <code>SKEIND_WORKSPACE_ROOT</code>) wins over the saved workspace root.</p>
 
   <h2>Windows</h2>
-  <p>On Windows skeind also checks its data folder, which holds its key and your paired devices. Only you, SYSTEM and Administrators may have access to it. Otherwise turning the setting on is refused (<code>data_dir_not_private</code>). Remove the other accounts' access and turn it on again. A skeind started with <code>--listen</code> is checked too, and needs a restart after the fix. The commands are in <a href="../remote-mode.md">remote-mode.md</a>, "A Windows computer as a host".</p>
+  <p>On Windows skeind also checks its data folder, which holds its key and your paired devices. Only you, SYSTEM and Administrators may have access to it. Otherwise turning the setting on is refused (<code>data_dir_not_private</code>). Remove the other accounts' access and turn it on again. A skeind started with <code>--listen</code> is checked too, and needs a restart after the fix.</p>
+  <p><strong>Windows Firewall</strong> may block other computers without showing any message. Skein adds no rule. The page shows a command that checks the port from the other computer, and a firewall command to copy and run as administrator. Also check the access rules of your VPN: they can block the port on their own. The commands are in <a href="../remote-mode.md">remote-mode.md</a>, "A Windows computer as a host".</p>
 </main>
 </body>
 </html>

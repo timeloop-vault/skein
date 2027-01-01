@@ -1,7 +1,8 @@
 # One skeind per machine (#1204)
 
-Status: step 1, accepting connections as a setting (#1208), and step 2, the
-Windows gates (#1209), are built; the rest is design, not built. Issue #1204,
+Status: steps 1 to 3 are built: accepting connections as a setting (#1208), the
+Windows gates (#1209) and the "This computer" page (#1210). The rest is design,
+not built. Issue #1204,
 covered by epic #1207. Dated
 2026-12-31. Decisions are labelled O1 to O16; each says who made it.
 
@@ -11,7 +12,7 @@ reach it, and accepting connections is a setting on it.
 **Every "today" fact comes from reading the code at main `014668d`. Nothing was
 run on a real machine: no listener opened, nothing paired, nothing checked on
 Windows or macOS.** What #1209 later did and tested on Windows is marked as
-such.
+such. The "as built" sections say how the built steps work now.
 
 D-numbers are decisions in [skeind-p3-design.md](skeind-p3-design.md) unless
 another doc is named ([skeind-p3b-design.md](skeind-p3b-design.md),
@@ -397,9 +398,11 @@ only the user turns it on) is a requirement of #1204.
   "Step 2 as built").
 - **Workspace root.** It is optional and uses the same flow. Without it remote
   devices cannot create rooms (D18).
-- **Windows firewall.** The first non-loopback bind makes Defender Firewall
-  ask, and allowing needs an administrator. Skein explains this first and adds
-  no rule. Assumed; one run saw no prompt ("Tested and assumed").
+- **Windows firewall.** Skein assumes Windows shows no prompt, so that a block
+  is silent. The "This computer" page names what can stop a connection (the
+  network's access rules, a firewall on the computer), gives a command to check
+  the port from the other computer and, on Windows, a firewall command to copy.
+  Skein adds no rule ("Tested and assumed").
 - `--listen` stays as a test override; it wins, and the UI shows it as set by
   the start command.
 
@@ -579,8 +582,8 @@ What differs from or adds to O8 and O9. User view:
   paired devices connected now. It has no new icon state.
 - `skeind accept off` does not ask for a confirmation; it prints the names of
   the devices that were connected.
-- Not in this step: the Settings page and status bar (#1210). Listening on
-  Windows came with step 2.
+- The Settings page and status bar came with step 3, listening on Windows with
+  step 2.
 
 ## Step 2 as built (#1209)
 
@@ -608,12 +611,55 @@ What differs from or adds to O8 and O12.
   Fixing the folder then needs a restart.
 - Limits. Rights loosened while skeind is listening do not close the listener.
   With `--listen` the port is bound briefly before the refusal and never
-  served. There is no Settings page yet (#1210), so on Windows the setting is
-  turned on with `skeind accept on` ([remote-mode.md](remote-mode.md), "A
-  Windows computer as a host"). There is no Windows package without the app
-  (#1221), no update from afar (#1215) and no start before sign-in (#1219).
+  served. There is no Windows package without the app (#1221), no update from
+  afar (#1215) and no start before sign-in (#1219).
 - Left of #1132: the folder-trust code
   (`crates/skein-daemon/src/structured/trust.rs`) and the libgit2 trace.
+
+## Step 3 as built (#1210)
+
+What differs from or adds to O8 and O9. User views:
+[explainers/accept-connections.html](explainers/accept-connections.html) and
+[remote-mode.md](remote-mode.md).
+
+- The page is Settings, This computer (`app/src/thisComputer/`): the switch and
+  the state, the address, port and workspace root, Pair a device and the paired
+  devices. It reads and changes the local daemon only, whichever daemon the
+  other Settings pages show.
+- Wire, both in protocol 19: the local-only request `accept.localInfo` (this
+  computer's addresses and the path of the skeind program) and `appConnected`
+  in the status.
+- The addresses come from the `if-addrs` crate
+  (`crates/skein-daemon/src/accept/interfaces.rs`), because `sysinfo` drops
+  Windows adapters without a hardware address, such as VPN tunnels.
+- Turning on always asks first. Turning off asks when a device is connected and
+  names the devices. A new address or port while on asks when that cuts off a
+  device or opens all addresses. Both also ask when Skein cannot read who is
+  connected. An address picked while on applies only with "Use this address".
+- An address is preselected only when it is a private overlay one. The user
+  chooses every other address, "all addresses" included.
+- Pair a device makes the pairing string in the app, while skeind is listening,
+  with a countdown of its 5 minutes. The other computer names the device, and
+  the token has no expiry. `skeind pair` takes `--name` and `--expires`.
+- The device list is the one Settings, Hosts uses, and stays while accepting is
+  off, so that a device can be revoked.
+- A device's `kind` is what it said it was in its last hello over the network.
+  It is for display only, and nothing is decided from it.
+- `skein://accept-changed` does not cover devices connecting and disconnecting,
+  so the app reads the status every 5 s while the state is not off.
+- The status bar segment shows while the state is not off. A click opens the
+  page.
+- The two notifications (accepting turned on, a device paired) are security
+  notices, sent whatever the OS notification setting says. The app sends them.
+  While no app on this computer is connected the tray sends them (an app
+  connected over the network does not count): it finds them by polling the
+  status and the device list (`crates/skein-tray/src/notices.rs`). The tray
+  stays silent only when the app was connected both before and after the
+  change, so a duplicate is possible. Until #1211 the tray runs only if the app
+  has started it since sign-in.
+- Limits. The tray's notice on macOS goes through `osascript` and shows under
+  another app's name. A click on a tray notice opens Skein on Windows only; on
+  Linux and macOS it does not.
 
 ## Questions from the brief
 
@@ -716,7 +762,7 @@ Steps 5 and 6 ship in the same release. The legacy start of step 5 moves a
 computer onto the one home, and a computer with both installs then needs the
 merge of step 6.
 
-Steps 1 and 2 likely bump `PROTO_VERSION` (a new request, a hello field), so
+Steps 1 to 3 are in protocol 19, so
 the release-notes rule applies ([remote-mode.md](remote-mode.md)).
 
 Step 2 can be built beside step 1.
@@ -786,17 +832,44 @@ connecting to the private overlay address (not loopback).
 
 **Not tested in that run:**
 
-- A connection from another computer. It got no answer while the daemon was
-  listening, and the daemon logged no incoming connection. All Windows Firewall
-  profiles blocked inbound and no rule allowed the test program, so the firewall
-  is the likely cause, not proven.
+- A connection from another computer: it got no answer. Tested for #1210, next.
 - A room with a harness, and a clean daemon stop.
+
+**Tested live for #1210 (2027-01-01, builds of its branch before the merge, one
+run each):**
+
+- **Another computer reaches skeind on Windows 11**, over the private overlay
+  address. A command-line client on a Linux machine paired, created a room
+  under the workspace root, read a file and ran a command in a shell harness.
+  Revoking cut it off and refused a reconnect. Turning accepting off closed
+  the port.
+- The earlier timeouts came from the overlay network's own access rules, which
+  allowed only the ssh port. With port 7443 allowed there it worked at once.
+- Windows Firewall blocked nothing: an inbound rule for the overlay address, for
+  any program, already existed on that computer. skeind was started over ssh.
+- The app in a desktop session on Windows: the page with the VPN adapter's
+  address recommended, pairing, and both notifications from the app and from
+  the tray. A click on either in the Action Center opens Skein.
+- The app on Linux: the page with pairing over the overlay address on the same
+  machine, and both notifications. The tray also announces a new device while
+  only an app on the network is connected.
+- The app on macOS as the accepting side, used by the app on a Windows computer
+  over the private overlay address: pairing from the page, a room created from
+  the other computer, work going on there with the app on the Mac closed, and the
+  tray's notification. Another skeind on that Mac
+  already had port 7443, so 7444 was used. The confirm that names a connected
+  device and a revoke were not reported from that run.
+- Two apps of different window sizes on one harness made the terminal size flip
+  without end. Fixed and tried again there
+  ([skeind-terminal-design.md](skeind-terminal-design.md)).
 
 **Assumed, to check when built:**
 
-- The Windows firewall prompt. In the run above no approval prompt was seen in
-  the desktop session: for a program started through it by a standard user,
-  inbound was silently blocked. One observation, from one run.
+- That Windows shows no firewall prompt when skeind starts listening. None was
+  seen, in one run in a desktop session as a standard user and in later runs
+  over ssh, where none could show. Skein assumes none (O8).
+- A Windows computer without such an inbound rule: whether its firewall then
+  blocks, and the page's firewall command.
 - Tauri's data dir equals what skeind computes.
 - Resource and log folders found per install kind.
 - AppImage auto-start, and the auto-start entry starting the tray.
@@ -817,5 +890,6 @@ connecting to the private overlay address (not loopback).
 | `skeind-p3b-design.md` Direction: "A dials B. B never dials" | O13 |
 | `skeind-host.md`: separate identifier and data dir | One home (O2, O7) |
 
-Only accepting connections and the Windows gates are built ("Step 1 as built",
-"Step 2 as built"). For the rest the older docs still describe the code.
+Only accepting connections, the Windows gates and the "This computer" page,
+with pairing from the app, are built ("Step 1 as built" to "Step 3 as built").
+For the rest the older docs still describe the code.
